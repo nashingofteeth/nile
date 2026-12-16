@@ -23,8 +23,11 @@ picker only when no selection exists or `--no-selection` is passed.
   against its own quote (a decimal-minutes misread scores near zero; a
   composite is checked against its kept moments, not the gap between them).
   `--no-composite` refuses multi-moment output. `finalize` pads only outer
-  edges, rechecks the minimum after an asset clamp, drops overlapping
-  candidates, caps the list, sorts by time and assigns `clip_01` ids. With
+  edges (a padded start that lands inside a spoken sentence expands back to
+  that sentence's head instead of opening mid-thought; the deterministic
+  picker applies the same guard), rechecks the minimum after an asset clamp,
+  drops overlapping candidates, caps the list, sorts by time and assigns
+  `clip_01` ids. With
   composites allowed, a composite that overlaps a kept single wins when it
   brings a moment outside that single (the narrative join outranks the single
   it reuses); a composite wholly inside a single is still dropped. A
@@ -84,8 +87,11 @@ picker only when no selection exists or `--no-selection` is passed.
   wrong seat. `--subjects FILE` (from `clipgen
   subjects`) supplies the show-level seats; without it they are derived from
   the same `--frames`, so a clip-local sample gives clip-local seats.
-  `--speaker-pin SPK=SIDE` (repeatable) pins a side; off-screen/unknown
-  speakers and low confidence keep the centre or motion fallback.
+  `--speakers FILE` (the `clipgen speakers` map built on whole-show frames)
+  supplies the show-level speaker-to-side map; without it a short clip-local
+  sample can disagree with the show on a close MAR call. `--speaker-pin
+  SPK=SIDE` (repeatable) pins a side; off-screen/unknown speakers and low
+  confidence keep the centre or motion fallback.
   `scripts/clip-speaker-media.py` runs the whole path on a real show clip
   frames (sidecar `mar` -> `clipgen speakers`/`subjects`) and asserts the
   same-window map against a checked-in fixture recorded from the verified
@@ -381,10 +387,18 @@ with no flag the workspace `directives.json` auto-loads for `select`/`plan`.
   matching provenance is a no-op. A note naming one
   camera pins it from the note to the end of that clip; a "stay on the
   speaker/host" note pins the face camera; "avoid cam N" excludes it (the
-  leftmost avoid phrase wins). A timing/other note ("start with…", "trim the
-  end", "end early") moves the candidate start/end to that source time before
-  planning, never below one frame; a note whose clock asset is not the
-  candidate does not apply. A cut-off/clipped note extends the end to the
+  leftmost avoid phrase wins). A note inside a timeline gap maps to source
+  through the next clip's in-point minus the remaining gap; a single-cam pin
+  can carry a crop side ("cropped to left side person"); "briefly cut to cam N
+  here … then back to cam M" makes a 2 s N pin followed by an M pin to the end
+  of the containing clip; "more before this"/"middle of a sentence" moves the
+  window start back to the previous sentence head from the stored transcript.
+  A timing/other note ("start with…", "trim the end", "end early") moves the
+  candidate start/end to that source time before planning, never below one
+  frame; a note whose clock asset is not the candidate does not apply.
+  Corrections attached to a sequence derived from the active source sequence
+  apply when re-planning that source (their source windows still bound them to
+  the clip). A cut-off/clipped note extends the end to the
   containing transcript word's end (a no-op when the picker's padding already
   ends past that word). A crop note with "crop here", "anchor", "on the
   subject" or "follow the subject" records a measured anchor at that source
@@ -457,12 +471,14 @@ This is the deterministic annotation path, not clipgen's mpv flag watcher.
     gestures and the changed-pixel centroid cannot drag this camera.
   - **Work cameras** (`--work-cams`, default 2,3): follow the work with a
     dead-band and hysteresis: targets are median-filtered over five samples,
-    a drift under 3% of the source width is ignored, a move must persist
-    0.5 s and moves are at least 1 s apart, then slide over 0.75 s. A
+    a drift under 4% of the source width is ignored, a move must persist
+    0.6 s and moves are at least 1.2 s apart, then slide over 0.75 s. A
     measured `subject` region outranks the hands; a close-up prefers the
     vivid work object over the material region (hands) and the motion
-    centroid; `--crop-target motion` still follows the changed pixels
-    explicitly.
+    centroid; the wide overhead keeps its worker lock while that worker's
+    material cluster covers at least 1.5% of the frame, then follows the
+    cluster nearest the motion instead of panning to empty space on the old
+    side; `--crop-target motion` still follows the changed pixels explicitly.
 
   On a composite or an angle cut the keys are rebuilt per pasted span from
   that span's own camera rows, so a close-up slides while a wide host shot

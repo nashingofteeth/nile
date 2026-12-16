@@ -64,6 +64,83 @@ fn write_inputs(dir: &std::path::Path) -> (std::path::PathBuf, std::path::PathBu
 }
 
 #[test]
+fn a_show_speaker_map_steers_the_side() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (frames, turns) = write_inputs(dir.path());
+    let path = dir.path().join("speakers.json");
+    let map = crate::speakers::SpeakerMap {
+        side_map: std::collections::BTreeMap::from([(
+            "speaker_0".to_string(),
+            crate::speakers::Side::Right,
+        )]),
+        confidence: 1.0,
+        basis: "show-level".into(),
+        manual: std::collections::BTreeMap::new(),
+    };
+    std::fs::write(&path, serde_json::to_vec(&map).expect("json")).expect("speakers");
+    let options = SelectOptions {
+        frames: Some(frames),
+        turns: Some(turns),
+        speakers: Some(path),
+        ..SelectOptions::default()
+    };
+    let hint = planned_speaker_crop(&project(), &candidate(2, "cam2.mp4"), &options).expect("crop");
+    assert_eq!(hint.side, Some(Side::Right));
+}
+
+#[test]
+fn a_pin_crop_side_overrides_the_turn_timeline() {
+    let mut hint = CropHint {
+        side: Some(Side::Left),
+        seat: None,
+        segments: vec![(
+            Seconds::from_integer(10),
+            Seconds::from_integer(20),
+            Side::Left,
+        )],
+        timeline: Vec::new(),
+    };
+    let corrections = crate::pins::Corrections {
+        pins: vec![crate::pins::Pin {
+            start: 12.0,
+            end: 15.0,
+            cam: 1,
+            crop_side: Some(Side::Right),
+            sequence: Some(1),
+            sources: Vec::new(),
+        }],
+        ..crate::pins::Corrections::default()
+    };
+    apply_pin_crop_sides(
+        &project(),
+        &mut hint,
+        &candidate(1, "cam1.mp4"),
+        &corrections,
+        Some(1),
+    );
+    assert_eq!(
+        hint.segments,
+        vec![
+            (
+                Seconds::from_integer(10),
+                Seconds::from_integer(12),
+                Side::Left
+            ),
+            (
+                Seconds::from_integer(12),
+                Seconds::from_integer(15),
+                Side::Right
+            ),
+            (
+                Seconds::from_integer(15),
+                Seconds::from_integer(20),
+                Side::Left
+            ),
+        ]
+    );
+}
+
+#[test]
 fn a_confident_side_maps_to_the_candidate_camera_seat() {
     let dir = tempfile::tempdir().expect("temp dir");
     let (frames, turns) = write_inputs(dir.path());

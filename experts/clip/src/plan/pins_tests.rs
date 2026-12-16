@@ -169,6 +169,7 @@ fn a_pin_splits_and_overrides_the_plan() {
             start: 15.0,
             end: 60.0,
             cam: 3,
+            crop_side: None,
             sequence: None,
             sources: vec!["a".into()],
         }],
@@ -214,6 +215,7 @@ fn avoid_reangles_and_a_pin_wins_over_avoid() {
             start: 10.0,
             end: 20.0,
             cam: 2,
+            crop_side: None,
             sequence: None,
             sources: Vec::new(),
         }],
@@ -345,6 +347,7 @@ fn a_pin_that_ends_mid_span_is_bounded() {
             start: 10.0,
             end: 12.0,
             cam: 2,
+            crop_side: None,
             sequence: None,
             sources: Vec::new(),
         }],
@@ -373,6 +376,7 @@ fn corrections_apply_on_the_deterministic_path() {
                 start: 10.0,
                 end: 20.0,
                 cam: 2,
+                crop_side: None,
                 sequence: None,
                 sources: Vec::new(),
             }],
@@ -396,6 +400,7 @@ fn pins_land_on_the_exact_frame_grid() {
             start: 12.34,
             end: 20.0,
             cam: 2,
+            crop_side: None,
             sequence: None,
             sources: Vec::new(),
         }],
@@ -416,6 +421,7 @@ fn writes_regenerate_one_sequence_and_keep_another() {
             start: 10.0,
             end: 20.0,
             cam: 1,
+            crop_side: None,
             sequence: Some(1),
             sources: vec!["a".into()],
         }],
@@ -432,6 +438,7 @@ fn writes_regenerate_one_sequence_and_keep_another() {
         start: 30.0,
         end: 40.0,
         cam: 1,
+        crop_side: None,
         sequence: Some(2),
         sources: vec!["z".into()],
     });
@@ -443,6 +450,7 @@ fn writes_regenerate_one_sequence_and_keep_another() {
                 start: 20.0,
                 end: 30.0,
                 cam: 2,
+                crop_side: None,
                 sequence: Some(1),
                 sources: vec!["c".into()],
             }],
@@ -487,6 +495,7 @@ fn pins_from_another_sequence_are_ignored() {
             start: 10.0,
             end: 20.0,
             cam: 2,
+            crop_side: None,
             sequence: Some(2),
             sources: Vec::new(),
         }],
@@ -520,6 +529,7 @@ fn a_foreign_pin_does_not_bridge_a_gap() {
             start: 13.0,
             end: 13.5,
             cam: 2,
+            crop_side: None,
             sequence: Some(2),
             sources: Vec::new(),
         }],
@@ -749,6 +759,108 @@ fn writing_a_sequence_retracts_its_old_anchor() {
 }
 
 #[test]
+fn a_gap_note_maps_to_source_through_the_next_clip_and_keeps_its_crop_side() {
+    let mut project = project();
+    project.active_sequence_mut().timeline.tracks[0].segments = vec![
+        Segment::Clip(Clip::new(
+            1,
+            1,
+            Seconds::from_integer(0),
+            Seconds::from_integer(10),
+        )),
+        Segment::Gap(Gap {
+            duration: Seconds::from_integer(4),
+        }),
+        Segment::Clip(Clip::new(
+            2,
+            2,
+            Seconds::from_integer(20),
+            Seconds::from_integer(26),
+        )),
+    ];
+    let corrections = corrections_from_cases(
+        &project,
+        Some(1),
+        &[case(
+            "a",
+            "put cam 1 shot in this cap cropped to left side person",
+            "timeline",
+            10_000.0,
+        )],
+        1,
+    );
+    assert_eq!(corrections.unresolved, Vec::<String>::new());
+    assert_eq!(corrections.pins.len(), 1);
+    assert_eq!(corrections.pins[0].cam, 1);
+    assert_eq!(corrections.pins[0].start, 16.0);
+    assert_eq!(corrections.pins[0].end, 20.0);
+    assert_eq!(
+        corrections.pins[0].crop_side,
+        Some(crate::speakers::Side::Left)
+    );
+}
+
+#[test]
+fn a_brief_cutaway_returns_to_the_named_camera() {
+    let corrections = corrections_from_cases(
+        &project(),
+        Some(1),
+        &[case(
+            "a",
+            "briefly cut to cam 1 here (to speaker) then back to cam 2 for putting wire in ball",
+            "timeline",
+            12_000.0,
+        )],
+        1,
+    );
+    assert_eq!(corrections.unresolved, Vec::<String>::new());
+    assert_eq!(corrections.pins.len(), 2);
+    assert_eq!(corrections.pins[0].cam, 1);
+    assert_eq!(corrections.pins[0].start, 12.0);
+    assert_eq!(corrections.pins[0].end, 14.0);
+    assert_eq!(corrections.pins[1].cam, 2);
+    assert_eq!(corrections.pins[1].start, 14.0);
+    assert_eq!(corrections.pins[1].end, 60.0);
+}
+
+#[test]
+fn more_before_extends_the_window_to_the_previous_sentence_head() {
+    let words = vec![
+        Word {
+            text: "Earlier.".into(),
+            start: Seconds::from_integer(4),
+            end: Seconds::from_integer(5),
+        },
+        Word {
+            text: "Middle".into(),
+            start: Seconds::from_integer(5),
+            end: Seconds::from_integer(9),
+        },
+        Word {
+            text: "sentence.".into(),
+            start: Seconds::from_integer(9),
+            end: Seconds::from_integer(12),
+        },
+    ];
+    let corrections = corrections_from_cases_with_words(
+        &project(),
+        Some(1),
+        &[case_cat(
+            "a",
+            "other",
+            "was there more before this? feels like we're coming in the middle of a sentence",
+            "timeline",
+            10_000.0,
+        )],
+        1,
+        &words,
+    );
+    assert_eq!(corrections.windows.len(), 1);
+    assert_eq!(corrections.windows[0].start, Some(5.0));
+    assert_eq!(corrections.windows[0].end, None);
+}
+
+#[test]
 fn empty_corrections_leave_the_plan_alone() {
     let spans = vec![span(1, 10.0, 20.0)];
     let out = apply(&project(), &candidate(), &spans, &Corrections::default());
@@ -764,6 +876,7 @@ fn selecting_cases_keeps_other_cases_entries() {
         start: 0.0,
         end: 1.0,
         cam: 2,
+        crop_side: None,
         sequence: Some(1),
         sources: vec!["a".into()],
     });
@@ -778,6 +891,7 @@ fn selecting_cases_keeps_other_cases_entries() {
             start: 2.0,
             end: 3.0,
             cam: 3,
+            crop_side: None,
             sequence: Some(1),
             sources: vec!["a".into()],
         }],

@@ -13,12 +13,53 @@
 use std::path::Path;
 
 use nle_core::timeline::{Segment, TrackKind};
-use nle_core::{Project, secs_f64};
+use nle_core::{Project, Word, secs_f64};
 use nle_expert_kit::{Case, CaseState};
 use serde::{Deserialize, Serialize};
 
+use super::speakers::Side;
 use crate::candidate::Candidate;
 use crate::error::Error;
+use crate::transcript::sentences_from_words;
+
+/// How long a "briefly cut to cam N here" note holds before returning.
+const BRIEF_CUTAWAY: f64 = 2.0;
+
+/// Whether a correction written for `sequence` applies while planning the
+/// active source sequence.
+///
+/// Notes are authored on the delivered (derived) sequence, while a re-plan
+/// derives from the root source sequence, so a derived sequence whose origin
+/// chain reaches the active sequence shares the same show clock and applies.
+pub(crate) fn sequence_applies(
+    project: &Project,
+    active: Option<u32>,
+    sequence: Option<u32>,
+) -> bool {
+    let Some(id) = sequence else {
+        return true;
+    };
+    if Some(id) == active {
+        return true;
+    }
+    let Some(active) = active else {
+        return false;
+    };
+    let mut current = project.sequence(id);
+    for _ in 0..16 {
+        let Some(sequence) = current else {
+            return false;
+        };
+        match &sequence.origin {
+            nle_core::SequenceOrigin::Root => return false,
+            nle_core::SequenceOrigin::Derived { from, .. } if *from == active => return true,
+            nle_core::SequenceOrigin::Derived { from, .. } => {
+                current = project.sequence(*from);
+            }
+        }
+    }
+    false
+}
 
 /// One hard camera pin in source seconds.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -29,6 +70,9 @@ pub struct Pin {
     pub end: f64,
     /// Camera number.
     pub cam: u32,
+    /// Optional crop side for this shot (e.g. "cropped to left side person").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crop_side: Option<Side>,
     /// Sequence the pin belongs to; `None` applies globally.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sequence: Option<u32>,
@@ -216,6 +260,87 @@ fn named_cams(text: &str) -> Vec<u32> {
 
 fn mentions_speaker(text: &str) -> bool {
     text.contains("speaker") || text.contains("host")
+}
+
+/// Parse a camera number right after a phrase's tail, skipping `cam`/`camera`/`#`.
+fn cam_at(tail: &str) -> Option<u32> {
+    let mut rest = tail.trim_start();
+    if let Some(rest_after) = rest.strip_prefix("camera") {
+        rest = rest_after;
+    } else if let Some(rest_after) = rest.strip_prefix("cam") {
+        rest = rest_after;
+    }
+    rest = rest.trim_start();
+    rest = rest.strip_prefix('#').unwrap_or(rest);
+    rest = rest.trim_start();
+    let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+    let cam = digits.parse::<u32>().ok()?;
+    (1..=8).contains(&cam).then_some(cam)
+}
+
+fn cam_after_phrase(text: &str, phrases: &[&str]) -> Option<u32> {
+    let mut best: Option<(usize, u32)> = None;
+    for phrase in phrases {
+        let Some(index) = text.find(phrase) else {
+            continue;
+        };
+        if let Some(cam) = cam_at(&text[index + phrase.len()..])
+            && best.is_none_or(|(at, _)| index < at)
+        {
+            best = Some((index, cam));
+        }
+    }
+    best.map(|(_, cam)| cam)
+}
+
+/// A brief cutaway note: `briefly cut to cam 1 here ... then back to cam 2`.
+fn brief_cutaway(text: &str) -> Option<(u32, Option<u32>)> {
+    let brief = ["briefly", "brief ", "quick cut", "cutaway"]
+        .iter()
+        .any(|needle| text.contains(needle));
+    if !brief {
+        return None;
+    }
+    let cam = cam_after_phrase(
+        text,
+        &["cut to ", "cut away to ", "cutaway to ", "cut over to "],
+    )?;
+    let back = cam_after_phrase(text, &["back to ", "return to ", "then back to "]);
+    Some((cam, back))
+}
+
+/// Whether a note asks for more context before the current entry.
+fn more_before_note(text: &str) -> bool {
+    [
+        "more before",
+        "middle of a sentence",
+        "mid-sentence",
+        "mid sentence",
+        "midsentence",
+        "cut off the beginning",
+        "missing the start",
+        "too abrupt a start",
+    ]
+    .iter()
+    .any(|needle| text.contains(needle))
+}
+
+/// A crop-side phrase such as "cropped to left side person".
+fn crop_side_note(text: &str) -> Option<Side> {
+    if crop_negated(text) {
+        return None;
+    }
+    let left = has_word(text, "left");
+    let right = has_word(text, "right");
+    if left == right {
+        return None;
+    }
+    let cue = [
+        "crop", "cropped", "side", "person", "frame", "framed", "shot",
+    ]
+    .iter()
+    .any(|needle| text.contains(needle));
+    cue.then_some(if left { Side::Left } else { Side::Right })
 }
 
 /// Only a hold/back-to-speaker note pins the face camera; a timing or avoid
@@ -474,27 +599,52 @@ fn source_window(
         return None;
     }
     let sequence = project.sequence(sequence?)?;
+    // Notes are stored to the millisecond while clip edges are exact
+    // rationals, so a note at 443/24 s can land a fraction of a millisecond
+    // before the edge. Treat that as the next segment's boundary.
+    const EDGE_EPS: f64 = 0.002;
     for track in &sequence.timeline.tracks {
         if track.kind != TrackKind::Video {
             continue;
         }
+        let segments = &track.segments;
         let mut at = 0.0;
-        for segment in &track.segments {
+        for (index, segment) in segments.iter().enumerate() {
             let duration = secs_f64(&segment.duration());
-            if let Segment::Clip(clip) = segment
-                && time >= at
-                && time < at + duration
-            {
-                let offset = (time - at) * secs_f64(&clip.speed);
-                return Some((
-                    clip.asset,
-                    secs_f64(&clip.asset_in) + offset,
-                    secs_f64(&clip.asset_out),
-                ));
+            let end = at + duration;
+            let inside = time >= at - EDGE_EPS && time < end - EDGE_EPS;
+            if inside {
+                match segment {
+                    Segment::Clip(clip) => {
+                        let offset = (time - at).max(0.0) * secs_f64(&clip.speed);
+                        return Some((
+                            clip.asset,
+                            secs_f64(&clip.asset_in) + offset,
+                            secs_f64(&clip.asset_out),
+                        ));
+                    }
+                    Segment::Gap(_) => {
+                        // A gap in a derived sequence skips over source, but the
+                        // clock still maps forward: the next clip's in-point
+                        // minus the remaining gap is the source time under it.
+                        let mut next_at = end;
+                        for next in &segments[index + 1..] {
+                            if let Segment::Clip(clip) = next {
+                                let remaining = (next_at - time).max(0.0);
+                                let start = (secs_f64(&clip.asset_in)
+                                    - remaining * secs_f64(&clip.speed))
+                                .max(0.0);
+                                return Some((clip.asset, start, secs_f64(&clip.asset_in)));
+                            }
+                            next_at += secs_f64(&next.duration());
+                        }
+                    }
+                    _ => {}
+                }
             }
             // Gaps consume timeline time too; advancing only past clips would
             // under-count every preceding gap.
-            at += duration;
+            at = end;
         }
     }
     None
@@ -506,6 +656,18 @@ pub fn corrections_from_cases(
     sequence: Option<u32>,
     cases: &[Case],
     face_cam: u32,
+) -> Corrections {
+    corrections_from_cases_with_words(project, sequence, cases, face_cam, &[])
+}
+
+/// Build corrections with transcript words available for sentence-boundary
+/// notes such as "was there more before this?".
+pub fn corrections_from_cases_with_words(
+    project: &Project,
+    sequence: Option<u32>,
+    cases: &[Case],
+    face_cam: u32,
+    words: &[Word],
 ) -> Corrections {
     let mut corrections = Corrections::default();
     let mut window_start: Option<(f64, String)> = None;
@@ -524,6 +686,64 @@ pub fn corrections_from_cases(
                     sources: vec![note.id.to_string()],
                 }),
                 None => corrections.unresolved.push(note.category.to_string()),
+            }
+            continue;
+        }
+        if more_before_note(&note.text)
+            && !words.is_empty()
+            && let Some((asset, at, _)) = source_window(project, sequence, &note)
+        {
+            let sentences = sentences_from_words(words);
+            let boundary = sentences
+                .iter()
+                .rfind(|sentence| secs_f64(&sentence.start) < at - 0.05)
+                .map(|sentence| secs_f64(&sentence.start));
+            let Some(boundary) = boundary.filter(|value| *value < at) else {
+                corrections.unresolved.push(note.category.to_string());
+                continue;
+            };
+            if window_asset.is_some_and(|current| current != asset) {
+                corrections.unresolved.push(note.category.to_string());
+                continue;
+            }
+            window_asset = Some(asset);
+            if window_start
+                .as_ref()
+                .is_none_or(|(value, _)| boundary < *value)
+            {
+                window_start = Some((boundary, note.id.to_string()));
+            }
+            continue;
+        }
+        if let Some((brief_cam, back_cam)) = brief_cutaway(&note.text) {
+            let Some((_, start, end)) = source_window(project, sequence, &note) else {
+                corrections.unresolved.push(note.category.to_string());
+                continue;
+            };
+            let cut_end = (start + BRIEF_CUTAWAY).min(end);
+            if cut_end <= start {
+                corrections.unresolved.push(note.category.to_string());
+                continue;
+            }
+            corrections.pins.push(Pin {
+                start,
+                end: cut_end,
+                cam: brief_cam,
+                crop_side: crop_side_note(&note.text),
+                sequence,
+                sources: vec![note.id.to_string()],
+            });
+            if let Some(back_cam) = back_cam
+                && cut_end < end
+            {
+                corrections.pins.push(Pin {
+                    start: cut_end,
+                    end,
+                    cam: back_cam,
+                    crop_side: None,
+                    sequence,
+                    sources: vec![note.id.to_string()],
+                });
             }
             continue;
         }
@@ -624,6 +844,7 @@ pub fn corrections_from_cases(
                 start,
                 end,
                 cam,
+                crop_side: crop_side_note(&note.text),
                 sequence,
                 sources: vec![note.id.to_string()],
             });
