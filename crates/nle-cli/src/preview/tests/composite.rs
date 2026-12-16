@@ -2,8 +2,8 @@ use super::*;
 use nle_core::VideoSettings;
 use nle_core::media::RawStream;
 use nle_core::timeline::{
-    Clip as TimelineClip, Effect, Gap as TimelineGap, Segment as TimelineSegment, Transition,
-    TransitionKind, TransitionSource,
+    Clip as TimelineClip, Ease, Effect, Gap as TimelineGap, Keyframe, OffsetParams, ScaleParams,
+    Segment as TimelineSegment, Transition, TransitionKind, TransitionSource,
 };
 
 // A fully-muted video timeline previews as black, not an error — the
@@ -298,6 +298,45 @@ fn a_masked_layer_over_picture_is_a_composite() {
             mixed,
             vec![false, true, false],
             "the masked high clip must reveal the low clip"
+        );
+    }
+
+    // A keyed geometry effect can mask at a key even with a full-frame base.
+    for effect in [
+        Effect::Scale {
+            w: 100.0,
+            h: 100.0,
+            keys: vec![Keyframe::new(
+                Seconds::new(1, 2),
+                Ease::Linear,
+                ScaleParams { w: 50.0, h: 50.0 },
+            )],
+            origin: Seconds::from_integer(0),
+        },
+        Effect::Offset {
+            x: 0.0,
+            y: 0.0,
+            keys: vec![Keyframe::new(
+                Seconds::new(1, 2),
+                Ease::Linear,
+                OffsetParams { x: 10.0, y: 0.0 },
+            )],
+            origin: Seconds::from_integer(0),
+        },
+    ] {
+        let mut p = composite_project();
+        if let TimelineSegment::Clip(c) = &mut p.timeline.tracks[1].segments[1] {
+            c.effects = vec![effect];
+        }
+        let mixed: Vec<bool> = composite_windows(&p)
+            .unwrap()
+            .iter()
+            .map(|w| matches!(w.kind, WindowKind::Mix))
+            .collect();
+        assert_eq!(
+            mixed,
+            vec![false, true, false],
+            "a keyed masked high clip must reveal the low clip"
         );
     }
 

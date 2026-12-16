@@ -31,6 +31,7 @@ if [ "${1:-}" = "--self-test" ]; then
   cp PLAN.md "$tmp/PLAN.md"
   cp docs/clipgen-port.md "$tmp/docs/clipgen-port.md"
   cp docs/pitfalls/sequences.md "$tmp/docs/pitfalls/sequences.md"
+  cp docs/history.md "$tmp/docs/history.md"
 
   run() { NILE_VERSION_CHECK_ROOT="$tmp" "$script" >/dev/null; }
 
@@ -131,6 +132,7 @@ if [ "$history_comment" != "$history" ]; then
   fail=1
 fi
 
+phrase docs/history.md "project v$project / history v$history"
 phrase PLAN.md "(v$project, or"
 phrase PLAN.md "sidecar v$history ("
 phrase PLAN.md "Project v$project/history v$history"

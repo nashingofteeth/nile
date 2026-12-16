@@ -146,7 +146,7 @@ fn crop_keys_snap_height_and_stay_inside_the_clip() {
             0.0,
             &mut register,
         ),
-        Err(EditError::CropKeyOutside)
+        Err(EditError::EffectKeyOutside("crop"))
     ));
 }
 

@@ -267,15 +267,15 @@ pub enum EditError {
     /// A crop keyframe was added before any crop effect exists.
     #[error("add a crop first — `effect crop --x …`")]
     NoCropEffect,
-    /// A crop keyframe lies outside the clip.
-    #[error("a crop key must be inside the clip")]
-    CropKeyOutside,
+    /// An effect keyframe lies outside the clip.
+    #[error("{0} key must be inside the clip")]
+    EffectKeyOutside(&'static str),
     /// The crop's y inset leaves no room for the keyframe height.
     #[error("crop y leaves no room for a keyframe height")]
     CropKeyHeight,
-    /// The crop has keys and the operation would discard them.
-    #[error("crop has keyframes — add a key with --at, or clear it first")]
-    CropKeysWouldBeLost,
+    /// The effect has keys and the operation would discard them.
+    #[error("{0} has keyframes — add a key with --at, or clear it first")]
+    EffectKeysWouldBeLost(&'static str),
     /// A keyframed effect cannot sit beside a transition (transitions blend
     /// static material; keyed-blend support is a follow-up).
     #[error("an animated effect can't sit beside a transition (clip #{0})")]

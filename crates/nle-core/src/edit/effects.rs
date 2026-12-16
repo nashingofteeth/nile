@@ -214,7 +214,7 @@ pub fn add_effect_on(
         && existing.is_keyed()
         && !effect.is_keyed()
     {
-        return Err(EditError::CropKeysWouldBeLost);
+        return Err(EditError::EffectKeysWouldBeLost(kind));
     }
     let desc = match c.effects.iter().position(|e| e.kind() == kind) {
         Some(i) => {

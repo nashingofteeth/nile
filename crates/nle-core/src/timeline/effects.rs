@@ -554,16 +554,15 @@ impl Effect {
     /// lower track shows through (black when none does — the classic
     /// single-track graph drops alpha at the end).
     pub fn chain(effects: &[Effect], canvas: (u32, u32)) -> String {
-        let mut picture = Picture::full(canvas);
-        let mut parts: Vec<String> = Vec::new();
-        for effect in effects {
-            let (filter, next) = effect.apply(canvas, picture);
-            if !filter.is_empty() {
-                parts.push(filter);
-            }
-            picture = next;
-        }
-        parts.join(",")
+        chain_impl(effects, canvas, false)
+    }
+
+    /// Like [`Effect::chain`], but marks every `crop` filter `exact=1` so an
+    /// odd-sized window renders at the pixel size `Effect::geometry` tracks
+    /// (ffmpeg otherwise floors odd crop sizes to the chroma subsampling).
+    /// Used by the keyed stack passes; the static chain stays byte-identical.
+    pub fn chain_exact(effects: &[Effect], canvas: (u32, u32)) -> String {
+        chain_impl(effects, canvas, true)
     }
 
     /// The picture geometry a whole chain leaves on `canvas`: the visible box
@@ -571,12 +570,12 @@ impl Effect {
     /// coordinates. This is the same tracker [`Effect::chain`] builds its
     /// filters from, so a check can never drift from the rendered picture.
     ///
-    /// Static-chain view: callers that see keyframes must resolve
-    /// [`Effect::at`] at the sampled time first (later slice).
+    /// Static-chain view: callers that see keyframes resolve [`Effect::at`]
+    /// (or [`Effect::resolved_stack`]) at the sampled time first.
     pub fn geometry(effects: &[Effect], canvas: (u32, u32)) -> EffectGeometry {
         let mut picture = Picture::full(canvas);
         for effect in effects {
-            picture = effect.apply(canvas, picture).1;
+            picture = effect.apply(canvas, picture, false).1;
         }
         EffectGeometry { picture }
     }
@@ -584,20 +583,20 @@ impl Effect {
     /// Does the chain leave any transparent canvas? The monitor composites the
     /// layer below when it does; the export's overlay handles it directly.
     pub fn masks(effects: &[Effect], canvas: (u32, u32)) -> bool {
+        // A keyed geometry effect may mask the canvas at some key even when
+        // its static base is full-frame; composite conservatively then.
         if effects.iter().any(|effect| {
-            matches!(
-                effect,
-                Effect::Crop { keys, .. }
-                    if keys.iter().any(|key| {
-                        key.x != 0.0 || key.y != 0.0 || key.w != 100.0 || key.h != 100.0
-                    })
-            )
+            effect.is_keyed()
+                && matches!(
+                    effect,
+                    Effect::Crop { .. } | Effect::Scale { .. } | Effect::Offset { .. }
+                )
         }) {
             return true;
         }
         let mut picture = Picture::full(canvas);
         for effect in effects {
-            picture = effect.apply(canvas, picture).1;
+            picture = effect.apply(canvas, picture, false).1;
         }
         !picture.content.is_full(canvas)
     }
@@ -660,7 +659,7 @@ impl Effect {
     /// One effect: its filter and the picture box it leaves behind. Computing
     /// both together keeps the emitted geometry and the tracked box from
     /// drifting apart.
-    fn apply(&self, canvas: (u32, u32), picture: Picture) -> (String, Picture) {
+    fn apply(&self, canvas: (u32, u32), picture: Picture, exact: bool) -> (String, Picture) {
         match self {
             Effect::Crop { x, y, w, h, .. } => {
                 if picture.content.is_empty() {
@@ -674,9 +673,11 @@ impl Effect {
                 let (x, y) = (next.x, next.y);
                 (
                     format!(
-                        "format=yuva420p,crop={}:{}:{x}:{y},\
+                        "format=yuva420p,crop={}:{}:{x}:{y}{exact},\
                          pad={fw}:{fh}:{x}:{y}:color=black@0",
-                        next.w, next.h,
+                        next.w,
+                        next.h,
+                        exact = if exact { ":exact=1" } else { "" },
                     ),
                     Picture {
                         content: next,
@@ -689,10 +690,10 @@ impl Effect {
                 if picture.content.is_empty() {
                     (String::new(), picture) // already invisible
                 } else {
-                    scale_content(*w, *h, canvas, picture)
+                    scale_content(*w, *h, canvas, picture, exact)
                 }
             }
-            Effect::Offset { x, y, .. } => offset_content(*x, *y, canvas, picture),
+            Effect::Offset { x, y, .. } => offset_content(*x, *y, canvas, picture, exact),
             Effect::Eq {
                 brightness,
                 contrast,
@@ -720,6 +721,20 @@ impl Effect {
             }
         }
     }
+}
+
+/// Shared chain builder: `exact` adds `:exact=1` to every crop filter.
+fn chain_impl(effects: &[Effect], canvas: (u32, u32), exact: bool) -> String {
+    let mut picture = Picture::full(canvas);
+    let mut parts: Vec<String> = Vec::new();
+    for effect in effects {
+        let (filter, next) = effect.apply(canvas, picture, exact);
+        if !filter.is_empty() {
+            parts.push(filter);
+        }
+        picture = next;
+    }
+    parts.join(",")
 }
 
 /// The `eq` bounds check, preserving the per-field message.

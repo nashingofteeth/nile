@@ -1,5 +1,7 @@
-//! Keyed-crop planning: the authored pass plan the exporter renders and the CV
-//! checks sample, plus the clip methods that move its origin, cut and retime it.
+//! Legacy crop-pass planning: the authored/rendered pass plan `crop_stable`
+//! still reads (the exporter now resolves `Effect::at` per frame through the
+//! general stack compiler), plus the clip methods that move an effect's
+//! origin, cut or retime it.
 
 use super::{Clip, CropKey, CropWindow, Ease, Effect, Keyframe};
 use crate::time::{
@@ -284,8 +286,10 @@ fn exact_interpolate(x0: f64, x1: f64, fraction: Seconds) -> Option<Seconds> {
     checked_add(&a, &checked_mul(&delta, &fraction)?)
 }
 
-/// The keyed-crop pass plan the exporter renders and the CV checks sample.
-/// Passes carry the **authored** line (`start`/`end`, `x0`/`y0`/`x1`/`y1`,
+/// The legacy keyed-crop pass plan `crop_stable` reads. (The exporter now
+/// resolves `Effect::at`/`Effect::resolved_stack` per frame and does not call
+/// this planner; sizes still step at keys here while `Effect::at` interpolates
+/// them.) Passes carry the **authored** line (`start`/`end`, `x0`/`y0`/`x1`/`y1`,
 /// `w`/`h`) and a local `render_start`/`render_end`: a split/trim-in moves
 /// `origin` but never rewrites a key, so both halves feed the renderer the
 /// identical expression.
@@ -411,14 +415,9 @@ fn crop_passes_checked(effect: &Effect, duration: Seconds) -> Option<Vec<CropPas
     Some(passes)
 }
 
-/// The **rendered** plan at `fps`: a pass whose window size changes is split
-/// into one-frame passes, so a keyed zoom steps the rectangle on the frame
-/// lattice instead of holding one size for the whole pass. x/y and w/h are
-/// sampled from the same authored line; a one-frame pass is linear.
-///
-/// [`crop_passes`] stays the authored plan (the UI and cut helpers sample its
-/// key ranges); the exporter and the CV checks use this function so a zoom's
-/// size and motion cannot drift between render and verification.
+/// The **dense** legacy plan at `fps`: a pass whose window size changes is
+/// split into one-frame passes. `crop_stable` uses it for rate checks; the
+/// exporter now uses the general stack compiler (`Effect::at` per frame).
 pub fn crop_passes_at(effect: &Effect, duration: Seconds, fps: Seconds) -> Vec<CropPass> {
     checked_crop_passes_at(effect, duration, fps).unwrap_or_default()
 }

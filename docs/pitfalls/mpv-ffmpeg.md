@@ -380,10 +380,9 @@ just no longer drags the audio clock with it.
 - **One stack compiler for static and keyed effects.** A clip resolves its
   whole effect stack per frame (`Effect::resolved_stack` / `Effect::at`,
   honoring each effect's `origin`) and composes in list order. The static
-  no-key chain stays byte-identical. Parameters ffmpeg can evaluate
-  continuously use filter expressions; non-expressible changes (geometry
-  sizes, discrete LUT path steps) split the clip into frame-aligned passes
-  and concatenate, renumbering PTS contiguously. Crop is a canvas-space
+  no-key chain stays byte-identical. Keyed clips emit one frame-aligned
+  `select` pass per project frame (the expression fast path is deferred),
+  then concatenate and renumber PTS contiguously. Crop is a canvas-space
   window in both forms, not an output-picture shortcut. A keyed effect may sit
   beside any other kind (one effect per kind), and a transition beside an
   animated effect is still refused for this slice. Previews (proxies, the Play

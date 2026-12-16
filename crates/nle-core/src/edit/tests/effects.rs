@@ -479,7 +479,7 @@ fn a_keyed_crop_composes_with_other_effects() {
                 origin: Seconds::from_integer(0),
             }
         ),
-        Err(EditError::CropKeysWouldBeLost)
+        Err(EditError::EffectKeysWouldBeLost("crop"))
     ));
     assert!(matches!(
         add_transition(

@@ -463,3 +463,65 @@ fn effect_key_adds_keys_to_eq_offset_scale_and_lut_via_the_colon_grammar() {
         Err(EditError::NoCropEffect)
     ));
 }
+
+#[test]
+fn generic_effect_key_errors_name_the_effect_kind() {
+    let mut p = fixture();
+    if let Segment::Clip(c) = &mut p.timeline.video_track_mut().unwrap().segments[1] {
+        c.effects = vec![Effect::eq(0.0, 1.0, 1.0)];
+    }
+    let mut reg = None;
+    // A static replace over a keyed eq names eq, not crop.
+    run(
+        &mut p,
+        &mut reg,
+        &effect_key(
+            1,
+            2.0,
+            EffectKeyParams::Eq {
+                brightness: 0.0,
+                contrast: 1.0,
+                saturation: 1.0,
+            },
+            crate::timeline::Ease::Linear,
+        ),
+    )
+    .unwrap();
+    let err = run(
+        &mut p,
+        &mut reg,
+        &Action::AddEffect {
+            track: 0,
+            clip: 1,
+            effect: Effect::eq(0.0, 1.0, 1.0),
+            index: None,
+        },
+    )
+    .unwrap_err();
+    assert!(
+        matches!(err, EditError::EffectKeysWouldBeLost("eq")),
+        "{err:?}"
+    );
+    assert!(err.to_string().contains("eq has keyframes"), "{err}");
+    // An out-of-clip key for another kind names that kind too.
+    let err = run(
+        &mut p,
+        &mut reg,
+        &effect_key(
+            1,
+            99.0,
+            EffectKeyParams::Scale { w: 50.0, h: 50.0 },
+            crate::timeline::Ease::Linear,
+        ),
+    )
+    .unwrap_err();
+    assert!(
+        matches!(err, EditError::EffectKeyOutside("scale")),
+        "{err:?}"
+    );
+    assert!(
+        err.to_string()
+            .contains("scale key must be inside the clip"),
+        "{err}"
+    );
+}

@@ -17,7 +17,6 @@ use nle_core::secs_f64;
 use nle_core::timeline::Effect;
 
 use super::CompileError;
-use super::effects::effects_need_geometry;
 use super::filter::{fit_chain_flags, video_setpts};
 
 pub(super) fn has_keyed(effects: &[Effect]) -> bool {
@@ -48,7 +47,6 @@ pub(super) struct StackArgs<'a> {
 /// Compile a clip with at least one keyed effect into the graph chunk that
 /// produces `[{label}]` on the project frame lattice.
 pub(super) fn keyed_stack_video(args: StackArgs<'_>) -> Result<String, CompileError> {
-    let _ = effects_need_geometry(&[]);
     if args
         .effects
         .iter()
@@ -105,7 +103,7 @@ pub(super) fn keyed_stack_video(args: StackArgs<'_>) -> Result<String, CompileEr
             .into_iter()
             .map(|effect| effect.to_effect())
             .collect();
-        let chain = Effect::chain(&resolved, (cw, ch));
+        let chain = Effect::chain_exact(&resolved, (cw, ch));
         let extra = if chain.is_empty() {
             String::new()
         } else {

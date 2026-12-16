@@ -525,12 +525,16 @@ pub(super) fn compile_multi_track(
                                  format=yuva420p[v{ti}_{idx}];\n"
                             ));
                         } else if has_keyed(&c.effects) {
+                            // Match the single-track path: the stack runs on
+                            // the asset's own picture box so the sequence fit
+                            // letterboxes/crops from the source aspect, not an
+                            // already-output-sized canvas.
                             let canvas = if effects_need_geometry(&c.effects) {
                                 asset
                                     .video_size()
                                     .ok_or(CompileError::MissingGeometry(c.asset))?
                             } else {
-                                (w, h)
+                                asset.video_size().unwrap_or((w, h))
                             };
                             graph.push_str(&keyed_stack_video(StackArgs {
                                 input,

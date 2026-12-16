@@ -68,7 +68,7 @@ pub(super) fn effect_key(
     let start = tr.start_of(si);
     let at = grid_time(project.fps.as_ref(), at);
     if at < start || at >= start + c.duration() {
-        return Err(EditError::CropKeyOutside);
+        return Err(EditError::EffectKeyOutside(params.kind()));
     }
     // A keyed effect can't sit beside a blend, and that obstruction exists
     // before the effect does: name it instead of sending the user to add an

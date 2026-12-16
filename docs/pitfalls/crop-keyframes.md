@@ -21,7 +21,7 @@ effect stack compiler. Crop keyframes are one case of this general model.
   order, and any of them may be keyed. A keyed crop beside `eq`, `scale`,
   `offset` or `lut` is an ordinary clip; there is no keyed-crop-only exclusivity
   error. A static edit over an effect with keys is refused rather than
-  silently dropping them (for crop, `CropKeysWouldBeLost`) — add/remove a key
+  silently dropping them (for crop, `EffectKeysWouldBeLost`) — add/remove a key
   or clear the effect first. A transition beside an animated effect is still
   refused for this slice.
 - **Resolution is pure and per effect.** `Effect::at(local)` returns a closed
@@ -95,11 +95,12 @@ effect stack compiler. Crop keyframes are one case of this general model.
   return the typed `Unverifiable` result with a detail naming the keyed kind
   instead of silently using its static base fields. Never sample the
   composited render. Details: `docs/pitfalls/analysis.md`.
-- **Rendering: one stack compiler, passes only where needed.** The static
-  no-key chain stays byte-identical. Continuous parameters can use ffmpeg
-  expressions; parameters ffmpeg cannot express continuously (geometry sizes,
-  discrete LUT path changes) split into frame-aligned passes using the
-  existing keyed-crop pass/densify/concat/PTS-renumber machinery. Previews
+- **Rendering: one stack compiler, frame-aligned passes.** The static no-key
+  chain stays byte-identical. Any keyed clip resolves the stack per project
+  frame and emits one frame-aligned `select` pass per frame (the deferred
+  expression fast path for crop x/y and `eq` is not implemented yet);
+  deliverables render at 2× and previews at 1×, then concatenate and renumber
+  PTS contiguously. Previews
   (proxies, Play stream, stills) render at 1×; deliverables keep the 2× source
   supersample. `RENDER_VERSION` moved 14→15 for the stack semantics and
   canvas-space crop, so old proxy/still cache entries are abandoned; proxy

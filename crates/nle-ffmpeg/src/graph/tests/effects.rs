@@ -159,9 +159,9 @@ fn a_keyed_crop_composes_with_keyed_eq_and_scale() {
     // and the keyed eq/scale resolve in the same pass after their key time.
     assert!(
         graph.contains(
-            "format=yuva420p,crop=320:180:64:36,pad=640:360:64:36:color=black@0,\
+            "format=yuva420p,crop=320:180:64:36:exact=1,pad=640:360:64:36:color=black@0,\
              eq=brightness=0.5:contrast=1:saturation=1,format=yuva420p,\
-             crop=320:180:64:36,scale=160:90,pad=640:360:144:81:color=black@0,\
+             crop=320:180:64:36:exact=1,scale=160:90,pad=640:360:144:81:color=black@0,\
              scale=320:180:flags=lanczos"
         ),
         "{graph}"
@@ -214,4 +214,93 @@ fn a_keyed_stack_honours_the_sequence_fit() {
         graph.contains("setpts=N/(30/1*TB)[v0]"),
         "passes are renumbered onto the project lattice: {graph}"
     );
+}
+
+#[test]
+fn a_multitrack_keyed_effect_preserves_source_aspect_under_contain() {
+    let build = |with_audio: bool| {
+        let mut p = TestProject::new().with_canvas(640, 360);
+        let asset = p.add_media("/media/cam.mp4", probe_report("2", 320, 240, "30/1", false));
+        let mut clip = Clip::new(1, asset, Seconds::from_integer(0), Seconds::from_integer(1));
+        clip.effects = vec![Effect::Eq {
+            brightness: 0.0,
+            contrast: 1.0,
+            saturation: 1.0,
+            keys: vec![EqKey::new(
+                Seconds::new(1, 2),
+                Ease::Linear,
+                EqParams {
+                    brightness: 0.25,
+                    contrast: 1.0,
+                    saturation: 1.0,
+                },
+            )],
+            origin: Seconds::from_integer(0),
+        }];
+        p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(clip)];
+        p.fit = nle_core::Fit::Contain;
+        if with_audio {
+            let ti = p.timeline.add_track(TrackKind::Audio);
+            p.timeline.tracks[ti].segments = vec![Segment::Gap(Gap {
+                duration: Seconds::from_integer(1),
+            })];
+        }
+        compile_export(&p).unwrap().graph
+    };
+    let single = build(false);
+    let multi = build(true);
+    for (label, graph) in [("single", &single), ("multi", &multi)] {
+        // A 4:3 source renders on its own 320x240 canvas (2x = 640x480), then
+        // contain letterboxes it into the 16:9 output.
+        assert!(
+            graph.contains("scale=640:480"),
+            "{label}: source canvas supersampled: {graph}"
+        );
+        assert!(
+            graph.contains(
+                "scale=640:360:flags=lanczos:force_original_aspect_ratio=decrease,\
+                 pad=640:360:(ow-iw)/2:(oh-ih)/2:color=black"
+            ),
+            "{label}: contain letterboxes the source aspect: {graph}"
+        );
+    }
+}
+
+#[test]
+fn odd_crop_window_uses_exact_size_to_match_the_geometry_tracker() {
+    let mut p = TestProject::new().with_canvas(321, 241);
+    let asset = p.add_media("/media/odd.mp4", probe_report("2", 321, 241, "30/1", false));
+    let effect = Effect::Crop {
+        x: 0.0,
+        y: 0.0,
+        w: 50.3,
+        h: 50.0,
+        keys: vec![CropKey::of(
+            Seconds::new(1, 2),
+            0.0,
+            0.0,
+            50.3,
+            50.0,
+            Ease::Linear,
+        )],
+        origin: Seconds::from_integer(0),
+    };
+    let mut clip = Clip::new(1, asset, Seconds::from_integer(0), Seconds::from_integer(1));
+    clip.effects = vec![effect.clone()];
+    p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(clip)];
+
+    let geometry = Effect::geometry(std::slice::from_ref(&effect), (321, 241)).visible();
+    assert_eq!((geometry.2, geometry.3), (161, 121));
+    let preview = compile_export_with_quality(&p, None, true).unwrap().graph;
+    assert!(
+        preview.contains(&format!(
+            "format=yuva420p,crop={}:{}:0:0:exact=1",
+            geometry.2, geometry.3
+        )),
+        "the keyed preview renders the tracked odd window exactly: {preview}"
+    );
+    // The static chain stays byte-identical: no exact flag there.
+    let static_chain = Effect::chain(std::slice::from_ref(&effect), (321, 241));
+    assert!(static_chain.contains("crop=161:121:0:0,"), "{static_chain}");
+    assert!(!static_chain.contains("exact=1"), "{static_chain}");
 }
