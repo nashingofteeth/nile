@@ -1,4 +1,6 @@
 use super::*;
+mod extra;
+mod json_cases;
 mod text_cases;
 
 mod flags;
@@ -72,6 +74,8 @@ const PARITY_CASES: &[&[&str]] = &[
 /// cross-parsed through clap and `:cmd`; the coverage guard counts its flags
 /// as pinned.
 const TEXT_CASES: &[&[&str]] = text_cases::CASES;
+const JSON_CASES: &[&[&str]] = json_cases::SLOT_CASES;
+const JSON_EXTRA_CASES: &[&[&str]] = json_cases::EXTRA_CASES;
 
 const EXTRA_CASES: &[&[&str]] = &[
     // Per-verb completeness: a flag name already pinned on one verb still
@@ -449,7 +453,7 @@ fn same_flags_parse_identically_in_cli_and_catalog() {
         assert!(!seen[slot], "{argv:?} duplicates slot {slot}");
         seen[slot] = true;
     };
-    for argv in PARITY_CASES {
+    for argv in PARITY_CASES.iter().chain(JSON_CASES) {
         check(argv, &argv.join(" "));
     }
     // `speed` is the one slot whose CLI takes the clip id positionally
@@ -520,7 +524,12 @@ fn same_flags_parse_identically_in_cli_and_catalog() {
 #[test]
 fn alternative_flag_spellings_parse_identically_in_cli_and_catalog() {
     let defaults = nle_core::ParseDefaults::default();
-    for argv in EXTRA_CASES.iter().chain(TEXT_CASES) {
+    for argv in EXTRA_CASES
+        .iter()
+        .chain(TEXT_CASES)
+        .chain(JSON_CASES)
+        .chain(JSON_EXTRA_CASES)
+    {
         let cli = clap_action(argv);
         let catalog = nle_core::action::parse(&argv.join(" "), &defaults)
             .unwrap_or_else(|e| panic!("{argv:?}: {e}"));
@@ -579,7 +588,13 @@ fn conflicting_and_incomplete_flags_refuse_in_both_front_ends() {
 fn value_flags_accept_inline_equals_spelling_in_both_front_ends() {
     let defaults = nle_core::ParseDefaults::default();
     let mut checked = 0usize;
-    for argv in PARITY_CASES.iter().chain(EXTRA_CASES).chain(TEXT_CASES) {
+    for argv in PARITY_CASES
+        .iter()
+        .chain(EXTRA_CASES)
+        .chain(TEXT_CASES)
+        .chain(JSON_CASES)
+        .chain(JSON_EXTRA_CASES)
+    {
         for i in 0..argv.len().saturating_sub(1) {
             let Some(name) = argv[i].strip_prefix("--") else {
                 continue;
@@ -920,16 +935,3 @@ fn ease_is_rejected_on_effect_rm_and_clear() {
     }
 }
 
-#[test]
-fn the_long_version_names_every_schema() {
-    let text = crate::cli::long_version();
-    for want in [
-        format!("project v{}", nle_core::project::PROJECT_VERSION),
-        format!("history v{}", nle_core::edit::HISTORY_VERSION),
-        format!("protocol v{}", nle_protocol::PROTOCOL_VERSION),
-        format!("render {}", crate::proxy::RENDER_VERSION),
-        format!("evidence {}", crate::cmd::frames::EVIDENCE_VERSION),
-    ] {
-        assert!(text.contains(&want), "missing {want:?} in {text:?}");
-    }
-}

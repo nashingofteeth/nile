@@ -138,6 +138,14 @@ pub(crate) enum AnnotationCmd {
         #[arg(long)]
         json: bool,
     },
+    /// Retarget an annotation's clip/source/sequence anchor
+    Retarget {
+        /// Annotation id
+        id: u32,
+        /// Replacement anchor as JSON (e.g. {"on":"sequence","time":"0/1"})
+        #[arg(long, value_name = "JSON")]
+        anchor: String,
+    },
     /// Remove an annotation
     Rm {
         /// Annotation id (from `nile annotation ls`)

@@ -65,8 +65,8 @@ macro_rules! say_err {
 pub(crate) use say_err;
 
 pub(crate) use cli::{
-    AnalysisCmd, AnnotationCmd, CacheCmd, Cli, Cmd, GroupCmd, IntentCmd, JobCmd, MediaCmd,
-    SequenceCmd, TrackCmd,
+    ActionCmd, AnalysisCmd, AnnotationCmd, CacheCmd, Cli, Cmd, GroupCmd, IntentCmd, JobCmd,
+    MediaCmd, SequenceCmd, TrackCmd,
 };
 
 #[cfg(test)]
@@ -148,6 +148,13 @@ fn main() -> Result<()> {
             anyhow::bail!("`nile report` reads the sidecar beside FILE; --project is not used");
         }
         return cmd_report(file, *json);
+    }
+    // The action catalog is pure metadata: no project is needed.
+    if let Cmd::Action {
+        action: ActionCmd::Catalog { json },
+    } = &cli.command
+    {
+        return cmd::action::cmd_catalog(*json);
     }
     // The analyzer child has no project: it reads the packed sample paths the
     // parent put on its stdin, so dispatch before project resolution.
@@ -236,6 +243,7 @@ fn main() -> Result<()> {
             action: MediaCmd::Ls,
         } => return cmd_media_ls(&project),
         Cmd::Group { action } => return cmd_group(&project, action),
+        Cmd::Action { action } => return cmd::action::cmd_action(&project, action),
         Cmd::Annotation {
             action: AnnotationCmd::Ls { sequence },
         } => return cmd_annotation_ls(&project, *sequence),

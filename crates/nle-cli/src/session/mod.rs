@@ -51,13 +51,18 @@ pub enum SessionError {
     Io(#[from] std::io::Error),
     #[error("protocol: {0}")]
     Remote(String),
+    #[error(transparent)]
+    Rpc(#[from] nle_protocol::RpcError),
     #[error("{0} changed on disk since it was loaded; retry the command")]
     Stale(String),
 }
 
 impl From<ClientError> for SessionError {
     fn from(error: ClientError) -> Self {
-        Self::Remote(error.to_string())
+        match error {
+            ClientError::Server(rpc) => Self::Rpc(rpc),
+            other => Self::Remote(other.to_string()),
+        }
     }
 }
 
@@ -204,7 +209,6 @@ impl Session {
     /// Open the live server when its socket accepts; otherwise load the file.
     /// A non-connection error (permissions, broken protocol) is reported
     /// rather than silently falling back to a second writer.
-    #[allow(dead_code)] // TUI startup
     pub fn open(path: &Path) -> Result<Self, SessionError> {
         match RemoteSession::connect(path) {
             Ok(Some(remote)) => Ok(Self {

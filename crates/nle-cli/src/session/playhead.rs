@@ -341,6 +341,7 @@ pub fn reanchors(action: &Action) -> bool {
         | Action::AnnotationAddAt { .. }
         | Action::AnnotationAddSequence { .. }
         | Action::AnnotationRetitle { .. }
+        | Action::AnnotationRetarget { .. }
         | Action::AnnotationRemove { .. }
         | Action::AnnotationResolve { .. }
         | Action::EffectKey { .. }
@@ -357,6 +358,7 @@ pub fn reanchors(action: &Action) -> bool {
         | Action::Paste { .. }
         | Action::DeleteRange { .. }
         | Action::PasteRange { .. }
+        | Action::ReplaceRange { .. }
         | Action::AddText { .. }
         | Action::SetSpeed { .. }
         | Action::Extend { .. }
@@ -414,6 +416,12 @@ mod tests {
             Action::AnnotationRetitle {
                 id: 1,
                 text: "renamed".into(),
+            },
+            Action::AnnotationRetarget {
+                id: 1,
+                anchor: AnnotationAnchor::Sequence {
+                    time: Seconds::from_integer(0),
+                },
             },
             Action::AnnotationRemove { id: 1 },
             Action::AnnotationResolve { id: 1 },

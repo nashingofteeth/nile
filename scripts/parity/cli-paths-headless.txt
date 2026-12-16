@@ -1,4 +1,8 @@
 nile
+nile action
+nile action apply
+nile action catalog
+nile action preview
 nile add
 nile analysis
 nile analysis analyze
@@ -10,6 +14,7 @@ nile annotation add
 nile annotation check
 nile annotation ls
 nile annotation resolve
+nile annotation retarget
 nile annotation retitle
 nile annotation rm
 nile bench
@@ -60,6 +65,7 @@ nile project migrate
 nile purge-stumps
 nile redo
 nile remove
+nile replace-range
 nile report
 nile seek
 nile sequence

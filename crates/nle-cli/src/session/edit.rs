@@ -2,14 +2,18 @@ use nle_core::edit::EditError;
 #[cfg(all(test, feature = "tui"))]
 use nle_core::edit::UndoOutcome;
 use nle_core::{
-    Action, BatchOutcome, Document, Outcome as ActionOutcome, PreviewOutcome, grid_time,
+    Action, BatchOutcome, Document, Outcome as ActionOutcome, PreviewOutcome, Project, Seconds,
+    TrackKind, frames_to_seconds, grid_time, secs_f64,
 };
 #[cfg(all(test, feature = "tui"))]
-use nle_core::{Batch, Project};
-use nle_protocol::{Outcome as WireOutcome, Preview as WirePreview};
+use nle_core::Batch;
+use nle_protocol::{
+    Outcome as WireOutcome, Preview as WirePreview, RpcError,
+};
 
+use super::playhead;
 use super::remote::{remote_action_outcome, remote_edit_error};
-use super::{Backend, Session};
+use super::{Backend, Session, SessionError};
 
 impl Session {
     /// Run one catalog action, recording it in the session's history and
@@ -78,6 +82,133 @@ impl Session {
             Backend::Remote(_) => Err(EditError::Remote(
                 "a direct Batch cannot be sent to nile serve".into(),
             )),
+        }
+    }
+
+    /// Preview a protocol batch against an explicit base revision. Direct
+    /// sessions check the CAS against the loaded document; remote sessions
+    /// send the same `action.preview` call the protocol/MCP use.
+    pub fn preview_batch(
+        &mut self,
+        base_revision: u64,
+        actions: &[Action],
+        from: Option<Seconds>,
+    ) -> Result<WireOutcome, SessionError> {
+        match &mut self.backend {
+            Backend::Direct { document, register } => {
+                let actual = document.revision();
+                if base_revision != actual {
+                    return Err(revision_conflict(base_revision, actual).into());
+                }
+                let anchor = from.unwrap_or(document.project().playhead);
+                let before = document.project().clone();
+                let mut copy =
+                    Document::with_histories(before.clone(), document.histories().clone());
+                let mut cloned_register = register.clone();
+                let batch = copy
+                    .edit_actions(actions, secs_f64(&anchor), &mut cloned_register)
+                    .map_err(SessionError::Edit)?;
+                let diff = before.diff(copy.project());
+                let playhead = batch
+                    .outcome
+                    .playhead
+                    .map(|frame| frame_seconds(document.project().fps.as_ref(), frame))
+                    .transpose()?;
+                Ok(WireOutcome {
+                    revision: actual,
+                    depth: document.depth() as u64,
+                    desc: batch.outcome.desc,
+                    changed: batch.outcome.changed,
+                    playhead,
+                    diff: Some(diff),
+                    warnings: batch.warnings,
+                    created: Vec::new(),
+                    anchor: Some(anchor),
+                })
+            }
+            Backend::Remote(remote) => {
+                let preview: WirePreview = remote
+                    .call(|client| client.preview(base_revision, actions.to_vec(), from))
+                    .map_err(SessionError::from)?;
+                Ok(preview.outcome)
+            }
+        }
+    }
+
+    /// Apply a protocol batch at an explicit base revision and return the
+    /// same outcome shape the server reports. Direct sessions mutate the
+    /// document and land the shared playhead; the caller saves (after its
+    /// stale-snapshot guard), while a remote call already saved on the server.
+    pub fn apply_batch(
+        &mut self,
+        base_revision: u64,
+        actions: &[Action],
+        from: Option<Seconds>,
+    ) -> Result<WireOutcome, SessionError> {
+        match &mut self.backend {
+            Backend::Direct { document, register } => {
+                let actual = document.revision();
+                if base_revision != actual {
+                    return Err(revision_conflict(base_revision, actual).into());
+                }
+                let before_project = document.project().clone();
+                let before_playhead = before_project.playhead;
+                let current = secs_f64(&before_playhead);
+                let track = before_project
+                    .timeline
+                    .tracks
+                    .iter()
+                    .position(|track| track.kind == TrackKind::Video)
+                    .unwrap_or(0);
+                let anchor = playhead::edit_anchor(&before_project, current, track);
+                let anchor_at = from.unwrap_or(before_playhead);
+                let batch = document
+                    .edit_actions(actions, secs_f64(&anchor_at), register)
+                    .map_err(SessionError::Edit)?;
+                let mut outcome = batch.outcome;
+                let warnings = batch.warnings;
+                if !warnings.is_empty() {
+                    outcome.desc = format!("{} — {}", outcome.desc, warnings.join("; "));
+                }
+                let explicit = outcome.playhead.is_some();
+                let target = playhead::land_batch(
+                    document.project(),
+                    current,
+                    track,
+                    anchor,
+                    actions,
+                    &outcome,
+                );
+                let playhead = target.and_then(|at| {
+                    document.set_playhead(at);
+                    let now = document.project().playhead;
+                    (explicit || now != before_playhead).then_some(now)
+                });
+                let after = document.project().clone();
+                let revision = document.revision();
+                let diff = before_project.diff(&after);
+                let created = created_segment_ids(&before_project, &after);
+                Ok(WireOutcome {
+                    revision,
+                    depth: document.depth() as u64,
+                    desc: outcome.desc,
+                    changed: outcome.changed,
+                    playhead,
+                    diff: Some(diff),
+                    warnings,
+                    created,
+                    anchor: Some(anchor_at),
+                })
+            }
+            Backend::Remote(remote) => {
+                let outcome = remote
+                    .call(|client| client.apply(base_revision, actions.to_vec(), from))
+                    .map_err(SessionError::from)?;
+                remote
+                    .refresh_after(&outcome)
+                    .map_err(|e| SessionError::Remote(e.to_string()))?;
+                Ok(outcome)
+            }
         }
     }
 
@@ -168,5 +299,58 @@ impl Session {
                 "track-list edits need the direct session".into(),
             )),
         }
+    }
+}
+
+
+fn revision_conflict(expected: u64, actual: u64) -> RpcError {
+    RpcError {
+        code: nle_protocol::REVISION_CONFLICT,
+        message: format!("revision conflict: expected {expected}, actual {actual}"),
+        data: Some(serde_json::json!({ "expected": expected, "actual": actual })),
+    }
+}
+
+fn frame_seconds(
+    fps: Option<&Seconds>,
+    frame: i64,
+) -> Result<Seconds, SessionError> {
+    match fps {
+        Some(fps) => frames_to_seconds(frame, *fps).ok_or_else(|| {
+            SessionError::Rpc(RpcError::internal(format!(
+                "playhead frame {frame} is not representable at the project frame rate"
+            )))
+        }),
+        None => Ok(Seconds::from_integer(frame)),
+    }
+}
+
+fn created_segment_ids(before: &Project, after: &Project) -> Vec<u32> {
+    let active = after.active_id();
+    let Some(sequence) = after.sequence(active) else {
+        return Vec::new();
+    };
+    let mut old = Vec::new();
+    if let Some(before) = before.sequence(active) {
+        for track in &before.timeline.tracks {
+            old.extend(track.segments.iter().filter_map(segment_id));
+        }
+    }
+    sequence
+        .timeline
+        .tracks
+        .iter()
+        .flat_map(|track| track.segments.iter())
+        .filter_map(segment_id)
+        .filter(|id| !old.contains(id))
+        .collect()
+}
+
+fn segment_id(segment: &nle_core::timeline::Segment) -> Option<u32> {
+    match segment {
+        nle_core::timeline::Segment::Clip(clip) => Some(clip.id),
+        nle_core::timeline::Segment::Transition(transition) => Some(transition.id),
+        nle_core::timeline::Segment::Text(text) => Some(text.id),
+        nle_core::timeline::Segment::Gap(_) => None,
     }
 }

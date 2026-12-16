@@ -11,6 +11,7 @@ use nle_core::{Action, Asset, Target, format_seconds, frame_of, parse_signed_tim
 use crate::session::{Session, playhead};
 use crate::{edit_message, log, say, say_err};
 
+pub(crate) mod action;
 pub(crate) mod analysis;
 pub(crate) mod check;
 pub(crate) mod detect;

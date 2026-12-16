@@ -47,7 +47,6 @@ impl ServeHandler {
         from: Option<Seconds>,
     ) -> Result<Reply, RpcError> {
         self.check_revision(base_revision)?;
-        reject_explicit_paste_ids(actions)?;
         self.check_register_actions(actions)?;
         let anchor = self.anchor(from);
         let preview = match actions {
@@ -76,7 +75,6 @@ impl ServeHandler {
     ) -> Result<Reply, RpcError> {
         self.ensure_writable()?;
         self.check_revision(base_revision)?;
-        reject_explicit_paste_ids(actions)?;
         self.check_register_actions(actions)?;
 
         // Match the TUI's media-frame policy on the base video track: an edit
@@ -177,32 +175,6 @@ impl ServeHandler {
     }
 }
 
-/// A wire paste names media by payload; the project assigns segment ids.
-/// Only the `0` sentinel asks for one, so a hard-coded id is a typed refusal
-/// naming the field instead of a silently ignored value. Internal explicit
-/// pastes (the CLI's scratch, fixtures) keep their ids and bypass this.
-pub(super) fn reject_explicit_paste_ids<'a>(
-    actions: impl IntoIterator<Item = &'a Action>,
-) -> Result<(), RpcError> {
-    for action in actions {
-        if let Action::Paste {
-            segment: Some(nle_core::timeline::Segment::Clip(clip)),
-            ..
-        } = action
-            && clip.id != 0
-        {
-            return Err(RpcError::invalid_params_kind(
-                "paste_explicit_id",
-                format!(
-                    "explicit paste clip id {} is not assignable — send 0 and read created",
-                    clip.id
-                ),
-            ));
-        }
-    }
-    Ok(())
-}
-
 /// New segment ids on the active sequence, in timeline order. Apply reports
 /// them so an agent need not re-read `project.show` to learn a paste's clip.
 pub(super) fn created_segment_ids(
@@ -280,6 +252,9 @@ pub(super) fn edit_rpc(error: EditError) -> RpcError {
         EditError::LastVideoTrack => "last_video_track",
         EditError::TrimEdgeOutside { .. } => "trim_edge_outside",
         EditError::TrimWouldConsume { .. } => "trim_would_consume",
+        EditError::Project(nle_core::ProjectError::SegmentDuplicate(..)) => "duplicate_segment_id",
+        EditError::Project(nle_core::ProjectError::AnnotationNotFound(..)) => "annotation_not_found",
+        EditError::Project(nle_core::ProjectError::Annotation(..)) => "annotation_invalid",
         _ => "edit_refused",
     };
     RpcError::invalid_params_kind(kind, error.to_string())

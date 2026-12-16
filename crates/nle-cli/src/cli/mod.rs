@@ -12,6 +12,9 @@ pub(crate) use job::JobCmd;
 mod media;
 pub(crate) use media::MediaCmd;
 
+mod action;
+pub(crate) use action::ActionCmd;
+
 mod annotation;
 pub(crate) use annotation::AnnotationCmd;
 
@@ -194,6 +197,22 @@ pub(crate) enum Cmd {
         /// Gap length as a time (alternative to --frames)
         #[arg(long, value_name = "TIME", allow_negative_numbers = true)]
         dur: Option<String>,
+        /// Track number (1-based; default 1)
+        #[arg(long, default_value_t = 1)]
+        track: usize,
+    },
+    /// Replace a timeline interval with explicit segments (world-writable form
+    /// for tracked segment kinds; prefer `nile action apply` for keyed plans)
+    ReplaceRange {
+        /// Start of the interval (seconds or timecode)
+        #[arg(long, value_name = "TIME", allow_negative_numbers = true)]
+        at: String,
+        /// End of the interval (seconds or timecode)
+        #[arg(long, value_name = "TIME", allow_negative_numbers = true)]
+        to: String,
+        /// Segments to insert as a JSON array of wire Segment objects
+        #[arg(long, value_name = "JSON")]
+        segments: String,
         /// Track number (1-based; default 1)
         #[arg(long, default_value_t = 1)]
         track: usize,
@@ -409,6 +428,11 @@ pub(crate) enum Cmd {
     Group {
         #[command(subcommand)]
         action: GroupCmd,
+    },
+    /// Action batches: preview/apply protocol JSON or print the action catalog
+    Action {
+        #[command(subcommand)]
+        action: ActionCmd,
     },
     /// Notes, markers and render expectations
     Annotation {

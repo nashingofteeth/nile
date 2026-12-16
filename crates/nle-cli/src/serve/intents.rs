@@ -86,7 +86,6 @@ impl ServeHandler {
     pub(super) fn intent_preview(&mut self, id: u64) -> Result<Reply, RpcError> {
         let intent = self.intent_store().get(id).map_err(intent_rpc)?;
         let actions: Vec<&nle_core::Action> = intent_actions(&intent).collect();
-        super::actions::reject_explicit_paste_ids(actions.iter().copied())?;
         self.check_register_actions(actions.iter().copied())?;
         let anchor = self.session.project().playhead;
         let preview = self.session.preview_intent(id).map_err(session_rpc)?;
@@ -169,7 +168,6 @@ impl ServeHandler {
             ));
         }
         let actions: Vec<&nle_core::Action> = intent_actions(&intent).collect();
-        super::actions::reject_explicit_paste_ids(actions.iter().copied())?;
         self.check_register_actions(actions.iter().copied())?;
 
         let before = self.session.project().playhead;
