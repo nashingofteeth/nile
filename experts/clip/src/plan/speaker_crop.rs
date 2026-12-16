@@ -75,7 +75,7 @@ pub(crate) fn apply_pin_crop_sides(
                 }
             }
             segments.push((start, end, side));
-            segments.sort_by(|left, right| left.0.cmp(&right.0));
+            segments.sort_by_key(|left| left.0);
             hint.segments = segments;
         }
         if hint.side.is_none() {

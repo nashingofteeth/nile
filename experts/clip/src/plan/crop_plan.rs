@@ -425,9 +425,7 @@ pub(crate) fn motion_keys_for(
                     }
                     _ => None,
                 };
-                let material = locked_material
-                    .or(nearest)
-                    .or_else(|| row.material.as_ref());
+                let material = locked_material.or(nearest).or(row.material.as_ref());
                 // `vivid` is the saturated work object. A speck of colour is
                 // not a subject; require it to cover a little of the frame.
                 let vivid = row
