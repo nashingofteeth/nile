@@ -180,9 +180,7 @@ impl CropPass {
     /// an out-of-range sample honest instead of extrapolating.
     ///
     /// This is the **raw** plan window: between a key and a differently sized
-    /// next key x/y can overhang the canvas. A caller that writes the window
-    /// back as a key, renders the frame, or judges it in a CV check must run
-    /// `clamp_crop_window`.
+    /// next key x/y can overhang the canvas.
     pub fn window_at(&self, at: Seconds) -> CropWindow {
         let one = Seconds::from_integer(1);
         let fraction = checked_add(&at, &self.origin)
@@ -693,19 +691,6 @@ pub fn window_size_pixels(canvas: (u32, u32), x: f64, y: f64, w: f64, h: f64) ->
     let pw = even((cw as f64 * w / 100.0).round() as i64, cw - px);
     let ph = even((ch as f64 * h / 100.0).round() as i64, ch - py);
     (pw, ph)
-}
-
-/// Pull a sampled window inside the frame on both axes. A pass keeps the
-/// starting key's size while x/y interpolate toward a differently sized next
-/// key, so the sampled rectangle can overhang the canvas; writing that window
-/// back as a key would make `Effect::validation_error` reject the edit.
-pub(crate) fn clamp_crop_window(window: CropWindow) -> CropWindow {
-    CropWindow {
-        x: window.x.clamp(0.0, (100.0 - window.w).max(0.0)),
-        y: window.y.clamp(0.0, (100.0 - window.h).max(0.0)),
-        w: window.w,
-        h: window.h,
-    }
 }
 
 impl Clip {

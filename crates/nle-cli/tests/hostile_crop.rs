@@ -33,7 +33,7 @@ fn hostile_crop_key_span_refuses_cleanly_on_export() {
             {"at": "9223372036854775807/1", "x": 50.0, "y": 0.0, "w": 50.0, "h": 50.0}
         ]
     }));
-    assert!(text.contains("keyed crop pass"), "{text}");
+    assert!(text.contains("keyed effect pass"), "{text}");
 }
 
 #[test]
@@ -46,5 +46,5 @@ fn hostile_crop_origin_refuses_cleanly_on_export() {
         "origin": "1/9223372036854775807",
         "keys": [{"at": "1/1", "x": 0.0, "y": 0.0, "w": 100.0, "h": 100.0}]
     }));
-    assert!(text.contains("keyed crop pass"), "{text}");
+    assert!(text.contains("keyed effect pass"), "{text}");
 }

@@ -5,14 +5,13 @@ mod common;
 use common::*;
 
 #[test]
-fn a_keyed_crop_fills_the_output() {
+fn a_keyed_crop_is_canvas_space_and_keeps_the_band_in_place() {
     let s = Sandbox::new();
     s.ok(&["init", "--force"]);
     s.ok(&["import", "red.mp4"]);
     s.ok(&["add", "red.mp4", "--in", "0", "--out", "2"]);
-    // A same-size head ramp: the window starts at the left edge and reaches
-    // the key's position exactly when the key's pass starts. A full-width
-    // base (w=100) has no travel and would stay pinned at 0.
+    // A same-size head ramp: the 50%-wide crop band slides from the left half
+    // to the right half across the canvas-space picture (no reframe zoom).
     s.ok(&["effect", "crop", "--clip", "1", "--x", "0", "--w", "50"]);
     s.ok(&[
         "effect", "crop", "--clip", "1", "--at", "1", "--x", "50", "--w", "50",
@@ -20,28 +19,21 @@ fn a_keyed_crop_fills_the_output() {
 
     s.export("keyed.mp4");
     assert_eq!(s.frame_count("keyed.mp4"), 60, "2 s at 30 fps");
-    // The lead-in keeps the authored window from frame 0.
-    let first = s.px_at("keyed.mp4", 0.0, 2, 120);
-    assert!(
-        first[0] > 200 && first[1] < 20 && first[2] < 20,
-        "frame 0 keeps the authored window: {first:?}"
-    );
-    // The moving window is the output, so the frame is filled at every
-    // position; the old source-canvas overlay left black beside a pan.
-    s.assert_px_at("keyed.mp4", 0.5, 20, 120, RED, "the moving head fills");
-    let kept = s.px_at("keyed.mp4", 0.5, 200, 120);
-    assert!(
-        kept[0] > 200 && kept[1] < 20 && kept[2] < 20,
-        "the kept side stays red: {kept:?}"
-    );
-    // After the key, the window is half width at the centre line and still
-    // fills the output.
-    s.assert_px_at("keyed.mp4", 1.5, 40, 120, RED, "the keyed window fills");
-    let kept = s.px_at("keyed.mp4", 1.5, 280, 120);
-    assert!(
-        kept[0] > 200 && kept[1] < 20 && kept[2] < 20,
-        "the keyed window keeps picture: {kept:?}"
-    );
+    // Frame 0 keeps the authored left-half window: red on the left, black on
+    // the right (canvas-space crop, not a zoomed output).
+    let left = s.px_at("keyed.mp4", 0.0, 2, 120);
+    assert!(left[0] > 200 && left[1] < 20 && left[2] < 20, "{left:?}");
+    let right = s.px_at("keyed.mp4", 0.0, 300, 120);
+    assert!(right[0] < 30 && right[1] < 30 && right[2] < 30, "{right:?}");
+    // Halfway through the ramp the band is centred: black at the left edge,
+    // red in the middle, and the kept side is not stretched.
+    let edge = s.px_at("keyed.mp4", 0.5, 20, 120);
+    assert!(edge[0] < 30 && edge[1] < 30 && edge[2] < 30, "{edge:?}");
+    s.assert_px_at("keyed.mp4", 0.5, 160, 120, RED, "the moving band stays red");
+    // After the key the right half is the kept band and the left is masked.
+    let edge = s.px_at("keyed.mp4", 1.5, 40, 120);
+    assert!(edge[0] < 30 && edge[1] < 30 && edge[2] < 30, "{edge:?}");
+    s.assert_px_at("keyed.mp4", 1.5, 280, 120, RED, "the keyed right band");
 }
 
 #[test]
@@ -132,28 +124,27 @@ fn a_second_arbitrary_cut_matches_the_uncut_render() {
 }
 
 #[test]
-fn a_full_width_head_ramp_has_no_travel_and_stays_pinned() {
+fn a_keyed_crop_ramps_its_window_across_the_canvas() {
     let s = Sandbox::new();
     s.ok(&["init", "--force"]);
     s.ok(&["import", "red.mp4"]);
     s.ok(&["add", "red.mp4", "--in", "0", "--out", "2"]);
-    // A w=100 pass leaves no travel, so the raw x ramp toward the 10%-wide
-    // key must not slide the full-width window off the canvas.
+    // Full-width base to a half-width key: x and w both interpolate, so the
+    // window shrinks from the left across the canvas instead of pinning.
     s.ok(&["effect", "crop", "--clip", "1", "--x", "0", "--w", "100"]);
     s.ok(&[
         "effect", "crop", "--clip", "1", "--at", "1", "--x", "50", "--w", "50",
     ]);
-    s.export("pinned.mp4");
-    for (x, label) in [
-        (20, "the full-width head ramp stays pinned at the left edge"),
-        (300, "the full-width head ramp still reaches the right edge"),
-    ] {
-        let got = s.px_at("pinned.mp4", 0.5, x, 120);
-        assert!(
-            got[0] > 200 && got[1] < 20 && got[2] < 20,
-            "{label}: {got:?}"
-        );
-    }
+    s.export("ramp.mp4");
+    // At 0.5 s the window covers x 25%..100%: the left stays black, the right
+    // keeps picture.
+    let left = s.px_at("ramp.mp4", 0.5, 20, 120);
+    assert!(left[0] < 30 && left[1] < 30 && left[2] < 30, "{left:?}");
+    let right = s.px_at("ramp.mp4", 0.5, 300, 120);
+    assert!(
+        right[0] > 200 && right[1] < 20 && right[2] < 20,
+        "{right:?}"
+    );
 }
 
 #[test]

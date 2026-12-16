@@ -121,7 +121,7 @@ pub(super) fn reanchor_pasted_blend(
     left: bool,
     neighbour: &Clip,
 ) -> Result<Transition, EditError> {
-    if neighbour.effects.iter().any(Effect::is_keyed_crop) {
+    if neighbour.effects.iter().any(Effect::is_keyed) {
         return Err(EditError::KeyedCropTransition(neighbour.id));
     }
     let span =

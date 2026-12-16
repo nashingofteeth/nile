@@ -276,11 +276,9 @@ pub enum EditError {
     /// The crop has keys and the operation would discard them.
     #[error("crop has keyframes — add a key with --at, or clear it first")]
     CropKeysWouldBeLost,
-    /// A keyframed crop must be the clip's only effect.
-    #[error("a keyframed crop must be the only effect on clip #{0}")]
-    KeyedCropExclusive(u32),
-    /// A keyframed crop cannot sit beside a transition.
-    #[error("a keyframed crop can't sit beside a transition (clip #{0})")]
+    /// A keyframed effect cannot sit beside a transition (transitions blend
+    /// static material; keyed-blend support is a follow-up).
+    #[error("an animated effect can't sit beside a transition (clip #{0})")]
     KeyedCropTransition(u32),
     /// The timeline has no frame rate yet (no clips imported).
     #[error("no frame rate set — add a clip first")]

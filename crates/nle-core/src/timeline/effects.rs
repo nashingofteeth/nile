@@ -268,6 +268,36 @@ impl Effect {
         }
     }
 
+    /// Can this effect's authored line be evaluated over `duration` without
+    /// overflowing the exact-rational grid? False for a hostile origin/duration
+    /// sum or adjacent key span; the exporter refuses those as a typed span
+    /// error instead of silently falling back to the base.
+    pub fn key_times_representable(&self, duration: Seconds) -> bool {
+        let keys_ok = |origin: Seconds| crate::time::checked_add(&origin, &duration).is_some();
+        let spans_ok = |times: &[Seconds]| {
+            times
+                .windows(2)
+                .all(|pair| crate::time::checked_sub(&pair[1], &pair[0]).is_some())
+        };
+        match self {
+            Effect::Crop { keys, origin, .. } => {
+                keys_ok(*origin) && spans_ok(&keys.iter().map(|k| k.at).collect::<Vec<_>>())
+            }
+            Effect::Scale { keys, origin, .. } => {
+                keys_ok(*origin) && spans_ok(&keys.iter().map(|k| k.at).collect::<Vec<_>>())
+            }
+            Effect::Offset { keys, origin, .. } => {
+                keys_ok(*origin) && spans_ok(&keys.iter().map(|k| k.at).collect::<Vec<_>>())
+            }
+            Effect::Eq { keys, origin, .. } => {
+                keys_ok(*origin) && spans_ok(&keys.iter().map(|k| k.at).collect::<Vec<_>>())
+            }
+            Effect::Lut { keys, origin, .. } => {
+                keys_ok(*origin) && spans_ok(&keys.iter().map(|k| k.at).collect::<Vec<_>>())
+            }
+        }
+    }
+
     /// Resolve this effect's parameters at clip-local `local` seconds,
     /// honoring its authored `origin`. Before the authored head (or with no
     /// keys) the static fields hold; between keys the previous snapshot (or

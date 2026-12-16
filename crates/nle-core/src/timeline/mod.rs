@@ -38,7 +38,6 @@ mod model;
 mod text;
 mod track;
 
-pub(crate) use crop::clamp_crop_window;
 #[cfg(test)]
 use crop::keyed_passes;
 pub use crop::{

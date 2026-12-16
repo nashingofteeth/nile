@@ -432,7 +432,7 @@ fn trimming_the_head_moves_the_origin_not_the_keys() {
 }
 
 #[test]
-fn a_keyed_crop_is_exclusive_and_survives_static_edits() {
+fn a_keyed_crop_composes_with_other_effects_and_keeps_keys() {
     let mut p = clip_pair();
     let keyed = Effect::Crop {
         x: 0.0,
@@ -453,10 +453,18 @@ fn a_keyed_crop_is_exclusive_and_survives_static_edits() {
         c.effects = vec![keyed.clone()];
     }
 
-    assert!(matches!(
-        add_effect_on(&p, 0, 1, Effect::eq(0.0, 1.0, 1.0)),
-        Err(EditError::KeyedCropExclusive(1))
-    ));
+    // A different kind stacks in order beside a keyed crop; no exclusivity.
+    let stacked = add_effect_on(&p, 0, 1, Effect::eq(0.25, 1.0, 1.0)).unwrap();
+    let mut q = p.clone();
+    History::default().apply(&mut q, stacked, 0).unwrap();
+    let clip = q.timeline.video_track().unwrap().segments[0].clone();
+    let Segment::Clip(clip) = clip else {
+        panic!("clip")
+    };
+    assert_eq!(clip.effects.len(), 2, "keyed crop + eq stack");
+    assert_eq!(clip.effects[0].kind(), "crop");
+    assert_eq!(clip.effects[1].kind(), "eq");
+    assert!(clip.effects[0].is_keyed());
     assert!(matches!(
         add_effect_on(
             &p,
