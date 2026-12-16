@@ -20,7 +20,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::annotation::{Anchor, AnnotationKind};
 use crate::time::Seconds;
-use crate::timeline::{Ease, Effect, Gap, Segment, TextStyle, TrackKind, TransitionKind};
+use crate::timeline::{
+    Ease, Effect, Gap, ResolvedEffect, Segment, TextStyle, TrackKind, TransitionKind,
+};
 
 /// Default crossfade length, in project frames.
 pub const DEFAULT_TRANSITION_FRAMES: i64 = 12;
@@ -101,6 +103,115 @@ pub enum TransitionLen {
     Seconds(f64),
     /// A rate on an existing blend's length (100 = unchanged).
     Percent(f64),
+}
+
+/// One keyframe's typed parameter snapshot. The variant is the effect kind,
+/// so an [`Action::EffectKey`] always names the effect row it edits; the
+/// closed enum keeps every per-kind key operation exhaustive.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum EffectKeyParams {
+    /// A crop window, as percentages of the picture at this point in the
+    /// chain.
+    Crop {
+        /// Window x, as a percentage of the source width.
+        x: f64,
+        /// Window y, as a percentage of the source height.
+        y: f64,
+        /// Window width, as a percentage of the source width.
+        w: f64,
+        /// Window height, as a percentage of the source height.
+        h: f64,
+    },
+    /// Scale percentages (100 = unchanged).
+    Scale {
+        /// Width, as a percentage of the current picture width.
+        w: f64,
+        /// Height, as a percentage of the current picture height.
+        h: f64,
+    },
+    /// Offset travel percentages (±100 = fully off-screen).
+    Offset {
+        /// Horizontal move, as a percentage of the distance to the edge.
+        x: f64,
+        /// Vertical move, as a percentage of the distance to the edge.
+        y: f64,
+    },
+    /// `eq` values in ffmpeg units (neutral 0 / 1 / 1).
+    Eq {
+        /// Brightness fraction, −1..1.
+        brightness: f64,
+        /// Contrast fraction.
+        contrast: f64,
+        /// Saturation fraction.
+        saturation: f64,
+    },
+    /// A discrete 3D LUT path.
+    Lut {
+        /// Path to the 3D LUT file.
+        path: String,
+    },
+}
+
+impl EffectKeyParams {
+    /// The short effect kind name (`crop`, `scale`, `offset`, `eq`, `lut`).
+    pub fn kind(&self) -> &'static str {
+        match self {
+            EffectKeyParams::Crop { .. } => "crop",
+            EffectKeyParams::Scale { .. } => "scale",
+            EffectKeyParams::Offset { .. } => "offset",
+            EffectKeyParams::Eq { .. } => "eq",
+            EffectKeyParams::Lut { .. } => "lut",
+        }
+    }
+
+    /// Snapshot an effect's base parameters as key params (the key kind
+    /// matches the effect kind).
+    pub fn from_effect(effect: &Effect) -> Self {
+        match effect {
+            Effect::Crop { x, y, w, h, .. } => EffectKeyParams::Crop {
+                x: *x,
+                y: *y,
+                w: *w,
+                h: *h,
+            },
+            Effect::Scale { w, h, .. } => EffectKeyParams::Scale { w: *w, h: *h },
+            Effect::Offset { x, y, .. } => EffectKeyParams::Offset { x: *x, y: *y },
+            Effect::Eq {
+                brightness,
+                contrast,
+                saturation,
+                ..
+            } => EffectKeyParams::Eq {
+                brightness: *brightness,
+                contrast: *contrast,
+                saturation: *saturation,
+            },
+            Effect::Lut { path, .. } => EffectKeyParams::Lut { path: path.clone() },
+        }
+    }
+
+    /// Snapshot a resolved effect at a sample time as key params.
+    pub fn from_resolved(resolved: &ResolvedEffect) -> Self {
+        match resolved {
+            ResolvedEffect::Crop(w) => EffectKeyParams::Crop {
+                x: w.x,
+                y: w.y,
+                w: w.w,
+                h: w.h,
+            },
+            ResolvedEffect::Scale(s) => EffectKeyParams::Scale { w: s.w, h: s.h },
+            ResolvedEffect::Offset(o) => EffectKeyParams::Offset { x: o.x, y: o.y },
+            ResolvedEffect::Eq(e) => EffectKeyParams::Eq {
+                brightness: e.brightness,
+                contrast: e.contrast,
+                saturation: e.saturation,
+            },
+            ResolvedEffect::Lut(l) => EffectKeyParams::Lut {
+                path: l.path.clone(),
+            },
+        }
+    }
 }
 
 /// Every project-mutating action, addressed explicitly (no hidden
@@ -254,22 +365,17 @@ pub enum Action {
         /// Note or marker, with its text.
         kind: AnnotationKind,
     },
-    /// Add or replace a crop keyframe at a timeline position.
-    CropKey {
+    /// Add or replace a keyframe on the clip's effect of `params.kind()` at
+    /// a timeline position.
+    EffectKey {
         /// 0-based track index.
         track: usize,
         /// Id of the clip to key.
         clip: u32,
         /// Timeline position of the key, in seconds.
         at: f64,
-        /// Crop window x, as a percentage of the source width.
-        x: f64,
-        /// Crop window y, as a percentage of the source height.
-        y: f64,
-        /// Crop window width, as a percentage of the source width.
-        w: f64,
-        /// Crop window height, as a percentage of the source height.
-        h: f64,
+        /// The typed parameter snapshot for the key's effect kind.
+        params: EffectKeyParams,
         /// Ease shaping the move ending at this key (default: linear).
         #[serde(default, skip_serializing_if = "Ease::is_linear")]
         ease: Ease,
@@ -558,14 +664,16 @@ action_table! {
         to: None,
         kind: AnnotationKind::Marker { text: None },
     },
-    27 => Action::CropKey { .. } => Action::CropKey {
+    27 => Action::EffectKey { .. } => Action::EffectKey {
         track: 0,
         clip: 1,
         at: 1.0,
-        x: 0.0,
-        y: 0.0,
-        w: 100.0,
-        h: 100.0,
+        params: EffectKeyParams::Crop {
+            x: 0.0,
+            y: 0.0,
+            w: 100.0,
+            h: 100.0,
+        },
         ease: Ease::Smoothstep,
     },
     28 => Action::AnnotationAddSequence { .. } => Action::AnnotationAddSequence {

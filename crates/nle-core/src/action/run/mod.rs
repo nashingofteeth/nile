@@ -84,18 +84,13 @@ pub fn run_action(
             effect,
             index,
         } => effect::add(project, history, *track, *clip, effect, *index, from),
-        Action::CropKey {
+        Action::EffectKey {
             track,
             clip,
             at,
-            x,
-            y,
-            w,
-            h,
+            params,
             ease,
-        } => effect::crop_key(
-            project, history, *track, *clip, *at, *x, *y, *w, *h, *ease, from,
-        ),
+        } => effect::effect_key(project, history, *track, *clip, *at, params, *ease, from),
         Action::RemoveEffect { track, clip, index } => {
             effect::remove(project, history, *track, *clip, *index, from)
         }

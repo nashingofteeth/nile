@@ -316,7 +316,7 @@ pub(crate) enum Cmd {
     },
     /// Add, remove, or clear a visual effect on a clip (TUI `x`)
     Effect {
-        /// Which effect: crop | scale | eq | lut | rm | clear
+        /// Which effect: crop | scale | offset | eq | lut | rm | clear
         #[arg(value_name = "KIND")]
         kind: String,
         /// The clip to attach it to
@@ -329,10 +329,10 @@ pub(crate) enum Cmd {
         /// default: rm's last row, add appends)
         #[arg(long, value_name = "N")]
         index: Option<usize>,
-        /// crop: add/replace a keyframe at this timeline position
+        /// add/replace a keyframe at this timeline position for the effect kind
         #[arg(long, value_name = "TIME", allow_negative_numbers = true)]
         at: Option<String>,
-        /// crop keyframe ease: linear (default) or smoothstep
+        /// keyframe ease: linear (default) or smoothstep
         #[arg(long, value_name = "EASE")]
         ease: Option<String>,
         /// crop/scale: width as a percentage (crop window; scale 100 = unchanged)

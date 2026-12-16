@@ -9,7 +9,7 @@ use nle_core::track_label;
 use crate::mpv::Mpv;
 
 use self::command::{command_key, step_marker_key};
-use self::crop_keys::crop_keys_key;
+use self::crop_keys::effect_keys_key;
 use self::extend::{Side, enter_extend, enter_extend_side, extend_key};
 use self::fx::{
     add_transition, fx_key, open_fx, open_transition_form, transition_form_key, transition_target,
@@ -27,8 +27,8 @@ use super::motion::{
 };
 use super::sequences::open_sequences;
 use super::{
-    App, Mode, Pending, is_crop_keys, is_fx, is_history, is_intents, is_jobs, is_markers, is_pool,
-    is_sequences, is_settings,
+    App, Mode, Pending, is_effect_keys, is_fx, is_history, is_intents, is_jobs, is_markers,
+    is_pool, is_sequences, is_settings,
 };
 
 pub(crate) mod command;
@@ -80,8 +80,8 @@ pub fn handle_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
         sequences_key(app, player, key);
     } else if is_settings(app) {
         settings_key(app, player, key);
-    } else if is_crop_keys(app) {
-        crop_keys_key(app, player, key);
+    } else if is_effect_keys(app) {
+        effect_keys_key(app, player, key);
     } else if is_markers(app) {
         markers_key(app, player, key);
     } else {

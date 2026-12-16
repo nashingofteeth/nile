@@ -1,6 +1,16 @@
-//! Effect actions: add/replace/remove and crop-key validation.
+//! Effect actions: add/replace/remove and effect-key validation.
 
 use super::*;
+
+fn effect_key(clip: u32, at: f64, params: EffectKeyParams, ease: crate::timeline::Ease) -> Action {
+    Action::EffectKey {
+        track: 0,
+        clip,
+        at,
+        params,
+        ease,
+    }
+}
 
 // `--clip` finds the clip's own track: `effect` used to need an explicit
 // `--track`, unlike delete/yank/speed.
@@ -108,16 +118,17 @@ fn a_crop_key_lands_on_the_authored_line_after_a_cut() {
     let out = run(
         &mut p,
         &mut reg,
-        &Action::CropKey {
-            track: 0,
-            clip: 1,
-            at: 3.0,
-            x: 10.0,
-            y: 0.0,
-            w: 50.0,
-            h: 100.0,
-            ease: crate::timeline::Ease::Linear,
-        },
+        &effect_key(
+            1,
+            3.0,
+            EffectKeyParams::Crop {
+                x: 10.0,
+                y: 0.0,
+                w: 50.0,
+                h: 100.0,
+            },
+            crate::timeline::Ease::Linear,
+        ),
     )
     .unwrap();
     assert!(out.changed, "{}", out.desc);
@@ -161,16 +172,17 @@ fn a_crop_key_in_a_head_extension_rebases_the_authored_line() {
     let out = run(
         &mut p,
         &mut reg,
-        &Action::CropKey {
-            track: 0,
-            clip: 1,
-            at: 1.0,
-            x: 10.0,
-            y: 0.0,
-            w: 50.0,
-            h: 100.0,
-            ease: crate::timeline::Ease::Linear,
-        },
+        &effect_key(
+            1,
+            1.0,
+            EffectKeyParams::Crop {
+                x: 10.0,
+                y: 0.0,
+                w: 50.0,
+                h: 100.0,
+            },
+            crate::timeline::Ease::Linear,
+        ),
     )
     .unwrap();
     assert!(out.changed, "{}", out.desc);
@@ -229,16 +241,17 @@ fn a_head_extension_rebase_refuses_an_overflowing_key() {
     let error = run(
         &mut p,
         &mut reg,
-        &Action::CropKey {
-            track: 0,
-            clip: 1,
-            at: 1.0,
-            x: 10.0,
-            y: 0.0,
-            w: 50.0,
-            h: 100.0,
-            ease: crate::timeline::Ease::Linear,
-        },
+        &effect_key(
+            1,
+            1.0,
+            EffectKeyParams::Crop {
+                x: 10.0,
+                y: 0.0,
+                w: 50.0,
+                h: 100.0,
+            },
+            crate::timeline::Ease::Linear,
+        ),
     )
     .expect_err("the overflow must refuse, not panic");
     assert!(
@@ -280,16 +293,17 @@ fn a_crop_key_beside_a_blend_names_the_blend_before_asking_for_a_crop() {
     let err = run(
         &mut p,
         &mut None,
-        &Action::CropKey {
-            track: 0,
-            clip: 1,
-            at: 0.5,
-            x: 0.0,
-            y: 0.0,
-            w: 100.0,
-            h: 100.0,
-            ease: crate::timeline::Ease::Linear,
-        },
+        &effect_key(
+            1,
+            0.5,
+            EffectKeyParams::Crop {
+                x: 0.0,
+                y: 0.0,
+                w: 100.0,
+                h: 100.0,
+            },
+            crate::timeline::Ease::Linear,
+        ),
     )
     .expect_err("a keyed crop can't sit beside a blend");
     assert!(matches!(err, EditError::KeyedCropTransition(1)), "{err}");
@@ -350,4 +364,102 @@ fn add_effect_refuses_invalid_crop_keys_before_they_land() {
         }
         other => panic!("expected clip #1, got {other:?}"),
     }
+}
+
+#[test]
+fn effect_key_adds_keys_to_eq_offset_scale_and_lut_via_the_colon_grammar() {
+    let mut p = fixture();
+    if let Segment::Clip(c) = &mut p.timeline.video_track_mut().unwrap().segments[1] {
+        c.effects = vec![
+            Effect::eq(0.0, 1.0, 1.0),
+            Effect::offset(0.0, 0.0),
+            Effect::scale(100.0, 100.0),
+            Effect::lut("/luts/a.cube".into()),
+        ];
+    }
+    let specs = [
+        "effect eq --clip 1 --at 2 --brightness 0.5 --saturation 0.8 --ease smoothstep",
+        "effect offset --clip 1 --at 2 --x 10 --y -5",
+        "effect scale --clip 1 --at 2 --w 50 --h 75",
+        "effect lut --clip 1 --at 2 --path /luts/b.cube",
+    ];
+    let d = ParseDefaults::default();
+    let mut h = History::default();
+    let mut reg = None;
+    for spec in specs {
+        let action = parse(spec, &d).unwrap_or_else(|e| panic!("{spec:?}: {e}"));
+        let depth = h.depth();
+        let out = run_action(&mut p, &mut h, &mut reg, &action, 0.0)
+            .unwrap_or_else(|e| panic!("{spec:?}: {e}"));
+        assert!(out.changed, "{spec:?}: {}", out.desc);
+        assert_eq!(h.depth(), depth + 1, "{spec:?}: one undo step");
+    }
+    let Segment::Clip(c) = &p.timeline.video_track().unwrap().segments[1] else {
+        panic!("expected clip #1");
+    };
+    let key_at = Seconds::from_integer(1);
+    let Effect::Eq { keys, .. } = &c.effects[0] else {
+        panic!("eq")
+    };
+    assert_eq!(keys.len(), 1);
+    assert_eq!(keys[0].at, key_at);
+    assert_eq!(keys[0].ease, Ease::Smoothstep);
+    assert_eq!(
+        (keys[0].brightness, keys[0].contrast, keys[0].saturation),
+        (0.5, 1.0, 0.8)
+    );
+    let Effect::Offset { keys, .. } = &c.effects[1] else {
+        panic!("offset")
+    };
+    assert_eq!((keys[0].x, keys[0].y), (10.0, -5.0));
+    let Effect::Scale { keys, .. } = &c.effects[2] else {
+        panic!("scale")
+    };
+    assert_eq!((keys[0].w, keys[0].h), (50.0, 75.0));
+    let Effect::Lut { keys, .. } = &c.effects[3] else {
+        panic!("lut")
+    };
+    assert_eq!(keys[0].path, "/luts/b.cube");
+
+    // A second key at the same time replaces the first, not duplicates it.
+    let action = parse("effect eq --clip 1 --at 2 --brightness -0.25", &d).unwrap();
+    run(&mut p, &mut reg, &action).unwrap();
+    let Segment::Clip(c) = &p.timeline.video_track().unwrap().segments[1] else {
+        panic!("expected clip #1");
+    };
+    let Effect::Eq { keys, .. } = &c.effects[0] else {
+        panic!("eq")
+    };
+    assert_eq!(keys.len(), 1);
+    assert_eq!(keys[0].brightness, -0.25);
+
+    // An empty LUT path is refused even when it arrives over the wire.
+    let empty = Action::EffectKey {
+        track: 0,
+        clip: 1,
+        at: 1.5,
+        params: EffectKeyParams::Lut { path: "   ".into() },
+        ease: Ease::Linear,
+    };
+    assert!(matches!(
+        run(&mut p, &mut reg, &empty),
+        Err(EditError::InvalidEffect(_))
+    ));
+    // A key on a kind the clip does not carry names the missing effect.
+    let missing = Action::EffectKey {
+        track: 0,
+        clip: 1,
+        at: 1.5,
+        params: EffectKeyParams::Crop {
+            x: 0.0,
+            y: 0.0,
+            w: 50.0,
+            h: 50.0,
+        },
+        ease: Ease::Linear,
+    };
+    assert!(matches!(
+        run(&mut p, &mut reg, &missing),
+        Err(EditError::NoCropEffect)
+    ));
 }

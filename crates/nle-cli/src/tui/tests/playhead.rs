@@ -791,14 +791,16 @@ fn non_reanchoring_actions_leave_the_playhead_put() {
                 origin: Seconds::from_integer(0),
             }],
         );
-        Action::CropKey {
+        Action::EffectKey {
             track: 0,
             clip: 1,
             at: 1.0,
-            x: 0.0,
-            y: 0.0,
-            w: 50.0,
-            h: 50.0,
+            params: nle_core::action::EffectKeyParams::Crop {
+                x: 0.0,
+                y: 0.0,
+                w: 50.0,
+                h: 50.0,
+            },
             ease: Ease::Linear,
         }
     }
@@ -850,7 +852,7 @@ fn non_reanchoring_actions_leave_the_playhead_put() {
         }),
         ("annotation remove", remove_annotation),
         ("annotation resolve", resolve_annotation),
-        ("crop key", add_crop_key),
+        ("effect key", add_crop_key),
     ];
     for &(name, make) in cases {
         let mut app = App::new(asset_project(), temp_project_path(name));

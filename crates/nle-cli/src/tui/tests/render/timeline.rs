@@ -644,7 +644,7 @@ fn crop_keys_mode_marks_keyframes_on_the_marker_row() {
         &fake,
         KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
     );
-    assert!(matches!(app.mode, Mode::CropKeys(_)), "{:?}", app.mode);
+    assert!(matches!(app.mode, Mode::EffectKeys(_)), "{:?}", app.mode);
     let buf = draw(&app);
     let found = diamonds(&buf);
     assert_eq!(found.len(), 2, "both keys marked");

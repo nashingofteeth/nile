@@ -294,3 +294,88 @@ fn transition_lengths_accept_cli_numbers() {
     // grammar, so the CLI matches `:cmd` and the wire refusal.
     assert!(try_act(&["transition", "--at", "1", "--frames", "-1"]).is_err());
 }
+
+#[test]
+fn effect_at_keys_every_effect_kind_through_the_cli() {
+    use nle_core::action::EffectKeyParams;
+    let key = |args: &[&str]| match act(args) {
+        Action::EffectKey { params, ease, .. } => (params, ease),
+        other => panic!("{args:?} parsed as {other:?}"),
+    };
+    assert_eq!(
+        key(&[
+            "effect", "crop", "--clip", "1", "--at", "1", "--x", "10", "--w", "90"
+        ]),
+        (
+            EffectKeyParams::Crop {
+                x: 10.0,
+                y: 0.0,
+                w: 90.0,
+                h: 100.0,
+            },
+            nle_core::timeline::Ease::Linear,
+        )
+    );
+    assert_eq!(
+        key(&[
+            "effect",
+            "scale",
+            "--clip",
+            "1",
+            "--at",
+            "1",
+            "--w",
+            "50",
+            "--h",
+            "75",
+            "--ease",
+            "smoothstep",
+        ]),
+        (
+            EffectKeyParams::Scale { w: 50.0, h: 75.0 },
+            nle_core::timeline::Ease::Smoothstep,
+        )
+    );
+    assert_eq!(
+        key(&[
+            "effect", "offset", "--clip", "1", "--at", "1", "--x", "10", "--y", "-5"
+        ]),
+        (
+            EffectKeyParams::Offset { x: 10.0, y: -5.0 },
+            nle_core::timeline::Ease::Linear,
+        )
+    );
+    assert_eq!(
+        key(&[
+            "effect",
+            "eq",
+            "--clip",
+            "1",
+            "--at",
+            "1",
+            "--brightness",
+            "0.5"
+        ]),
+        (
+            EffectKeyParams::Eq {
+                brightness: 0.5,
+                contrast: 1.0,
+                saturation: 1.0,
+            },
+            nle_core::timeline::Ease::Linear,
+        )
+    );
+    assert_eq!(
+        key(&[
+            "effect", "lut", "--clip", "1", "--at", "1", "--path", "a.cube"
+        ]),
+        (
+            EffectKeyParams::Lut {
+                path: "a.cube".into()
+            },
+            nle_core::timeline::Ease::Linear,
+        )
+    );
+    // An empty LUT path is refused by the shared parser, not stored.
+    assert!(try_act(&["effect", "lut", "--clip", "1", "--at", "1", "--path", " "]).is_err());
+}

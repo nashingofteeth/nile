@@ -25,14 +25,16 @@ fn crop_keys_snap_height_and_stay_inside_the_clip() {
     )
     .unwrap();
     doc.edit(
-        &crate::Action::CropKey {
+        &crate::Action::EffectKey {
             track: 0,
             clip: 1,
             at: 1.0,
-            x: 10.0,
-            y: 0.0,
-            w: 90.0,
-            h: 37.0,
+            params: crate::action::EffectKeyParams::Crop {
+                x: 10.0,
+                y: 0.0,
+                w: 90.0,
+                h: 37.0,
+            },
             ease: Ease::Linear,
         },
         0.0,
@@ -60,14 +62,16 @@ fn crop_keys_snap_height_and_stay_inside_the_clip() {
 
     // A key at the same timeline frame replaces the old one.
     doc.edit(
-        &crate::Action::CropKey {
+        &crate::Action::EffectKey {
             track: 0,
             clip: 1,
             at: 1.0,
-            x: 20.0,
-            y: 0.0,
-            w: 70.0,
-            h: 50.0,
+            params: crate::action::EffectKeyParams::Crop {
+                x: 20.0,
+                y: 0.0,
+                w: 70.0,
+                h: 50.0,
+            },
             ease: Ease::Linear,
         },
         0.0,
@@ -88,14 +92,16 @@ fn crop_keys_snap_height_and_stay_inside_the_clip() {
 
     // Snapping must fit below y, not push the window past the frame.
     doc.edit(
-        &crate::Action::CropKey {
+        &crate::Action::EffectKey {
             track: 0,
             clip: 1,
             at: 1.0,
-            x: 0.0,
-            y: 62.0,
-            w: 50.0,
-            h: 38.0,
+            params: crate::action::EffectKeyParams::Crop {
+                x: 0.0,
+                y: 62.0,
+                w: 50.0,
+                h: 38.0,
+            },
             ease: Ease::Linear,
         },
         0.0,
@@ -105,14 +111,16 @@ fn crop_keys_snap_height_and_stay_inside_the_clip() {
     assert_eq!(keys(&doc)[0].h, 33.0, "38 snaps down to fit below y=62");
     assert!(matches!(
         doc.edit(
-            &crate::Action::CropKey {
+            &crate::Action::EffectKey {
                 track: 0,
                 clip: 1,
                 at: 1.0,
-                x: 0.0,
-                y: 95.0,
-                w: 5.0,
-                h: 5.0,
+                params: crate::action::EffectKeyParams::Crop {
+                    x: 0.0,
+                    y: 95.0,
+                    w: 5.0,
+                    h: 5.0,
+                },
                 ease: Ease::Linear,
             },
             0.0,
@@ -123,14 +131,16 @@ fn crop_keys_snap_height_and_stay_inside_the_clip() {
 
     assert!(matches!(
         doc.edit(
-            &crate::Action::CropKey {
+            &crate::Action::EffectKey {
                 track: 0,
                 clip: 1,
                 at: 2.0,
-                x: 0.0,
-                y: 0.0,
-                w: 100.0,
-                h: 100.0,
+                params: crate::action::EffectKeyParams::Crop {
+                    x: 0.0,
+                    y: 0.0,
+                    w: 100.0,
+                    h: 100.0,
+                },
                 ease: Ease::Linear,
             },
             0.0,

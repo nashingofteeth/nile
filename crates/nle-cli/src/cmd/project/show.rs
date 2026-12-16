@@ -210,12 +210,23 @@ pub(crate) fn show_report(project: &Project) -> String {
                     } else {
                         String::new()
                     };
-                    // A clip's effects apply in list order; show the kinds
-                    // (the parameters are one `X` away in the panel).
+                    // A clip's effects apply in list order; static effects
+                    // keep the compact kind list, while a keyed effect also
+                    // shows its parameters and key count (`Effect::details`).
                     let fx = if clip.effects.is_empty() {
                         String::new()
                     } else {
-                        let kinds: Vec<&str> = clip.effects.iter().map(|e| e.kind()).collect();
+                        let kinds: Vec<String> = clip
+                            .effects
+                            .iter()
+                            .map(|e| {
+                                if e.is_keyed() {
+                                    format!("{} ({})", e.kind(), e.details())
+                                } else {
+                                    e.kind().to_string()
+                                }
+                            })
+                            .collect();
                         format!("  · fx: {}", kinds.join(", "))
                     };
                     out += &format!(

@@ -845,7 +845,7 @@ fn a_keyed_crop_opens_the_key_list_instead_of_the_static_form() {
     handle_key(&mut app, &fake, key('x'));
     handle_key(&mut app, &fake, enter);
     assert!(
-        matches!(app.mode, Mode::CropKeys(state) if state.clip == 1 && state.effect == 0),
+        matches!(app.mode, Mode::EffectKeys(state) if state.clip == 1 && state.effect == 0),
         "{:?}",
         app.mode
     );

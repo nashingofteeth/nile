@@ -45,7 +45,7 @@ pub(crate) use run::{dump, lock_live_tui, run};
 
 pub(crate) use helpers::{
     clamp_fx_sel, clip_by_id, clip_ending_at, clip_location, fx_clip, fx_state, fx_state_mut,
-    is_crop_keys, is_fx, is_history, is_intents, is_jobs, is_markers, is_pool, is_sequences,
+    is_effect_keys, is_fx, is_history, is_intents, is_jobs, is_markers, is_pool, is_sequences,
     is_settings, pool_pos, pool_resume, pool_sel, remember_pool, set_fx_form, set_fx_sel,
     set_pool_pos, set_pool_sel,
 };
@@ -56,7 +56,7 @@ pub(crate) use persist::{
 #[cfg(test)]
 pub(crate) use run::{dump_with_dir, enable_live_monitor};
 use state::{
-    CheckMark, CropKeysState, ExtendState, FieldKind, FxField, FxForm, FxState, HistoryState,
+    CheckMark, EffectKeysState, ExtendState, FieldKind, FxField, FxForm, FxState, HistoryState,
     IntentsState, JobsState, MarkersState, Pending, PoolMarks, PoolState, SequencesState,
     SettingsState, TransitionForm, VisualState,
 };
@@ -98,7 +98,7 @@ pub enum Mode {
     Sequences(SequencesState),
     Markers(MarkersState),
     Settings(SettingsState),
-    CropKeys(CropKeysState),
+    EffectKeys(EffectKeysState),
 }
 
 /// A session file's identity as we last saw it: modification time, length,

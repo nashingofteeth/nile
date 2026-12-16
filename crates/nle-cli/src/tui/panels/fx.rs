@@ -71,14 +71,28 @@ pub(crate) fn render_fx(f: &mut Frame, area: Rect, app: &App) {
 /// What the form's fields expect: units, ranges, and neutral values, split
 /// into short lines so each fits the repo's ≲76-column hint width.
 pub(crate) fn form_hint(kind: &str) -> &'static [&'static str] {
+    if kind == "crop key" {
+        return &[
+            "crop key window %; time is clip-relative seconds (0 = clip start)",
+            "x/y/w/h percentages; height snaps to the rung list",
+        ];
+    }
+    if kind == "lut key" {
+        return &[
+            "lut key: clip-relative time in seconds and a non-empty LUT path",
+            "lut paths hold (no crossfade) between keys",
+        ];
+    }
+    if kind.ends_with(" key") {
+        return &[
+            "effect key: clip-relative seconds and this kind's parameters",
+            "values match the effect form; enter applies",
+        ];
+    }
     match kind {
         "crop" => &[
             "crop window % (x/y = top-left, w/h = size)",
             "x/y shrink w/h at the edge when needed; the cut area shows below, else black",
-        ],
-        "crop key" => &[
-            "crop key window %; time is clip-relative seconds (0 = clip start)",
-            "x/y/w/h percentages; height snaps to the rung list",
         ],
         "scale" => &[
             "percent of the picture at this point; 100 keeps the size",

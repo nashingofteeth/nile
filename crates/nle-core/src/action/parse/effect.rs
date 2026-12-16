@@ -1,10 +1,10 @@
-//! The `effect` verb: build an [`Effect`] from flags (or a crop keyframe
-//! when `--at` names one).
+//! The `effect` verb: build an [`Effect`] from flags (or a keyframe for any
+//! effect kind when `--at` names one).
 
 use crate::time::Seconds;
 use crate::timeline::{Ease, Effect};
 
-use super::super::Action;
+use super::super::{Action, EffectKeyParams};
 use super::values::{opt_f64, opt_time, opt_u32, opt_usize, parse_track};
 use super::{Flags, ParseDefaults, ParseError};
 
@@ -17,9 +17,10 @@ pub const EFFECT_USAGE: &str = ":effect [--clip N] [--track N] [--index N] \
      offset --x P --y P (% of the way to the edge; ±100 = off-screen) | \
      eq [--brightness --contrast --saturation] | lut --path P | \
      rm [--index N] | clear (one per kind: adding a kind again replaces it; \
-     --index N replaces that row instead of appending)";
+     --index N replaces that row instead of appending; --at T adds/replaces \
+     a key of that kind with the same parameters)";
 
-/// Parse a crop keyframe ease name. `smooth` is a convenience alias for
+/// Parse a keyframe ease name. `smooth` is a convenience alias for
 /// `smoothstep`; the model stores the typed [`Ease`], never the word.
 pub fn parse_ease(name: &str) -> Result<Ease, ParseError> {
     match name {
@@ -185,25 +186,17 @@ pub(super) fn parse(f: &mut Flags, d: &ParseDefaults) -> Result<Action, ParseErr
             let effect = effect_from_args(&kind, args)?;
             f.finish(EFFECT_USAGE)?;
             if let Some(at) = at {
-                let Effect::Crop { x, y, w, h, .. } = effect else {
-                    return Err(ParseError::Invalid(
-                        "--at adds a crop key; other effects have no keyframes".to_string(),
-                    ));
-                };
-                return Ok(Action::CropKey {
+                return Ok(Action::EffectKey {
                     track,
                     clip,
                     at,
-                    x,
-                    y,
-                    w,
-                    h,
+                    params: EffectKeyParams::from_effect(&effect),
                     ease,
                 });
             }
             if ease_name.is_some() {
                 return Err(ParseError::Invalid(
-                    "--ease applies to a crop keyframe — pass --at T".to_string(),
+                    "--ease applies to an effect keyframe — pass --at T".to_string(),
                 ));
             }
             Ok(Action::AddEffect {

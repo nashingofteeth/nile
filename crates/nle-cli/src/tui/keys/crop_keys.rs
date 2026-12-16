@@ -1,40 +1,210 @@
-//! Crop keyframe list: see a keyed crop's keys, jump to one, add at the
-//! playhead, edit geometry/time in the crop-key form, toggle ease or delete.
+//! Effect-keyframe list: see any effect's keys, jump to one, add at the
+//! playhead, edit parameters/time in the effect-key form, toggle ease or
+//! delete. The crop-key behavior generalized to every effect kind.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
+use nle_core::action::EffectKeyParams;
 use nle_core::time::{Seconds, format_seconds, grid_time, secs_f64};
-use nle_core::timeline::{CropKey, Ease, Effect};
+use nle_core::timeline::{
+    CropKey, CropWindow, Ease, Effect, EqKey, EqParams, LutKey, LutParams, OffsetKey, OffsetParams,
+    ScaleKey, ScaleParams,
+};
 use nle_core::{Action, Project};
 
 use crate::mpv::Mpv;
 
 use super::super::actions::run_action;
 use super::super::helpers::{clip_by_id, clip_location};
-use super::super::state::{CropKeysState, FieldKind, FxField, FxForm, FxState, KeyframeForm};
+use super::super::state::{EffectKeysState, FxState};
 use super::super::{App, Mode, Pending};
 use super::normal_key;
 
-/// Open the crop-key list for crop effect `effect` on `clip`.
-pub(crate) fn open_crop_keys(app: &mut App, clip: u32, effect: usize) {
+/// One keyframe's snapshot, independent of its effect kind, so the list,
+/// form, movement and markers share one shape. `set_key_rows` lowers it back
+/// into the effect's typed key list.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct EffectKeyRow {
+    pub(crate) at: Seconds,
+    pub(crate) ease: Ease,
+    pub(crate) params: EffectKeyParams,
+}
+
+/// Return an effect's keyframe list as generic rows.
+pub(crate) fn effect_key_rows(effect: &Effect) -> Vec<EffectKeyRow> {
+    match effect {
+        Effect::Crop { keys, .. } => keys
+            .iter()
+            .map(|k| EffectKeyRow {
+                at: k.at,
+                ease: k.ease,
+                params: EffectKeyParams::Crop {
+                    x: k.x,
+                    y: k.y,
+                    w: k.w,
+                    h: k.h,
+                },
+            })
+            .collect(),
+        Effect::Scale { keys, .. } => keys
+            .iter()
+            .map(|k| EffectKeyRow {
+                at: k.at,
+                ease: k.ease,
+                params: EffectKeyParams::Scale { w: k.w, h: k.h },
+            })
+            .collect(),
+        Effect::Offset { keys, .. } => keys
+            .iter()
+            .map(|k| EffectKeyRow {
+                at: k.at,
+                ease: k.ease,
+                params: EffectKeyParams::Offset { x: k.x, y: k.y },
+            })
+            .collect(),
+        Effect::Eq { keys, .. } => keys
+            .iter()
+            .map(|k| EffectKeyRow {
+                at: k.at,
+                ease: k.ease,
+                params: EffectKeyParams::Eq {
+                    brightness: k.brightness,
+                    contrast: k.contrast,
+                    saturation: k.saturation,
+                },
+            })
+            .collect(),
+        Effect::Lut { keys, .. } => keys
+            .iter()
+            .map(|k| EffectKeyRow {
+                at: k.at,
+                ease: k.ease,
+                params: EffectKeyParams::Lut {
+                    path: k.path.clone(),
+                },
+            })
+            .collect(),
+    }
+}
+
+/// Replace an effect's typed key list from generic rows. Fails when a row's
+/// snapshot does not match the effect kind (should never happen from the UI).
+fn set_key_rows(effect: &mut Effect, rows: &[EffectKeyRow]) -> Result<(), String> {
+    let kind = effect.kind();
+    let mismatch = || format!("{kind} key params do not match the effect");
+    match effect {
+        Effect::Crop { keys, .. } => {
+            let mut out = Vec::with_capacity(rows.len());
+            for row in rows {
+                let EffectKeyParams::Crop { x, y, w, h } = &row.params else {
+                    return Err(mismatch());
+                };
+                out.push(CropKey::new(
+                    row.at,
+                    row.ease,
+                    CropWindow {
+                        x: *x,
+                        y: *y,
+                        w: *w,
+                        h: *h,
+                    },
+                ));
+            }
+            *keys = out;
+        }
+        Effect::Scale { keys, .. } => {
+            let mut out = Vec::with_capacity(rows.len());
+            for row in rows {
+                let EffectKeyParams::Scale { w, h } = &row.params else {
+                    return Err(mismatch());
+                };
+                out.push(ScaleKey::new(
+                    row.at,
+                    row.ease,
+                    ScaleParams { w: *w, h: *h },
+                ));
+            }
+            *keys = out;
+        }
+        Effect::Offset { keys, .. } => {
+            let mut out = Vec::with_capacity(rows.len());
+            for row in rows {
+                let EffectKeyParams::Offset { x, y } = &row.params else {
+                    return Err(mismatch());
+                };
+                out.push(OffsetKey::new(
+                    row.at,
+                    row.ease,
+                    OffsetParams { x: *x, y: *y },
+                ));
+            }
+            *keys = out;
+        }
+        Effect::Eq { keys, .. } => {
+            let mut out = Vec::with_capacity(rows.len());
+            for row in rows {
+                let EffectKeyParams::Eq {
+                    brightness,
+                    contrast,
+                    saturation,
+                } = &row.params
+                else {
+                    return Err(mismatch());
+                };
+                out.push(EqKey::new(
+                    row.at,
+                    row.ease,
+                    EqParams {
+                        brightness: *brightness,
+                        contrast: *contrast,
+                        saturation: *saturation,
+                    },
+                ));
+            }
+            *keys = out;
+        }
+        Effect::Lut { keys, .. } => {
+            let mut out = Vec::with_capacity(rows.len());
+            for row in rows {
+                let EffectKeyParams::Lut { path } = &row.params else {
+                    return Err(mismatch());
+                };
+                out.push(LutKey::new(
+                    row.at,
+                    row.ease,
+                    LutParams { path: path.clone() },
+                ));
+            }
+            *keys = out;
+        }
+    }
+    Ok(())
+}
+
+/// Open the effect-key list for effect `effect` on `clip`.
+pub(crate) fn open_effect_keys(app: &mut App, clip: u32, effect: usize) {
+    let kind = clip_by_id(&app.project, clip)
+        .and_then(|c| c.effects.get(effect))
+        .map(Effect::kind)
+        .unwrap_or("effect");
     app.count = None;
-    app.mode = Mode::CropKeys(CropKeysState {
+    app.mode = Mode::EffectKeys(EffectKeysState {
         clip,
         effect,
         sel: 0,
     });
-    app.set_message("crop keys");
+    app.set_message(&format!("{kind} keys"));
 }
 
-pub(crate) fn crop_keys_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
-    let Mode::CropKeys(state) = app.mode else {
+pub(crate) fn effect_keys_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
+    let Mode::EffectKeys(state) = app.mode else {
         return;
     };
-    let Some((keys, origin, start)) = keys_of(app, state) else {
+    let Some(list) = keys_of(app, state) else {
         back_to_fx(app, state);
         return;
     };
-    let len = keys.len();
+    let len = list.rows.len();
     let sel = state.sel.min(len.saturating_sub(1));
     match key.code {
         KeyCode::Esc | KeyCode::Char('q') => {
@@ -48,8 +218,8 @@ pub(crate) fn crop_keys_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
             app.count = None;
             app.pending = Pending::None;
             set_sel(app, sel.saturating_sub(1));
-            if let Some(k) = keys.get(sel.saturating_sub(1)) {
-                app.seek_to(player, secs_f64(&(start + (k.at - origin))));
+            if let Some(k) = list.rows.get(sel.saturating_sub(1)) {
+                app.seek_to(player, secs_f64(&(list.start + (k.at - list.origin))));
             }
         }
         KeyCode::Down => {
@@ -57,30 +227,30 @@ pub(crate) fn crop_keys_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
             app.pending = Pending::None;
             let next = (sel + 1).min(len.saturating_sub(1));
             set_sel(app, next);
-            if let Some(k) = keys.get(next) {
-                app.seek_to(player, secs_f64(&(start + (k.at - origin))));
+            if let Some(k) = list.rows.get(next) {
+                app.seek_to(player, secs_f64(&(list.start + (k.at - list.origin))));
             }
         }
         KeyCode::Home => {
             app.count = None;
             app.pending = Pending::None;
             set_sel(app, 0);
-            if let Some(k) = keys.first() {
-                app.seek_to(player, secs_f64(&(start + (k.at - origin))));
+            if let Some(k) = list.rows.first() {
+                app.seek_to(player, secs_f64(&(list.start + (k.at - list.origin))));
             }
         }
         KeyCode::End => {
             app.count = None;
             app.pending = Pending::None;
             set_sel(app, len.saturating_sub(1));
-            if let Some(k) = keys.last() {
-                app.seek_to(player, secs_f64(&(start + (k.at - origin))));
+            if let Some(k) = list.rows.last() {
+                app.seek_to(player, secs_f64(&(list.start + (k.at - list.origin))));
             }
         }
         KeyCode::Enter => {
             app.count = None;
             app.pending = Pending::None;
-            if let Some(k) = keys.get(sel).cloned() {
+            if let Some(k) = list.rows.get(sel).cloned() {
                 open_key_form(app, state.clip, state.effect, Some(&k), sel);
             } else {
                 app.set_message("no key to edit — press a to add one");
@@ -131,22 +301,34 @@ pub(crate) fn crop_keys_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
     }
 }
 
-fn keys_of(app: &App, state: CropKeysState) -> Option<(Vec<CropKey>, Seconds, Seconds)> {
+/// The key list plus the clip location needed to map key times to the
+/// sequence (`at - origin` is clip-local; + start is sequence time).
+struct KeyList {
+    kind: &'static str,
+    rows: Vec<EffectKeyRow>,
+    origin: Seconds,
+    start: Seconds,
+}
+
+fn keys_of(app: &App, state: EffectKeysState) -> Option<KeyList> {
     let clip = clip_by_id(&app.project, state.clip)?;
-    let Some(Effect::Crop { keys, origin, .. }) = clip.effects.get(state.effect) else {
-        return None;
-    };
+    let effect = clip.effects.get(state.effect)?;
     let (_, _, start) = clip_location(&app.project, state.clip)?;
-    Some((keys.clone(), *origin, start))
+    Some(KeyList {
+        kind: effect.kind(),
+        rows: effect_key_rows(effect),
+        origin: effect.origin(),
+        start,
+    })
 }
 
 fn set_sel(app: &mut App, sel: usize) {
-    if let Mode::CropKeys(state) = &mut app.mode {
+    if let Mode::EffectKeys(state) = &mut app.mode {
         state.sel = sel;
     }
 }
 
-fn back_to_fx(app: &mut App, state: CropKeysState) {
+fn back_to_fx(app: &mut App, state: EffectKeysState) {
     app.mode = Mode::Fx(FxState {
         clip: state.clip,
         sel: state.effect,
@@ -159,29 +341,32 @@ fn modified_effect(
     project: &Project,
     clip: u32,
     effect: usize,
-    edit: impl FnOnce(&mut Vec<CropKey>),
-) -> Result<Effect, String> {
+    edit: impl FnOnce(&mut Vec<EffectKeyRow>),
+) -> Result<(Effect, &'static str), String> {
     let clip = clip_by_id(project, clip).ok_or_else(|| "clip is gone".to_string())?;
     let mut next = clip
         .effects
         .get(effect)
         .cloned()
-        .ok_or_else(|| "crop effect is gone".to_string())?;
-    let Effect::Crop { keys, .. } = &mut next else {
-        return Err("not a crop effect".to_string());
-    };
-    edit(keys);
+        .ok_or_else(|| "effect is gone".to_string())?;
+    let kind = next.kind();
+    let mut rows = effect_key_rows(&next);
+    edit(&mut rows);
+    set_key_rows(&mut next, &rows)?;
     if let Some(why) = next.validation_error() {
-        return Err(format!("crop key: {why}"));
+        return Err(format!("{kind} key: {why}"));
     }
-    Ok(next)
+    Ok((next, kind))
 }
 
-fn add_key(app: &mut App, player: &dyn Mpv, state: CropKeysState) {
+fn add_key(app: &mut App, player: &dyn Mpv, state: EffectKeysState) {
     let Some(clip) = clip_by_id(&app.project, state.clip) else {
         return;
     };
-    let duration = clip.duration();
+    let Some(effect) = clip.effects.get(state.effect) else {
+        return;
+    };
+    let kind = effect.kind();
     let Some((_, _, start)) = clip_location(&app.project, state.clip) else {
         return;
     };
@@ -191,21 +376,15 @@ fn add_key(app: &mut App, player: &dyn Mpv, state: CropKeysState) {
     } else {
         Seconds::from_integer(0)
     };
-    let Some(win) = clip.effects[state.effect].crop_window_at(local, duration) else {
-        app.set_message("no crop window at the playhead");
-        return;
-    };
+    let params = EffectKeyParams::from_resolved(&effect.at(local));
     let applied = run_action(
         app,
         player,
-        &Action::CropKey {
+        &Action::EffectKey {
             track: app.active(),
             clip: state.clip,
             at: app.playhead,
-            x: win.x,
-            y: win.y,
-            w: win.w,
-            h: win.h,
+            params,
             ease: Ease::Linear,
         },
     );
@@ -213,21 +392,20 @@ fn add_key(app: &mut App, player: &dyn Mpv, state: CropKeysState) {
         return;
     }
     let sel = clip_by_id(&app.project, state.clip)
-        .and_then(|c| match c.effects.get(state.effect) {
-            Some(Effect::Crop { keys, origin, .. }) => {
-                let authored = local + *origin;
-                keys.binary_search_by(|k| k.at.cmp(&authored)).ok()
-            }
-            _ => None,
+        .and_then(|c| {
+            let effect = c.effects.get(state.effect)?;
+            let authored = local + effect.origin();
+            let rows = effect_key_rows(effect);
+            rows.binary_search_by(|k| k.at.cmp(&authored)).ok()
         })
         .unwrap_or(0);
     set_sel(app, sel);
-    app.set_message("crop key added");
+    app.set_message(&format!("{kind} key added"));
 }
 
-fn toggle_ease(app: &mut App, player: &dyn Mpv, state: CropKeysState, sel: usize) {
-    let Ok(effect) = modified_effect(&app.project, state.clip, state.effect, |keys| {
-        if let Some(k) = keys.get_mut(sel) {
+fn toggle_ease(app: &mut App, player: &dyn Mpv, state: EffectKeysState, sel: usize) {
+    let Ok((effect, kind)) = modified_effect(&app.project, state.clip, state.effect, |rows| {
+        if let Some(k) = rows.get_mut(sel) {
             k.ease = if k.ease == Ease::Linear {
                 Ease::Smoothstep
             } else {
@@ -247,21 +425,24 @@ fn toggle_ease(app: &mut App, player: &dyn Mpv, state: CropKeysState, sel: usize
             index: Some(state.effect),
         },
     ) {
-        app.set_message("crop key ease");
+        app.set_message(&format!("{kind} key ease"));
     }
 }
 
-fn delete_key(app: &mut App, player: &dyn Mpv, state: CropKeysState, sel: usize) {
-    let Some((keys, _, _)) = keys_of(app, state) else {
+fn delete_key(app: &mut App, player: &dyn Mpv, state: EffectKeysState, sel: usize) {
+    let Some(list) = keys_of(app, state) else {
         return;
     };
-    if keys.len() <= 1 {
-        app.set_message("a keyed crop needs at least one key — remove the crop effect instead");
+    if list.rows.len() <= 1 {
+        app.set_message(&format!(
+            "a keyed {} needs at least one key — remove the {} effect instead",
+            list.kind, list.kind
+        ));
         return;
     }
-    let Ok(effect) = modified_effect(&app.project, state.clip, state.effect, |keys| {
-        if sel < keys.len() {
-            keys.remove(sel);
+    let Ok((effect, kind)) = modified_effect(&app.project, state.clip, state.effect, |rows| {
+        if sel < rows.len() {
+            rows.remove(sel);
         }
     }) else {
         return;
@@ -276,8 +457,8 @@ fn delete_key(app: &mut App, player: &dyn Mpv, state: CropKeysState, sel: usize)
             index: Some(state.effect),
         },
     ) {
-        set_sel(app, sel.min(keys.len().saturating_sub(2)));
-        app.set_message("crop key deleted");
+        set_sel(app, sel.min(list.rows.len().saturating_sub(2)));
+        app.set_message(&format!("{kind} key deleted"));
     }
 }
 
@@ -290,45 +471,52 @@ fn frame_seconds(app: &App) -> Option<Seconds> {
 fn move_selected(
     app: &mut App,
     player: &dyn Mpv,
-    state: CropKeysState,
+    state: EffectKeysState,
     sel: usize,
     delta: Seconds,
 ) {
-    let Some((keys, _, _)) = keys_of(app, state) else {
+    let Some(list) = keys_of(app, state) else {
         return;
     };
-    let Some(k) = keys.get(sel) else { return };
+    let Some(k) = list.rows.get(sel) else { return };
     move_key_to(app, player, state, sel, k.at + delta);
 }
 
-fn move_to_playhead(app: &mut App, player: &dyn Mpv, state: CropKeysState, sel: usize) {
-    let Some((_, origin, start)) = keys_of(app, state) else {
+fn move_to_playhead(app: &mut App, player: &dyn Mpv, state: EffectKeysState, sel: usize) {
+    let Some(list) = keys_of(app, state) else {
         return;
     };
-    let local_f = (app.playhead - secs_f64(&start)).max(0.0);
+    let local_f = (app.playhead - secs_f64(&list.start)).max(0.0);
     let local = grid_time(app.project.fps.as_ref(), local_f);
-    move_key_to(app, player, state, sel, local + origin);
+    move_key_to(app, player, state, sel, local + list.origin);
 }
 
 /// Move key `sel` to authored time `new_at`. Times are clip-relative in the
 /// list/form; the sequence start never enters the bounds test. A target in a
-/// head extension's pre-authored hold rebases the crop line to the visible
+/// head extension's pre-authored hold rebases the effect line to the visible
 /// head first, so the key lands at the same local time.
-fn move_key_to(app: &mut App, player: &dyn Mpv, state: CropKeysState, sel: usize, new_at: Seconds) {
-    let Some((keys, origin, _)) = keys_of(app, state) else {
+fn move_key_to(
+    app: &mut App,
+    player: &dyn Mpv,
+    state: EffectKeysState,
+    sel: usize,
+    new_at: Seconds,
+) {
+    let Some(list) = keys_of(app, state) else {
         return;
     };
-    let Some(k) = keys.get(sel).cloned() else {
+    let Some(k) = list.rows.get(sel).cloned() else {
         return;
     };
     let Some(clip) = clip_by_id(&app.project, state.clip) else {
         return;
     };
+    let kind = list.kind;
     let duration = clip.duration();
-    let local = new_at - origin;
+    let local = new_at - list.origin;
     if local < Seconds::from_integer(0) || local >= duration {
         app.set_message(&format!(
-            "crop key must stay inside the clip's visible span (0..{} s)",
+            "{kind} key must stay inside the clip's visible span (0..{} s)",
             format_seconds(&duration)
         ));
         return;
@@ -339,40 +527,36 @@ fn move_key_to(app: &mut App, player: &dyn Mpv, state: CropKeysState, sel: usize
     };
     let rebase = new_at < Seconds::from_integer(0);
     if rebase && !next.rebase_crop_to_head() {
-        app.set_message("crop key time is out of range");
+        app.set_message(&format!("{kind} key time is out of range"));
         return;
     }
-    let Effect::Crop {
-        keys: effect_keys, ..
-    } = &mut next
-    else {
-        return;
-    };
+    let mut rows = effect_key_rows(&next);
     let target_at = if rebase { local } else { new_at };
-    if effect_keys
+    if rows
         .iter()
         .enumerate()
         .any(|(i, other)| i != sel && other.at == target_at)
     {
         app.set_message(&format!(
-            "another crop key is already at {} s",
+            "another {kind} key is already at {} s",
             format_seconds(&local)
         ));
         return;
     }
-    if sel < effect_keys.len() {
-        effect_keys.remove(sel);
+    if sel < rows.len() {
+        rows.remove(sel);
     }
-    let moved = CropKey {
-        at: target_at,
-        ..k.clone()
-    };
-    match effect_keys.binary_search_by(|probe| probe.at.cmp(&moved.at)) {
-        Ok(i) => effect_keys[i] = moved.clone(),
-        Err(i) => effect_keys.insert(i, moved.clone()),
+    let moved = EffectKeyRow { at: target_at, ..k };
+    match rows.binary_search_by(|probe| probe.at.cmp(&moved.at)) {
+        Ok(i) => rows[i] = moved.clone(),
+        Err(i) => rows.insert(i, moved.clone()),
+    }
+    if let Err(msg) = set_key_rows(&mut next, &rows) {
+        app.set_message(&msg);
+        return;
     }
     if let Some(why) = next.validation_error() {
-        app.set_message(&format!("crop key: {why}"));
+        app.set_message(&format!("{kind} key: {why}"));
         return;
     }
     if run_action(
@@ -386,204 +570,17 @@ fn move_key_to(app: &mut App, player: &dyn Mpv, state: CropKeysState, sel: usize
         },
     ) {
         let new_sel = clip_by_id(&app.project, state.clip)
-            .and_then(|c| match c.effects.get(state.effect) {
-                Some(Effect::Crop { keys, origin, .. }) => {
-                    let authored = local + *origin;
-                    keys.binary_search_by(|probe| probe.at.cmp(&authored)).ok()
-                }
-                _ => None,
+            .and_then(|c| c.effects.get(state.effect))
+            .and_then(|effect| {
+                let authored = local + effect.origin();
+                let rows = effect_key_rows(effect);
+                rows.binary_search_by(|probe| probe.at.cmp(&authored)).ok()
             })
             .unwrap_or(0);
         set_sel(app, new_sel);
-        app.set_message(&format!("crop key moved to {} s", format_seconds(&local)));
+        app.set_message(&format!("{kind} key moved to {} s", format_seconds(&local)));
     }
 }
 
-/// Open the crop-key form for `key` (edit) or `None` (add at the playhead).
-pub(crate) fn open_key_form(
-    app: &mut App,
-    clip: u32,
-    effect: usize,
-    key: Option<&CropKey>,
-    return_sel: usize,
-) {
-    let Some((_, _, start)) = clip_location(&app.project, clip) else {
-        return;
-    };
-    let Some(c) = clip_by_id(&app.project, clip) else {
-        return;
-    };
-    let Some(Effect::Crop { origin, .. }) = c.effects.get(effect) else {
-        app.set_message("crop effect vanished");
-        return;
-    };
-    let (local_time, x, y, w, h, ease, existing_at) = if let Some(k) = key {
-        (k.at - *origin, k.x, k.y, k.w, k.h, k.ease, Some(k.at))
-    } else {
-        let local = grid_time(
-            app.project.fps.as_ref(),
-            (app.playhead - secs_f64(&start)).max(0.0),
-        );
-        let Some(win) = c.effects[effect].crop_window_at(local, c.duration()) else {
-            app.set_message("no crop window at the playhead");
-            return;
-        };
-        (local, win.x, win.y, win.w, win.h, Ease::Linear, None)
-    };
-    let field = |label, previous: String, key: char| FxField {
-        label,
-        value: String::new(),
-        previous: Some(previous),
-        kind: FieldKind::Float,
-        key: Some(key),
-    };
-    let fields = vec![
-        field("time s", format_seconds(&local_time), 't'),
-        field("x %", format!("{x}"), 'x'),
-        field("y %", format!("{y}"), 'y'),
-        field("width %", format!("{w}"), 'w'),
-        field("height %", format!("{h}"), 'h'),
-    ];
-    let editing = key.map(|_| effect);
-    app.mode = Mode::Fx(FxState {
-        clip,
-        sel: effect,
-        form: Some(FxForm {
-            kind: "crop key",
-            fields,
-            focus: 0,
-            editing,
-            lock: false,
-            aspect: 1.0,
-            keyframe: Some(KeyframeForm {
-                clip,
-                effect,
-                existing_at,
-                ease,
-                return_sel,
-            }),
-        }),
-    });
-    app.set_message(if key.is_some() {
-        "edit crop key"
-    } else {
-        "new crop key"
-    });
-}
-
-/// Parse the crop-key form: time, x, y, width, height.
-fn parse_crop_key_fields(form: &FxForm) -> Result<(f64, f64, f64, f64, f64), String> {
-    let value = |i: usize| form.fields.get(i).map_or("", FxField::effective);
-    let parse = |i: usize, what: &str| -> Result<f64, String> {
-        value(i)
-            .trim()
-            .parse::<f64>()
-            .map_err(|_| format!("{what} must be a number"))
-    };
-    Ok((
-        parse(0, "time")?,
-        parse(1, "crop x")?,
-        parse(2, "crop y")?,
-        parse(3, "crop width")?,
-        parse(4, "crop height")?,
-    ))
-}
-
-/// Apply the crop-key form: validate, update the key list in one effect
-/// replacement, then return to the list with the edited key selected.
-pub(crate) fn apply_crop_key_form(app: &mut App, player: &dyn Mpv, form: &FxForm) -> bool {
-    let Some(kf) = &form.keyframe else {
-        return false;
-    };
-    let (time, x, y, w, h) = match parse_crop_key_fields(form) {
-        Ok(v) => v,
-        Err(msg) => {
-            app.fail(&msg);
-            return false;
-        }
-    };
-    let Some(clip) = clip_by_id(&app.project, kf.clip) else {
-        app.fail("clip is gone");
-        return false;
-    };
-    let Some(Effect::Crop { origin, .. }) = clip.effects.get(kf.effect) else {
-        app.fail("crop effect is gone");
-        return false;
-    };
-    let origin = *origin;
-    let duration = clip.duration();
-    let local = grid_time(app.project.fps.as_ref(), time);
-    let authored = local + origin;
-    if (local < Seconds::from_integer(0) || local >= duration)
-        && !kf.existing_at.is_some_and(|old| old == authored)
-    {
-        app.fail(&format!(
-            "crop key must stay inside the clip's visible span (0..{} s)",
-            format_seconds(&duration)
-        ));
-        return false;
-    }
-    // A head extension holds the base before authored 0. Authoring a key
-    // there rebases the crop line onto the visible head: the key lands at
-    // `local` and the existing keys shift with the line.
-    let rebase = authored < Seconds::from_integer(0);
-    let target_at = if rebase { local } else { authored };
-    let Some(snapped) = (CropKey::of(target_at, x, y, w, h, kf.ease)).snapped_h() else {
-        app.fail("crop key height does not fit below y (use a rung)");
-        return false;
-    };
-    let key = CropKey::of(target_at, x, y, w, snapped, kf.ease);
-    let mut effect = clip.effects[kf.effect].clone();
-    {
-        let Effect::Crop { keys, .. } = &mut effect else {
-            return false;
-        };
-        if let Some(old) = kf.existing_at
-            && let Ok(i) = keys.binary_search_by(|k| k.at.cmp(&old))
-        {
-            keys.remove(i);
-        }
-    }
-    if rebase && !effect.rebase_crop_to_head() {
-        app.fail("crop key time is out of range");
-        return false;
-    }
-    let Effect::Crop { keys, .. } = &mut effect else {
-        return false;
-    };
-    match keys.binary_search_by(|k| k.at.cmp(&key.at)) {
-        Ok(i) => keys[i] = key.clone(),
-        Err(i) => keys.insert(i, key.clone()),
-    }
-    if let Some(why) = effect.validation_error() {
-        app.fail(&format!("crop key: {why}"));
-        return false;
-    }
-    let applied = run_action(
-        app,
-        player,
-        &Action::AddEffect {
-            track: app.active(),
-            clip: kf.clip,
-            effect,
-            index: Some(kf.effect),
-        },
-    );
-    if applied {
-        let sel = clip_by_id(&app.project, kf.clip)
-            .and_then(|c| match c.effects.get(kf.effect) {
-                Some(Effect::Crop { keys, .. }) => {
-                    keys.binary_search_by(|k| k.at.cmp(&key.at)).ok()
-                }
-                _ => None,
-            })
-            .unwrap_or(kf.return_sel);
-        app.mode = Mode::CropKeys(CropKeysState {
-            clip: kf.clip,
-            effect: kf.effect,
-            sel,
-        });
-        app.set_message("crop key");
-    }
-    applied
-}
+mod form;
+pub(crate) use form::{apply_effect_key_form, open_key_form};

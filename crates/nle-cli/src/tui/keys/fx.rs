@@ -273,14 +273,12 @@ pub(crate) fn edit_effect_at(app: &mut App, clip: u32, index: usize) {
         app.set_message("no effect to edit");
         return;
     };
-    if matches!(effect, Effect::Lut { .. }) {
-        app.set_message("LUT effects are CLI-only for now — use :effect lut");
+    if effect.is_keyed() {
+        super::crop_keys::open_effect_keys(app, clip, index);
         return;
     }
-    if let Effect::Crop { keys, .. } = &effect
-        && !keys.is_empty()
-    {
-        super::crop_keys::open_crop_keys(app, clip, index);
+    if matches!(effect, Effect::Lut { .. }) {
+        app.set_message("LUT effects are CLI-only for now — use :effect lut");
         return;
     }
     let kind = effect.kind();
@@ -392,7 +390,7 @@ pub(crate) fn apply_fx_form(app: &mut App, player: &dyn Mpv) {
         return;
     };
     if form.keyframe.is_some() {
-        super::crop_keys::apply_crop_key_form(app, player, &form);
+        super::crop_keys::apply_effect_key_form(app, player, &form);
         return;
     }
     let effect = match form_effect(&form) {
@@ -550,16 +548,13 @@ pub(crate) fn fx_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
         // Selecting an applied effect opens it for editing (blank keeps the
         // current value); `d`/`D` remain the way to remove.
         KeyCode::Enter => open_edit_form(app),
-        // Keyframes live on a crop: open the key list from the panel (works
-        // for a static crop too, so the first key can be added here).
+        // Keyframes live on any effect kind: open the key list from the panel
+        // (works for a static effect too, so the first key can be added here).
         KeyCode::Char('K') => {
-            if matches!(
-                c.effects.get(sel.min(n.saturating_sub(1))),
-                Some(Effect::Crop { .. })
-            ) {
-                super::crop_keys::open_crop_keys(app, clip, sel.min(n.saturating_sub(1)));
+            if n == 0 {
+                app.set_message("no effects to key");
             } else {
-                app.set_message("keyframes are only on crop effects");
+                super::crop_keys::open_effect_keys(app, clip, sel.min(n - 1));
             }
         }
         KeyCode::Char('d') => {
@@ -629,12 +624,16 @@ pub(crate) fn fx_form_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
     match key.code {
         KeyCode::Esc => {
             if let Some(kf) = &form.keyframe {
-                app.mode = Mode::CropKeys(crate::tui::state::CropKeysState {
+                let kind = clip_by_id(&app.project, kf.clip)
+                    .and_then(|c| c.effects.get(kf.effect))
+                    .map(Effect::kind)
+                    .unwrap_or("effect");
+                app.mode = Mode::EffectKeys(crate::tui::state::EffectKeysState {
                     clip: kf.clip,
                     effect: kf.effect,
                     sel: kf.return_sel,
                 });
-                app.set_message("crop keys");
+                app.set_message(&format!("{kind} keys"));
             } else {
                 set_fx_form(app, None);
                 app.set_message("effects");
