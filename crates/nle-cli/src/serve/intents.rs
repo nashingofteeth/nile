@@ -1,12 +1,12 @@
 //! `intent.*` over the wire: the store beside the project, with apply as the
 //! only project write.
 //!
-//! Propose constructs the provenance actor (`Agent("<expert>/<version>")`) and
-//! takes `default_required` from `.nile/<project-id>/approval.json`. List/get/
-//! approve/skip/reject touch only the store; apply CAS-checks the live
-//! revision and both the request token and the proposal's own baseline, runs
-//! the sequence plan and the action+expectation batch, saves, emits events,
-//! and only then marks the intent applied.
+//! Propose constructs the provenance actor (`Agent("<expert>/<version>")`).
+//! List/get/approve/skip/reject touch only the store; apply CAS-checks the
+//! live revision and both the request token and the proposal's own baseline,
+//! runs the sequence plan and the action+expectation batch, saves, emits
+//! events, and only then marks the intent applied. A proposed intent may be
+//! applied directly; `--propose-only` is a caller choice to stop before apply.
 
 use nle_core::{Actor, ApprovalPolicy, Intent, IntentError, IntentState, IntentStore, secs_f64};
 use nle_protocol::{Event, IntentApplied, IntentListReply, IntentSummary, Reply, RpcError};
@@ -60,7 +60,6 @@ impl ServeHandler {
                 "sequence #{sequence} not found"
             )));
         }
-        let policy = ApprovalPolicy::load(self.session.path()).map_err(intent_rpc)?;
         let actor = Actor::Agent(format!("{expert}/{expert_version}"));
         let mut intent = Intent::proposed(
             expert.to_string(),
@@ -69,7 +68,6 @@ impl ServeHandler {
             sequence,
             title.to_string(),
             base_revision,
-            policy.default_required,
         );
         intent.brief = brief.to_string();
         intent.scope = scope;
@@ -153,11 +151,6 @@ impl ServeHandler {
                 "cannot apply an intent in state {:?}",
                 intent.state
             )));
-        }
-        if !intent.may_apply() {
-            return Err(RpcError::invalid_params(
-                "intent still requires approval or a policy skip",
-            ));
         }
         let live = self.session.revision();
         if intent.base_revision != live {

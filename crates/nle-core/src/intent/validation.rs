@@ -18,7 +18,6 @@ impl Intent {
         sequence: u32,
         title: String,
         base_revision: u64,
-        required: bool,
     ) -> Self {
         let now = now_ms();
         Self {
@@ -39,10 +38,7 @@ impl Intent {
             artifacts: Vec::new(),
             base_revision,
             state: IntentState::Proposed,
-            approval: Approval {
-                required,
-                ..Approval::default()
-            },
+            approval: Approval::default(),
             created: now,
             updated: now,
         }
@@ -217,18 +213,14 @@ impl Intent {
         Ok(())
     }
 
-    /// Whether `apply` may proceed under the approval rules.
+    /// Whether `apply` may proceed. Expert runs apply directly by default;
+    /// `--propose-only` is a client choice to stop before calling apply.
     pub fn may_apply(&self) -> bool {
-        !self.approval.required || self.approval.skipped || self.state == IntentState::Approved
+        matches!(self.state, IntentState::Proposed | IntentState::Approved)
     }
 
-    /// Mark an approved intent applied.
+    /// Mark an intent applied.
     pub fn mark_applied(&mut self) -> Result<(), IntentError> {
-        if !self.may_apply() {
-            return Err(IntentError::Invalid(
-                "intent still requires approval or a policy skip".into(),
-            ));
-        }
         if !matches!(self.state, IntentState::Approved | IntentState::Proposed) {
             return Err(IntentError::Invalid(format!(
                 "cannot apply an intent in state {:?}",

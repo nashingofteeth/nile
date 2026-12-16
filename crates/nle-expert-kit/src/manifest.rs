@@ -45,9 +45,6 @@ pub struct Manifest {
     /// Model roles and how they are configured (never a secret).
     #[serde(default)]
     pub models: serde_json::Value,
-    /// Approval defaults this expert requests.
-    #[serde(default)]
-    pub approval: ApprovalDefaults,
     /// Acceptance fixtures/cases.
     #[serde(default)]
     pub acceptance: Vec<String>,
@@ -87,9 +84,6 @@ pub struct Permissions {
     /// `read-only` or `read-write`.
     #[serde(default = "read_only")]
     pub analysis: String,
-    /// May submit render jobs.
-    #[serde(default)]
-    pub render: bool,
     /// Named external model transports (e.g. `opencode`); empty means no
     /// network-capable backend.
     #[serde(default)]
@@ -108,38 +102,8 @@ impl Default for Permissions {
         Self {
             project: read_only(),
             analysis: read_only(),
-            render: false,
             network: Vec::new(),
             state: None,
-        }
-    }
-}
-
-/// Defaults the expert asks nile to enforce.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ApprovalDefaults {
-    /// `required` or `skippable`.
-    #[serde(default = "required")]
-    pub default: String,
-    /// Whether a human/policy may skip.
-    #[serde(default)]
-    pub skippable: bool,
-    /// Who may skip; `human` and/or `policy`.
-    #[serde(default)]
-    pub skip_by: Vec<String>,
-}
-
-fn required() -> String {
-    "required".to_string()
-}
-
-impl Default for ApprovalDefaults {
-    fn default() -> Self {
-        Self {
-            default: required(),
-            skippable: false,
-            skip_by: Vec::new(),
         }
     }
 }
@@ -209,7 +173,7 @@ impl Manifest {
         Ok(manifest)
     }
 
-    /// Validate identity, entrypoints, state path and approval defaults.
+    /// Validate identity, entrypoints, state path and permissions.
     pub fn validate(&self) -> Result<(), ManifestError> {
         if self.schema != MANIFEST_SCHEMA {
             return Err(ManifestError::Invalid(format!(
@@ -263,25 +227,6 @@ impl Manifest {
                     "{what} must be read-only or read-write, found {level:?}"
                 )));
             }
-        }
-        if self.approval.default != "required" && self.approval.default != "skippable" {
-            return Err(ManifestError::Invalid(
-                "approval.default must be required or skippable".into(),
-            ));
-        }
-        for who in &self.approval.skip_by {
-            if who != "human" && who != "policy" {
-                return Err(ManifestError::Invalid(format!(
-                    "approval.skip_by has unknown actor {who:?}"
-                )));
-            }
-        }
-        if self.approval.default == "skippable"
-            && (!self.approval.skippable || self.approval.skip_by.is_empty())
-        {
-            return Err(ManifestError::Invalid(
-                "approval.default=skippable needs skippable=true and a skip_by actor".into(),
-            ));
         }
         Ok(())
     }
@@ -376,7 +321,6 @@ mod tests {
             inputs: vec![],
             outputs: vec![],
             models: serde_json::Value::Null,
-            approval: ApprovalDefaults::default(),
             acceptance: vec![],
             tests: vec![],
         }
@@ -457,16 +401,12 @@ mod tests {
     }
 
     #[test]
-    fn permission_levels_and_approval_pairs_are_checked() {
+    fn permission_levels_are_checked() {
         let mut bad = manifest();
         bad.permissions.project = "root".into();
         assert!(bad.validate().is_err());
         let mut bad = manifest();
         bad.permissions.analysis = "none".into();
-        assert!(bad.validate().is_err());
-        let mut bad = manifest();
-        bad.approval.default = "skippable".into();
-        bad.approval.skippable = false;
         assert!(bad.validate().is_err());
     }
 
@@ -481,15 +421,12 @@ mod tests {
     }
 
     #[test]
-    fn schema_name_and_approval_are_checked() {
+    fn schema_and_name_are_checked() {
         let mut bad = manifest();
         bad.schema = "nile.expert/2".into();
         assert!(bad.validate().is_err());
         let mut bad = manifest();
         bad.name = "Clip Expert".into();
-        assert!(bad.validate().is_err());
-        let mut bad = manifest();
-        bad.approval.skip_by = vec!["agent".into()];
         assert!(bad.validate().is_err());
     }
 }

@@ -101,7 +101,7 @@ One slice, one branch; each step is the default, skipping one needs the user to 
 ## Experts
 
 - Experts are protocol clients: write only `experts/<name>/`, never `nile.json`/`.nile/` directly (nile-owned analysis state is written through the protocol), never spawn ffmpeg; nile never reads `expert.json` or runs them.
-- Approval is a human gate: experts propose; approve/skip/reject stay local and never in MCP. `nile-expert-kit` owns the manifest/capability check, intent drafts and expert stores.
+- Expert runs apply directly (post-review): propose/apply records Agent provenance, `--propose-only` stops before apply, and the human reviews/adjusts/leaves notes in the timeline afterward; approve/skip/reject stay local and never in MCP. Experts never render (nile previews/exports later). `nile-expert-kit` owns the manifest/capability check, run ledger, intent drafts and stores.
 
 ## Model invariants
 

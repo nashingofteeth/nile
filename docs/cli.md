@@ -339,31 +339,32 @@ failure names the jobs already queued and exits nonzero.
 Publish, CAS, cancel-race and retention edge cases are specified in
 `docs/pitfalls/protocol.md`.
 
-## Expert intents (propose · approve · apply)
+## Expert intents (propose · apply)
 
-An expert proposes through `intent.propose` (or the typed client); a person
-reviews and applies the proposal. Intents live beside the project under
+An expert proposes through `intent.propose` (or the typed client) and applies
+the proposed intent directly; a human reviews the resulting sequences in nile
+and leaves notes/adjustments. `--propose-only` is the expert-side alternative
+that stops before applying. Intents live beside the project under
 `.nile/<project-id>/intents/`, never inside `nile.json`.
 
 ```sh
 nile intent ls [--sequence N] [--json]  # id, state, expert, target, counts, alternate
 nile intent show 1 [--json]             # brief, primary + alternate actions, expectations, artifacts
-nile intent approve 1                   # human only
+nile intent apply 1 [--base-revision R] # one undoable edit; CAS against the project
+nile intent approve 1                   # optional legacy human transition
 nile intent skip 1 [--policy ID] [--reason TEXT]
 nile intent reject 1 [--reason TEXT]    # human only
-nile intent apply 1 [--base-revision R] # one undoable edit; CAS against the project
 ```
 
-Propose, approve, skip and reject never bump the project revision. The
-approval policy is `.nile/<project-id>/approval.json` (version 1): no file
-means approval is required, a human may skip with a reason, and an `Agent` may
-never approve or skip. `nile intent apply` refuses a stale proposal and a
+Propose, approve, skip and reject never bump the project revision. Expert runs
+apply proposed intents directly; the legacy approve/skip transitions stay
+optional and human-only. `nile intent apply` refuses a stale proposal and a
 moved project, applies the intent's sequence plan and action batch as one undo
 entry, attaches its expectations as ordinary annotations, saves, and marks it
-applied. The policy and store contract is `docs/pitfalls/intents.md`.
+applied. The store contract is `docs/pitfalls/intents.md`.
 
-The client-side expert toolkit (`crates/nle-expert-kit`) and its API are
-`docs/experts.md`.
+The client-side expert toolkit (`crates/nle-expert-kit`), the post-review run
+contract and its API are `docs/experts.md`.
 
 ## One-shot tools and logging
 

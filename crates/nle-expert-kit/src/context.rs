@@ -2,9 +2,8 @@
 //!
 //! [`ExpertContext`] is the only door an expert gets to nile. It checks the
 //! manifest against `hello`, tracks the revision, and exposes the intent
-//! lifecycle the expert may use: propose, read, preview and apply. It
-//! deliberately does **not** expose approve, skip or reject — that is the
-//! human gate the server enforces.
+//! lifecycle the expert may use: propose, read, preview and apply. Expert runs
+//! apply directly; `--propose-only` is a client choice to stop before apply.
 
 use std::ffi::OsString;
 use std::fs;
@@ -13,8 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 
 use nle_core::analysis::Transcript;
-use nle_core::jobs::{JobExport, JobRecord};
-use nle_core::{Actor, CheckReport, Intent, Project, Word};
+use nle_core::{Actor, Intent, Project, Word};
 use nle_protocol::{
     AnalysisKind, AnalysisListReply, AnalysisRecord, Call, Client, ClientError, Handler, Hello,
     IntentApplied, IntentListReply, MediaList, Outcome, Preview, Reply, SequenceList,
@@ -287,6 +285,15 @@ impl ExpertContext {
         }
     }
 
+    /// Make `id` the active sequence (`sequence.use`); session state, no
+    /// model write. Batch runs switch back to their source before each plan.
+    pub fn use_sequence(&mut self, id: u32) -> Result<(), ContextError> {
+        match self.transport.call(Call::SequenceUse { id })? {
+            Reply::Sequence(_) => Ok(()),
+            other => Err(ContextError::UnexpectedReply(other.kind())),
+        }
+    }
+
     /// Summarize the shared media pool (`media.list`).
     pub fn media(&mut self) -> Result<MediaList, ContextError> {
         match self.transport.call(Call::MediaList)? {
@@ -345,52 +352,6 @@ impl ExpertContext {
         Ok(transcripts)
     }
 
-    /// Check a render report against a sequence's expectations
-    /// (`annotation.check`). A read: the report must be an absolute path.
-    pub fn annotation_check(
-        &mut self,
-        report: impl Into<PathBuf>,
-        sequence: Option<u32>,
-        ids: Vec<u32>,
-    ) -> Result<CheckReport, ContextError> {
-        match self.transport.call(Call::AnnotationCheck {
-            report: report.into(),
-            sequence,
-            id: ids,
-        })? {
-            Reply::Checks(checks) => Ok(checks),
-            other => Err(ContextError::UnexpectedReply(other.kind())),
-        }
-    }
-
-    /// Queue a durable export (`job.submit`) of `sequence` at the current
-    /// revision. The server snapshots the project, so later edits do not
-    /// change the render.
-    pub fn submit_job(
-        &mut self,
-        output: impl Into<PathBuf>,
-        sequence: u32,
-        export: JobExport,
-    ) -> Result<JobRecord, ContextError> {
-        match self.transport.call(Call::JobSubmit {
-            base_revision: self.revision,
-            output: output.into(),
-            sequence,
-            export,
-        })? {
-            Reply::Job(job) => Ok(job),
-            other => Err(ContextError::UnexpectedReply(other.kind())),
-        }
-    }
-
-    /// Fetch one durable job by id (`job.get`).
-    pub fn job(&mut self, id: u64) -> Result<JobRecord, ContextError> {
-        match self.transport.call(Call::JobGet { id })? {
-            Reply::Job(job) => Ok(job),
-            other => Err(ContextError::UnexpectedReply(other.kind())),
-        }
-    }
-
     /// Undo the active sequence's last recorded change (`undo`), updating the
     /// tracked revision from the reply.
     pub fn undo(&mut self) -> Result<Outcome, ContextError> {
@@ -414,11 +375,12 @@ impl ExpertContext {
         }
     }
 
-    /// Apply an approved/skipped intent at the current revision.
+    /// Apply a proposed intent at the current revision.
     ///
-    /// The server is the gate: an unapproved intent or a stale revision is a
-    /// typed refusal. Refresh and rebuild the proposal rather than retrying
-    /// with a guessed token.
+    /// The server CAS-checks the request and the proposal's own base revision;
+    /// a conflict is typed. Refresh and rebuild the proposal rather than
+    /// retrying with a guessed token. Expert runs apply directly; callers that
+    /// want a review stop before calling this (`--propose-only`).
     pub fn apply_intent(&mut self, id: u64) -> Result<IntentApplied, ContextError> {
         match self.transport.call(Call::IntentApply {
             id,

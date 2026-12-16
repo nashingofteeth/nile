@@ -22,7 +22,6 @@ fn proposed() -> Intent {
         1,
         "Cut the opener".into(),
         7,
-        true,
     )
 }
 
@@ -52,12 +51,11 @@ fn payload_and_action_limits_are_refused() {
 }
 
 #[test]
-fn approval_is_human_only_and_apply_needs_it() {
+fn proposed_intent_applies_directly_and_approve_stays_human_only() {
     let mut intent = proposed();
+    assert!(!intent.approval.required, "post-review default");
+    assert!(intent.may_apply(), "proposed applies directly");
     assert!(intent.approve(&Actor::Agent("clip/0.1".into())).is_err());
-    assert!(!intent.may_apply());
-    intent.approve(&Actor::Human).unwrap();
-    assert!(intent.may_apply());
     intent.mark_applied().unwrap();
     assert_eq!(intent.state, IntentState::Applied);
 }

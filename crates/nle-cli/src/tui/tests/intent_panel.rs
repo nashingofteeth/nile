@@ -24,7 +24,6 @@ fn add_intent(app: &App, title: &str) -> u64 {
         1,
         title.into(),
         7,
-        true,
     );
     store.create(intent).expect("intent").id
 }
@@ -38,7 +37,6 @@ fn add_alternate_intent(app: &App, title: &str) -> u64 {
         1,
         title.into(),
         7,
-        true,
     );
     intent.brief = "9:16 primary; 16:9 alternate.".into();
     intent.alternate = Some(IntentWork {
@@ -87,7 +85,7 @@ fn the_panel_lists_a_brief_and_approves_skips_or_rejects() {
     assert!(text.contains("#1"), "{text}");
     assert!(text.contains("course/0.1"), "{text}");
     assert!(text.contains("Review the shoot"), "{text}");
-    assert!(text.contains("needs approval"), "{text}");
+    assert!(text.contains("approval not required"), "{text}");
     assert!(text.contains("action(s)"), "{text}");
 
     let player = FakeMpv::new();
@@ -155,6 +153,6 @@ fn the_selected_rows_details_stay_visible_in_a_long_list() {
     }
     let text = grid(&app, 80, 8);
     assert!(text.contains("Intent 11"), "{text}");
-    assert!(text.contains("needs approval"), "{text}");
+    assert!(text.contains("approval not required"), "{text}");
     assert!(text.contains("action(s)"), "{text}");
 }
