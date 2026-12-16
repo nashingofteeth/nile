@@ -675,11 +675,7 @@ fn a_full_clip_fade_is_a_transition_only_span() {
         asset_in: Seconds::from_integer(1),
         asset_out: Seconds::from_integer(3),
         speed: Seconds::from_integer(1),
-        effects: vec![Effect::Eq {
-            brightness: 0.2,
-            contrast: 1.0,
-            saturation: 1.0,
-        }],
+        effects: vec![Effect::eq(0.2, 1.0, 1.0)],
     })];
     let mut h = History::default();
     let batch = add_transition(
@@ -722,16 +718,7 @@ fn a_full_clip_fade_is_a_transition_only_span() {
     );
     assert!(
         matches!(
-            add_effect_on(
-                &p,
-                0,
-                1,
-                Effect::Eq {
-                    brightness: 0.5,
-                    contrast: 1.0,
-                    saturation: 1.0,
-                }
-            ),
+            add_effect_on(&p, 0, 1, Effect::eq(0.5, 1.0, 1.0)),
             Err(EditError::ClipNotFound(1))
         ),
         "an effect edit must not silently retarget the transition"

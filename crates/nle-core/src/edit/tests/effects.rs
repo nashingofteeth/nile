@@ -8,11 +8,7 @@ use crate::timeline::{CropKey, Ease, Effect, Track, crop_passes};
 // and undo restores both in one step.
 #[test]
 fn a_transition_side_follows_its_neighbours_effects() {
-    let eq = Effect::Eq {
-        brightness: 0.2,
-        contrast: 1.0,
-        saturation: 1.0,
-    };
+    let eq = Effect::eq(0.2, 1.0, 1.0);
     let crop = Effect::Crop {
         x: 10.0,
         y: 0.0,
@@ -96,22 +92,8 @@ fn splitting_a_keyed_clip_rebases_the_right_half() {
             w: 100.0,
             h: 100.0,
             keys: vec![
-                CropKey {
-                    at: Seconds::new(1, 2),
-                    x: 0.0,
-                    y: 0.0,
-                    w: 100.0,
-                    h: 100.0,
-                    ease: Ease::Linear,
-                },
-                CropKey {
-                    at: Seconds::new(3, 2),
-                    x: 50.0,
-                    y: 0.0,
-                    w: 50.0,
-                    h: 50.0,
-                    ease: Ease::Linear,
-                },
+                CropKey::of(Seconds::new(1, 2), 0.0, 0.0, 100.0, 100.0, Ease::Linear),
+                CropKey::of(Seconds::new(3, 2), 50.0, 0.0, 50.0, 50.0, Ease::Linear),
             ],
             origin: Seconds::from_integer(0),
         }];
@@ -170,22 +152,8 @@ fn splitting_between_keys_keeps_the_left_keys_and_meets_at_the_cut() {
             w: 100.0,
             h: 100.0,
             keys: vec![
-                CropKey {
-                    at: Seconds::new(1, 2),
-                    x: 0.0,
-                    y: 0.0,
-                    w: 50.0,
-                    h: 50.0,
-                    ease: Ease::Linear,
-                },
-                CropKey {
-                    at: Seconds::new(3, 2),
-                    x: 50.0,
-                    y: 0.0,
-                    w: 50.0,
-                    h: 50.0,
-                    ease: Ease::Linear,
-                },
+                CropKey::of(Seconds::new(1, 2), 0.0, 0.0, 50.0, 50.0, Ease::Linear),
+                CropKey::of(Seconds::new(3, 2), 50.0, 0.0, 50.0, 50.0, Ease::Linear),
             ],
             origin: Seconds::from_integer(0),
         }];
@@ -244,22 +212,22 @@ fn trimming_the_head_keeps_the_authored_keys_valid() {
             w: 100.0,
             h: 100.0,
             keys: vec![
-                CropKey {
-                    at: Seconds::from_integer(1),
-                    x: 0.0,
-                    y: 0.0,
-                    w: 100.0,
-                    h: 100.0,
-                    ease: Ease::Linear,
-                },
-                CropKey {
-                    at: Seconds::from_integer(2),
-                    x: 50.0,
-                    y: 0.0,
-                    w: 50.0,
-                    h: 50.0,
-                    ease: Ease::Linear,
-                },
+                CropKey::of(
+                    Seconds::from_integer(1),
+                    0.0,
+                    0.0,
+                    100.0,
+                    100.0,
+                    Ease::Linear,
+                ),
+                CropKey::of(
+                    Seconds::from_integer(2),
+                    50.0,
+                    0.0,
+                    50.0,
+                    50.0,
+                    Ease::Linear,
+                ),
             ],
             origin: Seconds::from_integer(0),
         }];
@@ -310,22 +278,15 @@ fn inserting_into_a_keyed_clip_cuts_both_remainders() {
             w: 50.0,
             h: 50.0,
             keys: vec![
-                CropKey {
-                    at: Seconds::from_integer(0),
-                    x: 0.0,
-                    y: 0.0,
-                    w: 50.0,
-                    h: 50.0,
-                    ease: Ease::Linear,
-                },
-                CropKey {
-                    at: Seconds::from_integer(4),
-                    x: 50.0,
-                    y: 0.0,
-                    w: 50.0,
-                    h: 50.0,
-                    ease: Ease::Linear,
-                },
+                CropKey::of(Seconds::from_integer(0), 0.0, 0.0, 50.0, 50.0, Ease::Linear),
+                CropKey::of(
+                    Seconds::from_integer(4),
+                    50.0,
+                    0.0,
+                    50.0,
+                    50.0,
+                    Ease::Linear,
+                ),
             ],
             origin: Seconds::from_integer(0),
         }];
@@ -379,22 +340,15 @@ fn trimming_the_tail_cuts_the_animation_instead_of_compressing_it() {
             w: 50.0,
             h: 50.0,
             keys: vec![
-                CropKey {
-                    at: Seconds::from_integer(0),
-                    x: 0.0,
-                    y: 0.0,
-                    w: 50.0,
-                    h: 50.0,
-                    ease: Ease::Linear,
-                },
-                CropKey {
-                    at: Seconds::from_integer(2),
-                    x: 50.0,
-                    y: 0.0,
-                    w: 50.0,
-                    h: 50.0,
-                    ease: Ease::Linear,
-                },
+                CropKey::of(Seconds::from_integer(0), 0.0, 0.0, 50.0, 50.0, Ease::Linear),
+                CropKey::of(
+                    Seconds::from_integer(2),
+                    50.0,
+                    0.0,
+                    50.0,
+                    50.0,
+                    Ease::Linear,
+                ),
             ],
             origin: Seconds::from_integer(0),
         }];
@@ -433,22 +387,22 @@ fn trimming_the_head_moves_the_origin_not_the_keys() {
             w: 100.0,
             h: 100.0,
             keys: vec![
-                CropKey {
-                    at: Seconds::from_integer(1),
-                    x: 0.0,
-                    y: 0.0,
-                    w: 100.0,
-                    h: 100.0,
-                    ease: Ease::Linear,
-                },
-                CropKey {
-                    at: Seconds::from_integer(2),
-                    x: 50.0,
-                    y: 0.0,
-                    w: 50.0,
-                    h: 50.0,
-                    ease: Ease::Linear,
-                },
+                CropKey::of(
+                    Seconds::from_integer(1),
+                    0.0,
+                    0.0,
+                    100.0,
+                    100.0,
+                    Ease::Linear,
+                ),
+                CropKey::of(
+                    Seconds::from_integer(2),
+                    50.0,
+                    0.0,
+                    50.0,
+                    50.0,
+                    Ease::Linear,
+                ),
             ],
             origin: Seconds::from_integer(0),
         }];
@@ -485,14 +439,14 @@ fn a_keyed_crop_is_exclusive_and_survives_static_edits() {
         y: 0.0,
         w: 100.0,
         h: 100.0,
-        keys: vec![CropKey {
-            at: Seconds::from_integer(1),
-            x: 10.0,
-            y: 0.0,
-            w: 90.0,
-            h: 100.0,
-            ease: Ease::Linear,
-        }],
+        keys: vec![CropKey::of(
+            Seconds::from_integer(1),
+            10.0,
+            0.0,
+            90.0,
+            100.0,
+            Ease::Linear,
+        )],
         origin: Seconds::from_integer(0),
     };
     if let Segment::Clip(c) = &mut p.timeline.video_track_mut().unwrap().segments[0] {
@@ -500,16 +454,7 @@ fn a_keyed_crop_is_exclusive_and_survives_static_edits() {
     }
 
     assert!(matches!(
-        add_effect_on(
-            &p,
-            0,
-            1,
-            Effect::Eq {
-                brightness: 0.0,
-                contrast: 1.0,
-                saturation: 1.0,
-            }
-        ),
+        add_effect_on(&p, 0, 1, Effect::eq(0.0, 1.0, 1.0)),
         Err(EditError::KeyedCropExclusive(1))
     ));
     assert!(matches!(
@@ -549,7 +494,7 @@ fn a_keyed_crop_is_exclusive_and_survives_static_edits() {
 
 #[test]
 fn edits_preserve_per_clip_effects() {
-    let eff = Effect::Scale { w: 10.0, h: 10.0 };
+    let eff = Effect::scale(10.0, 10.0);
     let set_effects = |p: &mut Project| {
         for seg in &mut p.timeline.video_track_mut().unwrap().segments {
             if let Segment::Clip(c) = seg {
@@ -658,7 +603,7 @@ fn edits_preserve_per_clip_effects() {
 #[test]
 fn effects_are_refused_on_an_audio_track() {
     let mut p = fixture();
-    let batch = add_effect(&p, 1, Effect::Scale { w: 2.0, h: 2.0 }).unwrap();
+    let batch = add_effect(&p, 1, Effect::scale(2.0, 2.0)).unwrap();
     assert!(batch.desc.contains("clip #1"), "{}", batch.desc);
 
     let ai = p.timeline.add_track(TrackKind::Audio);
@@ -669,7 +614,7 @@ fn effects_are_refused_on_an_audio_track() {
         Seconds::from_integer(2),
     ))];
     assert!(matches!(
-        add_effect_on(&p, ai, 9, Effect::Scale { w: 2.0, h: 2.0 }),
+        add_effect_on(&p, ai, 9, Effect::scale(2.0, 2.0)),
         Err(EditError::EffectsNeedVideo)
     ));
 }
@@ -684,11 +629,7 @@ fn adding_the_same_kind_replaces_the_previous_one() {
     };
     let mut p = fixture();
     let mut h = History::default();
-    let eq = Effect::Eq {
-        brightness: 0.1,
-        contrast: 1.0,
-        saturation: 1.0,
-    };
+    let eq = Effect::eq(0.1, 1.0, 1.0);
     let first = Effect::Crop {
         x: 10.0,
         y: 0.0,
@@ -732,7 +673,7 @@ fn effects_can_be_removed_and_cleared() {
         Segment::Clip(c) => c.effects.clone(),
         other => panic!("expected a clip, got {other:?}"),
     };
-    let scale = Effect::Scale { w: 2.0, h: 2.0 };
+    let scale = Effect::scale(2.0, 2.0);
     let crop = Effect::Crop {
         x: 10.0,
         y: 0.0,
@@ -795,11 +736,7 @@ fn effects_can_be_removed_and_cleared() {
         replace_effect_on(&p, 0, 1, 0, scale.clone()),
         Err(EditError::DuplicateEffect(1, "scale"))
     ));
-    let eq = Effect::Eq {
-        brightness: 0.0,
-        contrast: 1.0,
-        saturation: 1.0,
-    };
+    let eq = Effect::eq(0.0, 1.0, 1.0);
     let batch = replace_effect_on(&p, 0, 1, 0, eq.clone()).unwrap();
     assert!(batch.desc.contains("edit eq"), "{}", batch.desc);
     h.apply(&mut p, batch, 0).unwrap();
@@ -807,7 +744,7 @@ fn effects_can_be_removed_and_cleared() {
     h.undo(&mut p).unwrap();
     assert_eq!(effects(&p), vec![crop, scale]);
     assert!(matches!(
-        replace_effect_on(&p, 0, 1, 5, Effect::Scale { w: 50.0, h: 50.0 }),
+        replace_effect_on(&p, 0, 1, 5, Effect::scale(50.0, 50.0)),
         Err(EditError::EffectNotFound(1, 5))
     ));
 }

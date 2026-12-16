@@ -32,6 +32,8 @@ use crate::time::format_seconds;
 
 mod crop;
 mod effects;
+mod geometry;
+mod keyframe;
 mod model;
 mod text;
 mod track;
@@ -40,10 +42,15 @@ pub(crate) use crop::clamp_crop_window;
 #[cfg(test)]
 use crop::keyed_passes;
 pub use crop::{
-    CropPass, CropWindow, checked_crop_passes_at, crop_passes, crop_passes_at, window_size_pixels,
+    CropPass, checked_crop_passes_at, crop_passes, crop_passes_at, window_size_pixels,
     window_start_pixels,
 };
-pub use effects::{CROP_RUNGS, CropKey, Ease, Effect, EffectGeometry};
+pub use effects::{Ease, Effect};
+pub use geometry::EffectGeometry;
+pub use keyframe::{
+    CROP_RUNGS, CropKey, CropWindow, EqKey, EqParams, Keyframe, LutKey, LutParams, OffsetKey,
+    OffsetParams, ResolvedEffect, ScaleKey, ScaleParams,
+};
 pub use model::{
     Clip, Gap, Segment, Transition, TransitionKind, TransitionSource, checked_offset_of_source,
     checked_source_time, clip_position, offset_of_source, source_time,

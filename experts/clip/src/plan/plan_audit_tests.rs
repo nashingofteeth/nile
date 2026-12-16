@@ -11,14 +11,14 @@ fn audit_windows_stay_inside_each_angle_span() {
     second.path = "show CAM 2 01.mp4".into();
     project.media[0].path = "show CAM 1 01.mp4".into();
     project.media.push(second);
-    let key = nle_core::timeline::CropKey {
-        at: Seconds::from_integer(0),
-        x: 30.0,
-        y: 0.0,
-        w: 31.640_625,
-        h: 100.0,
-        ease: nle_core::timeline::Ease::Smoothstep,
-    };
+    let key = nle_core::timeline::CropKey::of(
+        Seconds::from_integer(0),
+        30.0,
+        0.0,
+        31.640_625,
+        100.0,
+        nle_core::timeline::Ease::Smoothstep,
+    );
     let angles = vec![
         crate::angles::AngleSpan {
             asset: 1,

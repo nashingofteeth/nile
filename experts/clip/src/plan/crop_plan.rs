@@ -228,14 +228,14 @@ fn seat_keys(base: CropWindow, crop: Option<(f64, f64)>, hint: CropHint) -> Opti
     let mut keys = Vec::with_capacity(timeline.len());
     for (at, seat) in timeline {
         let window = window_at_seat(base, seat);
-        keys.push(CropKey {
+        keys.push(CropKey::of(
             at,
-            x: window.x,
-            y: window.y,
-            w: window.w,
-            h: window.h,
-            ease: Ease::Linear,
-        });
+            window.x,
+            window.y,
+            window.w,
+            window.h,
+            Ease::Linear,
+        ));
     }
     Some(keys)
 }
@@ -659,14 +659,14 @@ pub(crate) fn hard_cut_keys(keys: Vec<CropKey>, frame: Seconds) -> Vec<CropKey> 
 
 /// A linear key at `seconds`, keeping the face camera's fixed window size.
 fn cut_key_at(seconds: f64, x: f64, template: &CropKey) -> CropKey {
-    CropKey {
-        at: Seconds::new((seconds.max(0.0) * 1000.0).round() as i64, 1000),
+    CropKey::of(
+        Seconds::new((seconds.max(0.0) * 1000.0).round() as i64, 1000),
         x,
-        y: template.y,
-        w: template.w,
-        h: template.h,
-        ease: Ease::Linear,
-    }
+        template.y,
+        template.w,
+        template.h,
+        Ease::Linear,
+    )
 }
 
 /// The subject x on this row: a tracked subject, else a face chosen by the
@@ -700,14 +700,14 @@ fn face_sample_x(row: &crate::frames::Frame, side: Option<Side>) -> Option<f64> 
 
 /// A linear key at `seconds` (clip-relative) with the base window's size.
 fn crop_key_at(seconds: f64, x: f64, base: CropWindow) -> CropKey {
-    CropKey {
-        at: Seconds::new((seconds.max(0.0) * 1000.0).round() as i64, 1000),
+    CropKey::of(
+        Seconds::new((seconds.max(0.0) * 1000.0).round() as i64, 1000),
         x,
-        y: base.y,
-        w: base.w,
-        h: base.h,
-        ease: Ease::Linear,
-    }
+        base.y,
+        base.w,
+        base.h,
+        Ease::Linear,
+    )
 }
 
 /// Median of each sample's neighbourhood (inclusive), a robust smoother that
@@ -737,14 +737,14 @@ fn median(values: &[f64]) -> Option<f64> {
 }
 
 fn head_key(base: CropWindow) -> CropKey {
-    CropKey {
-        at: Seconds::from_integer(0),
-        x: base.x,
-        y: base.y,
-        w: base.w,
-        h: base.h,
-        ease: Ease::Linear,
-    }
+    CropKey::of(
+        Seconds::from_integer(0),
+        base.x,
+        base.y,
+        base.w,
+        base.h,
+        Ease::Linear,
+    )
 }
 
 fn apply_anchors(
@@ -780,14 +780,7 @@ fn apply_anchors(
         let x = nearest.x;
         let at = Seconds::new((rel * 1000.0).round() as i64, 1000);
         keys.retain(|key| key.at != at);
-        keys.push(CropKey {
-            at,
-            x,
-            y: base.y,
-            w: base.w,
-            h: base.h,
-            ease: Ease::Linear,
-        });
+        keys.push(CropKey::of(at, x, base.y, base.w, base.h, Ease::Linear));
     }
     keys.sort_by(|left, right| secs_f64(&left.at).total_cmp(&secs_f64(&right.at)));
 }

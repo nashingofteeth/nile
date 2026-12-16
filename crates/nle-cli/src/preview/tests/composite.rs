@@ -243,11 +243,7 @@ fn composite_plan_proxies_effect_and_speed_clips() {
     // An effect clip…
     let mut p = composite_project();
     if let TimelineSegment::Clip(c) = &mut p.timeline.tracks[1].segments[1] {
-        c.effects = vec![Effect::Eq {
-            brightness: 0.1,
-            contrast: 1.0,
-            saturation: 1.0,
-        }];
+        c.effects = vec![Effect::eq(0.1, 1.0, 1.0)];
     }
     let windows = composite_windows(&p).unwrap();
     match &windows[1] {
@@ -286,8 +282,8 @@ fn a_masked_layer_over_picture_is_a_composite() {
             keys: Vec::new(),
             origin: Seconds::from_integer(0),
         },
-        Effect::Scale { w: 50.0, h: 50.0 },
-        Effect::Offset { x: 10.0, y: 0.0 },
+        Effect::scale(50.0, 50.0),
+        Effect::offset(10.0, 0.0),
     ] {
         let mut p = composite_project();
         if let TimelineSegment::Clip(c) = &mut p.timeline.tracks[1].segments[1] {
@@ -322,7 +318,7 @@ fn a_masked_layer_over_picture_is_a_composite() {
     // A zoom (above 100%) still covers the canvas: no composite.
     let mut p = composite_project();
     if let TimelineSegment::Clip(c) = &mut p.timeline.tracks[1].segments[1] {
-        c.effects = vec![Effect::Scale { w: 200.0, h: 200.0 }];
+        c.effects = vec![Effect::scale(200.0, 200.0)];
     }
     let mixed: Vec<bool> = composite_windows(&p)
         .unwrap()
@@ -370,7 +366,7 @@ fn the_proxy_plan_counts_renders_before_starting() {
     p.timeline.video_track_mut().unwrap().segments = vec![seg_clip(1, 0, 2), seg_clip(2, 0, 2)];
     for seg in &mut p.timeline.video_track_mut().unwrap().segments {
         if let TimelineSegment::Clip(c) = seg {
-            c.effects = vec![Effect::Scale { w: 2.0, h: 2.0 }];
+            c.effects = vec![Effect::scale(2.0, 2.0)];
         }
     }
     let steps = composite_steps(&p).unwrap();

@@ -528,26 +528,11 @@ pub(crate) fn apply_crop_key_form(app: &mut App, player: &dyn Mpv, form: &FxForm
     // `local` and the existing keys shift with the line.
     let rebase = authored < Seconds::from_integer(0);
     let target_at = if rebase { local } else { authored };
-    let Some(snapped) = (CropKey {
-        at: target_at,
-        x,
-        y,
-        w,
-        h,
-        ease: kf.ease,
-    })
-    .snapped_h() else {
+    let Some(snapped) = (CropKey::of(target_at, x, y, w, h, kf.ease)).snapped_h() else {
         app.fail("crop key height does not fit below y (use a rung)");
         return false;
     };
-    let key = CropKey {
-        at: target_at,
-        x,
-        y,
-        w,
-        h: snapped,
-        ease: kf.ease,
-    };
+    let key = CropKey::of(target_at, x, y, w, snapped, kf.ease);
     let mut effect = clip.effects[kf.effect].clone();
     {
         let Effect::Crop { keys, .. } = &mut effect else {

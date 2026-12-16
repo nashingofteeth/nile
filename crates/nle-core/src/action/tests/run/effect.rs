@@ -23,11 +23,7 @@ fn add_effect_finds_the_clips_own_track() {
         &Action::AddEffect {
             track: 0, // the default track; clip #9 lives on the second
             clip: 9,
-            effect: Effect::Eq {
-                brightness: 0.0,
-                contrast: 1.0,
-                saturation: 1.0,
-            },
+            effect: Effect::eq(0.0, 1.0, 1.0),
             index: None,
         },
     )
@@ -48,11 +44,7 @@ fn reapplying_an_identical_effect_records_nothing() {
     let mut p = fixture();
     let mut reg = None;
     let mut h = History::default();
-    let effect = Effect::Eq {
-        brightness: 0.0,
-        contrast: 1.0,
-        saturation: 1.0,
-    };
+    let effect = Effect::eq(0.0, 1.0, 1.0);
     let add = Action::AddEffect {
         track: 0,
         clip: 1,
@@ -101,14 +93,14 @@ fn a_crop_key_lands_on_the_authored_line_after_a_cut() {
             y: 0.0,
             w: 100.0,
             h: 100.0,
-            keys: vec![crate::timeline::CropKey {
-                at: Seconds::from_integer(1),
-                x: 0.0,
-                y: 0.0,
-                w: 100.0,
-                h: 100.0,
-                ease: crate::timeline::Ease::Linear,
-            }],
+            keys: vec![crate::timeline::CropKey::of(
+                Seconds::from_integer(1),
+                0.0,
+                0.0,
+                100.0,
+                100.0,
+                crate::timeline::Ease::Linear,
+            )],
             origin: Seconds::new(1, 2),
         }];
     }
@@ -154,14 +146,14 @@ fn a_crop_key_in_a_head_extension_rebases_the_authored_line() {
             y: 0.0,
             w: 100.0,
             h: 100.0,
-            keys: vec![crate::timeline::CropKey {
-                at: Seconds::from_integer(0),
-                x: 30.0,
-                y: 0.0,
-                w: 50.0,
-                h: 100.0,
-                ease: crate::timeline::Ease::Linear,
-            }],
+            keys: vec![crate::timeline::CropKey::of(
+                Seconds::from_integer(0),
+                30.0,
+                0.0,
+                50.0,
+                100.0,
+                crate::timeline::Ease::Linear,
+            )],
             origin: Seconds::new(-1, 2),
         }];
     }
@@ -222,14 +214,14 @@ fn a_head_extension_rebase_refuses_an_overflowing_key() {
             y: 0.0,
             w: 100.0,
             h: 100.0,
-            keys: vec![crate::timeline::CropKey {
-                at: Seconds::from_integer(i64::MAX),
-                x: 30.0,
-                y: 0.0,
-                w: 50.0,
-                h: 100.0,
-                ease: crate::timeline::Ease::Linear,
-            }],
+            keys: vec![crate::timeline::CropKey::of(
+                Seconds::from_integer(i64::MAX),
+                30.0,
+                0.0,
+                50.0,
+                100.0,
+                crate::timeline::Ease::Linear,
+            )],
             origin: Seconds::new(-1, 2),
         }];
     }
@@ -316,13 +308,15 @@ fn add_effect_refuses_invalid_crop_keys_before_they_land() {
         keys,
         origin: Seconds::from_integer(0),
     };
-    let key = |at: i64| crate::timeline::CropKey {
-        at: Seconds::from_integer(at),
-        x: 10.0,
-        y: 0.0,
-        w: 50.0,
-        h: 100.0,
-        ease: crate::timeline::Ease::Linear,
+    let key = |at: i64| {
+        crate::timeline::CropKey::of(
+            Seconds::from_integer(at),
+            10.0,
+            0.0,
+            50.0,
+            100.0,
+            crate::timeline::Ease::Linear,
+        )
     };
     let add = |effect, index| Action::AddEffect {
         track: 0,
@@ -345,19 +339,7 @@ fn add_effect_refuses_invalid_crop_keys_before_they_land() {
     }
 
     // The replace path is a catalog write too (`index: Some`).
-    run(
-        &mut p,
-        &mut reg,
-        &add(
-            Effect::Eq {
-                brightness: 0.0,
-                contrast: 1.0,
-                saturation: 1.0,
-            },
-            None,
-        ),
-    )
-    .unwrap();
+    run(&mut p, &mut reg, &add(Effect::eq(0.0, 1.0, 1.0), None)).unwrap();
     assert!(matches!(
         run(&mut p, &mut reg, &add(crop(vec![key(2), key(1)]), Some(0))),
         Err(EditError::InvalidEffect(_))

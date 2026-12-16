@@ -1,25 +1,11 @@
 //! Keyed-crop planning: the authored pass plan the exporter renders and the CV
 //! checks sample, plus the clip methods that move its origin, cut and retime it.
 
-use super::model::{offset_of_source, source_time};
-use super::{Clip, CropKey, Ease, Effect};
+use super::{Clip, CropKey, CropWindow, Ease, Effect, Keyframe};
 use crate::time::{
     Seconds, checked_add, checked_div, checked_mul, checked_sub, frame_of,
     frame_to_seconds_nearest, secs_f64,
 };
-
-/// A resolved crop window, in percentages.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct CropWindow {
-    /// Window x, as a percentage of the source width.
-    pub x: f64,
-    /// Window y, as a percentage of the source height.
-    pub y: f64,
-    /// Window width, as a percentage of the source width.
-    pub w: f64,
-    /// Window height, as a percentage of the source height.
-    pub h: f64,
-}
 
 impl Effect {
     /// The crop window at clip-relative timeline `at`, sampled from the same
@@ -73,7 +59,7 @@ impl Effect {
             .map(|pass| pass.window_at(at))
     }
 
-    /// Move a head-extended crop line onto the visible clip head.
+    /// Move a head-extended keyed effect line onto the visible clip head.
     ///
     /// A head extension moves `origin` negative: the authored line starts
     /// `-origin` after the visible head and the static base holds before it.
@@ -81,30 +67,73 @@ impl Effect {
     /// hold anchors the line at the visible head instead: every key shifts by
     /// `-origin` and `origin` becomes zero. Visible key times (`at - origin`)
     /// do not change. Returns false when the line already starts at or after
-    /// the head, or when any shift would overflow the rational time bound
-    /// (the effect is left untouched).
+    /// the head, or any shift would overflow the rational time bound (the
+    /// effect is left untouched).
     pub fn rebase_crop_to_head(&mut self) -> bool {
-        let Effect::Crop { keys, origin, .. } = self else {
-            return false;
+        let shift = match self.origin() {
+            o if o < Seconds::from_integer(0) => -o,
+            _ => return false,
         };
-        let zero = Seconds::from_integer(0);
-        if *origin >= zero {
-            return false;
-        }
-        let shift = -*origin;
-        let Some(shifted): Option<Vec<Seconds>> = keys
-            .iter()
-            .map(|key| checked_add(&key.at, &shift))
-            .collect()
-        else {
-            return false;
+        let shifted_ok = |keys: &[Keyframe<CropWindow>]| -> Option<Vec<Seconds>> {
+            keys.iter()
+                .map(|key| checked_add(&key.at, &shift))
+                .collect()
         };
-        for (key, at) in keys.iter_mut().zip(shifted) {
-            key.at = at;
+        match self {
+            Effect::Crop { keys, origin, .. } => rebase_list(keys, origin, shift, shifted_ok),
+            Effect::Scale { keys, origin, .. } => {
+                let ok = |keys: &[Keyframe<super::ScaleParams>]| -> Option<Vec<Seconds>> {
+                    keys.iter()
+                        .map(|key| checked_add(&key.at, &shift))
+                        .collect()
+                };
+                rebase_list(keys, origin, shift, ok)
+            }
+            Effect::Offset { keys, origin, .. } => {
+                let ok = |keys: &[Keyframe<super::OffsetParams>]| -> Option<Vec<Seconds>> {
+                    keys.iter()
+                        .map(|key| checked_add(&key.at, &shift))
+                        .collect()
+                };
+                rebase_list(keys, origin, shift, ok)
+            }
+            Effect::Eq { keys, origin, .. } => {
+                let ok = |keys: &[Keyframe<super::EqParams>]| -> Option<Vec<Seconds>> {
+                    keys.iter()
+                        .map(|key| checked_add(&key.at, &shift))
+                        .collect()
+                };
+                rebase_list(keys, origin, shift, ok)
+            }
+            Effect::Lut { keys, origin, .. } => {
+                let ok = |keys: &[Keyframe<super::LutParams>]| -> Option<Vec<Seconds>> {
+                    keys.iter()
+                        .map(|key| checked_add(&key.at, &shift))
+                        .collect()
+                };
+                rebase_list(keys, origin, shift, ok)
+            }
         }
-        *origin = zero;
-        true
     }
+}
+
+/// Shift every key time by `shift` and zero the origin, but only when the
+/// effect is keyed and every shifted time stays representable.
+fn rebase_list<P>(
+    keys: &mut [Keyframe<P>],
+    origin: &mut Seconds,
+    shift: Seconds,
+    shifted: impl Fn(&[Keyframe<P>]) -> Option<Vec<Seconds>>,
+) -> bool {
+    let Some(times) = shifted(keys) else {
+        return false;
+    };
+    for (key, at) in keys.iter_mut().zip(times) {
+        key.at = at;
+    }
+    *origin = Seconds::from_integer(0);
+    let _ = shift;
+    true
 }
 
 /// One planned keyed-crop pass. `x`/`y` interpolate from `(x0, y0)` to
@@ -172,7 +201,7 @@ impl CropPass {
 /// historical exact-rational interpolation (so cut frames stay bit-identical);
 /// smoothstep shapes the fraction in `f64`, matching the renderer's cubic
 /// `t*t*(3-2t)` expansion.
-fn interpolate_eased(x0: f64, x1: f64, fraction: Seconds, ease: Ease) -> f64 {
+pub(super) fn interpolate_eased(x0: f64, x1: f64, fraction: Seconds, ease: Ease) -> f64 {
     match ease {
         Ease::Linear => interpolate(x0, x1, fraction),
         Ease::Smoothstep => {
@@ -502,7 +531,7 @@ fn densify_pass(pass: CropPass, w1: f64, h1: f64, fps: Seconds) -> Option<Vec<Cr
 
 /// The authored pass fraction at `at`, clamped to `0..=1`. An unrepresentable
 /// span or subtraction falls back to `1` instead of panicking in `Ratio`.
-fn linear_fraction(start: Seconds, end: Seconds, at: Seconds) -> Seconds {
+pub(super) fn linear_fraction(start: Seconds, end: Seconds, at: Seconds) -> Seconds {
     let zero = Seconds::from_integer(0);
     let one = Seconds::from_integer(1);
     let Some(span) = checked_sub(&end, &start) else {
@@ -695,11 +724,7 @@ impl Clip {
             return;
         }
         for effect in &mut self.effects {
-            if let Effect::Crop { keys, origin, .. } = effect
-                && !keys.is_empty()
-            {
-                *origin += removed;
-            }
+            effect.shift_origin_if_keyed(removed);
         }
     }
 
@@ -736,14 +761,7 @@ impl Clip {
     /// once `asset_in` moves.
     pub fn retime_crop_keys(&mut self, old_in: Seconds, old_speed: Seconds) {
         for effect in &mut self.effects {
-            if let Effect::Crop { keys, origin, .. } = effect {
-                for key in keys.iter_mut() {
-                    let source = source_time(old_in, old_speed, key.at);
-                    key.at = offset_of_source(self.asset_in, self.speed, source);
-                }
-                let source = source_time(old_in, old_speed, *origin);
-                *origin = offset_of_source(self.asset_in, self.speed, source);
-            }
+            effect.retime_keys(old_in, old_speed, self.asset_in, self.speed);
         }
     }
 
@@ -751,16 +769,8 @@ impl Clip {
     /// when the visible head stays on the same source (`Document`'s retime
     /// uses [`Clip::retime_crop_keys`] when a blend moves it).
     pub fn scale_crop_keys(&mut self, ratio: Seconds) {
-        if ratio <= Seconds::from_integer(0) {
-            return;
-        }
         for effect in &mut self.effects {
-            if let Effect::Crop { keys, origin, .. } = effect {
-                for key in keys.iter_mut() {
-                    key.at *= ratio;
-                }
-                *origin *= ratio;
-            }
+            effect.scale_keys(ratio);
         }
     }
 }

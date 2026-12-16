@@ -2,7 +2,9 @@ use super::*;
 use crate::time::Seconds;
 
 mod crop;
+mod effect_stack;
 mod effects;
+mod keyed_effect;
 mod model;
 
 fn clip(id: u32, dur: i64) -> Segment {

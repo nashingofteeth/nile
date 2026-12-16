@@ -269,14 +269,14 @@ pub fn crop_keys_with_side(
             .filter(|side| matches!(side, Side::Left | Side::Right))
             .map(Side::as_str);
         let choice = choose_crop_x(&faces, hint, base.w, 1);
-        keys.push(CropKey {
+        keys.push(CropKey::of(
             at,
-            x: choice.x,
-            y: base.y,
-            w: base.w,
-            h: base.h,
-            ease: Ease::Smoothstep,
-        });
+            choice.x,
+            base.y,
+            base.w,
+            base.h,
+            Ease::Smoothstep,
+        ));
     }
     if let Some(first) = keys.first()
         && first.at > Seconds::from_integer(0)

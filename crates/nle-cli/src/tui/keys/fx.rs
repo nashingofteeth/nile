@@ -200,7 +200,7 @@ pub(crate) fn form_for(kind: &'static str) -> FxForm {
 pub(crate) fn form_for_effect(effect: &Effect, index: usize) -> FxForm {
     let mut form = form_for(effect.kind());
     form.editing = Some(index);
-    if let Effect::Scale { w, h } = effect
+    if let Effect::Scale { w, h, .. } = effect
         && *h > 0.0
     {
         form.aspect = *w / *h;
@@ -209,18 +209,19 @@ pub(crate) fn form_for_effect(effect: &Effect, index: usize) -> FxForm {
         Effect::Crop { x, y, w, h, .. } => {
             [x, y, w, h].into_iter().map(|v| v.to_string()).collect()
         }
-        Effect::Scale { w, h } => vec![w.to_string(), h.to_string()],
-        Effect::Offset { x, y } => vec![x.to_string(), y.to_string()],
+        Effect::Scale { w, h, .. } => vec![w.to_string(), h.to_string()],
+        Effect::Offset { x, y, .. } => vec![x.to_string(), y.to_string()],
         Effect::Eq {
             brightness,
             contrast,
             saturation,
+            ..
         } => vec![
             brightness.to_string(),
             contrast.to_string(),
             saturation.to_string(),
         ],
-        Effect::Lut { path } => vec![path.clone()],
+        Effect::Lut { path, .. } => vec![path.clone()],
     };
     for (field, previous) in form.fields.iter_mut().zip(values) {
         field.value.clear();

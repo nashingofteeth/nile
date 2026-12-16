@@ -281,11 +281,7 @@ fn the_action_vocabulary_maps_to_reactions() {
             &Action::AddEffect {
                 track: 0,
                 clip: 1,
-                effect: Effect::Eq {
-                    brightness: 0.0,
-                    contrast: 1.0,
-                    saturation: 1.0
-                },
+                effect: Effect::eq(0.0, 1.0, 1.0),
                 index: None
             },
             false,

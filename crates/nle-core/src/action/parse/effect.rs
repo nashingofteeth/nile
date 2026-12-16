@@ -101,14 +101,14 @@ pub fn effect_from_args(kind: &str, a: EffectArgs) -> Result<Effect, ParseError>
                 origin: Seconds::from_integer(0),
             })
         }
-        "scale" => Ok(Effect::Scale {
-            w: pct(a.w, "scale width", 100.0, 1.0, 1000.0)?,
-            h: pct(a.h, "scale height", 100.0, 1.0, 1000.0)?,
-        }),
-        "offset" => Ok(Effect::Offset {
-            x: pct(a.x, "offset x", 0.0, -100.0, 100.0)?,
-            y: pct(a.y, "offset y", 0.0, -100.0, 100.0)?,
-        }),
+        "scale" => Ok(Effect::scale(
+            pct(a.w, "scale width", 100.0, 1.0, 1000.0)?,
+            pct(a.h, "scale height", 100.0, 1.0, 1000.0)?,
+        )),
+        "offset" => Ok(Effect::offset(
+            pct(a.x, "offset x", 0.0, -100.0, 100.0)?,
+            pct(a.y, "offset y", 0.0, -100.0, 100.0)?,
+        )),
         // ffmpeg's `eq` is neutral at brightness 0 / contrast 1 /
         // saturation 1: 0 contrast and saturation mean flat and grey.
         // The values ride straight into the project JSON, so they must be
@@ -124,18 +124,17 @@ pub fn effect_from_args(kind: &str, a: EffectArgs) -> Result<Effect, ParseError>
                 }
                 Ok(v)
             };
-            Ok(Effect::Eq {
-                brightness: bounded(a.brightness, "eq brightness", 0.0, -1.0, 1.0)?,
-                contrast: bounded(a.contrast, "eq contrast", 1.0, -1000.0, 1000.0)?,
-                saturation: bounded(a.saturation, "eq saturation", 1.0, 0.0, 3.0)?,
-            })
+            Ok(Effect::eq(
+                bounded(a.brightness, "eq brightness", 0.0, -1.0, 1.0)?,
+                bounded(a.contrast, "eq contrast", 1.0, -1000.0, 1000.0)?,
+                bounded(a.saturation, "eq saturation", 1.0, 0.0, 3.0)?,
+            ))
         }
-        "lut" => Ok(Effect::Lut {
-            path: a
-                .path
+        "lut" => Ok(Effect::lut(
+            a.path
                 .filter(|p| !p.trim().is_empty())
                 .ok_or_else(|| ParseError::Invalid("effect needs --path".to_string()))?,
-        }),
+        )),
         _ => Err(ParseError::Invalid(EFFECT_USAGE.to_string())),
     }
 }

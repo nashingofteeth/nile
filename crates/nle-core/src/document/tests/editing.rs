@@ -76,14 +76,14 @@ fn crop_keys_snap_height_and_stay_inside_the_clip() {
     .unwrap();
     assert_eq!(
         keys(&doc),
-        vec![CropKey {
-            at: Seconds::from_integer(1),
-            x: 20.0,
-            y: 0.0,
-            w: 70.0,
-            h: 50.0,
-            ease: Ease::Linear,
-        }]
+        vec![CropKey::of(
+            Seconds::from_integer(1),
+            20.0,
+            0.0,
+            70.0,
+            50.0,
+            Ease::Linear
+        )]
     );
 
     // Snapping must fit below y, not push the window past the frame.

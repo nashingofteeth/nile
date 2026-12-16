@@ -254,7 +254,7 @@ fn an_opaque_background_is_a_card_and_set_edits_content_and_style() {
     );
     assert_eq!(text_in(&s).map(|(_, t)| t), Some("New".to_string()));
     let v: serde_json::Value = serde_json::from_str(&s.read(P)).expect("json");
-    assert_eq!(v["version"], 28);
+    assert_eq!(v["version"], 29);
     assert_eq!(
         v["sequences"][0]["timeline"]["tracks"][0]["segments"][0]["Text"]["style"]["size_pct"],
         30

@@ -831,14 +831,7 @@ fn clap_spellings_map_to_their_values() {
     ]) else {
         panic!("effect eq is not an AddEffect");
     };
-    assert_eq!(
-        effect,
-        nle_core::timeline::Effect::Eq {
-            brightness: 0.5,
-            contrast: 1.0,
-            saturation: 0.8,
-        }
-    );
+    assert_eq!(effect, nle_core::timeline::Effect::eq(0.5, 1.0, 0.8));
     match clap_action(&[
         "effect",
         "crop",

@@ -96,18 +96,16 @@ fn subject_in_frame_composes_static_scale_and_offset() {
     assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
 
     // Shrinking keeps the box's place inside the visible window.
-    let shrunk = project_with(vec![track(vec![clip_with(vec![Effect::Scale {
-        w: 50.0,
-        h: 50.0,
-    }])])]);
+    let shrunk = project_with(vec![track(vec![clip_with(vec![Effect::scale(
+        50.0, 50.0,
+    )])])]);
     let outcome = evaluate_with(&shrunk, &report, &expect, &stores);
     assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
 
     // A 200% centre zoom pushes that near-edge box outside the frame.
-    let zoomed = project_with(vec![track(vec![clip_with(vec![Effect::Scale {
-        w: 200.0,
-        h: 200.0,
-    }])])]);
+    let zoomed = project_with(vec![track(vec![clip_with(vec![Effect::scale(
+        200.0, 200.0,
+    )])])]);
     let outcome = evaluate_with(&zoomed, &report, &expect, &stores);
     assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
     assert!(outcome.detail.unwrap().contains("margin"));
@@ -120,19 +118,17 @@ fn subject_in_frame_composes_static_scale_and_offset() {
     );
     let (_dir, stores) = subject_stores(&centred);
     let expect = range(subject(&centred.hash(), "face", None, 5.0, 1.0), 0, 1);
-    let right = project_with(vec![track(vec![clip_with(vec![Effect::Offset {
-        x: 50.0,
-        y: 0.0,
-    }])])]);
+    let right = project_with(vec![track(vec![clip_with(vec![Effect::offset(
+        50.0, 0.0,
+    )])])]);
     let outcome = evaluate_with(&right, &report, &expect, &stores);
     assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
     assert!(outcome.detail.unwrap().contains("margin"));
 
     // A smaller offset keeps it inside.
-    let nudged = project_with(vec![track(vec![clip_with(vec![Effect::Offset {
-        x: 20.0,
-        y: 0.0,
-    }])])]);
+    let nudged = project_with(vec![track(vec![clip_with(vec![Effect::offset(
+        20.0, 0.0,
+    )])])]);
     let outcome = evaluate_with(&nudged, &report, &expect, &stores);
     assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
 }
@@ -467,7 +463,7 @@ fn subject_in_frame_is_unverifiable_without_a_single_source_picture() {
 
     let mixed = project_with(vec![track(vec![clip_with(vec![
         crop(vec![key(0, 10.0, 10.0, 80.0, 80.0)]),
-        Effect::Scale { w: 50.0, h: 50.0 },
+        Effect::scale(50.0, 50.0),
     ])])]);
     let report = report_at(s(5), &[(5, shot(1, 1))]);
     let outcome = evaluate_with(&mixed, &report, &expect, &stores);

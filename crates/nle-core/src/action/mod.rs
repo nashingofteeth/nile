@@ -520,11 +520,7 @@ action_table! {
     17 => Action::AddEffect { .. } => Action::AddEffect {
         track: 0,
         clip: 1,
-        effect: Effect::Eq {
-            brightness: 0.0,
-            contrast: 1.0,
-            saturation: 1.0,
-        },
+        effect: Effect::eq(0.0, 1.0, 1.0),
         index: None,
     },
     18 => Action::RemoveEffect { .. } => Action::RemoveEffect {

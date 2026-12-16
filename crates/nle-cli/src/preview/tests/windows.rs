@@ -23,11 +23,7 @@ fn probe_with_audio(duration: &str) -> RawProbe {
 }
 
 fn eq_effect() -> Effect {
-    Effect::Eq {
-        brightness: 0.1,
-        contrast: 1.0,
-        saturation: 1.0,
-    }
+    Effect::eq(0.1, 1.0, 1.0)
 }
 
 fn effect_clip(id: u32, asset: u32, asset_in: Seconds, asset_out: Seconds) -> TimelineSegment {

@@ -19,14 +19,8 @@ fn show_report_names_a_clips_effects() {
         asset_out: Seconds::from_integer(2),
         speed: Seconds::from_integer(1),
         effects: vec![
-            nle_core::timeline::Effect::Eq {
-                brightness: 0.0,
-                contrast: 1.0,
-                saturation: 1.0,
-            },
-            nle_core::timeline::Effect::Lut {
-                path: "/luts/warm.cube".into(),
-            },
+            nle_core::timeline::Effect::eq(0.0, 1.0, 1.0),
+            nle_core::timeline::Effect::lut("/luts/warm.cube".into()),
         ],
     })];
     let report = show_report(&p);

@@ -225,11 +225,7 @@ fn deleting_a_full_fade_restores_the_clip_it_consumed() {
         asset_in: Seconds::from_integer(0),
         asset_out: Seconds::from_integer(4),
         speed: Seconds::from_integer(2),
-        effects: vec![crate::timeline::Effect::Eq {
-            brightness: 0.2,
-            contrast: 1.0,
-            saturation: 1.0,
-        }],
+        effects: vec![crate::timeline::Effect::eq(0.2, 1.0, 1.0)],
     })];
     let mut h = History::default();
     let batch = add_transition(

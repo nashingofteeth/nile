@@ -137,14 +137,7 @@ fn effect_eq_defaults_to_a_neutral_filter() {
     else {
         panic!("expected an effect")
     };
-    assert_eq!(
-        effect,
-        Effect::Eq {
-            brightness: -0.2,
-            contrast: 1.0,
-            saturation: 1.0
-        }
-    );
+    assert_eq!(effect, Effect::eq(-0.2, 1.0, 1.0));
     assert_eq!(
         Effect::chain(std::slice::from_ref(&effect), (0, 0)),
         "eq=brightness=-0.2:contrast=1:saturation=1",
@@ -162,14 +155,7 @@ fn effect_index_replaces_a_row() {
         panic!("expected an effect")
     };
     assert_eq!(index, Some(0));
-    assert_eq!(
-        effect,
-        Effect::Eq {
-            brightness: 0.0,
-            contrast: 1.0,
-            saturation: 1.0
-        }
-    );
+    assert_eq!(effect, Effect::eq(0.0, 1.0, 1.0));
 }
 
 // Crop edges are percentages toward the opposite side: 0 = the frame
@@ -233,7 +219,7 @@ fn scale_is_percentages_with_a_100_default() {
     else {
         panic!("expected an effect")
     };
-    assert_eq!(effect, Effect::Scale { w: 100.0, h: 100.0 });
+    assert_eq!(effect, Effect::scale(100.0, 100.0));
     assert_eq!(
         Effect::chain(&[effect], (1920, 1080)),
         "",
@@ -270,7 +256,7 @@ fn scale_is_percentages_with_a_100_default() {
 #[test]
 fn crop_after_scale_resolves_against_the_scaled_picture() {
     let effects = vec![
-        Effect::Scale { w: 50.0, h: 50.0 },
+        Effect::scale(50.0, 50.0),
         Effect::Crop {
             x: 30.0,
             y: 0.0,
@@ -298,17 +284,17 @@ fn offset_moves_the_picture_on_the_canvas() {
     else {
         panic!("expected an effect")
     };
-    assert_eq!(effect, Effect::Offset { x: 10.0, y: -5.0 });
+    assert_eq!(effect, Effect::offset(10.0, -5.0));
     assert_eq!(effect.details(), "x 10% · y -5%");
     // +10% of 640 = 64 px right: the left 64 px is vacated, the right
     // 64 px of the picture is clipped.
-    let right = Effect::Offset { x: 10.0, y: 0.0 };
+    let right = Effect::offset(10.0, 0.0);
     assert_eq!(
         Effect::chain(std::slice::from_ref(&right), (640, 360)),
         "format=yuva420p,crop=576:360:0:0,pad=640:360:64:0:color=black@0"
     );
     // -5% of 360 = 18 px up.
-    let up = Effect::Offset { x: 0.0, y: -5.0 };
+    let up = Effect::offset(0.0, -5.0);
     assert_eq!(
         Effect::chain(std::slice::from_ref(&up), (640, 360)),
         "format=yuva420p,crop=640:342:0:18,pad=640:360:0:0:color=black@0"
@@ -319,7 +305,7 @@ fn offset_moves_the_picture_on_the_canvas() {
     // a 2 px sliver at the edge.
     let off = "format=yuva420p,colorchannelmixer=rr=0:gg=0:bb=0:aa=0";
     for x in [100.0, -100.0] {
-        let shifted = Effect::Offset { x, y: 0.0 };
+        let shifted = Effect::offset(x, 0.0);
         assert_eq!(
             Effect::chain(std::slice::from_ref(&shifted), (640, 360)),
             off,
@@ -328,7 +314,7 @@ fn offset_moves_the_picture_on_the_canvas() {
         assert!(Effect::masks(&[shifted], (640, 360)));
     }
     for y in [100.0, -100.0] {
-        let shifted = Effect::Offset { x: 0.0, y };
+        let shifted = Effect::offset(0.0, y);
         assert_eq!(
             Effect::chain(std::slice::from_ref(&shifted), (640, 360)),
             off,
@@ -337,10 +323,7 @@ fn offset_moves_the_picture_on_the_canvas() {
     }
 
     // 0/0 is a no-op.
-    assert_eq!(
-        Effect::chain(&[Effect::Offset { x: 0.0, y: 0.0 }], (640, 360)),
-        ""
-    );
+    assert_eq!(Effect::chain(&[Effect::offset(0.0, 0.0)], (640, 360)), "");
 }
 
 // On a picture that scale/crop already moved right, 80% is 80% of the
@@ -348,7 +331,7 @@ fn offset_moves_the_picture_on_the_canvas() {
 #[test]
 fn offset_counts_the_distance_to_the_edge() {
     let effects = vec![
-        Effect::Scale { w: 50.0, h: 50.0 },
+        Effect::scale(50.0, 50.0),
         Effect::Crop {
             x: 30.0,
             y: 0.0,
@@ -357,7 +340,7 @@ fn offset_counts_the_distance_to_the_edge() {
             keys: Vec::new(),
             origin: Seconds::from_integer(0),
         },
-        Effect::Offset { x: 80.0, y: 0.0 },
+        Effect::offset(80.0, 0.0),
     ];
     // The 160×120 scale is cropped to 112×120 at (128,60); 80% of the
     // 192 px to the right edge is 154 px, leaving a 38 px strip.
@@ -369,7 +352,7 @@ fn offset_counts_the_distance_to_the_edge() {
 
     // 100% covers the whole distance: fully off-screen.
     let off = vec![
-        Effect::Scale { w: 50.0, h: 50.0 },
+        Effect::scale(50.0, 50.0),
         Effect::Crop {
             x: 30.0,
             y: 0.0,
@@ -378,7 +361,7 @@ fn offset_counts_the_distance_to_the_edge() {
             keys: Vec::new(),
             origin: Seconds::from_integer(0),
         },
-        Effect::Offset { x: 100.0, y: 0.0 },
+        Effect::offset(100.0, 0.0),
     ];
     assert!(
         Effect::chain(&off, (320, 240)).ends_with("colorchannelmixer=rr=0:gg=0:bb=0:aa=0"),

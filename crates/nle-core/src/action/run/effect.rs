@@ -9,7 +9,7 @@
 use crate::edit::{self, EditError, History};
 use crate::project::Project;
 use crate::time::{Seconds, grid_time};
-use crate::timeline::{CropKey, Ease, Effect, Segment};
+use crate::timeline::{CropKey, CropWindow, Ease, Effect, Segment};
 
 use super::super::{Outcome, Target};
 use super::{apply, resolve_track};
@@ -103,18 +103,9 @@ pub(super) fn crop_key(
     let Effect::Crop { keys, .. } = &mut effect else {
         unreachable!("position found a crop");
     };
-    let key = CropKey {
-        at: authored,
-        x,
-        y,
-        w,
-        h,
-        ease,
-    };
-    let key = CropKey {
-        h: key.snapped_h().ok_or(EditError::CropKeyHeight)?,
-        ..key
-    };
+    let params = CropWindow { x, y, w, h };
+    let h = params.snapped_h().ok_or(EditError::CropKeyHeight)?;
+    let key = CropKey::of(authored, x, y, w, h, ease);
     match keys.binary_search_by(|probe| probe.at.cmp(&key.at)) {
         Ok(i) => keys[i] = key,
         Err(i) => keys.insert(i, key),

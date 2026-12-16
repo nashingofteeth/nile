@@ -371,14 +371,7 @@ fn dissolve(a: u32, b: Option<u32>, dur: i64) -> Segment {
 }
 
 fn key(at: i64, x: f64, y: f64, w: f64, h: f64) -> CropKey {
-    CropKey {
-        at: s(at),
-        x,
-        y,
-        w,
-        h,
-        ease: Ease::Linear,
-    }
+    CropKey::of(s(at), x, y, w, h, Ease::Linear)
 }
 
 fn with_crop(effect: Effect) -> Project {

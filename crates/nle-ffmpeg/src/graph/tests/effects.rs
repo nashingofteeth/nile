@@ -15,21 +15,17 @@ fn a_keyed_crop_refuses_other_effects() {
             y: 0.0,
             w: 100.0,
             h: 100.0,
-            keys: vec![CropKey {
-                at: Seconds::from_integer(1),
-                x: 10.0,
-                y: 0.0,
-                w: 90.0,
-                h: 100.0,
-                ease: Ease::Linear,
-            }],
+            keys: vec![CropKey::of(
+                Seconds::from_integer(1),
+                10.0,
+                0.0,
+                90.0,
+                100.0,
+                Ease::Linear,
+            )],
             origin: Seconds::from_integer(0),
         },
-        Effect::Eq {
-            brightness: 0.0,
-            contrast: 1.0,
-            saturation: 1.0,
-        },
+        Effect::eq(0.0, 1.0, 1.0),
     ];
     p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(clip)];
     assert!(matches!(
@@ -43,22 +39,22 @@ fn a_keyed_crop_compiles_to_size_passes_with_position_expressions() {
     let mut p = TestProject::new().with_canvas(320, 180);
     let asset = p.add_media("/media/cam.mp4", probe_report("4", 320, 180, "30/1", false));
     let keys = vec![
-        CropKey {
-            at: Seconds::from_integer(0),
-            x: 0.0,
-            y: 0.0,
-            w: 100.0,
-            h: 100.0,
-            ease: Ease::Linear,
-        },
-        CropKey {
-            at: Seconds::from_integer(1),
-            x: 20.0,
-            y: 0.0,
-            w: 70.0,
-            h: 50.0,
-            ease: Ease::Linear,
-        },
+        CropKey::of(
+            Seconds::from_integer(0),
+            0.0,
+            0.0,
+            100.0,
+            100.0,
+            Ease::Linear,
+        ),
+        CropKey::of(
+            Seconds::from_integer(1),
+            20.0,
+            0.0,
+            70.0,
+            50.0,
+            Ease::Linear,
+        ),
     ];
     let effect = Effect::Crop {
         x: 0.0,
@@ -108,14 +104,14 @@ fn the_keyed_window_is_supersampled_at_2x() {
         y: 0.0,
         w: 100.0,
         h: 100.0,
-        keys: vec![CropKey {
-            at: Seconds::from_integer(0),
-            x: 10.0,
-            y: 10.0,
-            w: 50.0,
-            h: 50.0,
-            ease: Ease::Linear,
-        }],
+        keys: vec![CropKey::of(
+            Seconds::from_integer(0),
+            10.0,
+            10.0,
+            50.0,
+            50.0,
+            Ease::Linear,
+        )],
         origin: Seconds::from_integer(0),
     }];
     p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(clip)];
@@ -179,14 +175,14 @@ fn a_size_step_is_densified_per_frame() {
         y: 0.0,
         w: 50.0,
         h: 100.0,
-        keys: vec![CropKey {
-            at: Seconds::from_integer(1),
-            x: 90.0,
-            y: 60.0,
-            w: 10.0,
-            h: 40.0,
-            ease: Ease::Linear,
-        }],
+        keys: vec![CropKey::of(
+            Seconds::from_integer(1),
+            90.0,
+            60.0,
+            10.0,
+            40.0,
+            Ease::Linear,
+        )],
         origin: Seconds::from_integer(0),
     }];
     p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(clip)];
@@ -217,22 +213,22 @@ fn keyed_crop_filters_follow_the_shared_pass_planner() {
         w: 100.0,
         h: 100.0,
         keys: vec![
-            CropKey {
-                at: Seconds::from_integer(1),
-                x: 10.0,
-                y: 10.0,
-                w: 50.0,
-                h: 50.0,
-                ease: Ease::Linear,
-            },
-            CropKey {
-                at: Seconds::from_integer(3),
-                x: 30.0,
-                y: 20.0,
-                w: 40.0,
-                h: 30.0,
-                ease: Ease::Smoothstep,
-            },
+            CropKey::of(
+                Seconds::from_integer(1),
+                10.0,
+                10.0,
+                50.0,
+                50.0,
+                Ease::Linear,
+            ),
+            CropKey::of(
+                Seconds::from_integer(3),
+                30.0,
+                20.0,
+                40.0,
+                30.0,
+                Ease::Smoothstep,
+            ),
         ],
         origin: Seconds::from_integer(0),
     };
@@ -291,22 +287,15 @@ fn a_shortened_clip_trims_to_the_render_end_but_keeps_the_authored_slope() {
         w: 50.0,
         h: 50.0,
         keys: vec![
-            CropKey {
-                at: Seconds::from_integer(1),
-                x: 0.0,
-                y: 0.0,
-                w: 50.0,
-                h: 50.0,
-                ease: Ease::Linear,
-            },
-            CropKey {
-                at: Seconds::from_integer(3),
-                x: 100.0,
-                y: 40.0,
-                w: 50.0,
-                h: 50.0,
-                ease: Ease::Linear,
-            },
+            CropKey::of(Seconds::from_integer(1), 0.0, 0.0, 50.0, 50.0, Ease::Linear),
+            CropKey::of(
+                Seconds::from_integer(3),
+                100.0,
+                40.0,
+                50.0,
+                50.0,
+                Ease::Linear,
+            ),
         ],
         origin: Seconds::from_integer(0),
     };
@@ -369,7 +358,7 @@ fn effects_run_before_the_geometry_normalize() {
                 origin: Seconds::from_integer(0),
             },
             // Half width, full height.
-            Effect::Scale { w: 50.0, h: 100.0 },
+            Effect::scale(50.0, 100.0),
         ];
     }
     let g = compile_export(&p).unwrap().graph;
@@ -398,7 +387,7 @@ fn effects_run_before_the_geometry_normalize() {
 fn an_offset_resolves_against_the_assets_frame() {
     let mut p = project_with_two_clips(); // output 1920×1080; clip 2 is 1280×720
     if let Segment::Clip(c) = &mut p.timeline.video_track_mut().unwrap().segments[2] {
-        c.effects = vec![Effect::Offset { x: 50.0, y: 0.0 }];
+        c.effects = vec![Effect::offset(50.0, 0.0)];
     }
     let g = compile_export(&p).unwrap().graph;
     // Half of the 1280-wide frame: the picture's on-canvas part moves
@@ -416,11 +405,7 @@ fn an_offset_resolves_against_the_assets_frame() {
 #[test]
 fn a_transition_side_applies_the_neighbours_effects() {
     let mut p = project_with_two_clips(); // C1 0..10 · gap · C2
-    let eq = Effect::Eq {
-        brightness: 0.2,
-        contrast: 1.0,
-        saturation: 1.0,
-    };
+    let eq = Effect::eq(0.2, 1.0, 1.0);
     if let Segment::Clip(c) = &mut p.timeline.video_track_mut().unwrap().segments[0] {
         c.effects = vec![eq];
     }
@@ -456,22 +441,22 @@ fn a_keyed_crop_honours_the_sequence_fit() {
         w: 100.0,
         h: 100.0,
         keys: vec![
-            CropKey {
-                at: Seconds::from_integer(0),
-                x: 0.0,
-                y: 0.0,
-                w: 100.0,
-                h: 100.0,
-                ease: Ease::Linear,
-            },
-            CropKey {
-                at: Seconds::from_integer(1),
-                x: 20.0,
-                y: 0.0,
-                w: 70.0,
-                h: 50.0,
-                ease: Ease::Linear,
-            },
+            CropKey::of(
+                Seconds::from_integer(0),
+                0.0,
+                0.0,
+                100.0,
+                100.0,
+                Ease::Linear,
+            ),
+            CropKey::of(
+                Seconds::from_integer(1),
+                20.0,
+                0.0,
+                70.0,
+                50.0,
+                Ease::Linear,
+            ),
         ],
         origin: Seconds::from_integer(0),
     }];
@@ -529,14 +514,7 @@ fn a_keyed_crop_pads_by_layer_in_the_multi_track_graph() {
             y: 10.0,
             w: 50.0,
             h: 50.0,
-            keys: vec![CropKey {
-                at: origin,
-                x: 10.0,
-                y: 10.0,
-                w: 50.0,
-                h: 50.0,
-                ease: Ease::Linear,
-            }],
+            keys: vec![CropKey::of(origin, 10.0, 10.0, 50.0, 50.0, Ease::Linear)],
             origin,
         }],
         ..Clip::new(1, asset, origin, Seconds::from_integer(2))
@@ -607,14 +585,14 @@ fn a_keyed_size_change_matrix_keeps_one_pass_plan_per_fit_and_aspect() {
                 y: 0.0,
                 w: 50.0,
                 h: 100.0,
-                keys: vec![CropKey {
-                    at: Seconds::from_integer(1),
-                    x: 50.0,
-                    y: 0.0,
-                    w: 20.0,
-                    h: 40.0,
-                    ease: Ease::Linear,
-                }],
+                keys: vec![CropKey::of(
+                    Seconds::from_integer(1),
+                    50.0,
+                    0.0,
+                    20.0,
+                    40.0,
+                    Ease::Linear,
+                )],
                 origin: Seconds::from_integer(0),
             };
             let mut clip = Clip::new(1, asset, Seconds::from_integer(0), Seconds::from_integer(2));
@@ -675,14 +653,14 @@ fn a_speed_changed_keyed_window_keeps_the_dense_plan_across_a_cut() {
         y: 0.0,
         w: 50.0,
         h: 100.0,
-        keys: vec![CropKey {
-            at: Seconds::from_integer(1),
-            x: 50.0,
-            y: 0.0,
-            w: 20.0,
-            h: 40.0,
-            ease: Ease::Linear,
-        }],
+        keys: vec![CropKey::of(
+            Seconds::from_integer(1),
+            50.0,
+            0.0,
+            20.0,
+            40.0,
+            Ease::Linear,
+        )],
         origin: Seconds::from_integer(0),
     };
     let mut fast = Clip::new(1, asset, Seconds::from_integer(0), Seconds::from_integer(2));
@@ -717,14 +695,14 @@ fn a_preview_keyed_window_is_not_supersampled() {
         y: 0.0,
         w: 100.0,
         h: 100.0,
-        keys: vec![CropKey {
-            at: Seconds::from_integer(0),
-            x: 10.0,
-            y: 10.0,
-            w: 50.0,
-            h: 50.0,
-            ease: Ease::Linear,
-        }],
+        keys: vec![CropKey::of(
+            Seconds::from_integer(0),
+            10.0,
+            10.0,
+            50.0,
+            50.0,
+            Ease::Linear,
+        )],
         origin: Seconds::from_integer(0),
     }];
     p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(clip)];

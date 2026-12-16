@@ -383,10 +383,9 @@ fn work_in_frame_judges_only_a_clip_that_constrains_the_picture() {
 
     // A 200% zoom clips back to the full canvas: the picture touches
     // every edge.
-    let zoomed = project_with(vec![track(vec![clip_with(vec![Effect::Scale {
-        w: 200.0,
-        h: 200.0,
-    }])])]);
+    let zoomed = project_with(vec![track(vec![clip_with(vec![Effect::scale(
+        200.0, 200.0,
+    )])])]);
     let outcome = evaluate(&zoomed, &report, &expect);
     assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
     assert!(outcome.detail.unwrap().contains("margin"));
@@ -400,7 +399,7 @@ fn work_in_frame_composes_static_scale_and_offset() {
     // A 10% crop shrunk to 50% leaves a 30% margin on every side.
     let shrunk = project_with(vec![track(vec![clip_with(vec![
         crop(Vec::new()),
-        Effect::Scale { w: 50.0, h: 50.0 },
+        Effect::scale(50.0, 50.0),
     ])])]);
     let outcome = evaluate(&shrunk, &report, &expect(5.0));
     assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
@@ -408,17 +407,16 @@ fn work_in_frame_composes_static_scale_and_offset() {
     // A small offset on that inset picture still keeps every margin.
     let shifted = project_with(vec![track(vec![clip_with(vec![
         crop(Vec::new()),
-        Effect::Scale { w: 50.0, h: 50.0 },
-        Effect::Offset { x: 10.0, y: 0.0 },
+        Effect::scale(50.0, 50.0),
+        Effect::offset(10.0, 0.0),
     ])])]);
     let outcome = evaluate(&shifted, &report, &expect(5.0));
     assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
 
     // An offset that pushes the picture to the edge loses its margin.
-    let pushed = project_with(vec![track(vec![clip_with(vec![Effect::Offset {
-        x: 50.0,
-        y: 0.0,
-    }])])]);
+    let pushed = project_with(vec![track(vec![clip_with(vec![Effect::offset(
+        50.0, 0.0,
+    )])])]);
     let outcome = evaluate(&pushed, &report, &expect(5.0));
     assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
 }
@@ -430,7 +428,7 @@ fn work_in_frame_refuses_a_keyed_crop_mixed_with_another_effect() {
     // passing the clip as a full-bleed keyed window.
     let project = project_with(vec![track(vec![clip_with(vec![
         crop(vec![key(0, 10.0, 10.0, 80.0, 80.0)]),
-        Effect::Scale { w: 50.0, h: 50.0 },
+        Effect::scale(50.0, 50.0),
     ])])]);
     let report = report(&[(150, shot(1, 1))]);
     let outcome = evaluate(

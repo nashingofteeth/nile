@@ -11,14 +11,7 @@ use super::super::panels::{crop_keys::render_crop_keys, hints_for};
 use super::*;
 
 fn make_key(at: i64, x: f64, y: f64, w: f64, h: f64, ease: Ease) -> CropKey {
-    CropKey {
-        at: Seconds::from_integer(at),
-        x,
-        y,
-        w,
-        h,
-        ease,
-    }
+    CropKey::of(Seconds::from_integer(at), x, y, w, h, ease)
 }
 
 fn keyed_app() -> (App, FakeMpv) {

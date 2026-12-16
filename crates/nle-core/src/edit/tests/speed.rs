@@ -330,14 +330,14 @@ fn a_speed_change_keeps_crop_keys_on_their_source_frames() {
             y: 0.0,
             w: 100.0,
             h: 100.0,
-            keys: vec![CropKey {
-                at: Seconds::from_integer(1),
-                x: 0.0,
-                y: 0.0,
-                w: 50.0,
-                h: 50.0,
-                ease: Ease::Linear,
-            }],
+            keys: vec![CropKey::of(
+                Seconds::from_integer(1),
+                0.0,
+                0.0,
+                50.0,
+                50.0,
+                Ease::Linear,
+            )],
             origin: Seconds::from_integer(0),
         }],
     })];
