@@ -41,7 +41,9 @@ ported. The interactive reviewer is nile's `m` marker mode (or `:markers`).
 - **Crop**: the default is a centre 9:16 crop. `--crop-analysis HASH` reads a
   fresh `subject_boxes` product for this asset, votes per half second and
   emits smoothstep keyed pans clamped to the window and frame grid; no faces
-  keep the centre. Wrong-kind/asset/stale products are refused.
+  keep the centre. The plan emits the canvas-space `Crop` window plus fit-aware
+  `Offset`/`Scale` placement (identity placement omitted) so the window fills
+  the sequence fit; wrong-kind/asset/stale products are refused.
 - **Angles**: `--angles` uses the base program clip containing the selection
   as the sync origin and alternates pool cameras every `--angle-hold` seconds;
   a media-group part pins the session when present, and a group-less project

@@ -911,14 +911,12 @@ pub(crate) fn crop_effect(
     }
 }
 
-/// The keyed crop that maps a source's target-aspect window directly onto the
-/// output, or `None` when the source already has that aspect.
+/// The canvas-space crop window for a source whose aspect differs from the
+/// output target, or `None` when the source already has that aspect.
 ///
-/// The keyed pass graph scales/pads the window to the output, so a height
-/// window reframes a vertical source into a landscape sequence without a
-/// second effect (a static crop would stay in place and leave bars). It also
-/// keeps the CV rule intact: a keyed crop is the clip's only effect, so a
-/// scale cannot be stacked onto it to fill the frame.
+/// This is only the authored window: the plan compiler follows it with
+/// [`crate::reframe::stack_for_crop`], which adds the fit-aware `Offset`/
+/// `Scale` placement that maps the window onto the output's visible viewport.
 pub(crate) fn reframe_effect(width: u32, height: u32, target: f64) -> Option<Effect> {
     let base = CropWindow::for_aspect(width, height, target);
     if base.is_full() {

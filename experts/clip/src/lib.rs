@@ -23,7 +23,7 @@ mod select;
 #[cfg(test)]
 pub(crate) use deliver::audit;
 pub(crate) use judge::{judge_live, review, visual};
-pub(crate) use plan::{angles, crop, crop_plan, pins, plan_build, speakers, subjects};
+pub(crate) use plan::{angles, crop, crop_plan, pins, plan_build, reframe, speakers, subjects};
 #[cfg(test)]
 pub(crate) use plan::{pins_apply, pins_remove};
 pub(crate) use select::{candidate, miner, selection, source, transcript};

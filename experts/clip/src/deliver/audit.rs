@@ -575,6 +575,22 @@ mod tests {
     }
 
     #[test]
+    fn a_target_aspect_width_window_is_not_a_scale() {
+        // The 9:16 portrait window keeps full height and crops width; only a
+        // window that keeps neither axis full is a zoom-in.
+        let findings = crop_findings(
+            &[],
+            &[window(0.0, 5.0, 34.2, 31.640_625, 100.0, Some(1))],
+            None,
+            1,
+        );
+        assert!(
+            !findings.iter().any(|finding| finding.contains("scaled")),
+            "{findings:?}"
+        );
+    }
+
+    #[test]
     fn a_target_aspect_height_window_is_not_a_scale() {
         // A vertical source reframed to the landscape sequence keeps its full
         // width, so it is not a zoom-in even though the height is cropped.

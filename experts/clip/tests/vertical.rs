@@ -66,7 +66,17 @@ fn the_fixture_loop_proposes_applies_exports_checks_and_undoes_once() {
     assert_eq!(intent.state, IntentState::Proposed);
     assert_eq!(intent.expert, "clip");
     assert_eq!(intent.expectations.len(), 1);
-    assert_eq!(intent.actions.len(), 4, "{:?}", intent.actions);
+    assert!(
+        intent.actions.iter().any(|action| matches!(
+            action,
+            Action::AddEffect {
+                effect: Effect::Crop { .. },
+                ..
+            }
+        )),
+        "the plan carries a canvas-space crop: {:?}",
+        intent.actions
+    );
     assert_eq!(
         intent.scope.ranges.len(),
         2,
@@ -182,11 +192,18 @@ fn the_fixture_loop_proposes_applies_exports_checks_and_undoes_once() {
     assert_eq!(clips[0].asset, proposal.plan.candidate.asset);
     assert_eq!(clips[0].asset_in, proposal.plan.candidate.start);
     assert_eq!(clips[0].asset_out, proposal.plan.candidate.end);
-    let planned_crop = match &proposal.plan.actions[2] {
-        Action::AddEffect { effect, .. } => effect.clone(),
-        other => panic!("expected the crop action, got {other:?}"),
-    };
-    assert_eq!(clips[0].effects, vec![planned_crop]);
+    let planned: Vec<Effect> = proposal
+        .plan
+        .actions
+        .iter()
+        .filter_map(|action| match action {
+            Action::AddEffect { clip, effect, .. } if *clip == proposal.plan.clip_id => {
+                Some(effect.clone())
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(clips[0].effects, planned);
     assert!(matches!(clips[0].effects[0], Effect::Crop { .. }));
 
     // A clip is the base window plus its sound, not the show's overlays: the
@@ -437,9 +454,9 @@ fn the_fixture_angle_loop_proposes_applies_and_delivers() {
         "the pasted ids are sequential"
     );
     assert!(
-        pasted.iter().all(|clip| {
-            clip.effects.len() == 1 && matches!(clip.effects[0], Effect::Crop { .. })
-        }),
+        pasted
+            .iter()
+            .all(|clip| { matches!(clip.effects.first(), Some(Effect::Crop { .. })) }),
         "every angle has its own crop"
     );
 }
@@ -686,8 +703,18 @@ fn a_vertical_source_applies_a_keyed_crop() {
         .filter(|clip| clip.effects.iter().any(Effect::is_keyed_crop))
         .collect();
     assert_eq!(keyed.len(), 1, "exactly one keyed crop: {clips:?}");
-    assert_eq!(keyed[0].effects.len(), 1, "the crop is alone: {clips:?}");
-    let Effect::Crop { w, h, keys, .. } = &keyed[0].effects[0] else {
+    let effects = &keyed[0].effects;
+    assert!(
+        matches!(effects.first(), Some(Effect::Crop { .. })),
+        "the canvas-space crop starts the stack: {effects:?}"
+    );
+    assert!(
+        effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::Scale { .. })),
+        "the fit-aware placement follows the crop: {effects:?}"
+    );
+    let Effect::Crop { w, h, keys, .. } = &effects[0] else {
         panic!("expected a crop");
     };
     assert!((w - 100.0).abs() < f64::EPSILON);
