@@ -1,7 +1,7 @@
 kind: ticket
-status: proposed
+status: active
 area: sequences
-branch:
+branch: fix/trim-sync-span
 parent:
 blocked-by:
 
