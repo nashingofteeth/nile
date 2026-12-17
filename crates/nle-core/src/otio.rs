@@ -24,9 +24,11 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 use thiserror::Error;
 
-use crate::time::{Seconds, checked_add, checked_div, checked_mul};
+use crate::time::{Seconds, checked_add, checked_div, checked_mul, checked_sub};
 use crate::timeline::checked_source_time;
-use crate::timeline::{Clip, Gap, Segment, Timeline, Track, TrackKind};
+use crate::timeline::{
+    Clip, Gap, Segment, Timeline, Track, TrackKind, Transition, TransitionKind, TransitionSource,
+};
 
 /// Why an OTIO document could not be parsed.
 #[derive(Debug, Error, PartialEq)]
@@ -82,13 +84,24 @@ pub struct OtioTrack {
     pub items: Vec<OtioItem>,
 }
 
-/// A track item: a clip or a gap.
+/// A track item: a clip, a gap or a supported transition.
 #[derive(Debug, Clone, PartialEq)]
 pub enum OtioItem {
     /// A media clip.
     Clip(OtioClip),
     /// Empty space of the given length in seconds.
     Gap(Seconds),
+    /// A clip-to-clip `SMPTE_Dissolve` between its two neighbours.
+    Transition(OtioTransition),
+}
+
+/// A supported OTIO transition's two overlap lengths.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OtioTransition {
+    /// Outgoing overlap in timeline seconds (`in_offset`).
+    pub in_offset: Seconds,
+    /// Incoming overlap in timeline seconds (`out_offset`).
+    pub out_offset: Seconds,
 }
 
 /// A clip's source range in media seconds, plus the rate factor Kdenlive
@@ -108,6 +121,18 @@ pub struct OtioClip {
     /// `time_scalar`. `source_range.duration` is the timeline span, so the
     /// media span is `duration * speed`.
     pub speed: Seconds,
+    /// The media reference's `available_range` as `(start, end)` seconds when
+    /// declared; transition handles are checked against it.
+    pub available: Option<(Seconds, Seconds)>,
+}
+
+/// A sequence point marker read from the timeline's top-level Stack.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OtioMarker {
+    /// Marker/chapter title; an empty OTIO name is a bare marker (`None`).
+    pub name: Option<String>,
+    /// Absolute sequence time in seconds.
+    pub time: Seconds,
 }
 
 /// A parsed `.otio`, before media resolution.
@@ -119,7 +144,9 @@ pub struct OtioDoc {
     pub fps: Seconds,
     /// Its tracks, in order.
     pub tracks: Vec<OtioTrack>,
-    /// Non-fatal notes: skipped transitions/nesting/unknown items.
+    /// Zero-duration Stack markers, in document order.
+    pub markers: Vec<OtioMarker>,
+    /// Non-fatal notes: skipped transitions/nesting/unknown items/markers.
     pub warnings: Vec<String>,
 }
 
@@ -185,6 +212,7 @@ pub fn parse(input: &str) -> Result<OtioDoc, OtioError> {
     let fps = infer_fps(children).unwrap_or_else(|| Seconds::from_integer(24));
 
     let mut warnings = Vec::new();
+    let markers = parse_markers(&root, &mut warnings);
     let mut tracks = Vec::new();
     for (ti, t) in children.iter().enumerate() {
         let kind = match t.get("kind").and_then(Value::as_str) {
@@ -217,6 +245,7 @@ pub fn parse(input: &str) -> Result<OtioDoc, OtioError> {
         title,
         fps,
         tracks,
+        markers,
         warnings,
     })
 }
@@ -252,7 +281,7 @@ fn track_items(
     ti: usize,
     warnings: &mut Vec<String>,
 ) -> Result<Vec<OtioItem>, OtioError> {
-    let mut items = Vec::new();
+    let mut raw = Vec::new();
     let empty = Vec::new();
     let children = t
         .get("children")
@@ -269,7 +298,7 @@ fn track_items(
                         track: ti,
                         what: "gap without a source range".into(),
                     })?;
-                items.push(OtioItem::Gap(d));
+                raw.push(OtioItem::Gap(d));
             }
             "Clip" => {
                 let clip = parse_clip(ch)?;
@@ -291,9 +320,15 @@ fn track_items(
                         ignored.join(", ")
                     ));
                 }
-                items.push(OtioItem::Clip(clip));
+                raw.push(OtioItem::Clip(clip));
             }
-            "Transition" => warnings.push(format!("track {ti}: transition skipped (cuts only)")),
+            "Transition" => match parse_transition(ch) {
+                Some(tr) => raw.push(OtioItem::Transition(tr)),
+                None => warnings.push(format!(
+                    "track {ti}: transition {:?} skipped (only SMPTE_Dissolve with offsets is supported)",
+                    ch.get("name").and_then(Value::as_str).unwrap_or_default()
+                )),
+            },
             "Stack" | "Track" => warnings.push(format!(
                 "track {ti}: nested {schema} skipped",
                 schema = schema(ch)
@@ -301,7 +336,141 @@ fn track_items(
             other => warnings.push(format!("track {ti}: {other} skipped")),
         }
     }
-    Ok(items)
+    let mut keep = vec![true; raw.len()];
+    for i in 0..raw.len() {
+        let OtioItem::Transition(tr) = &raw[i] else {
+            continue;
+        };
+        let left = i.checked_sub(1).and_then(|j| raw.get(j));
+        let right = raw.get(i + 1);
+        let (Some(OtioItem::Clip(left)), Some(OtioItem::Clip(right))) = (left, right) else {
+            warnings.push(format!(
+                "track {ti}: transition skipped (needs adjacent clip neighbours)"
+            ));
+            keep[i] = false;
+            continue;
+        };
+        if let Err(reason) = map_dissolve(left, right, tr) {
+            warnings.push(format!(
+                "track {ti}: transition between {:?}/{:?} skipped ({reason})",
+                left.name, right.name
+            ));
+            keep[i] = false;
+        }
+    }
+    // A clip touched by transitions on both ends must still have a positive
+    // visible span after both overlaps are removed.
+    for i in 0..raw.len() {
+        let OtioItem::Clip(clip) = &raw[i] else {
+            continue;
+        };
+        let prev = if i > 0 && keep[i - 1] {
+            match &raw[i - 1] {
+                OtioItem::Transition(tr) => Some(tr),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        let next = if i + 1 < raw.len() && keep[i + 1] {
+            match &raw[i + 1] {
+                OtioItem::Transition(tr) => Some(tr),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        if (prev.is_some() || next.is_some()) && clip_visible_range(clip, prev, next).is_none() {
+            warnings.push(format!(
+                "track {ti}: clip {:?} too short for adjacent transitions; skipped",
+                clip.name
+            ));
+            if i > 0 && matches!(raw[i - 1], OtioItem::Transition(_)) {
+                keep[i - 1] = false;
+            }
+            if i + 1 < raw.len() && matches!(raw[i + 1], OtioItem::Transition(_)) {
+                keep[i + 1] = false;
+            }
+        }
+    }
+    Ok(raw
+        .into_iter()
+        .zip(keep)
+        .filter_map(|(item, keep)| keep.then_some(item))
+        .collect())
+}
+
+/// Parse a standard clip-to-clip dissolve; unknown types and malformed
+/// offsets return `None` so the caller can warn and skip the transition.
+fn parse_transition(ch: &Value) -> Option<OtioTransition> {
+    if ch.get("transition_type").and_then(Value::as_str) != Some("SMPTE_Dissolve") {
+        return None;
+    }
+    let in_offset = ch.get("in_offset").and_then(time_seconds)?;
+    let out_offset = ch.get("out_offset").and_then(time_seconds)?;
+    let zero = Seconds::from_integer(0);
+    if in_offset < zero || out_offset < zero {
+        return None;
+    }
+    let total = checked_add(&in_offset, &out_offset)?;
+    (total > zero).then_some(OtioTransition {
+        in_offset,
+        out_offset,
+    })
+}
+
+/// Parse zero-duration `Marker.2` entries from the timeline's `tracks` Stack.
+fn parse_markers(root: &Value, warnings: &mut Vec<String>) -> Vec<OtioMarker> {
+    let Some(list) = root
+        .get("tracks")
+        .and_then(|t| t.get("markers"))
+        .and_then(Value::as_array)
+    else {
+        return Vec::new();
+    };
+    let zero = Seconds::from_integer(0);
+    let mut markers = Vec::new();
+    for (i, m) in list.iter().enumerate() {
+        if schema(m) != "Marker" {
+            warnings.push(format!(
+                "marker {i}: unsupported schema {:?} skipped",
+                m.get("OTIO_SCHEMA").and_then(Value::as_str).unwrap_or("?")
+            ));
+            continue;
+        }
+        let name = m
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        let range = m.get("marked_range").filter(|v| !v.is_null());
+        let start = range
+            .and_then(|r| r.get("start_time"))
+            .and_then(time_seconds);
+        let dur = range.and_then(|r| r.get("duration")).and_then(time_seconds);
+        let (Some(time), Some(dur)) = (start, dur) else {
+            warnings.push(format!(
+                "marker {i} ({name:?}): missing marked_range skipped"
+            ));
+            continue;
+        };
+        if time < zero {
+            warnings.push(format!("marker {i} ({name:?}): negative time skipped"));
+            continue;
+        }
+        if dur != zero {
+            warnings.push(format!(
+                "marker {i} ({name:?}): non-zero duration skipped (point markers only)"
+            ));
+            continue;
+        }
+        markers.push(OtioMarker {
+            name: (!name.is_empty()).then_some(name),
+            time,
+        });
+    }
+    markers
 }
 
 fn parse_clip(ch: &Value) -> Result<OtioClip, OtioError> {
@@ -322,7 +491,7 @@ fn parse_clip(ch: &Value) -> Result<OtioClip, OtioError> {
     };
 
     let src_rate = range_rate(sr).unwrap_or_else(|| Seconds::from_integer(1));
-    let (url, media_rate) = media_reference(ch, &name)?;
+    let (url, media_rate, available) = media_reference(ch, &name)?;
     let url = url.ok_or_else(|| OtioError::MissingUrl { name: name.clone() })?;
     // No media reference rate: treat the source as already at the project rate.
     let media_rate = media_rate.unwrap_or(src_rate);
@@ -363,34 +532,51 @@ fn parse_clip(ch: &Value) -> Result<OtioClip, OtioError> {
         asset_in,
         asset_out,
         speed,
+        available,
     })
 }
 
 /// Pull `(target_url, media_rate)` out of a clip's media reference. Handles
 /// both the `Clip.2` `media_references` map and the `Clip.1` singular form.
-fn media_reference(ch: &Value, name: &str) -> Result<(Option<String>, Option<Seconds>), OtioError> {
+type MediaRef = (Option<String>, Option<Seconds>, Option<(Seconds, Seconds)>);
+
+fn media_reference(ch: &Value, name: &str) -> Result<MediaRef, OtioError> {
     let mr = ch
         .get("media_references")
         .and_then(Value::as_object)
         .and_then(|m| m.get("DEFAULT_MEDIA").or_else(|| m.values().next()))
         .or_else(|| ch.get("media_reference").filter(|v| !v.is_null()));
     let Some(mr) = mr else {
-        return Ok((None, None));
+        return Ok((None, None, None));
     };
     if schema(mr) != "ExternalReference" {
-        return Ok((None, None));
+        return Ok((None, None, None));
     }
     let url = mr
         .get("target_url")
         .and_then(Value::as_str)
         .map(str::to_string)
         .filter(|s| !s.is_empty());
+    let mut available = None;
     let rate = match mr.get("available_range").filter(|v| !v.is_null()) {
         Some(ar) => {
             let dur_declared = ar.get("duration").and_then(|d| d.get("rate")).is_some();
             let start_declared = ar.get("start_time").and_then(|s| s.get("rate")).is_some();
             let dur = ar.get("duration").and_then(time_rate);
             let start = ar.get("start_time").and_then(time_rate);
+            if let (Some(d), Some(st)) = (
+                ar.get("duration").and_then(time_seconds),
+                ar.get("start_time").and_then(time_seconds),
+            ) {
+                if let Some(end) = checked_add(&st, &d) {
+                    available = Some((st, end));
+                }
+            } else if let Some(d) = ar.get("duration").and_then(time_seconds) {
+                let zero = Seconds::from_integer(0);
+                if let Some(end) = checked_add(&zero, &d) {
+                    available = Some((zero, end));
+                }
+            }
             match dur {
                 Some(rate) => Some(rate),
                 // A declared-but-invalid duration rate is refused even when the
@@ -413,7 +599,7 @@ fn media_reference(ch: &Value, name: &str) -> Result<(Option<String>, Option<Sec
         }
         None => None,
     };
-    Ok((url, rate))
+    Ok((url, rate, available))
 }
 
 /// `file://` URL or plain path → filesystem path.
@@ -455,6 +641,95 @@ fn hex(c: u8) -> Option<u8> {
     }
 }
 
+/// The visible range of a clip after neighbouring transitions take their
+/// head/tail overlaps off the exported range; `None` when non-positive or
+/// arithmetic overflows.
+fn clip_visible_range(
+    clip: &OtioClip,
+    prev: Option<&OtioTransition>,
+    next: Option<&OtioTransition>,
+) -> Option<(Seconds, Seconds)> {
+    let zero = Seconds::from_integer(0);
+    let head = match prev {
+        Some(tr) => checked_mul(&tr.out_offset, &clip.speed)?,
+        None => zero,
+    };
+    let tail = match next {
+        Some(tr) => checked_mul(&tr.in_offset, &clip.speed)?,
+        None => zero,
+    };
+    let start = checked_add(&clip.asset_in, &head)?;
+    let end = checked_sub(&clip.asset_out, &tail)?;
+    (end > start).then_some((start, end))
+}
+
+/// Validate the media handles needed by a dissolve between two parsed clips.
+fn map_dissolve(
+    left: &OtioClip,
+    right: &OtioClip,
+    tr: &OtioTransition,
+) -> Result<(), &'static str> {
+    let zero = Seconds::from_integer(0);
+    let (left_avail_in, left_avail_out) = left.available.ok_or("missing available range")?;
+    let (right_avail_in, right_avail_out) = right.available.ok_or("missing available range")?;
+    let dur = checked_add(&tr.in_offset, &tr.out_offset).ok_or("offset overflow")?;
+    if dur <= zero {
+        return Err("non-positive duration");
+    }
+    let in_left = checked_mul(&tr.in_offset, &left.speed).ok_or("overflow")?;
+    let left_out = checked_sub(&left.asset_out, &in_left).ok_or("overflow")?;
+    if left.asset_in < left_avail_in || left_out < left_avail_in {
+        return Err("left side before available range");
+    }
+    let a_span = checked_mul(&dur, &left.speed).ok_or("overflow")?;
+    let a_src_out = checked_add(&left_out, &a_span).ok_or("overflow")?;
+    if a_src_out > left_avail_out {
+        return Err("left side past available range");
+    }
+    let out_right = checked_mul(&tr.out_offset, &right.speed).ok_or("overflow")?;
+    let right_in = checked_add(&right.asset_in, &out_right).ok_or("overflow")?;
+    if right_in > right_avail_out || right.asset_out > right_avail_out {
+        return Err("right side past available range");
+    }
+    let b_span = checked_mul(&dur, &right.speed).ok_or("overflow")?;
+    let b_src_in = checked_sub(&right_in, &b_span).ok_or("overflow")?;
+    if b_src_in < zero || b_src_in < right_avail_in {
+        return Err("right side before available range");
+    }
+    Ok(())
+}
+
+/// The resolved spans of a mapped dissolve for `build`.
+struct DissolveBuild {
+    dur: Seconds,
+    a_src_in: Seconds,
+    a_src_out: Seconds,
+    b_src_in: Seconds,
+    b_src_out: Seconds,
+}
+
+fn dissolve_parts(
+    left: &OtioClip,
+    right: &OtioClip,
+    tr: &OtioTransition,
+    prev: Option<&OtioTransition>,
+    after: Option<&OtioTransition>,
+) -> Option<DissolveBuild> {
+    map_dissolve(left, right, tr).ok()?;
+    let (_, left_out) = clip_visible_range(left, prev, Some(tr))?;
+    let (right_in, _) = clip_visible_range(right, Some(tr), after)?;
+    let dur = checked_add(&tr.in_offset, &tr.out_offset)?;
+    let a_span = checked_mul(&dur, &left.speed)?;
+    let b_span = checked_mul(&dur, &right.speed)?;
+    Some(DissolveBuild {
+        dur,
+        a_src_in: left_out,
+        a_src_out: checked_add(&left_out, &a_span)?,
+        b_src_in: checked_sub(&right_in, &b_span)?,
+        b_src_out: right_in,
+    })
+}
+
 /// Why an OTIO document could not be turned into a timeline.
 #[derive(Debug, Error, PartialEq)]
 pub enum BuildError {
@@ -473,26 +748,90 @@ pub fn build(
     resolve: &dyn Fn(&Path) -> Option<u32>,
 ) -> Result<Timeline, BuildError> {
     let mut next_id = 1u32;
+    let mut take_id = || {
+        let id = next_id;
+        next_id += 1;
+        id
+    };
     let mut tracks = Vec::new();
     for t in &doc.tracks {
         let mut segments = Vec::new();
-        for item in &t.items {
-            match item {
-                OtioItem::Gap(d) => segments.push(Segment::Gap(Gap { duration: *d })),
+        let mut i = 0usize;
+        while i < t.items.len() {
+            match &t.items[i] {
+                OtioItem::Gap(d) => {
+                    segments.push(Segment::Gap(Gap { duration: *d }));
+                    i += 1;
+                }
                 OtioItem::Clip(c) => {
                     let asset = resolve(&c.path).ok_or_else(|| BuildError::Unresolved {
                         name: c.name.clone(),
                     })?;
+                    let prev = if i > 0 {
+                        match &t.items[i - 1] {
+                            OtioItem::Transition(tr) => Some(tr),
+                            _ => None,
+                        }
+                    } else {
+                        None
+                    };
+                    let next_tr = match t.items.get(i + 1) {
+                        Some(OtioItem::Transition(tr)) => Some(tr),
+                        _ => None,
+                    };
+                    let Some((left_in, left_out)) = clip_visible_range(c, prev, next_tr) else {
+                        i += 1;
+                        continue;
+                    };
+                    let left_id = take_id();
                     segments.push(Segment::Clip(Clip {
-                        id: next_id,
+                        id: left_id,
                         asset,
-                        asset_in: c.asset_in,
-                        asset_out: c.asset_out,
+                        asset_in: left_in,
+                        asset_out: left_out,
                         speed: c.speed,
                         effects: Vec::new(),
                     }));
-                    next_id += 1;
+                    let after = match t.items.get(i + 3) {
+                        Some(OtioItem::Transition(after)) => Some(after),
+                        _ => None,
+                    };
+                    let mapped = match (next_tr, t.items.get(i + 2)) {
+                        (Some(tr), Some(OtioItem::Clip(right))) => {
+                            dissolve_parts(c, right, tr, prev, after).map(|m| (right, m))
+                        }
+                        _ => None,
+                    };
+                    if let Some((right, m)) = mapped {
+                        let right_asset =
+                            resolve(&right.path).ok_or_else(|| BuildError::Unresolved {
+                                name: right.name.clone(),
+                            })?;
+                        let tr_id = take_id();
+                        segments.push(Segment::Transition(Transition {
+                            id: tr_id,
+                            dur: m.dur,
+                            kind: TransitionKind::Dissolve,
+                            a: TransitionSource::Clip {
+                                asset,
+                                src_in: m.a_src_in,
+                                src_out: m.a_src_out,
+                                effects: Vec::new(),
+                            },
+                            b: TransitionSource::Clip {
+                                asset: right_asset,
+                                src_in: m.b_src_in,
+                                src_out: m.b_src_out,
+                                effects: Vec::new(),
+                            },
+                        }));
+                        // The right clip is emitted by the next loop pass.
+                        i += 2;
+                    } else {
+                        i += 1;
+                    }
                 }
+                OtioItem::Transition(_) => i += 1,
             }
         }
         tracks.push(Track {

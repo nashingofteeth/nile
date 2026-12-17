@@ -72,6 +72,27 @@ fn normalized_tracks(timeline: &Value) -> Value {
                     "speed": clip["speed"],
                     "effects": clip["effects"],
                 }));
+            } else if let Some(tr) = segment.get("Transition") {
+                let side = |side: &Value| {
+                    side.get("Clip").map_or_else(
+                        || side.clone(),
+                        |c| {
+                            json!({"Clip": {
+                                "asset": c["asset"],
+                                "src_in": c["src_in"],
+                                "src_out": c["src_out"],
+                                "effects": c["effects"],
+                            }})
+                        },
+                    )
+                };
+                segments.push(json!({
+                    "kind": "transition",
+                    "dur": tr["dur"],
+                    "blend": tr["kind"],
+                    "a": side(&tr["a"]),
+                    "b": side(&tr["b"]),
+                }));
             } else {
                 segments.push(segment.clone());
             }
@@ -289,4 +310,91 @@ fn export_otio_strict_accepts_a_mapped_dissolve_and_sequence_markers() {
     assert_eq!(markers[0]["marked_range"]["duration"]["value"], 0);
     assert_eq!(markers[1]["name"], "");
     assert_eq!(markers[1]["marked_range"]["start_time"]["value"], 105);
+}
+
+#[test]
+fn export_otio_dissolve_and_markers_round_trip_through_import_otio() {
+    let s = Sandbox::new();
+    s.base(); // red 0–2, green 2–4, blue 4–6
+    s.ok(&["transition", "dissolve", "--at", "2", "--frames", "15"]);
+    s.ok(&[
+        "annotation",
+        "add",
+        "--marker",
+        "Intro",
+        "--timeline",
+        "--at",
+        "0.5",
+    ]);
+    s.ok(&["annotation", "add", "--marker", "--timeline", "--at", "3.5"]);
+    let before = show_timeline(&s, P);
+    s.ok(&["export-otio", "mapped.otio", "--strict"]);
+    s.ok_on("round.json", &["import-otio", "mapped.otio"]);
+    let after = show_timeline(&s, "round.json");
+    assert_eq!(
+        normalized_tracks(&after),
+        normalized_tracks(&before),
+        "dissolve sides/rates and timeline round-trip through export-otio -> import-otio"
+    );
+    let shown: Value = serde_json::from_str(&s.ok_on("round.json", &["show", "--json"])).unwrap();
+    let annotations = shown["annotations"].as_array().expect("annotations");
+    assert_eq!(annotations.len(), 2, "{annotations:?}");
+    assert_eq!(
+        annotations[0]["kind"],
+        json!({"kind": "marker", "text": "Intro"})
+    );
+    assert_eq!(
+        annotations[0]["anchor"],
+        json!({"on": "sequence", "time": "1/2"})
+    );
+    assert_eq!(annotations[1]["kind"], json!({"kind": "marker"}));
+    assert_eq!(
+        annotations[1]["anchor"],
+        json!({"on": "sequence", "time": "7/2"})
+    );
+}
+
+#[test]
+fn import_otio_append_shifts_markers_and_keeps_existing_annotations() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&[
+        "annotation",
+        "add",
+        "--marker",
+        "Existing",
+        "--timeline",
+        "--at",
+        "1",
+    ]);
+    let doc = Sandbox::new();
+    doc.base();
+    doc.ok(&[
+        "annotation",
+        "add",
+        "--marker",
+        "Appended",
+        "--timeline",
+        "--at",
+        "0.5",
+    ]);
+    doc.ok(&["export-otio", "incoming.otio", "--strict"]);
+    std::fs::write(
+        s.file("incoming.otio"),
+        std::fs::read(doc.file("incoming.otio")).unwrap(),
+    )
+    .unwrap();
+    s.ok(&["import-otio", "incoming.otio", "--append"]);
+    let shown: Value = serde_json::from_str(&s.ok(&["show", "--json"])).unwrap();
+    let annotations = shown["annotations"].as_array().expect("annotations");
+    assert_eq!(annotations.len(), 2, "{annotations:?}");
+    assert_eq!(
+        annotations[0]["anchor"],
+        json!({"on": "sequence", "time": "1/1"})
+    );
+    assert_eq!(
+        annotations[1]["anchor"],
+        json!({"on": "sequence", "time": "13/2"}),
+        "appended document marker shifts by the old 6 s end"
+    );
 }

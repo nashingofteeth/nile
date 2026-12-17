@@ -251,8 +251,9 @@ nile import-edl extra.edl --media ~/footage --append
 # (no invented picture) and needs --size WxH for export's black canvas.
 nile import-otio sequence.otio
 # OpenTimelineIO e.g. a Kdenlive export; media paths come from the file;
-# --media/--remap/--fps/--size. Kdenlive conforms and LinearTimeWarp
-# time_scalar import as clip speed.
+# --media/--remap/--fps/--size. Kdenlive conforms, LinearTimeWarp time_scalar
+# and SMPTE_Dissolve clip transitions import; Stack point markers become
+# sequence markers (other transitions/range markers warn).
 nile import-otio extra.otio --append
 # --append is shared by both importers; --force conflicts with it (replace).
 nile export-otio out.otio                # DaVinci Resolve 18.5+ timeline handoff

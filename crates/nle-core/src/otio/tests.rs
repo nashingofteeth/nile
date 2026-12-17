@@ -1,4 +1,3 @@
-
 use super::*;
 
 /// A one-video-track timeline: clip, gap, clip. Rates agree (24 == 24),
@@ -400,4 +399,96 @@ fn conform_and_linear_timewarp_multiply() {
         panic!("expected clip");
     };
     assert_eq!(c.duration(), Seconds::from_integer(1));
+}
+
+#[test]
+fn stack_point_markers_parse_and_other_markers_warn() {
+    const WITH_MARKERS: &str = r#"{ "OTIO_SCHEMA": "Timeline.1", "tracks": {
+      "OTIO_SCHEMA": "Stack.1",
+      "markers": [
+        { "OTIO_SCHEMA": "Marker.2", "name": "Intro", "color": "BLUE",
+          "marked_range": { "OTIO_SCHEMA": "TimeRange.1",
+            "start_time": { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 12.0 },
+            "duration":   { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 0.0 } } },
+        { "OTIO_SCHEMA": "Marker.2", "name": "", "color": "BLUE",
+          "marked_range": { "OTIO_SCHEMA": "TimeRange.1",
+            "start_time": { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 36.0 },
+            "duration":   { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 0.0 } } },
+        { "OTIO_SCHEMA": "Marker.2", "name": "Range",
+          "marked_range": { "OTIO_SCHEMA": "TimeRange.1",
+            "start_time": { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 48.0 },
+            "duration":   { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 24.0 } } },
+        { "OTIO_SCHEMA": "Marker.2", "name": "Broken" },
+        { "OTIO_SCHEMA": "Effect.1", "name": "not a marker" }
+      ],
+      "children": [
+        { "OTIO_SCHEMA": "Track.1", "kind": "Video", "children": [
+          { "OTIO_SCHEMA": "Clip.1", "name": "a.mp4",
+            "source_range": { "OTIO_SCHEMA": "TimeRange.1",
+              "start_time": { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 0.0 },
+              "duration":   { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 24.0 } },
+            "media_reference": { "OTIO_SCHEMA": "ExternalReference.1", "target_url": "/m/a.mp4" } }
+        ] }
+      ] } }"#;
+    let doc = parse(WITH_MARKERS).unwrap();
+    assert_eq!(
+        doc.markers,
+        vec![
+            OtioMarker {
+                name: Some("Intro".into()),
+                time: Seconds::new(1, 2),
+            },
+            OtioMarker {
+                name: None,
+                time: Seconds::new(3, 2),
+            },
+        ]
+    );
+    assert_eq!(doc.warnings.len(), 3, "{:?}", doc.warnings);
+    assert!(doc.warnings[0].contains("non-zero duration"));
+    assert!(doc.warnings[1].contains("missing marked_range"));
+    assert!(doc.warnings[2].contains("unsupported schema"));
+}
+
+#[test]
+fn dissolve_without_handles_and_unknown_transition_types_warn_and_keep_clips() {
+    const NO_HANDLES: &str = r#"{ "OTIO_SCHEMA": "Timeline.1", "tracks": {
+      "OTIO_SCHEMA": "Stack.1", "children": [
+        { "OTIO_SCHEMA": "Track.1", "kind": "Video", "children": [
+          { "OTIO_SCHEMA": "Clip.1", "name": "a.mp4",
+            "source_range": { "OTIO_SCHEMA": "TimeRange.1",
+              "start_time": { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 0.0 },
+              "duration":   { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 48.0 } },
+            "media_reference": { "OTIO_SCHEMA": "ExternalReference.1", "target_url": "/m/a.mp4" } },
+          { "OTIO_SCHEMA": "Transition.1", "name": "x", "transition_type": "SMPTE_Dissolve",
+            "in_offset": { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 12.0 },
+            "out_offset": { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 12.0 } },
+          { "OTIO_SCHEMA": "Clip.1", "name": "b.mp4",
+            "source_range": { "OTIO_SCHEMA": "TimeRange.1",
+              "start_time": { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 0.0 },
+              "duration":   { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 48.0 } },
+            "media_reference": { "OTIO_SCHEMA": "ExternalReference.1", "target_url": "/m/b.mp4" } }
+        ] }
+      ] } }"#;
+    let doc = parse(NO_HANDLES).unwrap();
+    assert_eq!(doc.warnings.len(), 1, "{:?}", doc.warnings);
+    assert!(
+        doc.warnings[0].contains("missing available range"),
+        "{:?}",
+        doc.warnings
+    );
+    assert_eq!(doc.tracks[0].items.len(), 2, "clips stay as parsed");
+    let timeline = build(&doc, &|_| Some(1)).unwrap();
+    assert_eq!(timeline.tracks[0].segments.len(), 2);
+    assert_eq!(timeline.end(), Seconds::from_integer(4));
+
+    let unsupported = NO_HANDLES.replace("SMPTE_Dissolve", "SMPTE_Fade");
+    let doc = parse(&unsupported).unwrap();
+    assert_eq!(doc.warnings.len(), 1, "{:?}", doc.warnings);
+    assert!(
+        doc.warnings[0].contains("only SMPTE_Dissolve"),
+        "{:?}",
+        doc.warnings
+    );
+    assert_eq!(doc.tracks[0].items.len(), 2);
 }

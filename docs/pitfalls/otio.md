@@ -21,6 +21,21 @@ Read before touching `crates/nle-core/src/otio.rs` or `import-otio`.
 - **`Clip.2` nests media under `media_references.DEFAULT_MEDIA`** (a map),
   while `Clip.1` uses a singular `media_reference` — handle both.
 
+- **Dissolves and sequence point markers import back.** A `Transition.1`
+  with `transition_type: SMPTE_Dissolve` between two `Clip` neighbours maps to
+  a nile dissolve: the `in_offset`/`out_offset` sum is the transition duration,
+  the left/right clip source tails/heads are trimmed by `offset × speed`, and
+  each transition side spans `duration × neighbour_speed` from the media
+  handles in `available_range`. Missing handles, non-positive neighbour spans,
+  unknown transition types and non-`SMPTE_Dissolve` types warn and skip the
+  transition while leaving the clips as parsed. Stack `Marker.2` entries with
+  zero-duration `marked_range` become open `Anchor::Sequence` marker
+  annotations (empty `name` → bare marker); non-zero duration markers, missing
+  ranges and other schemas warn and skip. The inverse reconstructs the
+  exporter's split offsets exactly (including dissolves on both ends of a
+  clip), and an export→import round-trip preserves IDs/order for a single
+  track.
+
 - **`--append` adds after the current sequence end.** Every imported track
   keeps its kind **and `enabled`/mute state**: it reuses the first unclaimed
   existing track with the same pair, otherwise creates a track with that mute
@@ -28,7 +43,8 @@ Read before touching `crates/nle-core/src/otio.rs` or `import-otio`.
   mismatch. Targets are padded to the common end. The project's frame rate and
   canvas size win — conflicting `--fps`/`--size` values are refused — and
   `--force` conflicts with `--append`. Already-pooled clip paths are reused
-  instead of re-probed.
+  instead of re-probed. Stack point markers shift by the pre-append sequence
+  end; existing annotations stay.
 
 ## Export (Resolve)
 
