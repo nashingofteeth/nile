@@ -164,17 +164,28 @@ pub(super) fn edge_span(
     (lo < hi).then(|| RemovedSpan::new(lo, hi))
 }
 
-/// The timeline span a whole-segment trim consume addresses: the whole
-/// adjacent gap region for a gap, or the transition's own span.
+/// The timeline span a whole-segment trim consume addresses: for a gap the
+/// whole adjacent gap region plus any boundary transitions the delete swallows
+/// (the same range `consume_segment` deletes, with blends that restore a
+/// handle excluded); for a transition its own span.
 pub(super) fn consume_span(project: &Project, track: usize, index: usize) -> Option<RemovedSpan> {
     let tr = track_at(project, track).ok()?;
     let segment = tr.segments.get(index)?;
-    let (start, end) = if matches!(segment, Segment::Gap(_)) {
-        gap_region_bounds(tr, index)
-    } else {
-        let start = tr.start_of(index);
-        (start, start + segment.duration())
-    };
+    if matches!(segment, Segment::Gap(_)) {
+        let mut first = index;
+        while first > 0 && matches!(tr.segments[first - 1], Segment::Gap(_)) {
+            first -= 1;
+        }
+        let mut last = index;
+        while last + 1 < tr.segments.len() && matches!(tr.segments[last + 1], Segment::Gap(_)) {
+            last += 1;
+        }
+        return crate::edit::removed_range_span(project, track, first, last)
+            .ok()
+            .flatten();
+    }
+    let start = tr.start_of(index);
+    let end = start + segment.duration();
     (start < end).then(|| RemovedSpan::new(start, end))
 }
 

@@ -11,7 +11,7 @@ use super::super::transitions::transition_only_span;
 use super::super::util::{
     merge_note, merge_pair, raw_index_at, replace_with_many, track_at, video_track_index,
 };
-use super::super::{Batch, EditError, EditOp};
+use super::super::{Batch, EditError, EditOp, RemovedSpan};
 
 /// `dd` — delete under the playhead on the first video track, leaving a gap
 /// where a clip was.
@@ -633,6 +633,47 @@ pub fn delete_clip_by_id_on(
     }
 }
 
+/// The timeline span a whole-segment Extract `[start..=end]` removes from the
+/// track, including boundary blends that disappear with the range. Unlike a
+/// single delete, a range can swallow a boundary transition without restoring
+/// a handle (stale neighbour or no left neighbour), so that blend's span is
+/// part of the removed interval. A lone transition keeps the `dd` shape and
+/// returns `None`, letting the structural diff plan the sync.
+pub fn removed_range_span(
+    project: &Project,
+    track: usize,
+    start: usize,
+    end: usize,
+) -> Result<Option<RemovedSpan>, EditError> {
+    let tr = track_at(project, track)?;
+    let mut start = start;
+    let mut end = end;
+    if start > 0 && matches!(tr.segments[start - 1], Segment::Transition(_)) {
+        start -= 1;
+    }
+    if end + 1 < tr.segments.len() && matches!(tr.segments[end + 1], Segment::Transition(_)) {
+        end += 1;
+    }
+    if start == end && matches!(tr.segments[start], Segment::Transition(_)) {
+        return Ok(None);
+    }
+    let mut span_start = tr.start_of(start);
+    let mut span_end = tr.start_of(end) + tr.segments[end].duration();
+    if let Segment::Transition(blend) = &tr.segments[start] {
+        let far = start.checked_sub(1).and_then(|i| tr.segments.get(i));
+        if restores_left(far, blend) || matches!(far, Some(Segment::Gap(_))) {
+            span_start = tr.start_of(start) + blend.dur;
+        }
+    }
+    if let Segment::Transition(blend) = &tr.segments[end] {
+        let far = tr.segments.get(end + 1);
+        if restores_right(far, blend) || matches!(far, Some(Segment::Gap(_))) {
+            span_end = tr.start_of(end);
+        }
+    }
+    Ok(Some(RemovedSpan::new(span_start, span_end)))
+}
+
 /// Remove a contiguous inclusive range of whole segments in one undo step.
 /// With `ripple` (Extract) a transition inside the range is removed with its
 /// neighbours: the first blend gives its left handle back to the surviving
@@ -825,6 +866,24 @@ fn delete_range_through_transitions(
             end - start + 1
         ),
     ))
+}
+
+fn restores_left(segment: Option<&Segment>, blend: &Transition) -> bool {
+    let (Some(Segment::Clip(left)), TransitionSource::Clip { asset, src_in, .. }) =
+        (segment, &blend.a)
+    else {
+        return false;
+    };
+    left.asset == *asset && left.asset_out == *src_in
+}
+
+fn restores_right(segment: Option<&Segment>, blend: &Transition) -> bool {
+    let (Some(Segment::Clip(right)), TransitionSource::Clip { asset, src_out, .. }) =
+        (segment, &blend.b)
+    else {
+        return false;
+    };
+    right.asset == *asset && right.asset_in == *src_out
 }
 
 fn restore_left(segment: &mut Segment, transition: &Transition) -> bool {

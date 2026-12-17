@@ -111,50 +111,6 @@ pub(super) fn delete_span(
     Ok(Some(RemovedSpan::new(start, end)))
 }
 
-/// The timeline span a whole-segment Extract removes from the base track,
-/// including boundary blends that disappear with the range. Unlike a single
-/// delete, a range can swallow a boundary transition without restoring a
-/// handle (stale neighbour or no left neighbour), so that blend's span is
-/// part of the removed interval. A lone transition keeps the `dd` shape and
-/// returns `None`, letting the structural diff plan the sync.
-pub(super) fn delete_range_span(
-    project: &Project,
-    track: usize,
-    start: usize,
-    end: usize,
-) -> Result<Option<RemovedSpan>, EditError> {
-    let tr = project
-        .timeline
-        .track(track)
-        .ok_or(EditError::TrackNotFound(track))?;
-    let mut start = start;
-    let mut end = end;
-    if start > 0 && matches!(tr.segments[start - 1], Segment::Transition(_)) {
-        start -= 1;
-    }
-    if end + 1 < tr.segments.len() && matches!(tr.segments[end + 1], Segment::Transition(_)) {
-        end += 1;
-    }
-    if start == end && matches!(tr.segments[start], Segment::Transition(_)) {
-        return Ok(None);
-    }
-    let mut span_start = tr.start_of(start);
-    let mut span_end = tr.start_of(end) + tr.segments[end].duration();
-    if let Segment::Transition(blend) = &tr.segments[start] {
-        let far = start.checked_sub(1).and_then(|i| tr.segments.get(i));
-        if restores_left(far, blend) || matches!(far, Some(Segment::Gap(_))) {
-            span_start = tr.start_of(start) + blend.dur;
-        }
-    }
-    if let Segment::Transition(blend) = &tr.segments[end] {
-        let far = tr.segments.get(end + 1);
-        if restores_right(far, blend) || matches!(far, Some(Segment::Gap(_))) {
-            span_end = tr.start_of(end);
-        }
-    }
-    Ok(Some(RemovedSpan::new(span_start, span_end)))
-}
-
 fn restores_left(segment: Option<&Segment>, blend: &Transition) -> bool {
     let (Some(Segment::Clip(left)), TransitionSource::Clip { asset, src_in, .. }) =
         (segment, &blend.a)

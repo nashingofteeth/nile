@@ -19,9 +19,7 @@ mod tracks;
 mod transition;
 
 use super::{Action, GapLen, Outcome, Register, Target, TrimTarget};
-use ops::{
-    arm, delete_batch, delete_range_span, delete_span, resolve_track, segment_at, yank_desc,
-};
+use ops::{arm, delete_batch, delete_span, resolve_track, segment_at, yank_desc};
 #[cfg(test)]
 pub(crate) use sync::track_shift;
 use sync::{apply_synced, apply_synced_with_span, plan_sync};
@@ -125,7 +123,7 @@ pub fn run_action(
             let batch = edit::delete_range_on(project, *track, *start, *end, *ripple)?;
             let range_start = project.timeline.track(*track).map(|tr| tr.start_of(*start));
             let span = if *ripple {
-                delete_range_span(project, *track, *start, *end)?
+                edit::removed_range_span(project, *track, *start, *end)?
             } else {
                 None
             };
@@ -223,10 +221,18 @@ pub fn run_action(
             let edge_pos = extend::armed_edge(project, &armed, ti).map_err(EditError::Extend)?;
             let kind = extend::plan_commit(project, &armed, edge_pos, *to, ti)
                 .map_err(EditError::Extend)?;
-            let batch = extend::commit_batch(project, *to, &armed, kind, *ripple, ti)?;
+            let plan = extend::commit_plan(project, *to, &armed, kind, *ripple, ti)?;
             // Undo attribution: like an extend-mode entry, the edit is
             // made from the edge it moved — undo returns there.
-            apply_synced(project, history, ti, batch, edge_pos, Some(edge_pos))
+            apply_synced_with_span(
+                project,
+                history,
+                ti,
+                plan.batch,
+                edge_pos,
+                Some(edge_pos),
+                plan.removed,
+            )
         }
         Action::PurgeStumps { track } => purge_stumps(project, history, *track, from),
         Action::TrackAdd { kind } => {

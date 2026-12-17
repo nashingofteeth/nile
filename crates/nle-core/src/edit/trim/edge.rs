@@ -12,9 +12,10 @@ use super::super::util::{
     stamp, track_at, video_track_index,
 };
 use super::super::{Batch, EditError, EditOp};
+use super::TrimPlan;
 use super::blend::trim_beside_blend_on;
 use super::gap::shrink_gap_region;
-use super::target::{TrimRoute, consume_segment, route_at};
+use super::target::{TrimRoute, consume_segment, consume_span, edge_span, route_at};
 
 /// `i` — trim the in-point of the clip ending at the playhead on the first
 /// video track, leaving the trimmed material as a gap.
@@ -34,10 +35,27 @@ pub fn trim_out(project: &Project, playhead: f64) -> Result<Batch, EditError> {
 /// - gap: the previous clip's tail extends into it (material permitting);
 ///   a leading gap shortens from the front.
 pub fn trim_in_on(project: &Project, track: usize, playhead: f64) -> Result<Batch, EditError> {
+    trim_in_on_plan(project, track, playhead).map(|plan| plan.batch)
+}
+
+/// [`trim_in_on`] carrying the timeline span the trim addresses.
+pub fn trim_in_on_plan(
+    project: &Project,
+    track: usize,
+    playhead: f64,
+) -> Result<TrimPlan, EditError> {
     match route_at(project, track, playhead, false)? {
         TrimRoute::Nothing => Err(nothing_at(project, playhead)),
-        TrimRoute::Consume(index) => consume_segment(project, track, index, false),
-        TrimRoute::Edge { index, edge } => trim_in_at_on(project, track, index, edge),
+        TrimRoute::Consume(index) => {
+            let removed = consume_span(project, track, index);
+            let batch = consume_segment(project, track, index, false)?;
+            Ok(TrimPlan { batch, removed })
+        }
+        TrimRoute::Edge { index, edge } => {
+            let removed = edge_span(project, track, index, edge, false);
+            let batch = trim_in_at_on(project, track, index, edge)?;
+            Ok(TrimPlan { batch, removed })
+        }
     }
 }
 
@@ -184,10 +202,27 @@ pub(super) fn trim_in_at_on(
 /// - gap: the next clip's head extends back into it (material
 ///   permitting); a trailing gap shortens to the playhead.
 pub fn trim_out_on(project: &Project, track: usize, playhead: f64) -> Result<Batch, EditError> {
+    trim_out_on_plan(project, track, playhead).map(|plan| plan.batch)
+}
+
+/// [`trim_out_on`] carrying the timeline span the trim addresses.
+pub fn trim_out_on_plan(
+    project: &Project,
+    track: usize,
+    playhead: f64,
+) -> Result<TrimPlan, EditError> {
     match route_at(project, track, playhead, true)? {
         TrimRoute::Nothing => Err(nothing_at(project, playhead)),
-        TrimRoute::Consume(index) => consume_segment(project, track, index, false),
-        TrimRoute::Edge { index, edge } => trim_out_at_on(project, track, index, edge),
+        TrimRoute::Consume(index) => {
+            let removed = consume_span(project, track, index);
+            let batch = consume_segment(project, track, index, false)?;
+            Ok(TrimPlan { batch, removed })
+        }
+        TrimRoute::Edge { index, edge } => {
+            let removed = edge_span(project, track, index, edge, true);
+            let batch = trim_out_at_on(project, track, index, edge)?;
+            Ok(TrimPlan { batch, removed })
+        }
     }
 }
 
