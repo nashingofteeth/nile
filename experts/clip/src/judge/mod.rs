@@ -202,6 +202,7 @@ pub(crate) fn plan_judged_angles_full(
     allowed: &[u32],
     split_overhead: bool,
     material_view: bool,
+    speech: &[(Seconds, Seconds)],
 ) -> Vec<AngleSpan> {
     let Some(fps) = project.fps else {
         return Vec::new();
@@ -298,7 +299,7 @@ pub(crate) fn plan_judged_angles_full(
         )
     };
     let filled = apply_cutaways(merged, &cutaways);
-    let filled = apply_backstops(filled, frames, &covering, per_cam, face_cam, work_cams);
+    let filled = apply_backstops(filled, frames, &cams, per_cam, face_cam, work_cams, speech);
     // A long overhead hold should not swallow a detailed beat: split it at
     // word pauses into close-up / overhead / close-up. This is deterministic
     // and only touches the configured overhead work camera.

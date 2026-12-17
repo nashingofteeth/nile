@@ -579,6 +579,34 @@ pub fn plan(context: &mut ExpertContext, options: &SelectOptions) -> Result<Plan
     })
 }
 
+/// Diarized speech intervals mapped onto the candidate asset's source clock.
+fn active_speech(
+    project: &Project,
+    candidate: &Candidate,
+    path: Option<&std::path::Path>,
+) -> Result<Vec<(Seconds, Seconds)>, Error> {
+    let Some(path) = path else {
+        return Ok(Vec::new());
+    };
+    let turns = crate::speakers::read_turns(path)?;
+    let offset = crate::angles::show_offset(project, candidate.asset)
+        .map(|value| secs_f64(&value))
+        .unwrap_or(0.0);
+    let start_bound = secs_f64(&candidate.start);
+    let end_bound = secs_f64(&candidate.end);
+    let mut windows = Vec::new();
+    for turn in turns {
+        let start = turn.start - offset;
+        let end = turn.end - offset;
+        if end > start && end > start_bound && start < end_bound {
+            let to_seconds =
+                |value: f64| Seconds::new((value.max(0.0) * 1_000_000.0).round() as i64, 1_000_000);
+            windows.push((to_seconds(start), to_seconds(end)));
+        }
+    }
+    Ok(windows)
+}
+
 /// Choose angle spans: judge fixture when present, deterministic fallback.
 pub(crate) fn planned_angles(
     project: &Project,
@@ -644,6 +672,7 @@ pub(crate) fn planned_angles(
     } else {
         FrameSet::new()
     };
+    let speech = active_speech(project, candidate, options.turns.as_deref())?;
     let mut variants: Vec<Vec<AngleSpan>> = Vec::new();
     if let Some(path) = &options.angle_fixture {
         // Fixtures carry source-time spans, exactly like a plan payload.
@@ -659,6 +688,7 @@ pub(crate) fn planned_angles(
             &options.judge_cams,
             options.split_overhead,
             options.material_view,
+            &speech,
         );
         if !spans.is_empty() {
             variants.push(spans);
@@ -694,6 +724,7 @@ pub(crate) fn planned_angles(
                     &options.judge_cams,
                     options.split_overhead,
                     options.material_view,
+                    &speech,
                 );
                 if !spans.is_empty() {
                     variants.push(spans);
@@ -740,6 +771,7 @@ pub fn plan_judged_angles(
         &[],
         true,
         false,
+        &[],
     )
 }
 
@@ -763,6 +795,7 @@ pub(crate) fn plan_judged_angles_with(
         &[],
         true,
         false,
+        &[],
     )
 }
 

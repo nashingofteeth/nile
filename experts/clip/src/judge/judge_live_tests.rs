@@ -538,6 +538,7 @@ fn the_judge_allowlist_excludes_holding_slides() {
         &allowed,
         true,
         false,
+        &[],
     );
     assert!(spans.is_empty(), "an excluded slide is not an angle");
 }
