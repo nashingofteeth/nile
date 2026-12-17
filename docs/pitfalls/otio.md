@@ -33,8 +33,8 @@ Read before touching `crates/nle-core/src/otio.rs` or `import-otio`.
   annotations (empty `name` → bare marker); non-zero duration markers, missing
   ranges and other schemas warn and skip. The inverse reconstructs the
   exporter's split offsets exactly (including dissolves on both ends of a
-  clip), and an export→import round-trip preserves IDs/order for a single
-  track.
+  clip); an export→import round-trip preserves segment order and duration and
+  renumbers clip/transition ids sequentially from 1.
 
 - **`--append` adds after the current sequence end.** Every imported track
   keeps its kind **and `enabled`/mute state**: it reuses the first unclaimed

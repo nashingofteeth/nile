@@ -228,7 +228,7 @@ pub fn parse(input: &str) -> Result<OtioDoc, OtioError> {
             }
         };
         let muted = !t.get("enabled").and_then(Value::as_bool).unwrap_or(true);
-        let items = track_items(t, ti, &mut warnings)?;
+        let items = track_items(t, ti, kind, &mut warnings)?;
         if items.is_empty() {
             // Kdenlive exports its unused tracks too. An empty track carries no
             // edit, so skip it rather than litter the timeline with empty rows
@@ -279,6 +279,7 @@ fn infer_fps(tracks: &[Value]) -> Option<Seconds> {
 fn track_items(
     t: &Value,
     ti: usize,
+    kind: TrackKind,
     warnings: &mut Vec<String>,
 ) -> Result<Vec<OtioItem>, OtioError> {
     let mut raw = Vec::new();
@@ -302,6 +303,13 @@ fn track_items(
             }
             "Clip" => {
                 let clip = parse_clip(ch)?;
+                if clip.asset_out <= clip.asset_in {
+                    warnings.push(format!(
+                        "track {ti}: clip {:?} has non-positive duration — skipped",
+                        clip.name
+                    ));
+                    continue;
+                }
                 // LinearTimeWarp is the standard speed effect and is parsed
                 // into `speed`; any other time effect is unsupported and must
                 // warn instead of silently playing at the wrong rate.
@@ -323,7 +331,10 @@ fn track_items(
                 raw.push(OtioItem::Clip(clip));
             }
             "Transition" => match parse_transition(ch) {
-                Some(tr) => raw.push(OtioItem::Transition(tr)),
+                Some(tr) if kind == TrackKind::Video => raw.push(OtioItem::Transition(tr)),
+                Some(_) => warnings.push(format!(
+                    "track {ti}: transition skipped (video tracks only)"
+                )),
                 None => warnings.push(format!(
                     "track {ti}: transition {:?} skipped (only SMPTE_Dissolve with offsets is supported)",
                     ch.get("name").and_then(Value::as_str).unwrap_or_default()
@@ -358,8 +369,23 @@ fn track_items(
             keep[i] = false;
         }
     }
-    // A clip touched by transitions on both ends must still have a positive
-    // visible span after both overlaps are removed.
+    drop_transitions_for_short_clips(&raw, &mut keep, ti, warnings);
+    Ok(raw
+        .into_iter()
+        .zip(keep)
+        .filter_map(|(item, keep)| keep.then_some(item))
+        .collect())
+}
+
+/// A clip touched by transitions on both ends must still have a positive
+/// visible span after both overlaps are removed; otherwise drop its
+/// transitions and keep the parsed clips.
+fn drop_transitions_for_short_clips(
+    raw: &[OtioItem],
+    keep: &mut [bool],
+    ti: usize,
+    warnings: &mut Vec<String>,
+) {
     for i in 0..raw.len() {
         let OtioItem::Clip(clip) = &raw[i] else {
             continue;
@@ -382,7 +408,7 @@ fn track_items(
         };
         if (prev.is_some() || next.is_some()) && clip_visible_range(clip, prev, next).is_none() {
             warnings.push(format!(
-                "track {ti}: clip {:?} too short for adjacent transitions; skipped",
+                "track {ti}: clip {:?} too short for adjacent transitions; transitions skipped",
                 clip.name
             ));
             if i > 0 && matches!(raw[i - 1], OtioItem::Transition(_)) {
@@ -393,11 +419,6 @@ fn track_items(
             }
         }
     }
-    Ok(raw
-        .into_iter()
-        .zip(keep)
-        .filter_map(|(item, keep)| keep.then_some(item))
-        .collect())
 }
 
 /// Parse a standard clip-to-clip dissolve; unknown types and malformed
@@ -767,7 +788,8 @@ pub fn build(
                     let asset = resolve(&c.path).ok_or_else(|| BuildError::Unresolved {
                         name: c.name.clone(),
                     })?;
-                    let prev = if i > 0 {
+                    let video = t.kind == TrackKind::Video;
+                    let prev = if i > 0 && video {
                         match &t.items[i - 1] {
                             OtioItem::Transition(tr) => Some(tr),
                             _ => None,
@@ -775,11 +797,20 @@ pub fn build(
                     } else {
                         None
                     };
-                    let next_tr = match t.items.get(i + 1) {
-                        Some(OtioItem::Transition(tr)) => Some(tr),
-                        _ => None,
+                    let next_tr = if video {
+                        match t.items.get(i + 1) {
+                            Some(OtioItem::Transition(tr)) => Some(tr),
+                            _ => None,
+                        }
+                    } else {
+                        None
                     };
-                    let Some((left_in, left_out)) = clip_visible_range(c, prev, next_tr) else {
+                    let visible = if prev.is_none() && next_tr.is_none() {
+                        Some((c.asset_in, c.asset_out))
+                    } else {
+                        clip_visible_range(c, prev, next_tr)
+                    };
+                    let Some((left_in, left_out)) = visible else {
                         i += 1;
                         continue;
                     };
@@ -792,9 +823,13 @@ pub fn build(
                         speed: c.speed,
                         effects: Vec::new(),
                     }));
-                    let after = match t.items.get(i + 3) {
-                        Some(OtioItem::Transition(after)) => Some(after),
-                        _ => None,
+                    let after = if video {
+                        match t.items.get(i + 3) {
+                            Some(OtioItem::Transition(after)) => Some(after),
+                            _ => None,
+                        }
+                    } else {
+                        None
                     };
                     let mapped = match (next_tr, t.items.get(i + 2)) {
                         (Some(tr), Some(OtioItem::Clip(right))) => {

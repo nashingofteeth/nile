@@ -492,3 +492,139 @@ fn dissolve_without_handles_and_unknown_transition_types_warn_and_keep_clips() {
     );
     assert_eq!(doc.tracks[0].items.len(), 2);
 }
+
+#[test]
+fn audio_track_dissolve_warns_and_keeps_clips() {
+    let doc = parse(
+        r#"{ "OTIO_SCHEMA": "Timeline.1", "tracks": { "OTIO_SCHEMA": "Stack.1", "children": [
+          { "OTIO_SCHEMA": "Track.1", "kind": "Video", "children": [
+            { "OTIO_SCHEMA": "Clip.1", "name": "video.mp4",
+              "source_range": { "OTIO_SCHEMA": "TimeRange.1",
+                "start_time": { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 0.0 },
+                "duration":   { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 24.0 } },
+              "media_reference": { "OTIO_SCHEMA": "ExternalReference.1", "target_url": "/m/v.mp4" } }
+          ] },
+          { "OTIO_SCHEMA": "Track.1", "kind": "Audio", "children": [
+            { "OTIO_SCHEMA": "Clip.1", "name": "a.mp4",
+              "source_range": { "OTIO_SCHEMA": "TimeRange.1",
+                "start_time": { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 0.0 },
+                "duration":   { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 45.0 } },
+              "media_reference": { "OTIO_SCHEMA": "ExternalReference.1", "target_url": "/m/a.mp4" } },
+            { "OTIO_SCHEMA": "Transition.1", "name": "x", "transition_type": "SMPTE_Dissolve",
+              "in_offset": { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 15.0 },
+              "out_offset": { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 15.0 } },
+            { "OTIO_SCHEMA": "Clip.1", "name": "b.mp4",
+              "source_range": { "OTIO_SCHEMA": "TimeRange.1",
+                "start_time": { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 15.0 },
+                "duration":   { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 45.0 } },
+              "media_reference": { "OTIO_SCHEMA": "ExternalReference.1", "target_url": "/m/b.mp4" } }
+          ] }
+        ] } }"#,
+    )
+    .unwrap();
+    assert_eq!(doc.warnings.len(), 1, "{:?}", doc.warnings);
+    assert!(
+        doc.warnings[0].contains("video tracks only"),
+        "{:?}",
+        doc.warnings
+    );
+    assert_eq!(
+        doc.tracks
+            .iter()
+            .find(|t| t.kind == TrackKind::Audio)
+            .unwrap()
+            .items
+            .len(),
+        2,
+        "audio clips stay"
+    );
+    let timeline = build(&doc, &|_| Some(1)).unwrap();
+    assert!(timeline.tracks.iter().all(|t| {
+        t.segments
+            .iter()
+            .all(|s| !matches!(s, Segment::Transition(_)))
+    }));
+}
+
+#[test]
+fn zero_duration_clip_is_warned_not_silently_dropped() {
+    let doc = parse(
+        r#"{ "OTIO_SCHEMA": "Timeline.1", "tracks": { "OTIO_SCHEMA": "Stack.1", "children": [
+          { "OTIO_SCHEMA": "Track.1", "kind": "Video", "children": [
+            { "OTIO_SCHEMA": "Clip.1", "name": "a.mp4",
+              "source_range": { "OTIO_SCHEMA": "TimeRange.1",
+                "start_time": { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 0.0 },
+                "duration":   { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 24.0 } },
+              "media_reference": { "OTIO_SCHEMA": "ExternalReference.1", "target_url": "/m/a.mp4" } },
+            { "OTIO_SCHEMA": "Clip.1", "name": "zero.mp4",
+              "source_range": { "OTIO_SCHEMA": "TimeRange.1",
+                "start_time": { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 0.0 },
+                "duration":   { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 0.0 } },
+              "media_reference": { "OTIO_SCHEMA": "ExternalReference.1", "target_url": "/m/z.mp4" } },
+            { "OTIO_SCHEMA": "Clip.1", "name": "b.mp4",
+              "source_range": { "OTIO_SCHEMA": "TimeRange.1",
+                "start_time": { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 0.0 },
+                "duration":   { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 24.0 } },
+              "media_reference": { "OTIO_SCHEMA": "ExternalReference.1", "target_url": "/m/b.mp4" } }
+          ] }
+        ] } }"#,
+    )
+    .unwrap();
+    assert_eq!(doc.warnings.len(), 1, "{:?}", doc.warnings);
+    assert!(
+        doc.warnings[0].contains("non-positive duration"),
+        "{:?}",
+        doc.warnings
+    );
+    assert_eq!(
+        doc.tracks[0].items.len(),
+        2,
+        "zero clip was explicitly skipped"
+    );
+}
+
+#[test]
+fn short_clip_drops_transition_not_clip_and_warning_says_so() {
+    let doc = parse(
+        r#"{ "OTIO_SCHEMA": "Timeline.1", "tracks": { "OTIO_SCHEMA": "Stack.1", "children": [
+          { "OTIO_SCHEMA": "Track.1", "kind": "Video", "children": [
+            { "OTIO_SCHEMA": "Clip.1", "name": "shortA",
+              "source_range": { "OTIO_SCHEMA": "TimeRange.1",
+                "start_time": { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 0.0 },
+                "duration":   { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 15.0 } },
+              "media_reference": { "OTIO_SCHEMA": "ExternalReference.1", "target_url": "/m/a.mp4",
+                "available_range": { "OTIO_SCHEMA": "TimeRange.1",
+                  "start_time": { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 0.0 },
+                  "duration":   { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 300.0 } } } },
+            { "OTIO_SCHEMA": "Transition.1", "name": "x", "transition_type": "SMPTE_Dissolve",
+              "in_offset": { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 15.0 },
+              "out_offset": { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 15.0 } },
+            { "OTIO_SCHEMA": "Clip.1", "name": "B",
+              "source_range": { "OTIO_SCHEMA": "TimeRange.1",
+                "start_time": { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 15.0 },
+                "duration":   { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 45.0 } },
+              "media_reference": { "OTIO_SCHEMA": "ExternalReference.1", "target_url": "/m/b.mp4",
+                "available_range": { "OTIO_SCHEMA": "TimeRange.1",
+                  "start_time": { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 0.0 },
+                  "duration":   { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 300.0 } } } }
+          ] }
+        ] } }"#,
+    )
+    .unwrap();
+    assert_eq!(doc.warnings.len(), 1, "{:?}", doc.warnings);
+    assert!(
+        doc.warnings[0].contains("transitions skipped")
+            && !doc.warnings[0]
+                .contains("clip \"shortA\" too short for adjacent transitions; skipped"),
+        "{:?}",
+        doc.warnings
+    );
+    assert_eq!(doc.tracks[0].items.len(), 2, "both clips stay");
+    let timeline = build(&doc, &|_| Some(1)).unwrap();
+    assert_eq!(timeline.tracks[0].segments.len(), 2);
+    assert!(timeline.tracks.iter().all(|t| {
+        t.segments
+            .iter()
+            .all(|s| !matches!(s, Segment::Transition(_)))
+    }));
+}
