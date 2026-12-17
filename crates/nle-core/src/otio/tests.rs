@@ -1,0 +1,403 @@
+
+use super::*;
+
+/// A one-video-track timeline: clip, gap, clip. Rates agree (24 == 24),
+/// so `speed = 1` and the source range is literal seconds.
+const CUTS: &str = r#"{
+      "OTIO_SCHEMA": "Timeline.1",
+      "name": "cuts",
+      "tracks": { "OTIO_SCHEMA": "Stack.1", "children": [
+        { "OTIO_SCHEMA": "Track.1", "kind": "Video", "children": [
+          { "OTIO_SCHEMA": "Clip.1", "name": "a.mp4",
+            "source_range": {
+              "OTIO_SCHEMA": "TimeRange.1",
+              "start_time": { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 48.0 },
+              "duration":   { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 48.0 } },
+            "media_reference": { "OTIO_SCHEMA": "ExternalReference.1",
+              "target_url": "/media/a.mp4",
+              "available_range": {
+                "OTIO_SCHEMA": "TimeRange.1",
+                "start_time": { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 0.0 },
+                "duration":   { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 240.0 } } } },
+          { "OTIO_SCHEMA": "Gap.1",
+            "source_range": {
+              "OTIO_SCHEMA": "TimeRange.1",
+              "start_time": { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 0.0 },
+              "duration":   { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 24.0 } } },
+          { "OTIO_SCHEMA": "Clip.1", "name": "b.mp4",
+            "source_range": {
+              "OTIO_SCHEMA": "TimeRange.1",
+              "start_time": { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 24.0 },
+              "duration":   { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 72.0 } },
+            "media_reference": { "OTIO_SCHEMA": "ExternalReference.1",
+              "target_url": "/media/b.mp4",
+              "available_range": {
+                "OTIO_SCHEMA": "TimeRange.1",
+                "start_time": { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 0.0 },
+                "duration":   { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 240.0 } } } }
+        ] }
+      ] }
+    }"#;
+
+#[test]
+fn parses_cuts_and_gaps() {
+    let doc = parse(CUTS).unwrap();
+    assert_eq!(doc.title.as_deref(), Some("cuts"));
+    assert_eq!(doc.fps, Seconds::from_integer(24));
+    assert_eq!(doc.tracks.len(), 1);
+    let items = &doc.tracks[0].items;
+    assert_eq!(items.len(), 3);
+    match &items[0] {
+        OtioItem::Clip(c) => {
+            assert_eq!(c.name, "a.mp4");
+            assert_eq!(c.path, Path::new("/media/a.mp4"));
+            assert_eq!(c.asset_in, Seconds::from_integer(2)); // 48/24
+            assert_eq!(c.asset_out, Seconds::from_integer(4)); // 96/24
+            assert_eq!(c.speed, Seconds::from_integer(1));
+        }
+        _ => panic!("expected clip"),
+    }
+    assert_eq!(items[1], OtioItem::Gap(Seconds::from_integer(1)));
+    assert!(doc.warnings.is_empty());
+}
+
+#[test]
+fn refuses_a_zero_media_rate() {
+    let bad = CUTS.replace(
+        "\"rate\": 24.0, \"value\": 240.0",
+        "\"rate\": 0.0, \"value\": 240.0",
+    );
+    assert_eq!(
+        parse(&bad),
+        Err(OtioError::BadRate {
+            name: "a.mp4".into()
+        })
+    );
+}
+
+#[test]
+fn refuses_a_tiny_media_rate_instead_of_overflowing() {
+    let bad = CUTS.replace(
+        "\"rate\": 24.0, \"value\": 240.0",
+        "\"rate\": 1e-18, \"value\": 240.0",
+    );
+    assert_eq!(
+        parse(&bad),
+        Err(OtioError::BadRate {
+            name: "a.mp4".into()
+        })
+    );
+}
+
+#[test]
+fn refuses_a_source_span_sum_that_overflows() {
+    let bad = CUTS
+            .replace(
+                "\"rate\": 24.0, \"value\": 48.0 },\n              \"duration\"",
+                "\"rate\": 1.0, \"value\": 4000000000000000000.0 },\n              \"duration\"",
+            )
+            .replace(
+                "\"rate\": 24.0, \"value\": 48.0 } },",
+                "\"rate\": 1.0, \"value\": 6000000000000000000.0 } },",
+            )
+            .replace(
+                "\"duration\":   { \"OTIO_SCHEMA\": \"RationalTime.1\", \"rate\": 24.0, \"value\": 240.0 } } } },",
+                "\"duration\":   { \"OTIO_SCHEMA\": \"RationalTime.1\", \"rate\": 1.0, \"value\": 240.0 } } } },",
+            );
+    assert_eq!(
+        parse(&bad),
+        Err(OtioError::BadRate {
+            name: "a.mp4".into()
+        })
+    );
+}
+
+#[test]
+fn builds_timeline_in_order() {
+    let doc = parse(CUTS).unwrap();
+    let timeline = build(&doc, &|p| match p.to_str() {
+        Some("/media/a.mp4") => Some(7),
+        Some("/media/b.mp4") => Some(9),
+        _ => None,
+    })
+    .unwrap();
+    assert_eq!(timeline.tracks.len(), 1);
+    let segs = &timeline.tracks[0].segments;
+    assert_eq!(segs.len(), 3);
+    match (&segs[0], &segs[2]) {
+        (Segment::Clip(a), Segment::Clip(b)) => {
+            assert_eq!((a.asset, b.asset), (7, 9));
+            // ids are assigned in document order
+            assert_eq!((a.id, b.id), (1, 2));
+        }
+        _ => panic!("expected clips at 0 and 2"),
+    }
+    assert_eq!(timeline.end(), Seconds::from_integer(6)); // 2 + 1 + 3
+}
+
+#[test]
+fn rate_conform_is_derived() {
+    // Project 24, media 30000/1001: Kdenlive writes the range in project
+    // frames. speed = 24 / (30000/1001) = 1001/1250; source seconds =
+    // frames / media_rate.
+    let doc = parse(
+            r#"{ "OTIO_SCHEMA": "Timeline.1", "tracks": { "OTIO_SCHEMA": "Stack.1", "children": [
+              { "OTIO_SCHEMA": "Track.1", "kind": "Video",
+                "source_range": { "OTIO_SCHEMA": "TimeRange.1",
+                  "duration": { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 37538.0 } },
+                "children": [
+                { "OTIO_SCHEMA": "Clip.2", "name": "C0004.MP4",
+                  "source_range": { "OTIO_SCHEMA": "TimeRange.1",
+                    "start_time": { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 126.0 },
+                    "duration":   { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 1024.0 } },
+                  "media_references": { "DEFAULT_MEDIA": { "OTIO_SCHEMA": "ExternalReference.1",
+                    "target_url": "/media/C0004.MP4",
+                    "available_range": { "OTIO_SCHEMA": "TimeRange.1",
+                      "start_time": { "OTIO_SCHEMA": "RationalTime.1", "rate": 29.97002997002997, "value": 0.0 },
+                      "duration":   { "OTIO_SCHEMA": "RationalTime.1", "rate": 29.97002997002997, "value": 1021.0 } } } } }
+              ] }
+            ] } }"#,
+        )
+        .unwrap();
+    let OtioItem::Clip(c) = &doc.tracks[0].items[0] else {
+        panic!("expected clip");
+    };
+    assert_eq!(c.speed, Seconds::new(1001, 1250)); // 24 / (30000/1001)
+    // asset_in = 126 frames / 29.97 ≈ 4.2042 s
+    assert_eq!(c.asset_in, Seconds::new(126 * 1001, 30000));
+    assert_eq!(c.asset_out, Seconds::new(1150 * 1001, 30000));
+    // timeline duration = 1024 / 24, i.e. the project frame span
+    assert_eq!(c.asset_out - c.asset_in, Seconds::new(1024 * 1001, 30000));
+    // ... and (asset_out - asset_in) / speed == 1024/24
+    assert_eq!((c.asset_out - c.asset_in) / c.speed, Seconds::new(1024, 24));
+}
+
+#[test]
+fn versioned_schema_names_are_accepted() {
+    // Clip.2 with the media_references map must parse like Clip.1.
+    let doc = parse(&CUTS.replace("\"Clip.1\"", "\"Clip.2\"")).unwrap();
+    assert_eq!(doc.tracks[0].items.len(), 3);
+}
+
+#[test]
+fn tracks_are_preserved_with_kind_and_mute() {
+    let doc = parse(
+            r#"{ "OTIO_SCHEMA": "Timeline.1", "tracks": { "OTIO_SCHEMA": "Stack.1", "children": [
+              { "OTIO_SCHEMA": "Track.1", "kind": "Video", "enabled": false, "children": [
+                { "OTIO_SCHEMA": "Clip.1", "name": "a.mp4",
+                  "source_range": { "OTIO_SCHEMA": "TimeRange.1",
+                    "start_time": { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 0.0 },
+                    "duration":   { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 24.0 } },
+                  "media_reference": { "OTIO_SCHEMA": "ExternalReference.1", "target_url": "/m/a.mp4" } }
+              ] },
+              { "OTIO_SCHEMA": "Track.1", "kind": "Audio", "children": [
+                { "OTIO_SCHEMA": "Clip.1", "name": "a.mp4",
+                  "source_range": { "OTIO_SCHEMA": "TimeRange.1",
+                    "start_time": { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 0.0 },
+                    "duration":   { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 24.0 } },
+                  "media_reference": { "OTIO_SCHEMA": "ExternalReference.1", "target_url": "/m/a.mp4" } }
+              ] }
+            ] } }"#,
+        )
+        .unwrap();
+    assert_eq!(doc.tracks.len(), 2);
+    assert_eq!(doc.tracks[0].kind, TrackKind::Video);
+    assert!(doc.tracks[0].muted);
+    assert_eq!(doc.tracks[1].kind, TrackKind::Audio);
+    assert!(!doc.tracks[1].muted);
+}
+
+#[test]
+fn empty_tracks_are_skipped() {
+    // Kdenlive exports its unused tracks; they must not come back as rows.
+    let doc = parse(
+            r#"{ "OTIO_SCHEMA": "Timeline.1", "tracks": { "OTIO_SCHEMA": "Stack.1", "children": [
+              { "OTIO_SCHEMA": "Track.1", "kind": "Video", "children": [
+                { "OTIO_SCHEMA": "Clip.1", "name": "a.mp4",
+                  "source_range": { "OTIO_SCHEMA": "TimeRange.1",
+                    "start_time": { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 0.0 },
+                    "duration":   { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 24.0 } },
+                  "media_reference": { "OTIO_SCHEMA": "ExternalReference.1", "target_url": "/m/a.mp4" } }
+              ] },
+              { "OTIO_SCHEMA": "Track.1", "kind": "Video", "children": [] },
+              { "OTIO_SCHEMA": "Track.1", "kind": "Audio", "children": [] }
+            ] } }"#,
+        )
+        .unwrap();
+    assert_eq!(doc.tracks.len(), 1, "empty tracks dropped");
+    assert_eq!(doc.tracks[0].kind, TrackKind::Video);
+}
+
+#[test]
+fn transitions_and_nesting_are_warned_not_silent() {
+    let doc = parse(
+            r#"{ "OTIO_SCHEMA": "Timeline.1", "tracks": { "OTIO_SCHEMA": "Stack.1", "children": [
+              { "OTIO_SCHEMA": "Track.1", "kind": "Video", "children": [
+                { "OTIO_SCHEMA": "Transition.1", "name": "t" },
+                { "OTIO_SCHEMA": "Stack.1", "children": [] },
+                { "OTIO_SCHEMA": "Clip.1", "name": "a.mp4",
+                  "source_range": { "OTIO_SCHEMA": "TimeRange.1",
+                    "start_time": { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 0.0 },
+                    "duration":   { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 24.0 } },
+                  "media_reference": { "OTIO_SCHEMA": "ExternalReference.1", "target_url": "/m/a.mp4" } }
+              ] }
+            ] } }"#,
+        )
+        .unwrap();
+    assert_eq!(doc.warnings.len(), 2, "{:?}", doc.warnings);
+    assert!(doc.warnings[0].contains("transition"));
+    assert!(doc.warnings[1].contains("nested"));
+}
+
+#[test]
+fn clip_effects_warn_not_silent() {
+    // Standard OTIO speed is a LinearTimeWarp effect and is imported into
+    // the clip speed; unknown effects still warn rather than silently
+    // playing at the wrong rate.
+    let doc = parse(
+            r#"{ "OTIO_SCHEMA": "Timeline.1", "tracks": { "OTIO_SCHEMA": "Stack.1", "children": [
+              { "OTIO_SCHEMA": "Track.1", "kind": "Video", "children": [
+                { "OTIO_SCHEMA": "Clip.1", "name": "sped.mp4",
+                  "source_range": { "OTIO_SCHEMA": "TimeRange.1",
+                    "start_time": { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 0.0 },
+                    "duration":   { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 24.0 } },
+                  "effects": [ { "OTIO_SCHEMA": "LinearTimeWarp.1", "time_scalar": 2.0 } ],
+                  "media_reference": { "OTIO_SCHEMA": "ExternalReference.1",
+                    "target_url": "/m/sped.mp4" } }
+              ] }
+            ] } }"#,
+        )
+        .unwrap();
+    assert!(doc.warnings.is_empty(), "{:?}", doc.warnings);
+    match &doc.tracks[0].items[0] {
+        OtioItem::Clip(c) => {
+            assert_eq!(c.speed, Seconds::from_integer(2));
+            assert_eq!(c.asset_in, Seconds::from_integer(0));
+            // A 1 s timeline span at 2x reads 2 s of media.
+            assert_eq!(c.asset_out, Seconds::from_integer(2));
+        }
+        other => panic!("expected clip, got {other:?}"),
+    }
+    let warped = parse(
+            r#"{ "OTIO_SCHEMA": "Timeline.1", "tracks": { "OTIO_SCHEMA": "Stack.1", "children": [
+              { "OTIO_SCHEMA": "Track.1", "kind": "Video", "children": [
+                { "OTIO_SCHEMA": "Clip.1", "name": "frozen.mp4",
+                  "source_range": { "OTIO_SCHEMA": "TimeRange.1",
+                    "start_time": { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 0.0 },
+                    "duration":   { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 24.0 } },
+                  "effects": [ { "OTIO_SCHEMA": "FreezeFrame.1" } ],
+                  "media_reference": { "OTIO_SCHEMA": "ExternalReference.1",
+                    "target_url": "/m/frozen.mp4" } }
+              ] }
+            ] } }"#,
+        )
+        .unwrap();
+    assert_eq!(warped.warnings.len(), 1, "{:?}", warped.warnings);
+    assert!(
+        warped.warnings[0].contains("FreezeFrame"),
+        "{:?}",
+        warped.warnings
+    );
+    assert_eq!(warped.tracks[0].items.len(), 1);
+
+    // An empty effects list is not a warning.
+    let doc = parse(
+            r#"{ "OTIO_SCHEMA": "Timeline.1", "tracks": { "OTIO_SCHEMA": "Stack.1", "children": [
+              { "OTIO_SCHEMA": "Track.1", "kind": "Video", "children": [
+                { "OTIO_SCHEMA": "Clip.1", "name": "plain.mp4",
+                  "source_range": { "OTIO_SCHEMA": "TimeRange.1",
+                    "start_time": { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 0.0 },
+                    "duration":   { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 24.0 } },
+                  "effects": [],
+                  "media_reference": { "OTIO_SCHEMA": "ExternalReference.1",
+                    "target_url": "/m/plain.mp4" } }
+              ] }
+            ] } }"#,
+        )
+        .unwrap();
+    assert!(doc.warnings.is_empty(), "{:?}", doc.warnings);
+}
+
+#[test]
+fn file_url_is_decoded() {
+    assert_eq!(
+        url_to_path("file:///home/a/my%20clip.mov"),
+        Path::new("/home/a/my clip.mov")
+    );
+    assert_eq!(url_to_path("file://localhost/x/y"), Path::new("/x/y"));
+    assert_eq!(url_to_path("/plain/path.mp4"), Path::new("/plain/path.mp4"));
+}
+
+#[test]
+fn build_carries_speed() {
+    let doc = parse(
+            r#"{ "OTIO_SCHEMA": "Timeline.1", "tracks": { "OTIO_SCHEMA": "Stack.1", "children": [
+              { "OTIO_SCHEMA": "Track.1", "kind": "Video", "children": [
+                { "OTIO_SCHEMA": "Clip.2", "name": "slow.mp4",
+                  "source_range": { "OTIO_SCHEMA": "TimeRange.1",
+                    "start_time": { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 0.0 },
+                    "duration":   { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 240.0 } },
+                  "media_references": { "DEFAULT_MEDIA": { "OTIO_SCHEMA": "ExternalReference.1",
+                    "target_url": "/m/slow.mp4",
+                    "available_range": { "OTIO_SCHEMA": "TimeRange.1",
+                      "start_time": { "OTIO_SCHEMA": "RationalTime.1", "rate": 29.97, "value": 0.0 },
+                      "duration":   { "OTIO_SCHEMA": "RationalTime.1", "rate": 29.97, "value": 300.0 } } } } }
+              ] }
+            ] } }"#,
+        )
+        .unwrap();
+    let timeline = build(&doc, &|_| Some(1)).unwrap();
+    let Segment::Clip(c) = &timeline.tracks[0].segments[0] else {
+        panic!("expected clip");
+    };
+    assert_eq!(c.speed, Seconds::from_integer(24) / Seconds::new(2997, 100));
+    // Timeline duration is the project frame span, 240/24 = 10 s.
+    assert_eq!(c.duration(), Seconds::from_integer(10));
+}
+
+#[test]
+fn rejects_non_timeline() {
+    assert!(matches!(
+        parse(r#"{ "OTIO_SCHEMA": "Clip.1" }"#),
+        Err(OtioError::NotTimeline(_))
+    ));
+    assert!(matches!(parse("not json"), Err(OtioError::Json(_))));
+}
+
+#[test]
+fn conform_and_linear_timewarp_multiply() {
+    // Project 24 over media 30 gives conform 4/5; a 2x time scalar makes
+    // playback speed 8/5. A 1 s timeline clip consumes 1 s * 8/5 = 8/5 s
+    // of media, so the clip stays 1 s long after building.
+    let doc = parse(
+            r#"{ "OTIO_SCHEMA": "Timeline.1", "tracks": { "OTIO_SCHEMA": "Stack.1", "children": [
+              { "OTIO_SCHEMA": "Track.1", "kind": "Video", "children": [
+                { "OTIO_SCHEMA": "Clip.1", "name": "mix.mp4",
+                  "source_range": { "OTIO_SCHEMA": "TimeRange.1",
+                    "start_time": { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 0.0 },
+                    "duration":   { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 24.0 } },
+                  "effects": [ { "OTIO_SCHEMA": "LinearTimeWarp.1", "time_scalar": 2.0 } ],
+                  "media_reference": { "OTIO_SCHEMA": "ExternalReference.1",
+                    "target_url": "/m/mix.mp4",
+                    "available_range": { "OTIO_SCHEMA": "TimeRange.1",
+                      "start_time": { "OTIO_SCHEMA": "RationalTime.1", "rate": 30.0, "value": 0.0 },
+                      "duration":   { "OTIO_SCHEMA": "RationalTime.1", "rate": 30.0, "value": 300.0 } } } }
+              ] }
+            ] } }"#,
+        )
+        .unwrap();
+    assert!(doc.warnings.is_empty(), "{:?}", doc.warnings);
+    match &doc.tracks[0].items[0] {
+        OtioItem::Clip(c) => {
+            assert_eq!(c.speed, Seconds::new(8, 5));
+            assert_eq!(c.asset_in, Seconds::from_integer(0));
+            assert_eq!(c.asset_out, Seconds::new(8, 5));
+        }
+        other => panic!("expected clip, got {other:?}"),
+    }
+    let timeline = build(&doc, &|_| Some(1)).unwrap();
+    let Segment::Clip(c) = &timeline.tracks[0].segments[0] else {
+        panic!("expected clip");
+    };
+    assert_eq!(c.duration(), Seconds::from_integer(1));
+}
