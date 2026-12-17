@@ -257,6 +257,7 @@ nile import-otio extra.otio --append
 nile export-otio out.otio                # DaVinci Resolve 18.5+ timeline handoff
 nile export-otio - --sequence 2          # stdout; another sequence, active unchanged
 nile export-otio out.otio --strict       # refuse if anything is lossy
+# clip dissolves + sequence markers map; effects/text/other blends warn
 # Timeline.1/Stack.1/Track.1/Clip.2/Gap.1: tracks, mute state, cuts, gaps,
 # media file:// URLs and LinearTimeWarp for non-1× speed. nile-only effects/
 # keyframes/text/transitions/markers are reported as warnings and keep

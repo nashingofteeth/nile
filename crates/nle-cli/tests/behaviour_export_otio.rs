@@ -252,3 +252,41 @@ fn export_otio_warns_on_lossy_mappings_and_strict_refuses_without_writing() {
     assert_eq!(doc["OTIO_SCHEMA"], "Timeline.1");
     assert!(doc["tracks"]["children"][0]["children"][0].is_object());
 }
+
+#[test]
+fn export_otio_strict_accepts_a_mapped_dissolve_and_sequence_markers() {
+    let s = Sandbox::new();
+    s.base(); // red 0–2, green 2–4, blue 4–6
+    s.ok(&["transition", "dissolve", "--at", "2", "--frames", "15"]);
+    s.ok(&[
+        "annotation",
+        "add",
+        "--marker",
+        "Intro",
+        "--timeline",
+        "--at",
+        "0.5",
+    ]);
+    s.ok(&["annotation", "add", "--marker", "--timeline", "--at", "3.5"]);
+    let out = s.ok(&["export-otio", "mapped.otio", "--strict"]);
+    assert!(out.contains("0 warning(s)"), "{out}");
+    let doc: Value = serde_json::from_str(&s.read("mapped.otio")).expect("OTIO JSON");
+    let children = doc["tracks"]["children"][0]["children"]
+        .as_array()
+        .expect("track children");
+    assert_eq!(children.len(), 4, "clip, transition, clip, clip");
+    assert_eq!(children[1]["OTIO_SCHEMA"], "Transition.1");
+    assert_eq!(children[1]["transition_type"], "SMPTE_Dissolve");
+    assert_eq!(children[1]["in_offset"]["value"], 7);
+    assert_eq!(children[1]["out_offset"]["value"], 8);
+    assert_eq!(children[0]["source_range"]["duration"]["value"], 52);
+    assert_eq!(children[2]["source_range"]["duration"]["value"], 53);
+    assert_eq!(children[3]["source_range"]["duration"]["value"], 60);
+    let markers = doc["tracks"]["markers"].as_array().expect("stack markers");
+    assert_eq!(markers.len(), 2);
+    assert_eq!(markers[0]["name"], "Intro");
+    assert_eq!(markers[0]["marked_range"]["start_time"]["value"], 15);
+    assert_eq!(markers[0]["marked_range"]["duration"]["value"], 0);
+    assert_eq!(markers[1]["name"], "");
+    assert_eq!(markers[1]["marked_range"]["start_time"]["value"], 105);
+}

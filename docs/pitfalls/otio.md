@@ -56,12 +56,29 @@ Read before touching `crates/nle-core/src/otio_export.rs` or `export-otio`.
   `time_scalar` into `Clip.speed`; the canonical export golden fixture
   (`fixtures/expected/export-otio.otio`) includes a 2× clip, tracks, gaps and
   a muted audio track. Verified in Resolve 21.0.2 (see the smoke notes).
+- **Clip dissolves map to Transition.1.** A video-track
+  `TransitionKind::Dissolve` between two immediate `Clip` neighbours qualifies
+  when its `a`/`b` sides are contiguous clip spans at the neighbours' rates,
+  carry the neighbours' assets/effects and have a whole-frame duration. Split
+  the transition's frame count into `in = frames / 2` and `out = frames - in`;
+  grow the left clip by `in` timeline frames and start the right clip's source
+  range `out * rate` earlier, then emit `Transition.1` `SMPTE_Dissolve` with
+  those `in_offset`/`out_offset`. The track length and transition span stay
+  identical and Resolve reads each full side through the clip's pre/post-roll
+  handles. `FadeBlack`, black-sided/edge/transition-only blends and
+  mismatched or non-contiguous sides stay typed-lossy same-length gaps.
+- **Sequence point markers map to Stack markers.** An `AnnotationKind::Marker`
+  whose anchor is `Anchor::Sequence { time }` becomes a `Marker.2` in the
+  top-level `tracks` `Stack.1`: `name` is its title (empty for a bare marker),
+  `color` is `BLUE`, and `marked_range` starts at the exact sequence-fps time
+  with zero duration. Range/source-anchored markers, notes and expectations
+  stay lossy/omitted as before.
 - **Lossy is typed, never silent.** Static/keyed effects, text segments,
-  transitions and marker annotations are `LossyFeature`s naming
+  unmapped transitions and non-sequence markers are `LossyFeature`s naming
   track/segment/kind (marker annotations have no track and use the annotation
   id). Default export still writes with stderr warnings: effects are dropped
-  from the clip, text and transitions become same-length gaps so later cuts
-  stay aligned. `--strict` returns the full list and writes no file (an
+  from the clip, text and unmapped transitions become same-length gaps so later
+  cuts stay aligned. `--strict` returns the full list and writes no file (an
   existing output is untouched). Notes/expectations (review metadata) and
   sequence settings (canvas, fit, audio post, export preset) are nile/Resolve
   project metadata, documented as not interchange content rather than warning
@@ -95,5 +112,15 @@ imported as a Time Remap at the right speed (e.g. 1 s of timeline became 30
 frames at 2× and 60 at 0.5×). The smoke caught two real Resolve rules now
 enforced above: `source_range.duration` is the timeline span (not the media
 span), and `target_url` must be raw (Resolve cancels import on percent-encoded
-paths). A 2× clip with a non-zero in-point reported its source in one frame early via
-Resolve's API; timeline positions and duration matched.
+paths). A 2× clip with a non-zero in-point reported its source in one frame
+early via Resolve's API; timeline positions and duration matched.
+
+Mappings smoke (2026-12-17, same Resolve build): a 30 fps red/green/blue
+sequence (2 s each) with a 15-frame (odd) dissolve at the red/green cut and
+two sequence point markers (`Intro` at 0.5 s, bare at 3.5 s) exported with
+`--strict`. Resolve imported timeline `0..165` (5.5 s), the transition as
+Cross Dissolve at frames `45..60` (15 frames, offsets 7/8), clips at
+`0..52`, `52..105`, `105..165`, and timeline markers at 15 and 105 with the
+expected title/empty name. Resolve's API reports a zero-duration point marker
+as a 1-frame duration and names a bare marker `Blue Marker` in `GetMarkers`
+while its exported OTIO keeps the empty name and 1-frame range.
