@@ -905,3 +905,7 @@ mod tests;
 #[cfg(test)]
 #[path = "crop_plan_camera_tests.rs"]
 mod camera_tests;
+
+#[cfg(test)]
+#[path = "crop_pale_tests.rs"]
+mod pale_tests;
