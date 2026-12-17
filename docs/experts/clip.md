@@ -184,13 +184,16 @@ run picker only when no selection exists or `--no-selection` is passed.
   (`--work-cams` requires `--per-cam`, defaults 2,3; non-work cameras first
   when leaving a work shot); cameras without a score are not used once scores
   are supplied. With `--frames` (rows of `cam`, `t`, `faces[].yaw`,
-  `vivid`/`subject`/`material`, `sharp`, `luma3`; `luma3` must be three
+  `vivid`/`subject`/`material`, `sharp`, `luma3`, plus
+  `faces[].mouth_motion`/`mar` for speech activity; `luma3` must be three
   finite numbers), a pumping crop window (luma sigma over 12) re-angles to the
   steadiest covering camera, unusable work spans re-angle to a work camera
-  that shows material, off-camera face holds re-angle to a work camera, and a
-  work cutaway opening on an empty frame shifts to the first visible work
-  frame (`--face-cam` defaults 1). A work span with no sampled rows is left
-  as planned: a gap is missing data, not an empty shot.
+  that shows material, off-camera face holds re-angle to a work camera, a
+  silent face-camera span (median mouth activity below the speech floor) moves
+  to a work camera that actually shows visible work, and a work cutaway
+  opening on an empty frame shifts to the first visible work frame
+  (`--face-cam` defaults 1). A span with no sampled rows or no face-activity
+  samples is left as planned: a gap is missing data, not an empty shot.
 
 - `nile sheet --asset ID --start T --end T [--cams 1,2] [--columns N]
   [--width PX] [--height PX] [--cam CAM=FILE] --out IMAGE` builds the contact
