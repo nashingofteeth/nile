@@ -6,9 +6,10 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::edit::TimelineShift;
 use crate::expect::Expectation;
 use crate::provenance::Provenance;
-use crate::time::{Seconds, rational_ser};
+use crate::time::{Seconds, checked_add, checked_sub, rational_ser};
 use crate::timeline::{Clip, Segment, Track};
 
 /// A note or marker attached to a project sequence.
@@ -98,10 +99,11 @@ pub enum Anchor {
         #[serde(with = "rational_ser")]
         time: Seconds,
     },
-    /// An absolute point on the sequence timeline, not tied to a clip.
+    /// A point on the sequence timeline, not tied to a clip.
     ///
     /// This is the traditional editing marker: it survives clip deletion and
-    /// can sit on a gap, and an edit leaves it at its time. A point marker is
+    /// can sit on a gap, and it follows the timeline span a length-changing
+    /// edit inserts or removes (`reanchor_sequence`). A point marker is
     /// a frame reference; a range marker stays clip-relative [`Anchor::Timeline`]
     /// so its endpoints keep the footage.
     Sequence {
@@ -159,9 +161,80 @@ pub enum AnnotationStatus {
     Resolved,
 }
 
+/// Shift sequence-level anchors by the edit's structural timeline span.
+///
+/// Insertion at `at` moves markers at `time >= at` right by `delta`. Removing
+/// `[start, end)` leaves markers at or before `start` put, shifts markers at
+/// `time >= end` left by the removed length (so `end` lands on `start`), and
+/// drops a marker strictly inside the removed span with a warning. Other
+/// anchors pass through untouched.
+pub(crate) fn reanchor_sequence(
+    annotations: &[Annotation],
+    shift: TimelineShift,
+) -> (Vec<Annotation>, Vec<String>) {
+    let mut kept = Vec::with_capacity(annotations.len());
+    let mut warnings = Vec::new();
+    for annotation in annotations {
+        let Anchor::Sequence { time } = &annotation.anchor else {
+            kept.push(annotation.clone());
+            continue;
+        };
+        let new_time = match shift {
+            TimelineShift::Insert { at, delta } => {
+                if *time < at {
+                    *time
+                } else {
+                    match checked_add(time, &delta) {
+                        Some(moved) => moved,
+                        None => {
+                            warnings.push(format!(
+                                "dropped annotation #{}: its timeline marker would overflow",
+                                annotation.id
+                            ));
+                            continue;
+                        }
+                    }
+                }
+            }
+            TimelineShift::Remove { start, end } => {
+                if *time <= start {
+                    *time
+                } else if *time < end {
+                    warnings.push(format!(
+                        "dropped annotation #{}: its timeline marker was inside the removed span",
+                        annotation.id
+                    ));
+                    continue;
+                } else {
+                    match checked_sub(&end, &start).and_then(|removed| checked_sub(time, &removed))
+                    {
+                        Some(moved) => moved,
+                        None => {
+                            warnings.push(format!(
+                                "dropped annotation #{}: its timeline marker would overflow",
+                                annotation.id
+                            ));
+                            continue;
+                        }
+                    }
+                }
+            }
+        };
+        if new_time == *time {
+            kept.push(annotation.clone());
+        } else {
+            let mut next = annotation.clone();
+            next.anchor = Anchor::Sequence { time: new_time };
+            kept.push(next);
+        }
+    }
+    (kept, warnings)
+}
+
 /// Re-anchor timeline annotations after an edit. `before`/`after` are the
 /// sequence's full track lists; source and sequence anchors pass through
-/// untouched (a sequence marker is an absolute timeline point).
+/// untouched here (sequence markers follow the structural span in
+/// [`reanchor_sequence`]).
 ///
 /// A matching clip keeps its source point (trims, speed and ripples follow
 /// the material); a split re-anchors to the one new clip with the same asset

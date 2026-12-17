@@ -218,7 +218,8 @@ line without it).
 ### Panels
 
 `m` (or `:markers`) follows the playhead so every navigation key keeps its
-meaning; a point marker is sequence-level and survives the clip under it.
+meaning; a point marker is sequence-level, survives the clip under it, and
+follows the timeline span a length-changing ripple inserts or removes.
 `:history` shows the active sequence's undo stack, `:intent` reviews expert
 proposals (`a` approve, `s` skip, `x` reject), and `q`/Esc closes either.
 

@@ -9,11 +9,18 @@ Read before touching `annotation.rs`, the `Change::Annotations` path, or
 - **A source anchor is a media time, not a timeline position.** Trims,
   splits, ripples and paste cannot move it. Do not "helpfully" rewrite a
   source time when a clip moves.
-- **A sequence anchor is an absolute timeline point.** `Anchor::Sequence
-  { time }` is the traditional marker: it can sit on a gap or a blend,
-  survives deleting the clip under it, and an edit leaves it at its time.
-  Validation only rejects a negative time; a shortened timeline keeps the
-  marker for a later grow. It has no clip ownership and no range form.
+- **A sequence anchor follows the edit's timeline span.** `Anchor::Sequence
+  { time }` is the traditional point marker and chapter: it can sit on a gap
+  or a blend and survives deleting the clip under it. A length-changing edit
+  that ripples the base/synced timeline carries a typed `TimelineShift`
+  (`Insert { at, delta }` or `Remove { start, end }`) from edit planning into
+  `History::apply_shifted`; `reanchor_sequence` moves markers at or after an
+  insertion, leaves `time <= start` put, shifts `time >= end` left (so `end`
+  lands on `start`), and drops a marker strictly inside a removed span with a
+  warning that undo restores. Deferred action batches apply each child's
+  shift in action order so a batch's markers and undo stay consistent.
+  Validation still only rejects a negative time (a marker beyond the old end
+  shifts by the same formula); it has no clip ownership and no range form.
 - **A timeline anchor is `{ clip, source }`, not a timeline offset.** Trims,
   speed changes, ripples and paste keep the same footage; a split re-anchors
   to the piece that owns the source; a deleted endpoint drops the annotation

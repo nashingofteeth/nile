@@ -211,16 +211,19 @@ fn markers_add_at_a_point_or_range_and_keep_their_title() {
         serde_json::json!({"kind": "marker"})
     );
 
-    // Point markers are sequence-level: an insert leaves them at their
-    // timeline time. The range marker keeps its clip-relative endpoints, so
-    // it follows the material.
+    // Point markers follow the timeline span a ripple inserts: a gap at 0
+    // moves both +1 s. The range marker keeps its clip-relative endpoints,
+    // so it also slides with the material.
     s.ok(&["gap", "--at", "0", "--frames", "30"]);
     let shifted = s.ok(&["annotation", "ls"]);
-    assert!(shifted.contains("sequence 1 s"), "{shifted}");
-    assert!(shifted.contains("sequence 2.5 s"), "{shifted}");
+    assert!(shifted.contains("sequence 2 s"), "{shifted}");
+    assert!(shifted.contains("sequence 3.5 s"), "{shifted}");
     assert!(shifted.contains("timeline 4–6 s"), "{shifted}");
     s.ok(&["undo"]);
-    assert!(s.ok(&["annotation", "ls"]).contains("timeline 3–5 s"));
+    let restored = s.ok(&["annotation", "ls"]);
+    assert!(restored.contains("sequence 1 s"), "{restored}");
+    assert!(restored.contains("sequence 2.5 s"), "{restored}");
+    assert!(restored.contains("timeline 3–5 s"), "{restored}");
 }
 
 #[test]

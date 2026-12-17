@@ -180,12 +180,12 @@ pub fn run_action(
             let mut out =
                 apply_adopting_fps(project, history, *track, &segments, from, |project| {
                     let mut batch = edit::insert_segments_on(project, *track, *at, &segments)?;
-                    let (sync, skipped) = plan_sync(project, *track, &batch, Some(*at))?;
-                    if let Some(reason) = skipped {
+                    let plan = plan_sync(project, *track, &batch, Some(*at))?;
+                    if let Some(reason) = plan.skipped {
                         batch.desc.push_str(&format!(" — sync skipped: {reason}"));
                     }
-                    batch.ops.extend(sync);
-                    Ok(batch)
+                    batch.ops.extend(plan.ops);
+                    Ok((batch, plan.shift))
                 })?;
             if out.changed {
                 out.playhead = Some(frame_of(project.fps.as_ref(), *at));
@@ -364,18 +364,19 @@ fn run_paste(
                 // past EOF, or one dropped as sub-frame, must not
                 // ripple its nominal length). Overlay/audio inserts
                 // stay local.
-                let (sync, skipped) = plan_sync(project, track, &batch, Some(at))?;
-                if let Some(reason) = skipped {
+                let plan = plan_sync(project, track, &batch, Some(at))?;
+                if let Some(reason) = plan.skipped {
                     batch.desc.push_str(&format!(" — sync skipped: {reason}"));
                 }
-                batch.ops.extend(sync);
-                Ok(batch)
+                batch.ops.extend(plan.ops);
+                Ok((batch, plan.shift))
             } else {
-                if explicit_wire {
-                    edit::paste_on_explicit(project, track, &seg, at)
+                let batch = if explicit_wire {
+                    edit::paste_on_explicit(project, track, &seg, at)?
                 } else {
-                    edit::paste_on(project, track, &seg, at)
-                }
+                    edit::paste_on(project, track, &seg, at)?
+                };
+                Ok((batch, None))
             }
         },
     )
@@ -556,6 +557,18 @@ pub(super) fn apply(
     batch: edit::Batch,
     from: f64,
 ) -> Result<Outcome, EditError> {
+    apply_shifted(project, history, batch, from, None)
+}
+
+/// [`apply`] with the structural timeline shift the batch makes, so
+/// sequence-level markers follow the same span as synced tracks.
+pub(super) fn apply_shifted(
+    project: &mut Project,
+    history: &mut History,
+    batch: edit::Batch,
+    from: f64,
+    shift: Option<edit::TimelineShift>,
+) -> Result<Outcome, EditError> {
     let desc = batch.desc.clone();
     // An empty batch is the model's no-op convention (`set_speed_on` builds
     // one for the current rate): report it as unchanged so the front-end does
@@ -568,7 +581,7 @@ pub(super) fn apply(
         });
     }
     let at_frame = frame_of(project.fps.as_ref(), from);
-    let changed = history.apply(project, batch, at_frame)?;
+    let changed = history.apply_shifted(project, batch, at_frame, shift)?;
     Ok(Outcome {
         desc,
         changed,
@@ -590,11 +603,12 @@ fn apply_adopting_fps(
     track: usize,
     segments: &[Segment],
     from: f64,
-    build: impl FnOnce(&Project) -> Result<edit::Batch, EditError>,
+    build: impl FnOnce(&Project) -> Result<(edit::Batch, Option<edit::TimelineShift>), EditError>,
 ) -> Result<Outcome, EditError> {
     let previous = project.fps;
     project.adopt_inserted_fps(track, segments);
-    let result = build(project).and_then(|batch| apply(project, history, batch, from));
+    let result = build(project)
+        .and_then(|(batch, shift)| apply_shifted(project, history, batch, from, shift));
     if result.is_err() {
         project.fps = previous;
     }
