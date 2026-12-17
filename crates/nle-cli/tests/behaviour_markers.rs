@@ -32,6 +32,23 @@ fn ripple_trims_shift_sequence_markers_and_undo_restores_them() {
     assert!(head.contains("sequence 0 s"), "{head}");
     assert!(head.contains("sequence 4 s"), "{head}");
     assert!(!head.contains("sequence 5 s"), "{head}");
+    let project: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project JSON");
+    let anchor_time = |title: &str| {
+        let marker = project["annotations"]
+            .as_array()
+            .expect("annotations")
+            .iter()
+            .find(|a| a["kind"]["text"] == title)
+            .unwrap_or_else(|| panic!("marker {title}"));
+        assert_eq!(marker["anchor"]["on"], "sequence", "{marker}");
+        marker["anchor"]["time"]
+            .as_str()
+            .expect("anchor time")
+            .to_string()
+    };
+    assert_eq!(anchor_time("seam"), "0/1");
+    assert_eq!(anchor_time("after"), "4/1");
     s.ok(&["undo"]);
     let restored = s.ok(&["annotation", "ls"]);
     for text in [

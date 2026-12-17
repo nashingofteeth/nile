@@ -17,8 +17,11 @@ Read before touching `annotation.rs`, the `Change::Annotations` path, or
   `History::apply_shifted`; `reanchor_sequence` moves markers at or after an
   insertion, leaves `time <= start` put, shifts `time >= end` left (so `end`
   lands on `start`), and drops a marker strictly inside a removed span with a
-  warning that undo restores. Deferred action batches apply each child's
-  shift in action order so a batch's markers and undo stay consistent.
+  warning that undo restores. The insertion point is the edit's structural
+  growth point (a gap absorbed into an existing gap grows at its old end, so
+  markers shift from that old end rather than the raw `--at`). Deferred
+  action batches apply each child's shift in action order so a batch's
+  markers and undo stay consistent.
   Validation still only rejects a negative time (a marker beyond the old end
   shifts by the same formula); it has no clip ownership and no range form.
 - **A timeline anchor is `{ clip, source }`, not a timeline offset.** Trims,

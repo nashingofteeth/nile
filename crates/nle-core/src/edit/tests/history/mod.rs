@@ -31,4 +31,5 @@ mod annotations;
 mod assets;
 mod edits;
 mod log;
+mod sequence_markers;
 mod sidecar;

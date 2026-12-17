@@ -353,31 +353,29 @@ fn run_paste(
         std::slice::from_ref(&seg),
         from,
         |project| {
-            if ripple {
-                let mut batch = if explicit_wire {
+            let mut batch = if ripple {
+                if explicit_wire {
                     edit::paste_ripple_on_explicit(project, track, &seg, at)?
                 } else {
                     edit::paste_ripple_on(project, track, &seg, at)?
-                };
-                // The base video track is the master sequence: the
-                // other tracks take the *clamped* base growth (a paste
-                // past EOF, or one dropped as sub-frame, must not
-                // ripple its nominal length). Overlay/audio inserts
-                // stay local.
-                let plan = plan_sync(project, track, &batch, Some(at))?;
-                if let Some(reason) = plan.skipped {
-                    batch.desc.push_str(&format!(" — sync skipped: {reason}"));
                 }
-                batch.ops.extend(plan.ops);
-                Ok((batch, plan.shift))
+            } else if explicit_wire {
+                edit::paste_on_explicit(project, track, &seg, at)?
             } else {
-                let batch = if explicit_wire {
-                    edit::paste_on_explicit(project, track, &seg, at)?
-                } else {
-                    edit::paste_on(project, track, &seg, at)?
-                };
-                Ok((batch, None))
+                edit::paste_on(project, track, &seg, at)?
+            };
+            // The base video track is the master sequence: the other tracks
+            // take the *clamped* base growth (a paste past EOF, or one
+            // dropped as sub-frame, must not ripple its nominal length).
+            // Overwrite paste inside the timeline changes no length, so its
+            // sync plan stays empty; an append at/past the end grows and
+            // ripples like a ripple paste.
+            let plan = plan_sync(project, track, &batch, Some(at))?;
+            if let Some(reason) = plan.skipped {
+                batch.desc.push_str(&format!(" — sync skipped: {reason}"));
             }
+            batch.ops.extend(plan.ops);
+            Ok((batch, plan.shift))
         },
     )
 }
