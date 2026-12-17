@@ -8,6 +8,7 @@ pub(crate) mod angles;
 pub(crate) mod crop;
 pub(crate) mod crop_adjust;
 pub(crate) mod crop_notes;
+pub(crate) mod crop_path;
 pub(crate) mod crop_plan;
 pub(crate) mod pins;
 pub(crate) mod pins_apply;

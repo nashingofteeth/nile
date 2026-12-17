@@ -490,8 +490,10 @@ deterministic annotation path, not clipgen's mpv flag watcher.
     gestures and the changed-pixel centroid cannot drag this camera.
   - **Work cameras** (`--work-cams`, default 2,3): follow the work with a
     dead-band and hysteresis: targets are median-filtered over five samples,
-    a drift under 4% of the source width is ignored, a move must persist
-    0.6 s and moves are at least 1.2 s apart, then slide over 0.75 s. A
+    a drift under 4% of the source width is ignored, the smoothed subject may
+    wander inside the middle 50% of the current crop without a pan, a move
+    must persist 0.6 s (2 s when reversing the previous move's direction) and
+    moves are at least 1.2 s apart, then slide over 0.75 s. A
     measured `subject` region outranks the hands; a close-up prefers the
     vivid work object over the material region (hands) and the motion
     centroid; the wide overhead keeps its worker lock while that worker's

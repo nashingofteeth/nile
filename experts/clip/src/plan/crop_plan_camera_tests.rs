@@ -596,3 +596,158 @@ fn motion_keys_can_pick_one_camera_from_a_merged_sheet() {
     let base = CropWindow::portrait_9x16(1920, 1080);
     assert!((keys.last().expect("tail").x - (100.0 - base.w)).abs() < 0.5);
 }
+
+#[test]
+fn a_work_camera_holds_while_the_subject_stays_in_its_safe_zone() {
+    let mut frames = FrameSet::new();
+    frames.insert(
+        2,
+        (0..20)
+            .map(|index| Frame {
+                cam: Some(2),
+                t: Some(index as f64 * 0.5),
+                material: Some(Point {
+                    x: Some(if index < 4 { 0.50 } else { 0.56 }),
+                    y: Some(0.5),
+                    frac: Some(0.2),
+                }),
+                ..Frame::default()
+            })
+            .collect(),
+    );
+    let keys = motion_keys_for(
+        &frames,
+        Some(2),
+        None,
+        &[],
+        crate::candidate::CropTarget::Material,
+        Seconds::from_integer(0),
+        Seconds::from_integer(10),
+        1920,
+        1080,
+    );
+    let base = CropWindow::portrait_9x16(1920, 1080);
+    assert_eq!(
+        keys.len(),
+        1,
+        "drift inside the safe band does not pan: {keys:?}"
+    );
+    assert!((keys[0].x - (50.0 - base.w / 2.0)).abs() < 0.5);
+}
+
+#[test]
+fn a_sustained_move_outside_the_safe_zone_still_follows() {
+    let mut frames = FrameSet::new();
+    frames.insert(
+        2,
+        (0..20)
+            .map(|index| Frame {
+                cam: Some(2),
+                t: Some(index as f64 * 0.5),
+                material: Some(Point {
+                    x: Some(if index < 4 { 0.50 } else { 0.70 }),
+                    y: Some(0.5),
+                    frac: Some(0.2),
+                }),
+                ..Frame::default()
+            })
+            .collect(),
+    );
+    let keys = motion_keys_for(
+        &frames,
+        Some(2),
+        None,
+        &[],
+        crate::candidate::CropTarget::Material,
+        Seconds::from_integer(0),
+        Seconds::from_integer(10),
+        1920,
+        1080,
+    );
+    assert!(
+        keys.len() <= 3,
+        "one move, not one key per sample: {keys:?}"
+    );
+    assert!(keys.last().expect("tail").x > keys[0].x + 10.0);
+}
+
+#[test]
+fn short_work_camera_oscillations_do_not_flap_the_crop() {
+    let mut frames = FrameSet::new();
+    frames.insert(
+        2,
+        (0..24)
+            .map(|index| Frame {
+                cam: Some(2),
+                t: Some(index as f64 * 0.5),
+                material: Some(Point {
+                    x: Some(if (index / 4) % 2 == 0 { 0.25 } else { 0.75 }),
+                    y: Some(0.5),
+                    frac: Some(0.2),
+                }),
+                ..Frame::default()
+            })
+            .collect(),
+    );
+    let keys = motion_keys_for(
+        &frames,
+        Some(2),
+        None,
+        &[],
+        crate::candidate::CropTarget::Material,
+        Seconds::from_integer(0),
+        Seconds::from_integer(12),
+        1920,
+        1080,
+    );
+    assert!(
+        keys.len() <= 3,
+        "one move despite the 2 s oscillation: {keys:?}"
+    );
+    let base = CropWindow::portrait_9x16(1920, 1080);
+    assert!(
+        (keys.last().expect("tail").x - (75.0 - base.w / 2.0)).abs() < 0.5,
+        "the crop holds the first sustained side instead of flapping: {keys:?}"
+    );
+}
+
+#[test]
+fn a_sustained_reversal_still_follows_after_the_reversal_hold() {
+    let mut frames = FrameSet::new();
+    frames.insert(
+        2,
+        (0..28)
+            .map(|index| Frame {
+                cam: Some(2),
+                t: Some(index as f64 * 0.5),
+                material: Some(Point {
+                    x: Some(match index {
+                        0..=3 => 0.25,
+                        4..=11 => 0.75,
+                        _ => 0.25,
+                    }),
+                    y: Some(0.5),
+                    frac: Some(0.2),
+                }),
+                ..Frame::default()
+            })
+            .collect(),
+    );
+    let keys = motion_keys_for(
+        &frames,
+        Some(2),
+        None,
+        &[],
+        crate::candidate::CropTarget::Material,
+        Seconds::from_integer(0),
+        Seconds::from_integer(14),
+        1920,
+        1080,
+    );
+    let base = CropWindow::portrait_9x16(1920, 1080);
+    assert!(keys.len() <= 5, "two sustained moves: {keys:?}");
+    assert!(
+        (keys.last().expect("tail").x - (25.0 - base.w / 2.0)).abs() < 0.5,
+        "the reversal eventually reaches the left subject: {keys:?}"
+    );
+}

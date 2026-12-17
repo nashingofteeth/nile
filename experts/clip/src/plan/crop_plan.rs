@@ -247,17 +247,9 @@ fn window_at_seat(base: CropWindow, seat: f64) -> CropWindow {
     out
 }
 
-/// Ignore target drift smaller than this share of the source width.
-const WORK_DEADBAND: f64 = 4.0;
 /// The locked worker's material cluster must remain this visible, otherwise
 /// the wide shot follows the cluster nearest the action instead.
 const WORK_LOCK_MIN_FRAC: f64 = 0.015;
-/// A move must persist this long before the window follows it.
-const WORK_SETTLE: f64 = 0.6;
-/// Minimum time between two moves on a work camera.
-const WORK_HOLD: f64 = 1.2;
-/// A move slides over this many seconds (the last key holds, then ramps).
-const WORK_RAMP: f64 = 0.75;
 /// A diarized turn shorter than this is a backchannel, not a reason to cut.
 const FACE_MIN_TURN: f64 = 0.4;
 /// Ignore face-tracking drift smaller than this share of the source width.
@@ -272,11 +264,10 @@ const FACE_CUT_SETTLE: f64 = 0.5;
 /// is for the hands/work cameras. The busiest camera in the window wins; rows
 /// without a centroid or outside the candidate are ignored.
 ///
-/// Gesturing hands are the noisiest signal in a close-up, so targets are
-/// median-filtered over five samples, a drift smaller than [`WORK_DEADBAND`]
-/// is ignored, a move must persist for [`WORK_SETTLE`] and moves are at least
-/// [`WORK_HOLD`] apart. Each move holds the outgoing window then slides over
-/// [`WORK_RAMP`] seconds instead of stepping on every sampled frame.
+/// Gesturing hands are the noisiest signal in a close-up; targets are
+/// median-filtered over five samples, then the constrained path optimizer in
+/// [`super::crop_path`] holds inside a safe band, absorbs drift and short
+/// oscillations, and ramps only on sustained moves.
 #[cfg(test)]
 pub(crate) fn motion_keys(
     frames: &crate::frames::FrameSet,
@@ -480,40 +471,7 @@ pub(crate) fn motion_keys_for(
     let xs: Vec<f64> = samples.iter().map(|(_, x)| *x).collect();
     let smoothed = median_filter(&xs, 2);
     let base = CropWindow::portrait_9x16(width, height);
-    let limit = (100.0 - base.w).max(0.0);
-    let target = |x: f64| (x * 100.0 - base.w / 2.0).clamp(0.0, limit);
-    let mut current = target(smoothed[0]);
-    let mut keys = vec![crop_key_at(0.0, current, base)];
-    let mut pending: Option<(f64, f64)> = None;
-    let mut last_move = 0.0_f64;
-    for index in 1..samples.len() {
-        let at = (samples[index].0 - start).max(0.0);
-        let want = target(smoothed[index]);
-        if (want - current).abs() <= WORK_DEADBAND {
-            pending = None;
-            continue;
-        }
-        match pending {
-            Some((_, seen)) if (want - seen).abs() <= WORK_DEADBAND => {}
-            _ => pending = Some((at, want)),
-        }
-        let Some((since, want)) = pending else {
-            continue;
-        };
-        if at - since < WORK_SETTLE || at - last_move < WORK_HOLD {
-            continue;
-        }
-        let last_at = keys.last().map_or(0.0, |key| secs_f64(&key.at));
-        let ramp_at = (at - WORK_RAMP).max(last_at);
-        if ramp_at > last_at {
-            keys.push(crop_key_at(ramp_at, current, base));
-        }
-        keys.push(crop_key_at(at, want, base));
-        current = want;
-        last_move = at;
-        pending = None;
-    }
-    keys
+    super::crop_path::work_path_keys(&samples, &smoothed, base, start)
 }
 
 /// Crop keys for the face camera: hold on the speaker, cut between turns.
