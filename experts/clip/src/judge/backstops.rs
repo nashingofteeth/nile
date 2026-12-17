@@ -28,6 +28,11 @@ fn median(values: Vec<f64>) -> Option<f64> {
     Some(values[values.len() / 2])
 }
 
+/// Speech-activity floors for a face-camera span.  `mouth_motion` is the
+/// lower-face ROI pixel change; the fallback `mar` is the landmark ratio.
+const FACE_SPEECH_MOTION: f64 = 1.0;
+const FACE_SPEECH_MAR: f64 = 0.05;
+
 fn cam_for_asset(cams: &BTreeMap<u32, u32>, asset: u32) -> Option<u32> {
     cams.iter()
         .find(|(_, value)| **value == asset)
@@ -325,6 +330,94 @@ fn gaze_avoid(
     out
 }
 
+/// Move a silent face-camera span to the work camera that actually shows the
+/// action; keep it when there is no activity evidence or no usable work view.
+fn speaker_activity(
+    spans: Vec<(Seconds, Seconds, u32)>,
+    frames: &FrameSet,
+    cams: &BTreeMap<u32, u32>,
+    face_cam: u32,
+    work_cams: [u32; 2],
+) -> Vec<(Seconds, Seconds, u32)> {
+    let mut out = Vec::with_capacity(spans.len());
+    for (start, end, asset) in spans {
+        let Some(cam) = cam_for_asset(cams, asset) else {
+            out.push((start, end, asset));
+            continue;
+        };
+        if cam != face_cam {
+            out.push((start, end, asset));
+            continue;
+        }
+        let Some(rows) = frames.get(&cam) else {
+            out.push((start, end, asset));
+            continue;
+        };
+        let start_s = nle_core::secs_f64(&start);
+        let end_s = nle_core::secs_f64(&end);
+        let in_span =
+            |row: &&Frame| at(row).is_some_and(|t| t >= start_s - 0.3 && t <= end_s + 0.3);
+        let span_rows: Vec<&Frame> = rows.iter().filter(in_span).collect();
+        let has_motion = span_rows.iter().any(|row| {
+            row.faces
+                .iter()
+                .any(|face| face.mouth_motion.is_some_and(|value| value.is_finite()))
+        });
+        let mut samples: Vec<f64> = Vec::new();
+        for row in &span_rows {
+            let value = if has_motion {
+                row.faces
+                    .iter()
+                    .filter_map(|face| face.mouth_motion.filter(|value| value.is_finite()))
+                    .fold(None, |best: Option<f64>, value| {
+                        Some(best.map_or(value, |current| current.max(value)))
+                    })
+            } else {
+                row.faces
+                    .iter()
+                    .filter_map(|face| face.mar.filter(|value| value.is_finite()))
+                    .fold(None, |best: Option<f64>, value| {
+                        Some(best.map_or(value, |current| current.max(value)))
+                    })
+            };
+            if let Some(value) = value {
+                samples.push(value);
+            }
+        }
+        if samples.len() < 3 {
+            out.push((start, end, asset));
+            continue;
+        }
+        let floor = if has_motion {
+            FACE_SPEECH_MOTION
+        } else {
+            FACE_SPEECH_MAR
+        };
+        if median(samples).is_some_and(|value| value >= floor) {
+            out.push((start, end, asset));
+            continue;
+        }
+        let alternate = work_cams
+            .iter()
+            .copied()
+            .filter(|candidate| *candidate != face_cam)
+            .filter_map(|candidate| {
+                let work_asset = *cams.get(&candidate)?;
+                let rows = frames.get(&candidate)?;
+                let (presence, frac, _, usable) =
+                    work_quality(rows, start_s, end_s, sharp_ref(rows))?;
+                usable.then_some((work_asset, presence * frac))
+            })
+            .max_by(|left, right| left.1.total_cmp(&right.1))
+            .map(|(work_asset, _)| work_asset);
+        out.push(match alternate {
+            Some(work_asset) if work_asset != asset => (start, end, work_asset),
+            _ => (start, end, asset),
+        });
+    }
+    out
+}
+
 /// Do not open a work cutaway on an empty frame; shift to the work's arrival.
 fn cut_in_gate(
     spans: Vec<(Seconds, Seconds, u32)>,
@@ -396,15 +489,22 @@ pub(crate) fn apply_backstops(
     let bright = brightness_avoid(spans.clone(), frames, cams, per_cam);
     let work = work_visibility(spans.clone(), frames, cams, face_cam, work_cams);
     let gaze = gaze_avoid(spans.clone(), frames, cams, per_cam, face_cam, work_cams);
+    let activity = speaker_activity(spans.clone(), frames, cams, face_cam, work_cams);
     let layered: Vec<(Seconds, Seconds, u32)> = spans
         .into_iter()
         .zip(bright)
         .zip(work)
         .zip(gaze)
+        .zip(activity)
         .map(
-            |((((start, end, original), (_, _, bright)), (_, _, work)), (_, _, gaze))| {
+            |(
+                ((((start, end, original), (_, _, bright)), (_, _, work)), (_, _, gaze)),
+                (_, _, activity),
+            )| {
                 let asset = if gaze != original {
                     gaze
+                } else if activity != original {
+                    activity
                 } else if work != original {
                     work
                 } else {

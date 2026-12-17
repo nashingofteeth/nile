@@ -493,3 +493,97 @@ fn planned_angles_feeds_frames_into_the_backstops() {
         "the empty work span should re-angle to CAM3: {spans:?}"
     );
 }
+
+fn mouth_frame(cam: u32, t: f64, motion: Option<f64>, mar: Option<f64>) -> Frame {
+    let mut row = frame(cam, t);
+    row.faces.push(Face {
+        mouth_motion: motion,
+        mar,
+        ..Face::default()
+    });
+    row
+}
+
+fn visible_work(t: f64) -> Frame {
+    let mut row = frame(2, t);
+    row.material = Some(Point {
+        x: Some(0.5),
+        y: None,
+        frac: Some(0.05),
+    });
+    row
+}
+
+#[test]
+fn a_silent_face_span_reangles_to_visible_work() {
+    let mut frames = FrameSet::new();
+    frames.insert(
+        1,
+        (2..10)
+            .map(|t| mouth_frame(1, t as f64, Some(0.2), None))
+            .collect(),
+    );
+    frames.insert(2, (2..10).map(|t| visible_work(t as f64)).collect());
+    let spans = speaker_activity(vec![span(2, 10, 1)], &frames, &cams(), 1, [2, 3]);
+    assert_eq!(spans, vec![span(2, 10, 2)]);
+}
+
+#[test]
+fn an_active_face_span_stays_on_the_speaker() {
+    let mut frames = FrameSet::new();
+    frames.insert(
+        1,
+        (2..10)
+            .map(|t| mouth_frame(1, t as f64, Some(8.0), None))
+            .collect(),
+    );
+    frames.insert(2, (2..10).map(|t| visible_work(t as f64)).collect());
+    let spans = speaker_activity(vec![span(2, 10, 1)], &frames, &cams(), 1, [2, 3]);
+    assert_eq!(spans, vec![span(2, 10, 1)]);
+}
+
+#[test]
+fn missing_face_activity_data_leaves_the_span_alone() {
+    let mut frames = FrameSet::new();
+    frames.insert(1, (2..10).map(|t| frame(1, t as f64)).collect());
+    frames.insert(2, (2..10).map(|t| visible_work(t as f64)).collect());
+    let spans = speaker_activity(vec![span(2, 10, 1)], &frames, &cams(), 1, [2, 3]);
+    assert_eq!(spans, vec![span(2, 10, 1)]);
+}
+
+#[test]
+fn a_silent_face_span_does_not_cut_to_empty_work() {
+    let mut frames = FrameSet::new();
+    frames.insert(
+        1,
+        (2..10)
+            .map(|t| mouth_frame(1, t as f64, Some(0.1), None))
+            .collect(),
+    );
+    frames.insert(2, (2..10).map(|t| frame(2, t as f64)).collect());
+    let spans = speaker_activity(vec![span(2, 10, 1)], &frames, &cams(), 1, [2, 3]);
+    assert_eq!(spans, vec![span(2, 10, 1)]);
+}
+
+#[test]
+fn legacy_mar_falls_back_for_speaker_activity() {
+    let mut frames = FrameSet::new();
+    frames.insert(
+        1,
+        (2..10)
+            .map(|t| mouth_frame(1, t as f64, None, Some(0.01)))
+            .collect(),
+    );
+    frames.insert(2, (2..10).map(|t| visible_work(t as f64)).collect());
+    let silent = speaker_activity(vec![span(2, 10, 1)], &frames, &cams(), 1, [2, 3]);
+    assert_eq!(silent, vec![span(2, 10, 2)]);
+
+    frames.insert(
+        1,
+        (2..10)
+            .map(|t| mouth_frame(1, t as f64, None, Some(0.12)))
+            .collect(),
+    );
+    let active = speaker_activity(vec![span(2, 10, 1)], &frames, &cams(), 1, [2, 3]);
+    assert_eq!(active, vec![span(2, 10, 1)]);
+}
