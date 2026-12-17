@@ -369,8 +369,12 @@ fn run_paste(
             // dropped as sub-frame, must not ripple its nominal length).
             // Overwrite paste inside the timeline changes no length, so its
             // sync plan stays empty; an append at/past the end grows and
-            // ripples like a ripple paste.
-            let plan = plan_sync(project, track, &batch, Some(at))?;
+            // ripples like a ripple paste. When an overwrite straddles the
+            // old end, the extra time lands at that old end — the structural
+            // growth point or the suffix boundary finds it, not the raw paste
+            // `at`.
+            let growth_at = ripple.then_some(at);
+            let plan = plan_sync(project, track, &batch, growth_at)?;
             if let Some(reason) = plan.skipped {
                 batch.desc.push_str(&format!(" — sync skipped: {reason}"));
             }

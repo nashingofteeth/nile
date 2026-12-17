@@ -682,3 +682,46 @@ fn shrinking_a_clip_clip_transition_inserts_markers_at_the_old_blend_end() {
     assert_eq!(marker_time(&p, after), Some(Seconds::new(5, 2)));
     assert_eq!(marker_time(&p, end), Some(Seconds::from_integer(3)));
 }
+
+#[test]
+fn an_overwrite_paste_straddling_the_end_grows_at_the_old_end() {
+    // Base clip [0,5); pasting a 2 s clip at 4 overwrites [4,5) and appends
+    // the extra second at the old end 5, so 4.5 stays on the base and the
+    // follower ending at 5 is not shifted.
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (asset, _) = p
+        .add_asset("/media/red.mp4".into(), crate::testing::probe_report("10"))
+        .expect("asset");
+    p.timeline.video_track_mut().unwrap().segments = vec![crate::testing::clip(1, asset, 0, 5)];
+    let ai = p.timeline.add_track(TrackKind::Audio);
+    p.timeline.track_mut(ai).unwrap().segments =
+        vec![crate::testing::gap(4), crate::testing::clip(6, asset, 0, 1)];
+    let mut h = History::default();
+    let inside = sequence_marker(&mut h, &mut p, Seconds::new(9, 2), "inside");
+    let end = sequence_marker(&mut h, &mut p, Seconds::from_integer(5), "end");
+    crate::action::run_action(
+        &mut p,
+        &mut h,
+        &mut None,
+        &Action::Paste {
+            track: 0,
+            at: 4.0,
+            ripple: false,
+            segment: Some(crate::testing::clip(0, asset, 0, 2)),
+        },
+        4.0,
+    )
+    .unwrap();
+    assert_eq!(marker_time(&p, inside), Some(Seconds::new(9, 2)));
+    assert_eq!(marker_time(&p, end), Some(Seconds::from_integer(6)));
+    let follower = &p.timeline.track(ai).unwrap().segments;
+    assert!(
+        matches!(&follower[..], [Segment::Gap(g), Segment::Clip(c)]
+            if g.duration == Seconds::from_integer(4)),
+        "the follower ending at 5 stays put: {follower:?}"
+    );
+    crate::action::run_action(&mut p, &mut h, &mut None, &Action::Undo, 0.0).unwrap();
+    assert_eq!(marker_time(&p, inside), Some(Seconds::new(9, 2)));
+    assert_eq!(marker_time(&p, end), Some(Seconds::from_integer(5)));
+}
