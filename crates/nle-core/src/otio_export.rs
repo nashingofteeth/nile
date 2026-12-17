@@ -6,17 +6,21 @@
 //! sequence frame rate; exact rational model times cross to floating-point
 //! OTIO values through one boundary helper.
 //!
-//! Anything nile can express that Resolve/OTIO cannot carry faithfully is a
-//! typed [`LossyFeature`] instead of a silent drop. Default export keeps the
-//! timeline shape and reports warnings; `--strict` refuses the export.
+//! Timeline tracks/segments, their effects and marker annotations that
+//! Resolve/OTIO cannot carry faithfully are typed [`LossyFeature`]s instead
+//! of silent drops. Default export keeps the timeline shape and reports
+//! warnings; `--strict` refuses the export. Notes/expectations (review
+//! metadata) and sequence settings (canvas, fit, audio post, export preset)
+//! are nile/Resolve project metadata, documented as not interchange content.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 use thiserror::Error;
 
+use crate::annotation::AnnotationKind;
 use crate::project::Project;
-use crate::time::{Seconds, checked_mul, format_seconds, secs_f64};
+use crate::time::{Seconds, checked_mul, secs_f64};
 use crate::timeline::{Clip, Effect, Segment, TrackKind};
 use serde_json::Number;
 
@@ -31,10 +35,11 @@ pub struct OtioExportOptions {
 /// One nile item whose OTIO/Resolve mapping is lossy or unavailable.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LossyFeature {
-    /// 0-based model track index the item lives on.
-    pub track: usize,
-    /// Segment id when the lossy item is a clip/text/transition; absent for
-    /// features that are not tied to one segment.
+    /// 0-based model track index the item lives on; absent for sequence-level
+    /// items such as marker annotations.
+    pub track: Option<usize>,
+    /// Segment/annotation id when the lossy item names one; absent for
+    /// features that are not tied to one item.
     pub segment: Option<u32>,
     /// What could not be exported.
     pub kind: LossyKind,
@@ -54,58 +59,44 @@ pub enum LossyKind {
     Text,
     /// A transition segment, exported as a same-length gap placeholder.
     Transition,
-    /// A clip rate other than 1×, exported at 1× in slice 1.
-    Speed {
-        /// The model's rational playback rate.
-        rate: Seconds,
-    },
+    /// A marker annotation not mapped to an OTIO marker in this slice.
+    Marker,
 }
 
 impl std::fmt::Display for LossyFeature {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let track = self.track + 1;
+        let where_ = self
+            .track
+            .map(|track| format!("track #{}: ", track + 1))
+            .unwrap_or_default();
         match &self.kind {
             LossyKind::Effect { kind, keyed } => {
                 let suffix = if *keyed { " (keyed)" } else { "" };
                 if let Some(id) = self.segment {
-                    write!(
-                        f,
-                        "track #{track}: clip #{id} effect {kind}{suffix} not exported"
-                    )
+                    write!(f, "{where_}clip #{id} effect {kind}{suffix} not exported")
                 } else {
-                    write!(f, "track #{track}: effect {kind}{suffix} not exported")
+                    write!(f, "{where_}effect {kind}{suffix} not exported")
                 }
             }
             LossyKind::Text => {
                 if let Some(id) = self.segment {
-                    write!(f, "track #{track}: text #{id} not exported (left as gap)")
+                    write!(f, "{where_}text #{id} not exported (left as gap)")
                 } else {
-                    write!(f, "track #{track}: text not exported (left as gap)")
+                    write!(f, "{where_}text not exported (left as gap)")
                 }
             }
             LossyKind::Transition => {
                 if let Some(id) = self.segment {
-                    write!(
-                        f,
-                        "track #{track}: transition #{id} not exported (left as gap)"
-                    )
+                    write!(f, "{where_}transition #{id} not exported (left as gap)")
                 } else {
-                    write!(f, "track #{track}: transition not exported (left as gap)")
+                    write!(f, "{where_}transition not exported (left as gap)")
                 }
             }
-            LossyKind::Speed { rate } => {
+            LossyKind::Marker => {
                 if let Some(id) = self.segment {
-                    write!(
-                        f,
-                        "track #{track}: clip #{id} speed {}× not exported (plays at 1×)",
-                        format_seconds(rate)
-                    )
+                    write!(f, "{where_}marker annotation #{id} not exported")
                 } else {
-                    write!(
-                        f,
-                        "track #{track}: speed {}× not exported (plays at 1×)",
-                        format_seconds(rate)
-                    )
+                    write!(f, "{where_}marker annotation not exported")
                 }
             }
         }
@@ -124,6 +115,9 @@ pub enum OtioExportError {
     /// A clip references an asset id that is not in the pool.
     #[error("clip #{0} references an asset not in the pool")]
     AssetNotFound(u32),
+    /// A relative asset path needs an absolute media base directory.
+    #[error("media base {} must be absolute to resolve relative asset paths", .0.display())]
+    RelativeBase(PathBuf),
     /// Strict mode refused one or more lossy mappings.
     #[error("OTIO export refused: {}", format_lossy(.0))]
     Lossy(Vec<LossyFeature>),
@@ -212,6 +206,19 @@ pub fn export(
             "children": items,
         }));
     }
+    for annotation in project
+        .annotations
+        .iter()
+        .filter(|annotation| annotation.sequence == seq.id)
+    {
+        if matches!(annotation.kind, AnnotationKind::Marker { .. }) {
+            lossy.push(LossyFeature {
+                track: None,
+                segment: Some(annotation.id),
+                kind: LossyKind::Marker,
+            });
+        }
+    }
     if options.strict && !lossy.is_empty() {
         return Err(OtioExportError::Lossy(lossy));
     }
@@ -258,23 +265,16 @@ fn segment_json(
         Segment::Clip(clip) => {
             for effect in &clip.effects {
                 lossy.push(LossyFeature {
-                    track: ti,
+                    track: Some(ti),
                     segment: Some(clip.id),
                     kind: effect_lossy(effect),
-                });
-            }
-            if clip.speed != Seconds::from_integer(1) {
-                lossy.push(LossyFeature {
-                    track: ti,
-                    segment: Some(clip.id),
-                    kind: LossyKind::Speed { rate: clip.speed },
                 });
             }
             clip_json(project, clip, media_base, fps)
         }
         Segment::Text(text) => {
             lossy.push(LossyFeature {
-                track: ti,
+                track: Some(ti),
                 segment: Some(text.id),
                 kind: LossyKind::Text,
             });
@@ -282,7 +282,7 @@ fn segment_json(
         }
         Segment::Transition(tr) => {
             lossy.push(LossyFeature {
-                track: ti,
+                track: Some(ti),
                 segment: Some(tr.id),
                 kind: LossyKind::Transition,
             });
@@ -314,6 +314,9 @@ fn clip_json(
     let abs = if asset.path.is_absolute() {
         asset.path.clone()
     } else {
+        if !media_base.is_absolute() {
+            return Err(OtioExportError::RelativeBase(media_base.to_path_buf()));
+        }
         media_base.join(&asset.path)
     };
     let url = file_url(&abs);
@@ -321,15 +324,18 @@ fn clip_json(
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| format!("clip-{}", clip.id));
-    // Slice 1 writes the timeline duration at 1×; speed lossy warnings already
-    // name the rate, and slice 2 upgrades this to LinearTimeWarp.
-    let duration = clip.duration();
+    let duration = clip.source_duration();
     let available = asset
         .duration()
         .unwrap_or(clip.asset_out)
         .max(clip.asset_out);
     let source_range = time_range(clip.asset_in, duration, fps);
     let available_range = time_range(Seconds::from_integer(0), available, fps);
+    let effects = if clip.speed == Seconds::from_integer(1) {
+        Vec::new()
+    } else {
+        vec![time_warp_effect(clip.speed)]
+    };
     Ok(json!({
         "OTIO_SCHEMA": "Clip.2",
         "name": name,
@@ -347,9 +353,19 @@ fn clip_json(
         },
         "active_media_reference_key": "DEFAULT_MEDIA",
         "metadata": {},
-        "effects": [],
+        "effects": effects,
         "markers": [],
     }))
+}
+
+fn time_warp_effect(speed: Seconds) -> Value {
+    json!({
+        "OTIO_SCHEMA": "LinearTimeWarp.1",
+        "name": "LinearTimeWarp",
+        "effect_name": "LinearTimeWarp",
+        "time_scalar": secs_f64(&speed),
+        "metadata": {},
+    })
 }
 
 fn gap_json(duration: Seconds, fps: Seconds) -> Value {

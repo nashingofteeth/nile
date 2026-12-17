@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 use thiserror::Error;
 
-use crate::time::{Seconds, checked_add, checked_div};
+use crate::time::{Seconds, checked_add, checked_div, checked_mul};
 use crate::timeline::checked_source_time;
 use crate::timeline::{Clip, Gap, Segment, Timeline, Track, TrackKind};
 
@@ -267,18 +267,22 @@ fn track_items(
             }
             "Clip" => {
                 let clip = parse_clip(ch)?;
-                // A clip can carry time effects (a `LinearTimeWarp` speed
-                // change, a freeze). They are not imported — everything
-                // else unsupported warns here, so effects must too rather
-                // than silently playing at the wrong rate.
-                if ch
+                // LinearTimeWarp is the standard speed effect and is parsed
+                // into `speed`; any other time effect is unsupported and must
+                // warn instead of silently playing at the wrong rate.
+                let ignored: Vec<String> = ch
                     .get("effects")
                     .and_then(Value::as_array)
-                    .is_some_and(|e| !e.is_empty())
-                {
+                    .into_iter()
+                    .flatten()
+                    .map(schema)
+                    .filter(|name| name != "LinearTimeWarp")
+                    .collect();
+                if !ignored.is_empty() {
                     warnings.push(format!(
-                        "track {ti}: clip {:?} effects ignored (speed warps/time effects are not imported)",
-                        clip.name
+                        "track {ti}: clip {:?} effects ignored ({})",
+                        clip.name,
+                        ignored.join(", ")
                     ));
                 }
                 items.push(OtioItem::Clip(clip));
@@ -317,13 +321,30 @@ fn parse_clip(ch: &Value) -> Result<OtioClip, OtioError> {
     // No media reference rate: treat the source as already at the project rate.
     let media_rate = media_rate.unwrap_or(src_rate);
     let bad = || OtioError::BadRate { name: name.clone() };
-    let speed = checked_div(&src_rate, &media_rate)
+    let conform = checked_div(&src_rate, &media_rate)
         .filter(|speed| *speed > Seconds::from_integer(0))
         .ok_or_else(bad)?;
     let end = checked_add(&start, &dur).ok_or_else(bad)?;
     let zero = Seconds::from_integer(0);
-    let asset_in = checked_source_time(zero, speed, start).ok_or_else(bad)?;
-    let asset_out = checked_source_time(zero, speed, end).ok_or_else(bad)?;
+    let asset_in = checked_source_time(zero, conform, start).ok_or_else(bad)?;
+    let asset_out = checked_source_time(zero, conform, end).ok_or_else(bad)?;
+    // Standard OTIO speed is a LinearTimeWarp time_scalar; multiply any
+    // Kdenlive-style conform with it so both layouts round-trip.
+    let mut speed = conform;
+    if let Some(effects) = ch.get("effects").and_then(Value::as_array) {
+        for effect in effects {
+            if schema(effect) != "LinearTimeWarp" {
+                continue;
+            }
+            let scalar = effect
+                .get("time_scalar")
+                .and_then(Value::as_f64)
+                .and_then(secs_of)
+                .filter(|scalar| *scalar > zero)
+                .ok_or_else(bad)?;
+            speed = checked_mul(&speed, &scalar).ok_or_else(bad)?;
+        }
+    }
 
     Ok(OtioClip {
         path: url_to_path(&url),
@@ -724,9 +745,9 @@ mod tests {
 
     #[test]
     fn clip_effects_warn_not_silent() {
-        // A Kdenlive speed change exports as a LinearTimeWarp effect; it is
-        // not imported, so the import must say so rather than mis-rate the
-        // clip quietly.
+        // Standard OTIO speed is a LinearTimeWarp effect and is imported into
+        // the clip speed; unknown effects still warn rather than silently
+        // playing at the wrong rate.
         let doc = parse(
             r#"{ "OTIO_SCHEMA": "Timeline.1", "tracks": { "OTIO_SCHEMA": "Stack.1", "children": [
               { "OTIO_SCHEMA": "Track.1", "kind": "Video", "children": [
@@ -741,10 +762,36 @@ mod tests {
             ] } }"#,
         )
         .unwrap();
-        assert_eq!(doc.warnings.len(), 1, "{:?}", doc.warnings);
-        assert!(doc.warnings[0].contains("effects"), "{:?}", doc.warnings);
-        // The clip still imports (at the derived rate), like other warnings.
-        assert_eq!(doc.tracks[0].items.len(), 1);
+        assert!(doc.warnings.is_empty(), "{:?}", doc.warnings);
+        match &doc.tracks[0].items[0] {
+            OtioItem::Clip(c) => {
+                assert_eq!(c.speed, Seconds::from_integer(2));
+                assert_eq!(c.asset_in, Seconds::from_integer(0));
+                assert_eq!(c.asset_out, Seconds::from_integer(1));
+            }
+            other => panic!("expected clip, got {other:?}"),
+        }
+        let warped = parse(
+            r#"{ "OTIO_SCHEMA": "Timeline.1", "tracks": { "OTIO_SCHEMA": "Stack.1", "children": [
+              { "OTIO_SCHEMA": "Track.1", "kind": "Video", "children": [
+                { "OTIO_SCHEMA": "Clip.1", "name": "frozen.mp4",
+                  "source_range": { "OTIO_SCHEMA": "TimeRange.1",
+                    "start_time": { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 0.0 },
+                    "duration":   { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 24.0 } },
+                  "effects": [ { "OTIO_SCHEMA": "FreezeFrame.1" } ],
+                  "media_reference": { "OTIO_SCHEMA": "ExternalReference.1",
+                    "target_url": "/m/frozen.mp4" } }
+              ] }
+            ] } }"#,
+        )
+        .unwrap();
+        assert_eq!(warped.warnings.len(), 1, "{:?}", warped.warnings);
+        assert!(
+            warped.warnings[0].contains("FreezeFrame"),
+            "{:?}",
+            warped.warnings
+        );
+        assert_eq!(warped.tracks[0].items.len(), 1);
 
         // An empty effects list is not a warning.
         let doc = parse(

@@ -1,9 +1,12 @@
 use super::*;
+use crate::annotation::{Anchor, Annotation, AnnotationKind, AnnotationStatus, SourceRef};
 use crate::project::Project;
+use crate::provenance::{Actor, Provenance};
 use crate::testing::probe_report;
 use crate::time::Seconds;
 use crate::timeline::{
-    Clip, CropKey, Ease, Effect, Gap, Segment, TextSegment, TextStyle, TrackKind, Transition,
+    Clip, CropKey, Ease, Effect, EqKey, EqParams, Gap, Keyframe, LutKey, LutParams, OffsetKey,
+    OffsetParams, ScaleKey, ScaleParams, Segment, TextSegment, TextStyle, TrackKind, Transition,
     TransitionKind, TransitionSource,
 };
 use serde_json::Value;
@@ -22,6 +25,8 @@ fn fixture(fps: Seconds) -> Project {
     let (b, _) = p
         .add_asset("/media/mic.wav".into(), probe_report("10"))
         .expect("asset b");
+    let mut fast = Clip::new(2, b, seconds(2), seconds(5));
+    fast.speed = seconds(2);
     p.timeline.video_track_mut().unwrap().segments = vec![
         Segment::Gap(Gap {
             duration: seconds(1),
@@ -30,7 +35,7 @@ fn fixture(fps: Seconds) -> Project {
         Segment::Gap(Gap {
             duration: seconds(1),
         }),
-        Segment::Clip(Clip::new(2, b, seconds(2), seconds(5))),
+        Segment::Clip(fast),
     ];
     let audio = p.timeline.add_track(TrackKind::Audio);
     p.timeline.tracks[audio].segments =
@@ -54,6 +59,11 @@ fn exports_a_resolve_shape_and_round_trips_cuts_gaps_and_mute() {
     assert!(out.lossy.is_empty(), "{:?}", out.lossy);
     assert_eq!(out.track_count, 2);
     assert_eq!(out.clip_count, 3);
+    let golden = include_str!("../../../../fixtures/expected/export-otio.otio");
+    assert_eq!(
+        out.json, golden,
+        "canonical OTIO export matches the golden fixture"
+    );
     let doc: Value = serde_json::from_str(&out.json).expect("OTIO JSON");
     assert_eq!(doc["OTIO_SCHEMA"], "Timeline.1");
     assert_eq!(doc["name"], "Resolve export");
@@ -121,6 +131,51 @@ fn relative_asset_paths_resolve_against_media_base() {
     match &parsed.tracks[0].items[0] {
         crate::otio::OtioItem::Clip(c) => {
             assert_eq!(c.path, Path::new("/project dir/sub/clip one.mp4"));
+        }
+        other => panic!("expected clip, got {other:?}"),
+    }
+
+    // A relative media base cannot anchor a file:// URL: typed refusal.
+    assert_eq!(
+        export(
+            &p,
+            1,
+            Path::new("project dir"),
+            &OtioExportOptions::default()
+        ),
+        Err(OtioExportError::RelativeBase(
+            Path::new("project dir").into()
+        ))
+    );
+
+    // Unicode and reserved URL characters encode by UTF-8 bytes and decode back.
+    let mut p = Project::new();
+    p.fps = Some(seconds(24));
+    let (a, _) = p
+        .add_asset("sub/café #1 100%.mp4".into(), probe_report("4"))
+        .expect("asset");
+    p.timeline.video_track_mut().unwrap().segments =
+        vec![Segment::Clip(Clip::new(1, a, seconds(0), seconds(1)))];
+    let out = export(
+        &p,
+        1,
+        Path::new("/project dir"),
+        &OtioExportOptions::default(),
+    )
+    .expect("unicode path export");
+    let doc: Value = serde_json::from_str(&out.json).unwrap();
+    let url = doc["tracks"]["children"][0]["children"][0]["media_references"]["DEFAULT_MEDIA"]
+        ["target_url"]
+        .as_str()
+        .expect("url");
+    assert_eq!(
+        url,
+        "file:///project%20dir/sub/caf%C3%A9%20%231%20100%25.mp4"
+    );
+    let parsed = crate::otio::parse(&out.json).unwrap();
+    match &parsed.tracks[0].items[0] {
+        crate::otio::OtioItem::Clip(c) => {
+            assert_eq!(c.path, Path::new("/project dir/sub/café #1 100%.mp4"));
         }
         other => panic!("expected clip, got {other:?}"),
     }
@@ -216,7 +271,7 @@ fn lossy_segments_and_effects_are_typed_and_strict_refuses() {
     p.timeline.tracks[1].segments.clear();
     let default = export(&p, 1, Path::new("/"), &OtioExportOptions::default())
         .expect("lossy export still writes");
-    assert_eq!(default.lossy.len(), 5, "{:?}", default.lossy);
+    assert_eq!(default.lossy.len(), 4, "{:?}", default.lossy);
     let kinds: Vec<&LossyKind> = default.lossy.iter().map(|f| &f.kind).collect();
     assert!(matches!(
         kinds[0],
@@ -232,19 +287,22 @@ fn lossy_segments_and_effects_are_typed_and_strict_refuses() {
             keyed: false
         }
     ));
-    assert!(matches!(kinds[2], LossyKind::Speed { .. }));
-    assert!(matches!(kinds[3], LossyKind::Text));
-    assert!(matches!(kinds[4], LossyKind::Transition));
-    assert_eq!(default.lossy[0].track, 0);
+    assert!(matches!(kinds[2], LossyKind::Text));
+    assert!(matches!(kinds[3], LossyKind::Transition));
+    assert_eq!(default.lossy[0].track, Some(0));
     assert_eq!(default.lossy[0].segment, Some(2));
-    assert_eq!(default.lossy[2].segment, Some(2));
-    assert_eq!(default.lossy[3].segment, Some(7));
-    assert_eq!(default.lossy[4].segment, Some(8));
+    assert_eq!(default.lossy[2].segment, Some(7));
+    assert_eq!(default.lossy[3].segment, Some(8));
     let warnings: Vec<String> = default.lossy.iter().map(ToString::to_string).collect();
     assert!(warnings[0].contains("effect crop (keyed)"), "{warnings:?}");
-    assert!(warnings[2].contains("speed 2×"), "{warnings:?}");
-    assert!(warnings[3].contains("text #7"), "{warnings:?}");
-    assert!(warnings[4].contains("transition #8"), "{warnings:?}");
+    assert!(warnings[2].contains("text #7"), "{warnings:?}");
+    assert!(warnings[3].contains("transition #8"), "{warnings:?}");
+    // Speed is exported as LinearTimeWarp now, not lossy.
+    let parsed_json: Value = serde_json::from_str(&default.json).unwrap();
+    assert_eq!(
+        parsed_json["tracks"]["children"][0]["children"][0]["effects"][0]["OTIO_SCHEMA"],
+        "LinearTimeWarp.1"
+    );
 
     // Placeholders keep timeline duration: 1 s fast clip + 1 s text + 1 s blend.
     let parsed = crate::otio::parse(&default.json).expect("parse lossy export");
@@ -285,4 +343,210 @@ fn sequence_selection_missing_sequence_and_missing_fps_are_typed() {
         ),
         Err(OtioExportError::NoFps(empty.active_id()))
     );
+}
+
+#[test]
+fn every_effect_kind_reports_its_lossy_label() {
+    let at = seconds(1);
+    let keyed_crop = Effect::Crop {
+        x: 0.0,
+        y: 0.0,
+        w: 100.0,
+        h: 100.0,
+        keys: vec![CropKey::of(
+            seconds(0),
+            10.0,
+            0.0,
+            50.0,
+            100.0,
+            Ease::Linear,
+        )],
+        origin: seconds(0),
+    };
+    let keyed_scale = Effect::Scale {
+        w: 100.0,
+        h: 100.0,
+        keys: vec![Keyframe::new(
+            at,
+            Ease::Linear,
+            ScaleParams { w: 50.0, h: 50.0 },
+        )],
+        origin: seconds(0),
+    };
+    let keyed_offset = Effect::Offset {
+        x: 0.0,
+        y: 0.0,
+        keys: vec![Keyframe::new(
+            at,
+            Ease::Linear,
+            OffsetParams { x: 5.0, y: 5.0 },
+        )],
+        origin: seconds(0),
+    };
+    let keyed_eq = Effect::Eq {
+        brightness: 0.0,
+        contrast: 1.0,
+        saturation: 1.0,
+        keys: vec![Keyframe::new(
+            at,
+            Ease::Linear,
+            EqParams {
+                brightness: 0.2,
+                contrast: 1.0,
+                saturation: 1.0,
+            },
+        )],
+        origin: seconds(0),
+    };
+    let keyed_lut = Effect::Lut {
+        path: "a.cube".into(),
+        keys: vec![Keyframe::new(
+            at,
+            Ease::Linear,
+            LutParams {
+                path: "b.cube".into(),
+            },
+        )],
+        origin: seconds(0),
+    };
+    let cases = [
+        (Effect::crop(0.0, 0.0, 50.0, 50.0), "crop", false),
+        (keyed_crop, "crop", true),
+        (Effect::scale(50.0, 50.0), "scale", false),
+        (keyed_scale, "scale", true),
+        (Effect::offset(0.0, 0.0), "offset", false),
+        (keyed_offset, "offset", true),
+        (Effect::eq(0.0, 1.0, 1.0), "eq", false),
+        (keyed_eq, "eq", true),
+        (Effect::lut("a.cube".into()), "lut", false),
+        (keyed_lut, "lut", true),
+    ];
+    // Silence unused alias warnings when keyframe aliases are imported for docs.
+    let _: Option<ScaleKey> = None;
+    let _: Option<OffsetKey> = None;
+    let _: Option<EqKey> = None;
+    let _: Option<LutKey> = None;
+    for (effect, kind, keyed) in cases {
+        assert_eq!(
+            effect_lossy(&effect),
+            LossyKind::Effect { kind, keyed },
+            "{effect:?}"
+        );
+    }
+}
+
+#[test]
+fn notes_and_expectations_are_nile_only_and_markers_are_typed_lossy() {
+    let mut p = fixture(seconds(30));
+    let provenance = Provenance {
+        actor: Actor::Human,
+        at: 0,
+    };
+    p.annotations.push(Annotation {
+        id: 1,
+        sequence: 1,
+        kind: AnnotationKind::Note {
+            text: "nile-only review note".into(),
+        },
+        anchor: Anchor::Source {
+            source: SourceRef::Asset { id: 1 },
+            time: seconds(0),
+        },
+        provenance: provenance.clone(),
+        status: AnnotationStatus::Open,
+    });
+    p.annotations.push(Annotation {
+        id: 2,
+        sequence: 1,
+        kind: AnnotationKind::Expectation {
+            expect: crate::expect::Expectation::WorkInFrame { margin_pct: 5.0 },
+        },
+        anchor: Anchor::Timeline {
+            start: crate::annotation::ClipPoint {
+                clip: 1,
+                source: seconds(2),
+            },
+            end: crate::annotation::ClipPoint {
+                clip: 1,
+                source: seconds(2),
+            },
+        },
+        provenance: provenance.clone(),
+        status: AnnotationStatus::Open,
+    });
+    p.annotations.push(Annotation {
+        id: 3,
+        sequence: 1,
+        kind: AnnotationKind::Marker {
+            text: Some("Chapter 1".into()),
+        },
+        anchor: Anchor::Sequence { time: seconds(2) },
+        provenance,
+        status: AnnotationStatus::Open,
+    });
+    let out = export(&p, 1, Path::new("/project"), &OtioExportOptions::default()).expect("export");
+    assert_eq!(out.lossy.len(), 1, "{:?}", out.lossy);
+    assert_eq!(
+        out.lossy[0],
+        LossyFeature {
+            track: None,
+            segment: Some(3),
+            kind: LossyKind::Marker,
+        }
+    );
+    assert!(out.lossy[0].to_string().contains("marker annotation #3"));
+    assert!(!out.json.contains("nile-only review note"));
+    assert!(!out.json.contains("work_in_frame"));
+    let strict = export(
+        &p,
+        1,
+        Path::new("/project"),
+        &OtioExportOptions { strict: true },
+    )
+    .expect_err("strict refuses markers until mapped");
+    assert_eq!(strict, OtioExportError::Lossy(out.lossy));
+}
+
+#[test]
+fn speed_round_trips_with_linear_time_warp_and_valid_ranges() {
+    for speed in [Seconds::new(1, 2), seconds(2)] {
+        let mut p = Project::new();
+        p.fps = Some(seconds(30));
+        let (asset, _) = p
+            .add_asset("/media/clip.mp4".into(), probe_report("5"))
+            .expect("asset");
+        let mut clip = Clip::new(1, asset, seconds(0), seconds(5));
+        clip.speed = speed;
+        p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(clip)];
+        let out = export(&p, 1, Path::new("/"), &OtioExportOptions::default()).expect("export");
+        assert!(out.lossy.is_empty(), "{:?}", out.lossy);
+        let doc: Value = serde_json::from_str(&out.json).unwrap();
+        let clip_json = &doc["tracks"]["children"][0]["children"][0];
+        let source_dur = clip_json["source_range"]["duration"]["value"]
+            .as_f64()
+            .unwrap();
+        let available_dur =
+            clip_json["media_references"]["DEFAULT_MEDIA"]["available_range"]["duration"]["value"]
+                .as_f64()
+                .unwrap();
+        assert!(
+            source_dur <= available_dur,
+            "source range fits available for speed {speed}: {source_dur} > {available_dur}"
+        );
+        assert_eq!(
+            clip_json["effects"][0]["OTIO_SCHEMA"], "LinearTimeWarp.1",
+            "speed is a standard timewarp: {clip_json}"
+        );
+        let parsed = crate::otio::parse(&out.json).expect("parse speed");
+        match &parsed.tracks[0].items[0] {
+            crate::otio::OtioItem::Clip(c) => assert_eq!(c.speed, speed),
+            other => panic!("expected clip, got {other:?}"),
+        }
+        assert!(parsed.warnings.is_empty(), "{:?}", parsed.warnings);
+        let built = crate::otio::build(&parsed, &|path| {
+            (path == Path::new("/media/clip.mp4")).then_some(asset)
+        })
+        .expect("build speed");
+        assert_eq!(built, p.timeline);
+    }
 }
