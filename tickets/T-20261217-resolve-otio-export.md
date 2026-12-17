@@ -46,7 +46,7 @@ OTIO export only.
   gaps, and effect-bearing clips keep their picture/cut timing without the
   effect. Proof: core/CLI tests with Crop/keyed effects, text, transition and
   speed; strict leaves existing output untouched.
-- [ ] Slice 2 maps non-1× speed via standard `LinearTimeWarp` and teaches
+- [x] Slice 2 maps non-1× speed via standard `LinearTimeWarp` and teaches
   `import-otio` to read it back; transition/marker mappings are either
   faithful with tests or stay typed lossy refusals (never silently changed),
   and a Resolve-targeted fixture plus manual smoke checklist covers import,

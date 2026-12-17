@@ -19,8 +19,12 @@ pub(crate) fn cmd_export_otio(
 ) -> Result<()> {
     let project = Project::load(project_path)?;
     let sequence = sequence.unwrap_or_else(|| project.active_id());
-    let abs = std::path::absolute(project_path).unwrap_or_else(|_| project_path.to_path_buf());
-    let base = abs.parent().unwrap_or_else(|| Path::new("."));
+    // Resolve symlinks and `..` exactly as Project::save does: a relative
+    // asset path belongs beside the real project file, not the link spelling.
+    let real = std::fs::canonicalize(project_path)
+        .or_else(|_| std::path::absolute(project_path))
+        .unwrap_or_else(|_| project_path.to_path_buf());
+    let base = real.parent().unwrap_or_else(|| Path::new("."));
     let export = export_otio(
         &project,
         sequence,
@@ -58,19 +62,51 @@ pub(crate) fn cmd_export_otio(
 }
 
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
-    let parent = path
+    // Follow an existing symlink so the link survives, like Project::save.
+    let target = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let parent = target
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
-    let tmp = tempfile::NamedTempFile::new_in(parent)
-        .with_context(|| format!("creating a temp file beside {}", path.display()))?;
-    tmp.as_file()
-        .write_all(bytes)
-        .with_context(|| format!("writing {}", path.display()))?;
-    if let Ok(metadata) = std::fs::metadata(path) {
-        let _ = std::fs::set_permissions(tmp.path(), metadata.permissions());
+    let name = target
+        .file_name()
+        .ok_or_else(|| anyhow::anyhow!("{} is not a file path", path.display()))?;
+    let existing_perms = std::fs::metadata(&target).ok().map(|m| m.permissions());
+    let mut attempt = 0u32;
+    let (tmp_path, mut file) = loop {
+        let tmp_name = format!(
+            ".{}.tmp-{}-{attempt}",
+            name.to_string_lossy(),
+            std::process::id()
+        );
+        let candidate = parent.join(tmp_name);
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&candidate)
+        {
+            Ok(file) => break (candidate, file),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && attempt < 100 => {
+                attempt += 1;
+            }
+            Err(e) => {
+                return Err(e)
+                    .with_context(|| format!("creating a temp file beside {}", path.display()));
+            }
+        }
+    };
+    let result = (|| -> std::io::Result<()> {
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        if let Some(perms) = existing_perms {
+            std::fs::set_permissions(&tmp_path, perms)?;
+        }
+        drop(file);
+        std::fs::rename(&tmp_path, &target)
+    })();
+    if let Err(error) = result {
+        let _ = std::fs::remove_file(&tmp_path);
+        return Err(error).with_context(|| format!("writing {}", path.display()));
     }
-    tmp.persist(path)
-        .map_err(|e| anyhow::anyhow!("writing {}: {}", path.display(), e.error))?;
     Ok(())
 }

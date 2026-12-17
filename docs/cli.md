@@ -256,10 +256,11 @@ nile import-otio extra.otio --append
 nile export-otio out.otio                # DaVinci Resolve 18.5+ timeline handoff
 nile export-otio - --sequence 2          # stdout; another sequence, active unchanged
 nile export-otio out.otio --strict       # refuse if anything is lossy
-# Timeline.1/Stack.1/Track.1/Clip.2/Gap.1: tracks, mute state, cuts, gaps and
-# media file:// URLs. nile-only effects/keyframes/text/transitions/speed are
-# reported as warnings and keep timeline timing (effects dropped, text/blends
-# as same-length gaps); --strict leaves the output file untouched.
+# Timeline.1/Stack.1/Track.1/Clip.2/Gap.1: tracks, mute state, cuts, gaps,
+# media file:// URLs and LinearTimeWarp for non-1× speed. nile-only effects/
+# keyframes/text/transitions/markers are reported as warnings and keep
+# timeline timing (effects dropped, text/blends as same-length gaps); --strict
+# refuses before writing and leaves an existing output untouched.
 nile import-atem show.jsonl --media ~/footage
 # An ATEM switcher-state log (JSON lines). Camera cuts become one video track,
 # long recordings become numbered parts on one show timeline, and each camera

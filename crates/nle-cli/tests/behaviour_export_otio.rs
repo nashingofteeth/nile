@@ -3,7 +3,8 @@
 mod common;
 
 use common::{P, Sandbox};
-use serde_json::Value;
+use nle_core::{Project, Seconds};
+use serde_json::{Value, json};
 
 fn show_timeline(s: &Sandbox, project: &str) -> Value {
     let shown: Value =
@@ -56,15 +57,32 @@ fn export_otio_selects_a_sequence_without_switching_active() {
     assert!(!listed.contains("expanded"), "{listed}");
 }
 
-fn without_clip_ids(mut timeline: Value) -> Value {
-    for track in timeline["tracks"].as_array_mut().unwrap() {
-        for segment in track["segments"].as_array_mut().unwrap() {
-            if let Some(clip) = segment.get_mut("Clip").and_then(Value::as_object_mut) {
-                clip.remove("id");
+fn normalized_tracks(timeline: &Value) -> Value {
+    let mut tracks = Vec::new();
+    for track in timeline["tracks"].as_array().unwrap() {
+        let mut segments = Vec::new();
+        for segment in track["segments"].as_array().unwrap() {
+            if let Some(gap) = segment.get("Gap") {
+                segments.push(json!({"kind": "gap", "duration": gap["duration"]}));
+            } else if let Some(clip) = segment.get("Clip") {
+                segments.push(json!({
+                    "kind": "clip",
+                    "asset_in": clip["asset_in"],
+                    "asset_out": clip["asset_out"],
+                    "speed": clip["speed"],
+                    "effects": clip["effects"],
+                }));
+            } else {
+                segments.push(segment.clone());
             }
         }
+        tracks.push(json!({
+            "kind": track["kind"],
+            "muted": track["muted"],
+            "segments": segments,
+        }));
     }
-    timeline
+    Value::Array(tracks)
 }
 
 #[test]
@@ -72,15 +90,112 @@ fn export_otio_round_trips_through_import_otio() {
     let s = Sandbox::new();
     s.base();
     s.ok(&["gap", "--at", "1", "--frames", "15"]);
+    s.ok(&["track", "add", "video"]);
+    s.ok(&[
+        "add",
+        "green.mp4",
+        "--track",
+        "2",
+        "--at",
+        "0",
+        "--in",
+        "0",
+        "--out",
+        "1",
+    ]);
+    s.ok(&["track", "add", "audio"]);
+    s.ok(&[
+        "add", "red.mp4", "--track", "3", "--at", "0", "--in", "0", "--out", "1",
+    ]);
+    s.ok(&["track", "mute", "3"]);
+    s.ok(&["speed", "2", "50"]);
     let before = show_timeline(&s, P);
     s.ok(&["export-otio", "out.otio"]);
+    let exported: Value = serde_json::from_str(&s.read("out.otio")).unwrap();
+    let tracks = exported["tracks"]["children"].as_array().unwrap();
+    let kinds: Vec<&str> = tracks.iter().map(|t| t["kind"].as_str().unwrap()).collect();
+    assert_eq!(kinds, vec!["Video", "Video", "Audio"]);
+    assert_eq!(tracks[2]["enabled"], false, "muted audio track");
     s.ok_on("round.json", &["import-otio", "out.otio"]);
     let after = show_timeline(&s, "round.json");
     assert_eq!(
-        without_clip_ids(after),
-        without_clip_ids(before),
-        "cuts, gaps, tracks and mute state round-trip through export-otio -> import-otio"
+        normalized_tracks(&after),
+        normalized_tracks(&before),
+        "cuts, gaps, track order/kinds and mute state round-trip through export-otio -> import-otio"
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn export_otio_writes_through_a_symlink_and_preserves_mode() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let s = Sandbox::new();
+    s.base();
+    let target = s.file("target.otio");
+    std::fs::write(&target, "old").unwrap();
+    std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o640)).unwrap();
+    let link = s.file("out.otio");
+    symlink("target.otio", &link).unwrap();
+    s.ok(&["export-otio", "out.otio"]);
+    assert!(
+        std::fs::symlink_metadata(&link)
+            .unwrap()
+            .file_type()
+            .is_symlink(),
+        "the symlink survives the atomic write"
+    );
+    let mode = std::fs::metadata(&target).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o640, "existing file mode is preserved");
+    let text = std::fs::read_to_string(&target).unwrap();
+    assert!(text.contains("\"OTIO_SCHEMA\": \"Timeline.1\""), "{text}");
+    s.ok(&["export-otio", "new.otio"]);
+    let mode = std::fs::metadata(s.file("new.otio"))
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o600, 0o600, "new file is owner read/write");
+}
+
+#[test]
+fn export_otio_resolves_relative_assets_against_the_real_project_dir() {
+    let root = tempfile::tempdir().expect("temp dir");
+    let sub = root.path().join("sub dir");
+    std::fs::create_dir_all(&sub).unwrap();
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (asset, _) = p
+        .add_asset(
+            "media/clip.mp4".into(),
+            nle_core::testing::Probe::new().duration("4").build(),
+        )
+        .expect("asset");
+    p.timeline.video_track_mut().unwrap().segments = vec![nle_core::timeline::Segment::Clip(
+        nle_core::Clip::new(1, asset, Seconds::from_integer(0), Seconds::from_integer(1)),
+    )];
+    p.save(&sub.join("nile.json")).expect("save");
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_nile"))
+        .current_dir(root.path())
+        .args([
+            "--project",
+            "sub dir/../sub dir/nile.json",
+            "export-otio",
+            "-",
+        ])
+        .output()
+        .expect("spawn nile");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let doc: Value = serde_json::from_slice(&out.stdout).expect("OTIO JSON");
+    let url = doc["tracks"]["children"][0]["children"][0]["media_references"]["DEFAULT_MEDIA"]
+        ["target_url"]
+        .as_str()
+        .unwrap();
+    assert!(url.starts_with("file:///"), "{url}");
+    assert!(!url.contains(".."), "path is normalized: {url}");
+    assert!(url.ends_with("/sub%20dir/media/clip.mp4"), "{url}");
 }
 
 #[test]
