@@ -1,9 +1,9 @@
 kind: ticket
-status: proposed
+status: active
 area: annotations
-branch:
+branch: feat/ripple-sequence-markers
 parent:
-blocked-by: T-20261217-trim-sync-span
+blocked-by:
 
 # Point markers ripple with the timeline span
 
