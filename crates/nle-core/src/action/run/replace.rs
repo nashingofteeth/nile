@@ -2,7 +2,7 @@
 //! gaps, text, transitions and their effects through the normal edit helpers.
 
 use crate::action::Outcome;
-use crate::edit::{self, Batch, EditError, EditOp, History};
+use crate::edit::{self, Batch, EditError, EditOp, History, RemovedSpan};
 use crate::project::Project;
 use crate::time::{Seconds, format_seconds, frame_of, secs_f64};
 use crate::timeline::Segment;
@@ -96,7 +96,7 @@ pub(super) fn run(
     // range's far edge, keeping follower material before that edge aligned.
     let shrink_span = (delta < Seconds::from_integer(0)).then(|| {
         let inserted_len = new_total - (old_total - removed_len);
-        (start + inserted_len, remove_end)
+        RemovedSpan::new(start + inserted_len, remove_end)
     });
     let after = simulated
         .timeline

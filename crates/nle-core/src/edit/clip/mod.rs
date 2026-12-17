@@ -23,7 +23,7 @@ mod split;
 pub use delete::{
     delete_clip_by_id, delete_clip_by_id_on, delete_clip_ripple_by_id, delete_clip_ripple_by_id_on,
     delete_range_on, delete_ripple, delete_ripple_on, delete_segment, delete_segment_on,
-    delete_under, delete_under_on,
+    delete_under, delete_under_on, removed_range_span,
 };
 pub use gap::{insert_gap, insert_gap_on};
 pub use insert::{

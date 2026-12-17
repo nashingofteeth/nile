@@ -12,6 +12,7 @@
 use thiserror::Error;
 
 use crate::project::{Project, ProjectError};
+use crate::time::Seconds;
 use crate::timeline::{Segment, TimelineError};
 
 mod clamp;
@@ -34,8 +35,8 @@ pub use clip::{
     delete_range_on, delete_ripple, delete_ripple_on, delete_segment, delete_segment_on,
     delete_under, delete_under_on, insert_gap, insert_gap_on, insert_segments_on,
     insert_segments_on_explicit, paste, paste_on, paste_on_explicit, paste_ripple, paste_ripple_on,
-    paste_ripple_on_explicit, remove_span_on, remove_span_on_reserving, ripple_other_tracks, split,
-    split_on,
+    paste_ripple_on_explicit, remove_span_on, remove_span_on_reserving, removed_range_span,
+    ripple_other_tracks, split, split_on,
 };
 pub use effects::{
     add_effect, add_effect_on, clear_effects_on, remove_effect_on, replace_effect_on,
@@ -53,9 +54,11 @@ pub use speed::{set_speed, set_speed_on};
 pub use text::{add_text_on, set_text_on};
 pub use transitions::{add_transition, retime_transition_on, transition_at};
 pub use trim::{
-    is_gap_at, is_gap_at_on, ripple_gap_in, ripple_gap_in_on, ripple_gap_out, ripple_gap_out_on,
-    trim_at_on, trim_in, trim_in_on, trim_in_ripple, trim_in_ripple_on, trim_out, trim_out_on,
-    trim_out_ripple, trim_out_ripple_on, trim_segment_on,
+    TrimPlan, is_gap_at, is_gap_at_on, ripple_gap_in, ripple_gap_in_on, ripple_gap_out,
+    ripple_gap_out_on, trim_at_on, trim_at_on_plan, trim_in, trim_in_on, trim_in_on_plan,
+    trim_in_ripple, trim_in_ripple_on, trim_in_ripple_on_plan, trim_out, trim_out_on,
+    trim_out_on_plan, trim_out_ripple, trim_out_ripple_on, trim_out_ripple_on_plan,
+    trim_segment_on, trim_segment_on_plan,
 };
 
 /// Deepest undo stack we keep (changes).
@@ -456,6 +459,24 @@ pub struct Batch {
     pub ops: Vec<EditOp>,
     /// Human description, shown in the TUI message line.
     pub desc: String,
+}
+
+/// A half-open timeline interval `[start, end)` observed on the edited track.
+/// Naming the two ends as fields keeps the order from getting lost when an
+/// edit hands its span to the sync planner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RemovedSpan {
+    /// First removed timeline time.
+    pub start: Seconds,
+    /// First time after the removed span.
+    pub end: Seconds,
+}
+
+impl RemovedSpan {
+    /// Build a span from its two half-open ends (`start < end`).
+    pub fn new(start: Seconds, end: Seconds) -> Self {
+        Self { start, end }
+    }
 }
 
 #[cfg(test)]
