@@ -188,12 +188,15 @@ run picker only when no selection exists or `--no-selection` is passed.
   `faces[].mouth_motion`/`mar` for speech activity; `luma3` must be three
   finite numbers), a pumping crop window (luma sigma over 12) re-angles to the
   steadiest covering camera, unusable work spans re-angle to a work camera
-  that shows material, off-camera face holds re-angle to a work camera, a
-  silent face-camera span (median mouth activity below the speech floor) moves
-  to a work camera that actually shows visible work, and a work cutaway
-  opening on an empty frame shifts to the first visible work frame
-  (`--face-cam` defaults 1). A span with no sampled rows or no face-activity
-  samples is left as planned: a gap is missing data, not an empty shot.
+  that shows material, face holds where every visible face looks off-camera
+  re-angle to a work camera, a
+  silent face-camera span moves to a work camera that actually shows visible
+  work (with `--turns`, silence means less than 25% of the span (or under 0.25 s) is diarized speech;
+  without turns it falls back to median landmark MAR, then mouth motion), and
+  a work cutaway opening on an empty frame shifts to the first visible work
+  frame (`--face-cam` defaults 1). A span with no sampled rows or no
+  face-activity samples is left as planned: a gap is missing data, not an
+  empty shot.
 
 - `nile sheet --asset ID --start T --end T [--cams 1,2] [--columns N]
   [--width PX] [--height PX] [--cam CAM=FILE] [--timestamps] --out IMAGE`
@@ -504,11 +507,12 @@ deterministic annotation path, not clipgen's mpv flag watcher.
     wander inside the middle 50% of the current crop without a pan, a move
     must persist 0.6 s (2 s when reversing the previous move's direction) and
     moves are at least 1.2 s apart, then slide over 0.75 s. A measured
-    `subject` region outranks the hands; a visible pale work object (`pale`,
+    `subject` region outranks the hands; a close-up prefers the vivid work
+    object and the cluster nearest the motion; a pale region (`pale`,
     covering at least 0.6% of the frame: white petals, paper, pale
-    workpieces) outranks the warm hand material, then a close-up prefers the
-    vivid work object and the cluster nearest the motion; the wide overhead
-    keeps its worker lock while that worker's
+    workpieces) is a fallback behind hand material and vivid work because
+    static pale piles/backdrop can be misleading; the wide overhead keeps its
+    worker lock while that worker's
     material cluster covers at least 1.5% of the frame, then follows the
     cluster nearest the motion instead of panning to empty space on the old
     side; `--crop-target motion` still follows the changed pixels explicitly.

@@ -291,6 +291,7 @@ fn brightness_does_not_shield_a_work_span_from_visibility() {
         &per_cam(),
         1,
         [2, 3],
+        &[],
     );
     assert_eq!(spans, vec![span(2, 10, 3)]);
 }
@@ -341,6 +342,7 @@ fn a_work_fallback_to_face_is_not_undone_by_gaze() {
         &per_cam(),
         1,
         [2, 3],
+        &[],
     );
     assert_eq!(spans, vec![span(2, 10, 1)]);
 }
@@ -399,6 +401,7 @@ fn no_frames_leave_the_plan_alone() {
         &per_cam(),
         1,
         [2, 3],
+        &[],
     );
     assert_eq!(out, spans);
 }
@@ -524,7 +527,7 @@ fn a_silent_face_span_reangles_to_visible_work() {
             .collect(),
     );
     frames.insert(2, (2..10).map(|t| visible_work(t as f64)).collect());
-    let spans = speaker_activity(vec![span(2, 10, 1)], &frames, &cams(), 1, [2, 3]);
+    let spans = speaker_activity(vec![span(2, 10, 1)], &frames, &cams(), 1, [2, 3], &[]);
     assert_eq!(spans, vec![span(2, 10, 2)]);
 }
 
@@ -538,7 +541,7 @@ fn an_active_face_span_stays_on_the_speaker() {
             .collect(),
     );
     frames.insert(2, (2..10).map(|t| visible_work(t as f64)).collect());
-    let spans = speaker_activity(vec![span(2, 10, 1)], &frames, &cams(), 1, [2, 3]);
+    let spans = speaker_activity(vec![span(2, 10, 1)], &frames, &cams(), 1, [2, 3], &[]);
     assert_eq!(spans, vec![span(2, 10, 1)]);
 }
 
@@ -547,7 +550,7 @@ fn missing_face_activity_data_leaves_the_span_alone() {
     let mut frames = FrameSet::new();
     frames.insert(1, (2..10).map(|t| frame(1, t as f64)).collect());
     frames.insert(2, (2..10).map(|t| visible_work(t as f64)).collect());
-    let spans = speaker_activity(vec![span(2, 10, 1)], &frames, &cams(), 1, [2, 3]);
+    let spans = speaker_activity(vec![span(2, 10, 1)], &frames, &cams(), 1, [2, 3], &[]);
     assert_eq!(spans, vec![span(2, 10, 1)]);
 }
 
@@ -561,7 +564,7 @@ fn a_silent_face_span_does_not_cut_to_empty_work() {
             .collect(),
     );
     frames.insert(2, (2..10).map(|t| frame(2, t as f64)).collect());
-    let spans = speaker_activity(vec![span(2, 10, 1)], &frames, &cams(), 1, [2, 3]);
+    let spans = speaker_activity(vec![span(2, 10, 1)], &frames, &cams(), 1, [2, 3], &[]);
     assert_eq!(spans, vec![span(2, 10, 1)]);
 }
 
@@ -575,7 +578,7 @@ fn legacy_mar_falls_back_for_speaker_activity() {
             .collect(),
     );
     frames.insert(2, (2..10).map(|t| visible_work(t as f64)).collect());
-    let silent = speaker_activity(vec![span(2, 10, 1)], &frames, &cams(), 1, [2, 3]);
+    let silent = speaker_activity(vec![span(2, 10, 1)], &frames, &cams(), 1, [2, 3], &[]);
     assert_eq!(silent, vec![span(2, 10, 2)]);
 
     frames.insert(
@@ -584,6 +587,73 @@ fn legacy_mar_falls_back_for_speaker_activity() {
             .map(|t| mouth_frame(1, t as f64, None, Some(0.12)))
             .collect(),
     );
-    let active = speaker_activity(vec![span(2, 10, 1)], &frames, &cams(), 1, [2, 3]);
+    let active = speaker_activity(vec![span(2, 10, 1)], &frames, &cams(), 1, [2, 3], &[]);
     assert_eq!(active, vec![span(2, 10, 1)]);
+}
+
+#[test]
+fn a_speech_turn_keeps_a_face_span_active() {
+    let mut frames = FrameSet::new();
+    frames.insert(
+        1,
+        (2..10)
+            .map(|t| mouth_frame(1, t as f64, Some(0.1), Some(0.01)))
+            .collect(),
+    );
+    frames.insert(2, (2..10).map(|t| visible_work(t as f64)).collect());
+    let speech = [(Seconds::from_integer(2), Seconds::from_integer(10))];
+    let spans = speaker_activity(vec![span(2, 10, 1)], &frames, &cams(), 1, [2, 3], &speech);
+    assert_eq!(spans, vec![span(2, 10, 1)]);
+}
+
+#[test]
+fn a_face_span_outside_speech_turns_reangles_to_visible_work() {
+    let mut frames = FrameSet::new();
+    frames.insert(
+        1,
+        (2..10)
+            .map(|t| mouth_frame(1, t as f64, Some(14.0), None))
+            .collect(),
+    );
+    frames.insert(2, (2..10).map(|t| visible_work(t as f64)).collect());
+    let speech = [(Seconds::from_integer(0), Seconds::from_integer(1))];
+    let spans = speaker_activity(vec![span(2, 10, 1)], &frames, &cams(), 1, [2, 3], &speech);
+    assert_eq!(spans, vec![span(2, 10, 2)]);
+}
+
+#[test]
+fn a_listener_looking_off_camera_does_not_reangle_the_speaker() {
+    let mut frames = FrameSet::new();
+    frames.insert(
+        1,
+        (2..10)
+            .map(|t| {
+                let mut row = frame(1, t as f64);
+                row.faces.push(Face {
+                    x: Some(0.3),
+                    yaw: Some(0.04),
+                    ..Face::default()
+                });
+                row.faces.push(Face {
+                    x: Some(0.7),
+                    yaw: Some(0.3),
+                    ..Face::default()
+                });
+                row
+            })
+            .collect(),
+    );
+    let spans = gaze_avoid(
+        vec![span(2, 10, 1)],
+        &frames,
+        &cams(),
+        &per_cam(),
+        1,
+        [2, 3],
+    );
+    assert_eq!(
+        spans,
+        vec![span(2, 10, 1)],
+        "one centered face keeps the shot; the listener's gaze is not the subject"
+    );
 }

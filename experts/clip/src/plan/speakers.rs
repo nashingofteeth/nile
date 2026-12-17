@@ -387,7 +387,7 @@ pub fn speaker_side_map(
         0.0
     };
     let basis = format!(
-        "{} (MAR activity, one-to-one{}, conf {confidence:.2})",
+        "{} (mouth activity, one-to-one{}, conf {confidence:.2})",
         order
             .iter()
             .filter_map(|speaker| map.get(speaker).map(|side| (speaker, side)))

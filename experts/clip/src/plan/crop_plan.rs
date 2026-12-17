@@ -425,8 +425,9 @@ pub(crate) fn motion_keys_for(
                     .vivid
                     .as_ref()
                     .filter(|point| point.frac.is_none_or(|frac| frac >= 0.02));
-                // White petals and pale material are the work object, not the
-                // hands; prefer a visible pale region to the warm-skin mask.
+                // Pale regions catch white petals/paper but also static pale
+                // piles or backdrop; keep them as a fallback behind hand
+                // material and saturated work, not an unconditional target.
                 let pale = row.pale.as_ref().filter(|point| {
                     point.x.is_some() && point.frac.unwrap_or(0.0) >= WORK_PALE_MIN_FRAC
                 });
@@ -435,26 +436,27 @@ pub(crate) fn motion_keys_for(
                     // An explicit motion target still follows the changed
                     // pixels; that is the historical "follow the action" mode.
                     motion_x
-                        .or_else(|| pale.and_then(|point| point.x))
                         .or_else(|| material.and_then(|point| point.x))
-                        .or_else(|| vivid.and_then(|point| point.x))?
+                        .or_else(|| vivid.and_then(|point| point.x))
+                        .or_else(|| pale.and_then(|point| point.x))?
                 } else if let Some(x) = subject_x {
                     // A measured subject outranks the hand regions.
                     x
                 } else if close_up {
-                    // A close-up is already the hands/work: follow the pale
-                    // work object first, then the cluster nearest the action
-                    // (not the overhead's worker lock and not a stray vivid
-                    // speck at the frame edge).
-                    pale.and_then(|point| point.x)
-                        .or_else(|| nearest.and_then(|point| point.x))
+                    // A close-up is already the hands/work: follow the cluster
+                    // nearest the action, not the overhead's worker lock and
+                    // not a stray vivid speck at the frame edge.
+                    nearest
+                        .and_then(|point| point.x)
                         .or_else(|| vivid.and_then(|point| point.x))
                         .or_else(|| material.and_then(|point| point.x))
+                        .or_else(|| pale.and_then(|point| point.x))
                         .or(motion_x)?
                 } else {
-                    pale.and_then(|point| point.x)
-                        .or_else(|| material.and_then(|point| point.x))
+                    material
+                        .and_then(|point| point.x)
                         .or_else(|| vivid.and_then(|point| point.x))
+                        .or_else(|| pale.and_then(|point| point.x))
                         .or(motion_x)?
                 };
                 x.is_finite().then_some((t, x.clamp(0.0, 1.0)))
