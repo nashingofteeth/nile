@@ -276,6 +276,7 @@ struct MappedTransition {
     in_offset: Seconds,
     out_offset: Seconds,
     right_head_source: Seconds,
+    left_media_end: Seconds,
 }
 
 /// Emit one track's children, merging `Dissolve` transitions into their two
@@ -390,12 +391,16 @@ fn map_transition(
     else {
         return None;
     };
+    let zero = Seconds::from_integer(0);
     if left.asset != *a_asset
         || right.asset != *b_asset
         || left.asset_out != *a_in
         || right.asset_in != *b_out
         || left.effects != *a_effects
         || right.effects != *b_effects
+        || left.asset_in < zero
+        || *a_in < zero
+        || *b_in < zero
     {
         return None;
     }
@@ -404,7 +409,6 @@ fn map_transition(
     let out_frames = frames - in_frames;
     let in_offset = checked_frames_to_seconds(in_frames, fps)?;
     let out_offset = checked_frames_to_seconds(out_frames, fps)?;
-    let zero = Seconds::from_integer(0);
     let a_span = checked_sub(a_out, a_in)?;
     let b_span = checked_sub(b_out, b_in)?;
     if a_span <= zero || b_span <= zero {
@@ -424,6 +428,7 @@ fn map_transition(
         in_offset,
         out_offset,
         right_head_source,
+        left_media_end: *a_out,
     })
 }
 
@@ -506,10 +511,16 @@ fn clip_json(
     .ok_or(OtioExportError::TimeOverflow(clip.id))?;
     let source_start = checked_sub(&clip.asset_in, &head.map_or(zero, |m| m.right_head_source))
         .ok_or(OtioExportError::TimeOverflow(clip.id))?;
-    let available = asset
+    let mut available = asset
         .duration()
         .unwrap_or(clip.asset_out)
         .max(clip.asset_out);
+    // A mapped tail dissolve reads the rest of its outgoing side as Resolve's
+    // post-roll handle; duration-less media (stills) must expose that handle
+    // in `available_range` too.
+    if let Some(transition) = tail {
+        available = available.max(transition.left_media_end);
+    }
     let source_range = time_range(source_start, duration, fps);
     let available_range = time_range(Seconds::from_integer(0), available, fps);
     let effects = if clip.speed == Seconds::from_integer(1) {

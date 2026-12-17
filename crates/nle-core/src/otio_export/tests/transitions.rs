@@ -186,3 +186,100 @@ fn fadeblack_and_mismatched_transitions_stay_typed_lossy_gap_placeholders() {
         assert_eq!(strict, OtioExportError::Lossy(out.lossy));
     }
 }
+
+#[test]
+fn dissolve_on_durationless_media_available_range_covers_handles() {
+    let mut p = Project::new();
+    p.fps = Some(seconds(30));
+    let (asset, _) = p
+        .add_asset(
+            "/media/still.png".into(),
+            crate::testing::Probe::new().format("image2").build(),
+        )
+        .expect("still asset");
+    assert_eq!(p.media[0].duration(), None, "still has no probed duration");
+    let dur = Seconds::new(15, 30);
+    let transition = Transition {
+        id: 2,
+        dur,
+        kind: TransitionKind::Dissolve,
+        a: TransitionSource::Clip {
+            asset,
+            src_in: seconds(2),
+            src_out: seconds(2) + dur,
+            effects: Vec::new(),
+        },
+        b: TransitionSource::Clip {
+            asset,
+            src_in: seconds(5) - dur,
+            src_out: seconds(5),
+            effects: Vec::new(),
+        },
+    };
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        Segment::Clip(Clip::new(1, asset, seconds(0), seconds(2))),
+        Segment::Transition(transition),
+        Segment::Clip(Clip::new(3, asset, seconds(5), seconds(7))),
+    ];
+    let out = export(&p, 1, Path::new("/"), &OtioExportOptions::default()).expect("export");
+    assert!(out.lossy.is_empty(), "{:?}", out.lossy);
+    let doc: Value = serde_json::from_str(&out.json).unwrap();
+    let children = doc["tracks"]["children"][0]["children"]
+        .as_array()
+        .expect("track children");
+    for clip in [&children[0], &children[2]] {
+        let start = clip["source_range"]["start_time"]["value"]
+            .as_f64()
+            .unwrap();
+        let range = clip["source_range"]["duration"]["value"].as_f64().unwrap();
+        let available =
+            clip["media_references"]["DEFAULT_MEDIA"]["available_range"]["duration"]["value"]
+                .as_f64()
+                .unwrap();
+        assert!(
+            start >= 0.0 && start + range <= available,
+            "source range {start}..{} must fit available {available}: {clip}",
+            start + range
+        );
+    }
+    assert_eq!(
+        children[0]["media_references"]["DEFAULT_MEDIA"]["available_range"]["duration"]["value"],
+        75,
+        "available range exposes the rest of the outgoing transition side"
+    );
+}
+
+#[test]
+fn dissolve_with_negative_right_preroll_stays_lossy() {
+    let mut p = dissolve_project(15, TransitionKind::Dissolve);
+    let asset = p.media[0].id;
+    let segments = &mut p.timeline.video_track_mut().unwrap().segments;
+    let Segment::Transition(tr) = &mut segments[1] else {
+        panic!("expected transition");
+    };
+    tr.b = TransitionSource::Clip {
+        asset,
+        src_in: Seconds::new(-1, 10),
+        src_out: Seconds::new(2, 5),
+        effects: Vec::new(),
+    };
+    let Segment::Clip(right) = &mut segments[2] else {
+        panic!("expected right clip");
+    };
+    right.asset_in = Seconds::new(2, 5);
+    right.asset_out = Seconds::new(9, 10);
+    let out = export(&p, 1, Path::new("/"), &OtioExportOptions::default()).expect("export");
+    assert_eq!(
+        out.lossy,
+        vec![LossyFeature {
+            track: Some(0),
+            segment: Some(2),
+            kind: LossyKind::Transition,
+        }]
+    );
+    let doc: Value = serde_json::from_str(&out.json).unwrap();
+    let children = doc["tracks"]["children"][0]["children"]
+        .as_array()
+        .expect("track children");
+    assert_eq!(children[1]["OTIO_SCHEMA"], "Gap.1");
+}

@@ -100,11 +100,18 @@ Landed on `feat/resolve-otio-mappings` in `1de6239b` (claim) and
   Resolve's API reports point markers as 1-frame durations and shows a bare
   marker as `Blue Marker` in `GetMarkers`; its OTIO export keeps the empty
   name and 1-frame range.
+- Review follow-up (`nile-review` S01): inherited a maximum available range
+  from a mapped tail dissolve so duration-less stills expose the outgoing
+  side's post-roll handle (`dissolve_on_durationless_media_available_range_covers_handles`),
+  and rejected a hand-built right side with negative pre-roll source
+  (`dissolve_with_negative_right_preroll_stays_lossy`); corrected the
+  `docs/cli.md` / `docs/pitfalls/otio.md` wording. The review also verified
+  speed-adjacent dissolve math through the CLI.
 - Verification: `PATH=/opt/homebrew/opt/ffmpeg-full/bin:$PATH
-  CHECK_SKIP_INSTALL=1 ./scripts/check.sh` on the branch: 3970 passed, 0
-  failed, 0 ignored (3185 default + 785 headless), plus fmt, clippy, line/
+  CHECK_SKIP_INSTALL=1 ./scripts/check.sh` on the branch: 3972 passed, 0
+  failed, 0 ignored (3187 default + 785 headless), plus fmt, clippy, line/
   complexity budgets, docs, parity and demo.
-- Residual limits: FadeBlack/black-sided/edge/mismatched transitions remain
-  lossy placeholders; `import-otio` remains cuts-only and still warns on
-  `Transition.1` (not part of this export-mapping slice); non-sequence marker
-  anchors remain lossy.
+- Residual limits: FadeBlack/black-sided/edge/mismatched transitions and
+  hand-built side spans outside their media remain lossy placeholders;
+  `import-otio` remains cuts-only and still warns on `Transition.1` (not part
+  of this export-mapping slice); non-sequence marker anchors remain lossy.

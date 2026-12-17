@@ -61,12 +61,15 @@ Read before touching `crates/nle-core/src/otio_export.rs` or `export-otio`.
   when its `a`/`b` sides are contiguous clip spans at the neighbours' rates,
   carry the neighbours' assets/effects and have a whole-frame duration. Split
   the transition's frame count into `in = frames / 2` and `out = frames - in`;
-  grow the left clip by `in` timeline frames and start the right clip's source
-  range `out * rate` earlier, then emit `Transition.1` `SMPTE_Dissolve` with
-  those `in_offset`/`out_offset`. The track length and transition span stay
-  identical and Resolve reads each full side through the clip's pre/post-roll
-  handles. `FadeBlack`, black-sided/edge/transition-only blends and
-  mismatched or non-contiguous sides stay typed-lossy same-length gaps.
+  grow the left clip's duration and source range by `in` timeline frames, and
+  grow the right clip's duration by `out` timeline frames while moving its
+  source start `out * rate` earlier, then emit `Transition.1` `SMPTE_Dissolve`
+  with those `in_offset`/`out_offset`. The track length and transition span
+  stay identical and Resolve reads each full side through the clip's
+  pre/post-roll handles (duration-less stills get an `available_range` out to
+  the outgoing side's end so the handle exists). `FadeBlack`, black-sided/
+  edge/transition-only blends and mismatched or non-contiguous sides stay
+  typed-lossy same-length gaps.
 - **Sequence point markers map to Stack markers.** An `AnnotationKind::Marker`
   whose anchor is `Anchor::Sequence { time }` becomes a `Marker.2` in the
   top-level `tracks` `Stack.1`: `name` is its title (empty for a bare marker),
