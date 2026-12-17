@@ -217,7 +217,7 @@ fn export_otio_resolves_relative_assets_against_the_real_project_dir() {
         .unwrap();
     assert!(url.starts_with("file:///"), "{url}");
     assert!(!url.contains(".."), "path is normalized: {url}");
-    assert!(url.ends_with("/sub%20dir/media/clip.mp4"), "{url}");
+    assert!(url.ends_with("/sub dir/media/clip.mp4"), "{url}");
 }
 
 #[test]

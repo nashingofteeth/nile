@@ -85,10 +85,10 @@ fn exports_a_resolve_shape_and_round_trips_cuts_gaps_and_mute() {
         "ExternalReference.1"
     );
 
-    // URL encoding for the space in the asset filename.
+    // Raw path in the file URL: Resolve does not percent-decode target_url.
     assert_eq!(
         children[1]["media_references"]["DEFAULT_MEDIA"]["target_url"],
-        "file:///media/cam%20a.mp4"
+        "file:///media/cam a.mp4"
     );
     // 1 s @ 30 fps = 30 frames, start 30 frames, duration 90 frames.
     assert_eq!(children[0]["source_range"]["duration"]["value"], 30);
@@ -126,7 +126,7 @@ fn relative_asset_paths_resolve_against_media_base() {
         ["target_url"]
         .as_str()
         .expect("url");
-    assert_eq!(url, "file:///project%20dir/sub/clip%20one.mp4");
+    assert_eq!(url, "file:///project dir/sub/clip one.mp4");
     let parsed = crate::otio::parse(&out.json).unwrap();
     match &parsed.tracks[0].items[0] {
         crate::otio::OtioItem::Clip(c) => {
@@ -148,7 +148,7 @@ fn relative_asset_paths_resolve_against_media_base() {
         ))
     );
 
-    // Unicode and reserved URL characters encode by UTF-8 bytes and decode back.
+    // Spaces, unicode and reserved characters stay raw and decode back.
     let mut p = Project::new();
     p.fps = Some(seconds(24));
     let (a, _) = p
@@ -168,10 +168,7 @@ fn relative_asset_paths_resolve_against_media_base() {
         ["target_url"]
         .as_str()
         .expect("url");
-    assert_eq!(
-        url,
-        "file:///project%20dir/sub/caf%C3%A9%20%231%20100%25.mp4"
-    );
+    assert_eq!(url, "file:///project dir/sub/café #1 100%.mp4");
     let parsed = crate::otio::parse(&out.json).unwrap();
     match &parsed.tracks[0].items[0] {
         crate::otio::OtioItem::Clip(c) => {
@@ -508,34 +505,47 @@ fn notes_and_expectations_are_nile_only_and_markers_are_typed_lossy() {
 }
 
 #[test]
-fn speed_round_trips_with_linear_time_warp_and_valid_ranges() {
+fn speed_round_trips_with_timeline_duration_and_media_span() {
     for speed in [Seconds::new(1, 2), seconds(2)] {
         let mut p = Project::new();
         p.fps = Some(seconds(30));
         let (asset, _) = p
             .add_asset("/media/clip.mp4".into(), probe_report("5"))
             .expect("asset");
-        let mut clip = Clip::new(1, asset, seconds(0), seconds(5));
+        // 4 s of media starting at 1 s: the timeline span is 4 s / speed.
+        let mut clip = Clip::new(1, asset, seconds(1), seconds(5));
         clip.speed = speed;
         p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(clip)];
         let out = export(&p, 1, Path::new("/"), &OtioExportOptions::default()).expect("export");
         assert!(out.lossy.is_empty(), "{:?}", out.lossy);
         let doc: Value = serde_json::from_str(&out.json).unwrap();
         let clip_json = &doc["tracks"]["children"][0]["children"][0];
-        let source_dur = clip_json["source_range"]["duration"]["value"]
-            .as_f64()
-            .unwrap();
-        let available_dur =
-            clip_json["media_references"]["DEFAULT_MEDIA"]["available_range"]["duration"]["value"]
+        let expected_frames = (seconds(4) / speed) * seconds(30);
+        assert_eq!(
+            clip_json["source_range"]["start_time"]["value"].as_f64(),
+            Some(30.0),
+            "source in-point stays in media seconds at the sequence rate"
+        );
+        assert_eq!(
+            clip_json["source_range"]["duration"]["value"]
                 .as_f64()
-                .unwrap();
-        assert!(
-            source_dur <= available_dur,
-            "source range fits available for speed {speed}: {source_dur} > {available_dur}"
+                .unwrap(),
+            crate::time::secs_f64(&expected_frames),
+            "OTIO and Resolve treat source_range.duration as the timeline span"
+        );
+        assert_eq!(
+            clip_json["media_references"]["DEFAULT_MEDIA"]["available_range"]["duration"]["value"]
+                .as_f64(),
+            Some(150.0),
+            "available range stays the media length even for slow clips"
         );
         assert_eq!(
             clip_json["effects"][0]["OTIO_SCHEMA"], "LinearTimeWarp.1",
             "speed is a standard timewarp: {clip_json}"
+        );
+        assert_eq!(
+            clip_json["effects"][0]["time_scalar"].as_f64(),
+            Some(crate::time::secs_f64(&speed))
         );
         let parsed = crate::otio::parse(&out.json).expect("parse speed");
         match &parsed.tracks[0].items[0] {
@@ -565,7 +575,7 @@ fn offline_and_very_long_timelines_export_without_probing_media() {
     let doc: Value = serde_json::from_str(&out.json).unwrap();
     assert_eq!(
         doc["tracks"]["children"][0]["children"][0]["media_references"]["DEFAULT_MEDIA"]["target_url"],
-        "file:///missing/offline%20clip.mp4"
+        "file:///missing/offline clip.mp4"
     );
 
     // A multi-hour clip stays exact frame counts (10 h @ 30 fps).

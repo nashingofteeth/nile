@@ -40,15 +40,22 @@ Read before touching `crates/nle-core/src/otio_export.rs` or `export-otio`.
   `Track.1` `enabled = !muted`, `Clip.2` external `file://` references and
   `Gap.1` placeholders. Relative asset paths resolve against the real
   project directory (canonicalized for symlinks/`..`); a relative media base
-  is a typed error. One boundary helper turns exact `Seconds` into
+  is a typed error. `file://` URLs carry the raw path (spaces, unicode and
+  `#` verbatim): Resolve 21.0.2 does not percent-decode `%XX` in `target_url`
+  and cancels the whole import when it sees one (its own OTIO export writes
+  raw paths too). One boundary helper turns exact `Seconds` into
   `RationalTime.1` at the sequence fps (whole frame counts stay integer).
-- **Speed is standard LinearTimeWarp.** A clip whose rational speed is not 1×
-  keeps its full source range in `source_range` and carries
-  `LinearTimeWarp.1 { time_scalar: speed }`; the available range is the media
-  duration so slow clips stay inside their media. `import-otio` reads the
-  scalar back into `Clip.speed`; the canonical export golden fixture
+- **Speed is standard LinearTimeWarp, sized by timeline duration.** A clip
+  whose rational speed is not 1× keeps its source in-point as
+  `source_range.start_time`, writes `source_range.duration` as the *timeline*
+  span (`Clip::duration()`, not the pre-speed source span), and carries
+  `LinearTimeWarp.1 { time_scalar: speed }`. Resolve applies the scalar inside
+  that span (so a 2× clip is half as long and a 0.5× clip twice as long); the
+  available range stays the media length, which slow clips may exceed.
+  `import-otio` reconstructs the media span as `duration * speed` and reads
+  `time_scalar` into `Clip.speed`; the canonical export golden fixture
   (`fixtures/expected/export-otio.otio`) includes a 2× clip, tracks, gaps and
-  a muted audio track.
+  a muted audio track. Verified in Resolve 21.0.2 (see the smoke notes).
 - **Lossy is typed, never silent.** Static/keyed effects, text segments,
   transitions and marker annotations are `LossyFeature`s naming
   track/segment/kind (marker annotations have no track and use the annotation
@@ -78,3 +85,15 @@ Read before touching `crates/nle-core/src/otio_export.rs` or `export-otio`.
    all `RationalTime` values use the sequence reference rate).
 4. Relink any offline media and confirm the `file://` paths (spaces/unicode)
    resolve; note Resolve version and result in the ticket Outcome.
+
+Smoke run (2026-12-17, DaVinci Resolve 21.0.2 free, macOS 27 arm64): imported
+a multi-track 30 fps sequence with gaps, 2×/0.5× speed clips, trimmed
+in-points, mixed 24/30 fps media, V2 overlay, muted audio and a media path
+with spaces, unicode `é` and `#`. Resolve kept track order, mute state,
+gap/cut positions, timeline duration and all media paths; `LinearTimeWarp`
+imported as a Time Remap at the right speed (e.g. 1 s of timeline became 30
+frames at 2× and 60 at 0.5×). The smoke caught two real Resolve rules now
+enforced above: `source_range.duration` is the timeline span (not the media
+span), and `target_url` must be raw (Resolve cancels import on percent-encoded
+paths). A 2× clip with a non-zero in-point reported its source in one frame early via
+Resolve's API; timeline positions and duration matched.

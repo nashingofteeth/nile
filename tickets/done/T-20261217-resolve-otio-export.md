@@ -27,10 +27,11 @@ OTIO export only.
 - [x] The OTIO document is Resolve-compatible and preserves the timeline:
   `Timeline.1` with sequence name/fps and zero start, `Stack.1`, video tracks
   bottom→top then audio tracks, `Track.1` kind + `enabled = !muted`,
-  `Clip.2` with `ExternalReference.1` `file://` URLs (absolute,
-  percent-encoded for spaces/unicode), source/available ranges and clip
-  names, and `Gap.1` for leading/interior/trailing gaps. Exact rational times
-  convert through one boundary helper, including `30000/1001`.
+  `Clip.2` with `ExternalReference.1` `file://` URLs (absolute raw paths for
+  spaces/unicode/reserved characters — Resolve 21.0.2 cancels import on
+  percent-encoded `target_url`), source/available ranges and clip names, and
+  `Gap.1` for leading/interior/trailing gaps. Exact rational times convert
+  through one boundary helper, including `30000/1001`.
   Proof: `cargo test -p nle-core otio_export` plus a golden JSON fixture,
   URL/path tests and a round-trip through `otio::parse`/`build`.
 - [x] A `nile export-otio` CLI integration test writes a file, writes stdout
@@ -118,7 +119,8 @@ Outcome with the exact smoke result.
 Landed on `feat/resolve-otio-export` in commits `09d04c83` (core exporter),
 `c3a8dfe5` (CLI/docs/tests), `0b87585f` (LinearTimeWarp speed, markers,
 golden fixture and slice-1 review fixes), `fc58f2bb` (atomic write hardening,
-CLI round-trip and docs), plus the slice-3 tests/docs and this close.
+CLI round-trip and docs), `e373826a` (slice-3 compatibility tests/docs),
+`520ff3ba` (final review fixes), plus the Resolve smoke fixes on this branch.
 
 - `nile export-otio FILE|- [--sequence N] [--strict]` writes a
   Resolve-compatible OTIO document from a selected sequence without saving or
@@ -126,10 +128,12 @@ CLI round-trip and docs), plus the slice-3 tests/docs and this close.
   preserve existing mode, honor umask for new files and sync before rename;
   `-` writes stdout.
 - OTIO shape: `Timeline.1`/`Stack.1`/`Track.1` (video bottom→top then audio,
-  `enabled = !muted`), `Clip.2` with external percent-encoded `file://` URLs
-  and `available_range`, `Gap.1` for gaps, exact-rational `RationalTime.1`
+  `enabled = !muted`), `Clip.2` with external raw-path `file://` URLs and
+  `available_range`, `Gap.1` for gaps, exact-rational `RationalTime.1`
   boundary (including `30000/1001`), and standard `LinearTimeWarp.1`
   `time_scalar` for non-1× speed (parsed back by `import-otio`).
+  `source_range.duration` is the clip's timeline span; the available range is
+  the media length.
 - Typed lossy policy: static/keyed effects, text, transitions and marker
   annotations report `LossyFeature`s with track/segment/kind; default writes
   with stderr warnings (effects dropped; text/transitions as same-length gaps)
@@ -138,22 +142,35 @@ CLI round-trip and docs), plus the slice-3 tests/docs and this close.
   Resolve project metadata, not interchange content.
 - Golden Resolve fixture: `fixtures/expected/export-otio.otio` pins a
   multi-track export with gaps, muted audio and a 2× speed clip; core
-  round-trip tests cover cuts/gaps/mute/speed, unicode/reserved paths,
-  missing/offline media, long timelines, relative-base refusal and all effect
-  labels. CLI tests cover file/stdout, sequence selection, strict no-write,
-  symlink/mode behavior, relative project paths and a multi-track/muted/speed
+  round-trip tests cover cuts/gaps/mute/speed (with non-zero in-points and
+  both 2×/0.5× spans), unicode/reserved raw paths, mixed-rate media (all
+  RationalTimes at sequence fps), missing/offline media, long timelines,
+  relative-base refusal and all effect labels. CLI tests cover file/stdout,
+  sequence selection, strict no-write, symlink/mode/dangling-symlink
+  behavior, relative project paths and a multi-track/muted/speed
   `export-otio` → `import-otio` round-trip.
 - Docs updated: `docs/pitfalls/otio.md` (export rules + manual Resolve smoke
   checklist), `docs/cli.md`, `README.md`, `docs/clipgen-port.md` (`.drp`
   import stays external; OTIO export is nile's Resolve handoff) and
   `fixtures/README.md`.
 - Verification: `PATH=/opt/homebrew/opt/ffmpeg-full/bin:$PATH
-  CHECK_SKIP_INSTALL=1 ./scripts/check.sh` on the branch: 3951 passed, 0
-  failed, 0 ignored (3168 default + 783 headless), plus fmt, clippy, budgets,
+  CHECK_SKIP_INSTALL=1 ./scripts/check.sh` on the branch: 3955 passed, 0
+  failed, 0 ignored (3171 default + 784 headless), plus fmt, clippy, budgets,
   docs, parity and demo.
-- Manual Resolve smoke: **not run in this environment** (no DaVinci Resolve
-  installed); the exact version-independent checklist is in
-  `docs/pitfalls/otio.md`. Residual risk: Resolve-version-specific OTIO import
-  quirks; transitions and marker annotations intentionally remain typed
-  lossy warnings/refusals until a Resolve smoke test proves a faithful
-  mapping.
+- Manual Resolve smoke (2026-12-17, DaVinci Resolve 21.0.2 free, macOS 27
+  arm64, `ImportTimelineFromFile` via its console API): exported a 30 fps
+  multi-track sequence with 15-frame gaps, trimmed in/out points, 2× and 0.5×
+  speed clips, 24 fps media in the 30 fps sequence, V2 overlay, muted audio
+  and a media path containing a space, `é` and `#`. Resolve imported it with
+  `start 0`/`end 150`, 2 video + 1 muted audio track, every cut/gap position
+  and clip duration correct, `LinearTimeWarp` as Time Remap at the right
+  speed, and all raw `file://` media paths resolved. The smoke caught and
+  fixed two incompatibilities: `source_range.duration` must be the timeline
+  span (not pre-speed source duration), and `target_url` must be raw because
+  Resolve cancels import when `%XX` encoding is present. A 2× clip with a
+  non-zero in-point reported its source in one frame early via Resolve's API;
+  timeline positions/durations matched. Checklist and notes are in
+  `docs/pitfalls/otio.md`.
+- Residual risk: Resolve versions other than 21.0.2 (18.5+ is the stated
+  target) may differ in OTIO quirks; transitions and marker annotations
+  remain typed lossy warnings/refusals (never silently approximated).

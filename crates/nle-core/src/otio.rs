@@ -8,11 +8,11 @@
 //! `LinearTimeWarp` when it plays a clip at a different rate than its media
 //! — it writes the clip's `source_range` in *project* frames and the media
 //! reference's `available_range` in the *media* rate, so the conform factor
-//! is `source_rate / media_rate` and the source range maps into media
+//! is `source_rate / media_rate` and the timeline start maps into media
 //! seconds by that factor (1:1 when the rates agree). Standard OTIO adds a
 //! `LinearTimeWarp.1` `time_scalar` for playback speed; the model speed is
-//! `conform * time_scalar`, while the source range still scales by the
-//! conform alone.
+//! `conform * time_scalar`, `source_range.duration` is the timeline span,
+//! and the media seconds consumed are `duration * speed`.
 //!
 //! Parsing walks `serde_json::Value` rather than deriving structs because
 //! OTIO's `OTIO_SCHEMA` tags are versioned (`Clip.1`, `Clip.2`, …);
@@ -105,7 +105,8 @@ pub struct OtioClip {
     pub asset_out: Seconds,
     /// Playback rate in nile's `Clip.speed` sense: the Kdenlive conform
     /// (`source_rate / media_rate`) multiplied by any `LinearTimeWarp`
-    /// `time_scalar`; the source range scales by the conform alone.
+    /// `time_scalar`. `source_range.duration` is the timeline span, so the
+    /// media span is `duration * speed`.
     pub speed: Seconds,
 }
 
@@ -329,10 +330,8 @@ fn parse_clip(ch: &Value) -> Result<OtioClip, OtioError> {
     let conform = checked_div(&src_rate, &media_rate)
         .filter(|speed| *speed > Seconds::from_integer(0))
         .ok_or_else(bad)?;
-    let end = checked_add(&start, &dur).ok_or_else(bad)?;
     let zero = Seconds::from_integer(0);
     let asset_in = checked_source_time(zero, conform, start).ok_or_else(bad)?;
-    let asset_out = checked_source_time(zero, conform, end).ok_or_else(bad)?;
     // Standard OTIO speed is a LinearTimeWarp time_scalar; multiply any
     // Kdenlive-style conform with it so both layouts round-trip.
     let mut speed = conform;
@@ -350,11 +349,17 @@ fn parse_clip(ch: &Value) -> Result<OtioClip, OtioError> {
             speed = checked_mul(&speed, &scalar).ok_or_else(bad)?;
         }
     }
+    // `source_range.duration` is the timeline span; speed sets how much media
+    // it reads. Scaling the duration by `speed` keeps the clip's timeline
+    // duration at `dur` for conform, timewarp and both together.
+    let media_span = checked_mul(&dur, &speed).ok_or_else(bad)?;
+    let asset_out = checked_add(&asset_in, &media_span).ok_or_else(bad)?;
 
     Ok(OtioClip {
         path: url_to_path(&url),
         name,
-        // The range is in project frames; scale into media seconds.
+        // Start is in project time; scale into media seconds; the duration
+        // above already accounts for playback speed.
         asset_in,
         asset_out,
         speed,
@@ -602,6 +607,10 @@ mod tests {
             .replace(
                 "\"rate\": 24.0, \"value\": 48.0 } },",
                 "\"rate\": 1.0, \"value\": 6000000000000000000.0 } },",
+            )
+            .replace(
+                "\"duration\":   { \"OTIO_SCHEMA\": \"RationalTime.1\", \"rate\": 24.0, \"value\": 240.0 } } } },",
+                "\"duration\":   { \"OTIO_SCHEMA\": \"RationalTime.1\", \"rate\": 1.0, \"value\": 240.0 } } } },",
             );
         assert_eq!(
             parse(&bad),
@@ -772,7 +781,8 @@ mod tests {
             OtioItem::Clip(c) => {
                 assert_eq!(c.speed, Seconds::from_integer(2));
                 assert_eq!(c.asset_in, Seconds::from_integer(0));
-                assert_eq!(c.asset_out, Seconds::from_integer(1));
+                // A 1 s timeline span at 2x reads 2 s of media.
+                assert_eq!(c.asset_out, Seconds::from_integer(2));
             }
             other => panic!("expected clip, got {other:?}"),
         }
@@ -865,7 +875,8 @@ mod tests {
     #[test]
     fn conform_and_linear_timewarp_multiply() {
         // Project 24 over media 30 gives conform 4/5; a 2x time scalar makes
-        // playback speed 8/5, while source range scales only by the conform.
+        // playback speed 8/5. A 1 s timeline clip consumes 1 s * 8/5 = 8/5 s
+        // of media, so the clip stays 1 s long after building.
         let doc = parse(
             r#"{ "OTIO_SCHEMA": "Timeline.1", "tracks": { "OTIO_SCHEMA": "Stack.1", "children": [
               { "OTIO_SCHEMA": "Track.1", "kind": "Video", "children": [
@@ -888,9 +899,14 @@ mod tests {
             OtioItem::Clip(c) => {
                 assert_eq!(c.speed, Seconds::new(8, 5));
                 assert_eq!(c.asset_in, Seconds::from_integer(0));
-                assert_eq!(c.asset_out, Seconds::new(4, 5));
+                assert_eq!(c.asset_out, Seconds::new(8, 5));
             }
             other => panic!("expected clip, got {other:?}"),
         }
+        let timeline = build(&doc, &|_| Some(1)).unwrap();
+        let Segment::Clip(c) = &timeline.tracks[0].segments[0] else {
+            panic!("expected clip");
+        };
+        assert_eq!(c.duration(), Seconds::from_integer(1));
     }
 }

@@ -325,7 +325,11 @@ fn clip_json(
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| format!("clip-{}", clip.id));
-    let duration = clip.source_duration();
+    // OTIO's `source_range.duration` is the clip's timeline span; Resolve
+    // applies `LinearTimeWarp.time_scalar` to the media read within it. The
+    // source in-point stays in media seconds and the available range is the
+    // media length (slow clips may legitimately run longer than it).
+    let duration = clip.duration();
     let available = asset
         .duration()
         .unwrap_or(clip.asset_out)
@@ -412,22 +416,12 @@ fn rational_time(t: Seconds, fps: Seconds) -> Value {
     })
 }
 
-/// Absolute/relative filesystem path → `file://` URL with percent-encoded
-/// bytes. Slashes stay literal; spaces, unicode and reserved characters are
-/// UTF-8 percent-encoded.
+/// Absolute/relative filesystem path → `file://` URL with the raw path bytes.
+/// Resolve 21.0.2 does not percent-decode `%XX` in `target_url` (its own
+/// export writes raw paths) and cancels the whole import when it sees one, so
+/// spaces, unicode and reserved characters stay verbatim.
 fn file_url(path: &Path) -> String {
-    let text = path.to_string_lossy();
-    let mut out = String::from("file://");
-    for byte in text.as_bytes() {
-        let keep =
-            byte.is_ascii_alphanumeric() || matches!(*byte, b'-' | b'.' | b'_' | b'~' | b'/');
-        if keep {
-            out.push(*byte as char);
-        } else {
-            out.push_str(&format!("%{byte:02X}"));
-        }
-    }
-    out
+    format!("file://{}", path.to_string_lossy())
 }
 
 #[cfg(test)]
