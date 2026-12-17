@@ -15,6 +15,8 @@ fn seconds(n: i64) -> Seconds {
     Seconds::from_integer(n)
 }
 
+mod transitions;
+
 fn fixture(fps: Seconds) -> Project {
     let mut p = Project::new();
     p.name = "Resolve export".into();
@@ -433,7 +435,7 @@ fn every_effect_kind_reports_its_lossy_label() {
 }
 
 #[test]
-fn notes_and_expectations_are_nile_only_and_markers_are_typed_lossy() {
+fn sequence_point_markers_map_while_notes_expectations_and_range_markers_stay_nile_only() {
     let mut p = fixture(seconds(30));
     let provenance = Provenance {
         actor: Actor::Human,
@@ -478,6 +480,35 @@ fn notes_and_expectations_are_nile_only_and_markers_are_typed_lossy() {
             text: Some("Chapter 1".into()),
         },
         anchor: Anchor::Sequence { time: seconds(2) },
+        provenance: provenance.clone(),
+        status: AnnotationStatus::Open,
+    });
+    p.annotations.push(Annotation {
+        id: 4,
+        sequence: 1,
+        kind: AnnotationKind::Marker { text: None },
+        anchor: Anchor::Sequence {
+            time: Seconds::new(7, 2),
+        },
+        provenance: provenance.clone(),
+        status: AnnotationStatus::Open,
+    });
+    p.annotations.push(Annotation {
+        id: 5,
+        sequence: 1,
+        kind: AnnotationKind::Marker {
+            text: Some("Range".into()),
+        },
+        anchor: Anchor::Timeline {
+            start: crate::annotation::ClipPoint {
+                clip: 1,
+                source: seconds(2),
+            },
+            end: crate::annotation::ClipPoint {
+                clip: 1,
+                source: seconds(3),
+            },
+        },
         provenance,
         status: AnnotationStatus::Open,
     });
@@ -487,20 +518,32 @@ fn notes_and_expectations_are_nile_only_and_markers_are_typed_lossy() {
         out.lossy[0],
         LossyFeature {
             track: None,
-            segment: Some(3),
+            segment: Some(5),
             kind: LossyKind::Marker,
         }
     );
-    assert!(out.lossy[0].to_string().contains("marker annotation #3"));
+    assert!(out.lossy[0].to_string().contains("marker annotation #5"));
     assert!(!out.json.contains("nile-only review note"));
     assert!(!out.json.contains("work_in_frame"));
+    let doc: Value = serde_json::from_str(&out.json).unwrap();
+    let markers = doc["tracks"]["markers"].as_array().expect("stack markers");
+    assert_eq!(markers.len(), 2);
+    assert_eq!(markers[0]["OTIO_SCHEMA"], "Marker.2");
+    assert_eq!(markers[0]["name"], "Chapter 1");
+    assert_eq!(markers[0]["color"], "BLUE");
+    assert_eq!(markers[0]["marked_range"]["start_time"]["rate"], 30.0);
+    assert_eq!(markers[0]["marked_range"]["start_time"]["value"], 60);
+    assert_eq!(markers[0]["marked_range"]["duration"]["value"], 0);
+    assert_eq!(markers[1]["name"], "");
+    assert_eq!(markers[1]["marked_range"]["start_time"]["value"], 105);
+    assert_eq!(markers[1]["marked_range"]["duration"]["value"], 0);
     let strict = export(
         &p,
         1,
         Path::new("/project"),
         &OtioExportOptions { strict: true },
     )
-    .expect_err("strict refuses markers until mapped");
+    .expect_err("strict refuses the range marker");
     assert_eq!(strict, OtioExportError::Lossy(out.lossy));
 }
 

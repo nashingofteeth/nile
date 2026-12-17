@@ -18,10 +18,13 @@ use std::path::{Path, PathBuf};
 use serde_json::{Value, json};
 use thiserror::Error;
 
-use crate::annotation::AnnotationKind;
+use crate::annotation::{Anchor, AnnotationKind};
 use crate::project::Project;
-use crate::time::{Seconds, checked_mul, secs_f64};
-use crate::timeline::{Clip, Effect, Segment, TrackKind};
+use crate::time::{
+    Seconds, checked_add, checked_div, checked_frames_to_seconds, checked_mul, checked_sub,
+    secs_f64,
+};
+use crate::timeline::{Clip, Effect, Segment, TrackKind, TransitionKind, TransitionSource};
 use serde_json::Number;
 
 /// Export options for [`export`].
@@ -57,10 +60,12 @@ pub enum LossyKind {
     },
     /// A text segment, exported as a same-length gap placeholder.
     Text,
-    /// A transition segment, exported as a same-length gap placeholder.
+    /// A transition that cannot map faithfully (FadeBlack, a black side, an
+    /// edge/transition-only blend, or mismatched/non-contiguous neighbours),
+    /// exported as a same-length gap placeholder.
     Transition,
-    /// A marker annotation not mapped to an OTIO marker until a Resolve
-    /// smoke test proves the mapping.
+    /// A marker annotation without a sequence point anchor (range or source
+    /// anchored), so it cannot become a timeline marker.
     Marker,
 }
 
@@ -125,6 +130,9 @@ pub enum OtioExportError {
     /// JSON encoding failed (should not happen for constructed values).
     #[error("OTIO JSON encoding failed: {0}")]
     Json(String),
+    /// Extending a clip for a mapped transition overflowed exact time.
+    #[error("clip #{0} time arithmetic overflowed while mapping its transition")]
+    TimeOverflow(u32),
 }
 
 fn format_lossy(features: &[LossyFeature]) -> String {
@@ -184,15 +192,16 @@ pub fn export(
                 format!("A{audio_no}")
             }
         };
-        let mut items = Vec::new();
-        for segment in &track.segments {
-            if matches!(segment, Segment::Clip(_)) {
-                clip_count += 1;
-            }
-            items.push(segment_json(
-                project, ti, segment, media_base, fps, &mut lossy,
-            )?);
-        }
+        let items = track_items(
+            project,
+            ti,
+            track.kind,
+            &track.segments,
+            media_base,
+            fps,
+            &mut lossy,
+            &mut clip_count,
+        )?;
         children.push(json!({
             "OTIO_SCHEMA": "Track.1",
             "name": name,
@@ -207,17 +216,23 @@ pub fn export(
             "children": items,
         }));
     }
+    let mut markers = Vec::new();
     for annotation in project
         .annotations
         .iter()
         .filter(|annotation| annotation.sequence == seq.id)
     {
-        if matches!(annotation.kind, AnnotationKind::Marker { .. }) {
-            lossy.push(LossyFeature {
-                track: None,
-                segment: Some(annotation.id),
-                kind: LossyKind::Marker,
-            });
+        if let AnnotationKind::Marker { text } = &annotation.kind {
+            match &annotation.anchor {
+                Anchor::Sequence { time } => {
+                    markers.push(marker_json(text.as_deref(), *time, fps));
+                }
+                Anchor::Source { .. } | Anchor::Timeline { .. } => lossy.push(LossyFeature {
+                    track: None,
+                    segment: Some(annotation.id),
+                    kind: LossyKind::Marker,
+                }),
+            }
         }
     }
     if options.strict && !lossy.is_empty() {
@@ -239,6 +254,7 @@ pub fn export(
             "metadata": {},
             "source_range": null,
             "effects": [],
+            "markers": markers,
             "children": children,
         },
     });
@@ -253,43 +269,194 @@ pub fn export(
     })
 }
 
-fn segment_json(
+/// One mapped clip-to-clip dissolve: its whole-frame offset split and the
+/// right neighbour's source in-point shift.
+#[derive(Debug, Clone, Copy)]
+struct MappedTransition {
+    in_offset: Seconds,
+    out_offset: Seconds,
+    right_head_source: Seconds,
+    left_media_end: Seconds,
+}
+
+/// Emit one track's children, merging `Dissolve` transitions into their two
+/// clip neighbours as an OTIO `Transition.1` when the model continuity is
+/// exact; every other transition keeps its typed-lossy same-length gap.
+#[allow(clippy::too_many_arguments)]
+fn track_items(
     project: &Project,
     ti: usize,
-    segment: &Segment,
+    kind: TrackKind,
+    segments: &[Segment],
     media_base: &Path,
     fps: Seconds,
     lossy: &mut Vec<LossyFeature>,
-) -> Result<Value, OtioExportError> {
-    match segment {
-        Segment::Gap(gap) => Ok(gap_json(gap.duration, fps)),
-        Segment::Clip(clip) => {
-            for effect in &clip.effects {
+    clip_count: &mut usize,
+) -> Result<Vec<Value>, OtioExportError> {
+    let mapped: Vec<Option<MappedTransition>> = (0..segments.len())
+        .map(|at| map_transition(kind, segments, at, fps))
+        .collect();
+    let mut items = Vec::new();
+    let mut i = 0usize;
+    while i < segments.len() {
+        match &segments[i] {
+            Segment::Gap(gap) => {
+                items.push(gap_json(gap.duration, fps));
+                i += 1;
+            }
+            Segment::Clip(clip) => {
+                *clip_count += 1;
+                for effect in &clip.effects {
+                    lossy.push(LossyFeature {
+                        track: Some(ti),
+                        segment: Some(clip.id),
+                        kind: effect_lossy(effect),
+                    });
+                }
+                let head = i.checked_sub(1).and_then(|prev| mapped[prev]);
+                let tail = mapped.get(i + 1).copied().flatten();
+                items.push(clip_json(project, clip, media_base, fps, head, tail)?);
+                if let Some(transition) = tail {
+                    items.push(transition_json(transition, fps));
+                    i += 2;
+                } else {
+                    i += 1;
+                }
+            }
+            Segment::Text(text) => {
                 lossy.push(LossyFeature {
                     track: Some(ti),
-                    segment: Some(clip.id),
-                    kind: effect_lossy(effect),
+                    segment: Some(text.id),
+                    kind: LossyKind::Text,
                 });
+                items.push(gap_json(text.duration, fps));
+                i += 1;
             }
-            clip_json(project, clip, media_base, fps)
-        }
-        Segment::Text(text) => {
-            lossy.push(LossyFeature {
-                track: Some(ti),
-                segment: Some(text.id),
-                kind: LossyKind::Text,
-            });
-            Ok(gap_json(text.duration, fps))
-        }
-        Segment::Transition(tr) => {
-            lossy.push(LossyFeature {
-                track: Some(ti),
-                segment: Some(tr.id),
-                kind: LossyKind::Transition,
-            });
-            Ok(gap_json(tr.dur, fps))
+            Segment::Transition(tr) => {
+                // A mapped transition is emitted with its left clip above and
+                // skipped with that clip's `i += 2`.
+                debug_assert!(mapped[i].is_none());
+                lossy.push(LossyFeature {
+                    track: Some(ti),
+                    segment: Some(tr.id),
+                    kind: LossyKind::Transition,
+                });
+                items.push(gap_json(tr.dur, fps));
+                i += 1;
+            }
         }
     }
+    Ok(items)
+}
+
+/// Decide whether a model transition can become a faithful standard OTIO
+/// transition. Only a video-track `Dissolve` between two immediate clip
+/// neighbours whose own source ranges and rates are exactly the transition's
+/// two sides (with copied effects) and a whole-frame duration qualify.
+fn map_transition(
+    kind: TrackKind,
+    segments: &[Segment],
+    at: usize,
+    fps: Seconds,
+) -> Option<MappedTransition> {
+    if kind != TrackKind::Video {
+        return None;
+    }
+    let Segment::Transition(tr) = segments.get(at)? else {
+        return None;
+    };
+    if tr.kind != TransitionKind::Dissolve {
+        return None;
+    }
+    let Segment::Clip(left) = segments.get(at.checked_sub(1)?)? else {
+        return None;
+    };
+    let Segment::Clip(right) = segments.get(at.checked_add(1)?)? else {
+        return None;
+    };
+    let (
+        TransitionSource::Clip {
+            asset: a_asset,
+            src_in: a_in,
+            src_out: a_out,
+            effects: a_effects,
+        },
+        TransitionSource::Clip {
+            asset: b_asset,
+            src_in: b_in,
+            src_out: b_out,
+            effects: b_effects,
+        },
+    ) = (&tr.a, &tr.b)
+    else {
+        return None;
+    };
+    let zero = Seconds::from_integer(0);
+    if left.asset != *a_asset
+        || right.asset != *b_asset
+        || left.asset_out != *a_in
+        || right.asset_in != *b_out
+        || left.effects != *a_effects
+        || right.effects != *b_effects
+        || left.asset_in < zero
+        || *a_in < zero
+        || *b_in < zero
+    {
+        return None;
+    }
+    let frames = transition_frames(tr.dur, fps)?;
+    let in_frames = frames / 2;
+    let out_frames = frames - in_frames;
+    let in_offset = checked_frames_to_seconds(in_frames, fps)?;
+    let out_offset = checked_frames_to_seconds(out_frames, fps)?;
+    let a_span = checked_sub(a_out, a_in)?;
+    let b_span = checked_sub(b_out, b_in)?;
+    if a_span <= zero || b_span <= zero {
+        return None;
+    }
+    let a_rate = checked_div(&a_span, &tr.dur)?;
+    let b_rate = checked_div(&b_span, &tr.dur)?;
+    if left.speed != a_rate || right.speed != b_rate {
+        return None;
+    }
+    let right_head_source = checked_mul(&b_rate, &out_offset)?;
+    let right_start = checked_sub(&right.asset_in, &right_head_source)?;
+    if right_start < zero {
+        return None;
+    }
+    Some(MappedTransition {
+        in_offset,
+        out_offset,
+        right_head_source,
+        left_media_end: *a_out,
+    })
+}
+
+/// Whole positive frame count of a transition duration at `fps`.
+fn transition_frames(dur: Seconds, fps: Seconds) -> Option<i64> {
+    let frames = checked_mul(&dur, &fps)?;
+    (*frames.denom() == 1 && *frames.numer() > 0).then_some(*frames.numer())
+}
+
+fn transition_json(transition: MappedTransition, fps: Seconds) -> Value {
+    json!({
+        "OTIO_SCHEMA": "Transition.1",
+        "name": "Cross Dissolve",
+        "metadata": {},
+        "transition_type": "SMPTE_Dissolve",
+        "in_offset": rational_time(transition.in_offset, fps),
+        "out_offset": rational_time(transition.out_offset, fps),
+    })
+}
+
+fn marker_json(title: Option<&str>, time: Seconds, fps: Seconds) -> Value {
+    json!({
+        "OTIO_SCHEMA": "Marker.2",
+        "name": title.unwrap_or_default(),
+        "color": "BLUE",
+        "metadata": {},
+        "marked_range": time_range(time, Seconds::from_integer(0), fps),
+    })
 }
 
 fn effect_lossy(effect: &Effect) -> LossyKind {
@@ -308,6 +475,8 @@ fn clip_json(
     clip: &Clip,
     media_base: &Path,
     fps: Seconds,
+    head: Option<MappedTransition>,
+    tail: Option<MappedTransition>,
 ) -> Result<Value, OtioExportError> {
     let asset = project
         .asset(clip.asset)
@@ -329,12 +498,30 @@ fn clip_json(
     // applies `LinearTimeWarp.time_scalar` to the media read within it. The
     // source in-point stays in media seconds and the available range is the
     // media length (slow clips may legitimately run longer than it).
-    let duration = clip.duration();
-    let available = asset
+    let zero = Seconds::from_integer(0);
+    let base = clip
+        .checked_duration()
+        .ok_or(OtioExportError::TimeOverflow(clip.id))?;
+    let head_tl = head.map_or(zero, |m| m.out_offset);
+    let tail_tl = tail.map_or(zero, |m| m.in_offset);
+    let duration = checked_add(
+        &checked_add(&base, &head_tl).ok_or(OtioExportError::TimeOverflow(clip.id))?,
+        &tail_tl,
+    )
+    .ok_or(OtioExportError::TimeOverflow(clip.id))?;
+    let source_start = checked_sub(&clip.asset_in, &head.map_or(zero, |m| m.right_head_source))
+        .ok_or(OtioExportError::TimeOverflow(clip.id))?;
+    let mut available = asset
         .duration()
         .unwrap_or(clip.asset_out)
         .max(clip.asset_out);
-    let source_range = time_range(clip.asset_in, duration, fps);
+    // A mapped tail dissolve reads the rest of its outgoing side as Resolve's
+    // post-roll handle; duration-less media (stills) must expose that handle
+    // in `available_range` too.
+    if let Some(transition) = tail {
+        available = available.max(transition.left_media_end);
+    }
+    let source_range = time_range(source_start, duration, fps);
     let available_range = time_range(Seconds::from_integer(0), available, fps);
     let effects = if clip.speed == Seconds::from_integer(1) {
         Vec::new()
