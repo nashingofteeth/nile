@@ -79,6 +79,7 @@ nile add b-roll.mov --at 10              # creates a gap before it
 nile add card.png --at 20                # a still image: a 5 s clip
 nile edit                                # TUI + mpv monitor
 nile export -o final.mp4
+nile export-otio out.otio                # timeline handoff for DaVinci Resolve (OTIO)
 nile still --at 12.5 --out frame.png     # one composite timeline frame as an image
 
 # Pick another default for this directory (stored in .nile/config.json)

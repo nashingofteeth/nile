@@ -76,6 +76,7 @@ pub const BOOL_FLAGS: &[&str] = &[
     "refresh",
     "ripple",
     "stdio",
+    "strict",
     "timeline",
     "unset",
     "video-only",

@@ -27,3 +27,25 @@ Read before touching `crates/nle-core/src/otio.rs` or `import-otio`.
   canvas size win — conflicting `--fps`/`--size` values are refused — and
   `--force` conflicts with `--append`. Already-pooled clip paths are reused
   instead of re-probed.
+
+## Export (Resolve)
+
+Read before touching `crates/nle-core/src/otio_export.rs` or `export-otio`.
+
+- **OTIO is the Resolve handoff.** DaVinci Resolve 18.5+ imports `.otio`
+  natively; `nile export-otio FILE|- [--sequence N] [--strict]` writes a
+  `Timeline.1` with a `Stack.1` of video tracks bottom→top then audio tracks,
+  `Track.1` `enabled = !muted`, `Clip.2` external `file://` references and
+  `Gap.1` placeholders. Relative asset paths resolve against the project
+  directory, and one boundary helper turns exact `Seconds` into
+  `RationalTime.1` at the sequence fps (whole frame counts stay integer).
+- **Lossy is typed, never silent.** Effects (static and keyed), text segments,
+  transitions and non-1× speed are `LossyFeature`s naming track/segment/kind.
+  Default export still writes with stderr warnings: effects are dropped from
+  the clip, text and transitions become same-length gaps so later cuts stay
+  aligned, and slice 1 writes non-1× clips at 1× with the timeline duration.
+  `--strict` returns the full list and writes no file (an existing output is
+  untouched).
+- **Read-only.** Export loads the project without saving or switching the
+  active sequence; `--sequence` selects the source timeline only. The CLI
+  writes atomically or prints JSON to stdout.

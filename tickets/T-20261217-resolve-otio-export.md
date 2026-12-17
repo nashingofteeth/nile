@@ -20,11 +20,11 @@ OTIO export only.
 
 ## Acceptance
 
-- [ ] `nile export-otio FILE|- [--sequence N] [--strict]` exports a selected
+- [x] `nile export-otio FILE|- [--sequence N] [--strict]` exports a selected
   sequence without mutating project state (`nile.json`, histories or active
   sequence): file output is atomic, `-` writes the OTIO JSON to stdout, and
   `--sequence` targets another timeline without switching `active`.
-- [ ] The OTIO document is Resolve-compatible and preserves the timeline:
+- [x] The OTIO document is Resolve-compatible and preserves the timeline:
   `Timeline.1` with sequence name/fps and zero start, `Stack.1`, video tracks
   bottom→top then audio tracks, `Track.1` kind + `enabled = !muted`,
   `Clip.2` with `ExternalReference.1` `file://` URLs (absolute,
@@ -33,11 +33,11 @@ OTIO export only.
   convert through one boundary helper, including `30000/1001`.
   Proof: `cargo test -p nle-core otio_export` plus a golden JSON fixture,
   URL/path tests and a round-trip through `otio::parse`/`build`.
-- [ ] A `nile export-otio` CLI integration test writes a file, writes stdout
+- [x] A `nile export-otio` CLI integration test writes a file, writes stdout
   with `-`, leaves the project bytes unchanged, selects `--sequence 2` without
   switching active, and round-trips through `nile import-otio` with the same
   cuts, gaps, track order/kinds and mute state.
-- [ ] Lossy mappings are typed and never silent: exhaustive classification of
+- [x] Lossy mappings are typed and never silent: exhaustive classification of
   tracks/segments/effects reports a `LossyFeature` naming track, segment/clip
   id and kind for effects (static and keyed), text, transitions and non-1×
   speed in slice 1. Default export still writes with warnings on stderr;

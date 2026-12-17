@@ -16,6 +16,7 @@ pub(crate) mod analysis;
 pub(crate) mod check;
 pub(crate) mod detect;
 pub(crate) mod export;
+pub(crate) mod export_otio;
 pub(crate) mod frames;
 pub(crate) mod history;
 pub(crate) mod import;

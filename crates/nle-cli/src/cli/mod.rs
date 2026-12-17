@@ -616,6 +616,18 @@ pub(crate) enum Cmd {
         #[command(subcommand)]
         action: CacheCmd,
     },
+    /// Export a sequence timeline as OpenTimelineIO (.otio) for DaVinci Resolve
+    ExportOtio {
+        /// Output .otio file (`-` for stdout)
+        #[arg(value_name = "FILE")]
+        file: PathBuf,
+        /// Export this sequence instead of the active one
+        #[arg(long, value_name = "ID")]
+        sequence: Option<u32>,
+        /// Refuse if any feature cannot be exported faithfully (no file written)
+        #[arg(long)]
+        strict: bool,
+    },
     /// Import a CMX3600 EDL, building a project from the listed media
     ImportEdl {
         /// The .edl file
