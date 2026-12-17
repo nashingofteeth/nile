@@ -394,7 +394,8 @@ with no flag the workspace `directives.json` auto-loads for `select`/`plan`.
   trims
   (`corrections.json`: `sequence`, `pins`, `avoid`, `windows`, `cutoffs`,
   `crops`, `crop_anchors`, `unresolved`; avoid/cutoff/crop entries carry
-  `sequence` and `sources`). `--case ID` re-distils only those cases' entries
+  `sequence` and `sources`, and crop nudges also carry the containing shot's
+  `asset`, source `start` and source `end`). `--case ID` re-distils only those cases' entries
   and keeps the other cases' entries in that sequence; `--drop-case ID`
   removes that case's provenance from every entry; an entry left with no
   sources is dropped, while a hand-written one stays. A drop id with no
@@ -418,7 +419,11 @@ with no flag the workspace `directives.json` auto-loads for `select`/`plan`.
   subject" or "follow the subject" records a measured anchor at that source
   time; with a `--crop-analysis` subject-box product the follow curve's
   nearest measured x (within 2 s) is pinned there, without one the anchor is a
-  no-op. Scale/shift nudges apply independently. Notes naming several cameras ("cam 2 or 3"), mixing both
+  no-op. Scale/shift nudges apply only inside the note's containing shot source
+  range (entries on one shot coalesce, separate shots stay separate), so a
+  re-plan never reshapes a neighbouring shot; a leading prohibition is ignored,
+  a contrast after a comma ("not to the right") is not a second direction, and
+  "overcorrected too far right/left" reverses the named direction. Notes naming several cameras ("cam 2 or 3"), mixing both
   timing directions, negating a cue, or resolving to no correction are listed
   as `unresolved`. `--corrections` resolves like `--directives` (caller path,
   then workspace, auto-load with no flag); `plan` trims the candidate first,

@@ -247,3 +247,37 @@ fn selecting_a_case_keeps_the_other_cases_correction() {
         "the unselected avoid entry survived: {after}"
     );
 }
+
+#[test]
+fn crop_notes_keep_each_shots_source_window() {
+    let show = common::Show::new();
+    let root = show.root();
+    add_note(root, "move crop left", "1");
+    add_note(root, "move crop right", "3");
+    let feedback = clipgen(root, &["feedback"]);
+    assert!(
+        feedback.status.success(),
+        "feedback: {}",
+        String::from_utf8_lossy(&feedback.stderr)
+    );
+    let corrections = clipgen(root, &["corrections", "--write"]);
+    assert!(
+        corrections.status.success(),
+        "corrections: {}",
+        String::from_utf8_lossy(&corrections.stderr)
+    );
+    let document: Value = serde_json::from_slice(
+        &std::fs::read(root.join("experts/clip/corrections.json")).expect("corrections file"),
+    )
+    .expect("json");
+    let crops = document["crops"].as_array().expect("crops");
+    assert_eq!(crops.len(), 2, "{document}");
+    assert_eq!(crops[0]["asset"], 1);
+    assert_eq!(crops[0]["start"], 0.0);
+    assert_eq!(crops[0]["end"], 2.0);
+    assert!(crops[0]["shift_x"].as_f64().expect("shift") < 0.0);
+    assert_eq!(crops[1]["asset"], 2);
+    assert_eq!(crops[1]["start"], 0.0);
+    assert_eq!(crops[1]["end"], 2.0);
+    assert!(crops[1]["shift_x"].as_f64().expect("shift") > 0.0);
+}

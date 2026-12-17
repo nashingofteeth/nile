@@ -122,6 +122,9 @@ mod tests {
         corrections.crops.push(CropAdjust {
             scale: 1.0,
             shift_x: 0.1,
+            asset: Some(1),
+            start: Some(0.0),
+            end: Some(1.0),
             sequence: Some(1),
             sources: vec!["c2".into()],
         });

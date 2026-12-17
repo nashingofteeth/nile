@@ -5,6 +5,7 @@ use nle_core::{Project, Word, secs_f64};
 use nle_expert_kit::{Case, CaseState};
 
 use super::{Avoid, Corrections, CropAdjust, CropAnchor, Cutoff, Pin, Window};
+use crate::plan::crop_notes::{crop_adjust_note, crop_anchor_note, crop_negated, has_word};
 use crate::speakers::Side;
 use crate::transcript::sentences_from_words;
 
@@ -309,73 +310,21 @@ fn cutoff_note(text: &str) -> bool {
         .any(|needle| text.contains(needle))
 }
 
-fn has_word(text: &str, word: &str) -> bool {
-    text.split(|ch: char| !ch.is_ascii_alphanumeric())
-        .any(|part| part == word)
+/// A note's source time plus the containing shot boundaries, all on the
+/// asset's source clock.
+struct SourceWindow {
+    asset: u32,
+    head: f64,
+    at: f64,
+    tail: f64,
 }
 
-fn crop_adjust_note(text: &str) -> Option<(f64, f64)> {
-    let negated = text.contains("don't")
-        || text.contains("dont")
-        || text.contains("do not")
-        || has_word(text, "not");
-    if negated {
-        return None;
-    }
-    let tighter = ["tighter", "tighten", "zoom in", "closer"]
-        .iter()
-        .any(|needle| text.contains(needle));
-    let looser = ["looser", "loosen", "zoom out", "wider", "widen"]
-        .iter()
-        .any(|needle| text.contains(needle));
-    let left = has_word(text, "left");
-    let right = has_word(text, "right");
-    let scale = if tighter && !looser {
-        0.9
-    } else if looser && !tighter {
-        1.1
-    } else {
-        1.0
-    };
-    let shift = if left && !right {
-        -0.05
-    } else if right && !left {
-        0.05
-    } else {
-        0.0
-    };
-    (scale != 1.0 || shift != 0.0).then_some((scale, shift))
-}
-
-fn crop_negated(text: &str) -> bool {
-    text.contains("don't")
-        || text.contains("dont")
-        || text.contains("do not")
-        || has_word(text, "not")
-}
-
-fn crop_anchor_note(text: &str) -> bool {
-    [
-        "crop here",
-        "anchor",
-        "on the subject",
-        "subject here",
-        "center on",
-        "centre on",
-        "crop the subject",
-        "follow the subject",
-        "keep the crop",
-    ]
-    .iter()
-    .any(|needle| text.contains(needle))
-}
-
-/// Map a case's anchor clock to `(source_start, source_end)` seconds.
+/// Map a case's anchor clock to its source time and containing clip span.
 fn source_window(
     project: &Project,
     sequence: Option<u32>,
     note: &Note<'_>,
-) -> Option<(u32, f64, f64)> {
+) -> Option<SourceWindow> {
     let time = note.time_ms / 1000.0;
     if let Some(id) = note.clock.strip_prefix("source:") {
         let asset = id.parse::<u32>().ok()?;
@@ -384,7 +333,13 @@ fn source_window(
             .iter()
             .find(|media| media.id == asset)?
             .duration()?;
-        return Some((asset, time, secs_f64(&duration)));
+        let tail = secs_f64(&duration);
+        return Some(SourceWindow {
+            asset,
+            head: 0.0,
+            at: time,
+            tail,
+        });
     }
     if let Some(id) = note.clock.strip_prefix("group:") {
         let group = project
@@ -392,15 +347,17 @@ fn source_window(
             .iter()
             .find(|group| group.id.to_string() == id)?;
         for part in &group.parts {
-            let start = secs_f64(&part.group_start);
-            let end = start + secs_f64(&part.duration);
-            if time >= start && time < end {
-                let offset = time - start;
-                return Some((
-                    part.asset,
-                    secs_f64(&part.file_start) + offset,
-                    secs_f64(&part.file_start) + secs_f64(&part.duration),
-                ));
+            let head = secs_f64(&part.file_start);
+            let duration = secs_f64(&part.duration);
+            if time >= secs_f64(&part.group_start) && time < secs_f64(&part.group_start) + duration
+            {
+                let offset = time - secs_f64(&part.group_start);
+                return Some(SourceWindow {
+                    asset: part.asset,
+                    head,
+                    at: head + offset,
+                    tail: head + duration,
+                });
             }
         }
         return None;
@@ -424,11 +381,12 @@ fn source_window(
                 match segment {
                     Segment::Clip(clip) => {
                         let offset = (time - at).max(0.0) * secs_f64(&clip.speed);
-                        return Some((
-                            clip.asset,
-                            secs_f64(&clip.asset_in) + offset,
-                            secs_f64(&clip.asset_out),
-                        ));
+                        return Some(SourceWindow {
+                            asset: clip.asset,
+                            head: secs_f64(&clip.asset_in),
+                            at: secs_f64(&clip.asset_in) + offset,
+                            tail: secs_f64(&clip.asset_out),
+                        });
                     }
                     Segment::Gap(_) => {
                         // A gap in a derived sequence skips over source, but the
@@ -441,7 +399,12 @@ fn source_window(
                                 let start = (secs_f64(&clip.asset_in)
                                     - remaining * secs_f64(&clip.speed))
                                 .max(0.0);
-                                return Some((clip.asset, start, secs_f64(&clip.asset_in)));
+                                return Some(SourceWindow {
+                                    asset: clip.asset,
+                                    head: start,
+                                    at: start,
+                                    tail: secs_f64(&clip.asset_in),
+                                });
                             }
                             next_at += secs_f64(&next.duration());
                         }
@@ -480,9 +443,6 @@ pub fn corrections_from_cases_with_words(
     let mut window_start: Option<(f64, String)> = None;
     let mut window_end: Option<(f64, String)> = None;
     let mut window_asset: Option<u32> = None;
-    let mut crop_scale = 1.0;
-    let mut crop_shift = 0.0;
-    let mut crop_sources: Vec<String> = Vec::new();
     for note in notes(cases, sequence) {
         let cams = named_cams(&note.text);
         if avoid_note(&note.text) {
@@ -498,22 +458,22 @@ pub fn corrections_from_cases_with_words(
         }
         if more_before_note(&note.text)
             && !words.is_empty()
-            && let Some((asset, at, _)) = source_window(project, sequence, &note)
+            && let Some(window) = source_window(project, sequence, &note)
         {
             let sentences = sentences_from_words(words);
             let boundary = sentences
                 .iter()
-                .rfind(|sentence| secs_f64(&sentence.start) < at - 0.05)
+                .rfind(|sentence| secs_f64(&sentence.start) < window.at - 0.05)
                 .map(|sentence| secs_f64(&sentence.start));
-            let Some(boundary) = boundary.filter(|value| *value < at) else {
+            let Some(boundary) = boundary.filter(|value| *value < window.at) else {
                 corrections.unresolved.push(note.category.to_string());
                 continue;
             };
-            if window_asset.is_some_and(|current| current != asset) {
+            if window_asset.is_some_and(|current| current != window.asset) {
                 corrections.unresolved.push(note.category.to_string());
                 continue;
             }
-            window_asset = Some(asset);
+            window_asset = Some(window.asset);
             if window_start
                 .as_ref()
                 .is_none_or(|(value, _)| boundary < *value)
@@ -523,10 +483,12 @@ pub fn corrections_from_cases_with_words(
             continue;
         }
         if let Some((brief_cam, back_cam)) = brief_cutaway(&note.text) {
-            let Some((_, start, end)) = source_window(project, sequence, &note) else {
+            let Some(window) = source_window(project, sequence, &note) else {
                 corrections.unresolved.push(note.category.to_string());
                 continue;
             };
+            let start = window.at;
+            let end = window.tail;
             let cut_end = (start + BRIEF_CUTAWAY).min(end);
             if cut_end <= start {
                 corrections.unresolved.push(note.category.to_string());
@@ -569,8 +531,9 @@ pub fn corrections_from_cases_with_words(
             if cams.is_empty()
                 && matches!(note.category, "timing" | "other")
                 && (cue.is_some() || cutoff)
-                && let Some((asset, at, _)) = source_window(project, sequence, &note)
+                && let Some(window) = source_window(project, sequence, &note)
             {
+                let (asset, at) = (window.asset, window.at);
                 if cue.is_some() && cutoff {
                     corrections.unresolved.push(note.category.to_string());
                     continue;
@@ -609,43 +572,58 @@ pub fn corrections_from_cases_with_words(
                         .iter()
                         .any(|word| note.text.contains(word)))
             {
-                let negated = crop_negated(&note.text);
-                let adjust = if negated {
-                    None
-                } else {
-                    crop_adjust_note(&note.text)
-                };
-                let anchored = !negated && crop_anchor_note(&note.text);
+                let adjust = crop_adjust_note(&note.text);
+                let anchored = !crop_negated(&note.text) && crop_anchor_note(&note.text);
+                let mut handled = false;
                 if let Some((scale, shift)) = adjust {
-                    crop_scale *= scale;
-                    crop_shift += shift;
-                    crop_sources.push(note.id.to_string());
-                }
-                if anchored {
                     match source_window(project, sequence, &note) {
-                        Some((asset, at, _)) => corrections.crop_anchors.push(CropAnchor {
-                            at,
-                            asset: Some(asset),
-                            sequence,
-                            sources: vec![note.id.to_string()],
-                        }),
+                        Some(window) => {
+                            corrections.crops.push(CropAdjust {
+                                scale,
+                                shift_x: shift,
+                                asset: Some(window.asset),
+                                start: Some(window.head),
+                                end: Some(window.tail),
+                                sequence,
+                                sources: vec![note.id.to_string()],
+                            });
+                            handled = true;
+                        }
                         None => {
                             corrections.unresolved.push(note.category.to_string());
                             continue;
                         }
                     }
                 }
-                if adjust.is_some() || anchored {
+                if anchored {
+                    match source_window(project, sequence, &note) {
+                        Some(window) => {
+                            corrections.crop_anchors.push(CropAnchor {
+                                at: window.at,
+                                asset: Some(window.asset),
+                                sequence,
+                                sources: vec![note.id.to_string()],
+                            });
+                            handled = true;
+                        }
+                        None => {
+                            corrections.unresolved.push(note.category.to_string());
+                            continue;
+                        }
+                    }
+                }
+                if handled {
                     continue;
                 }
             }
             corrections.unresolved.push(note.category.to_string());
             continue;
         };
-        let Some((_, start, end)) = source_window(project, sequence, &note) else {
+        let Some(window) = source_window(project, sequence, &note) else {
             corrections.unresolved.push(note.category.to_string());
             continue;
         };
+        let (start, end) = (window.at, window.tail);
         if start < end {
             corrections.pins.push(Pin {
                 start,
@@ -671,14 +649,6 @@ pub fn corrections_from_cases_with_words(
             end: window_end.map(|(value, _)| value),
             sequence,
             sources,
-        });
-    }
-    if !crop_sources.is_empty() {
-        corrections.crops.push(CropAdjust {
-            scale: crop_scale,
-            shift_x: crop_shift,
-            sequence,
-            sources: crop_sources,
         });
     }
     corrections.cutoffs.sort_by(|left, right| {
@@ -752,6 +722,38 @@ fn coalesce(corrections: &mut Corrections) {
             .then_with(|| left.sequence.cmp(&right.sequence))
     });
     corrections.avoid = avoid;
+
+    let mut crops: Vec<CropAdjust> = Vec::new();
+    for crop in corrections.crops.drain(..) {
+        match crops.iter_mut().find(|existing| {
+            existing.sequence == crop.sequence
+                && existing.asset == crop.asset
+                && existing.start == crop.start
+                && existing.end == crop.end
+        }) {
+            Some(existing) => {
+                existing.scale *= crop.scale;
+                existing.shift_x += crop.shift_x;
+                existing.sources.extend(crop.sources);
+                existing.sources.sort();
+                existing.sources.dedup();
+            }
+            None => crops.push(crop),
+        }
+    }
+    crops.sort_by(|left, right| {
+        left.start
+            .unwrap_or(f64::NEG_INFINITY)
+            .total_cmp(&right.start.unwrap_or(f64::NEG_INFINITY))
+            .then_with(|| {
+                left.end
+                    .unwrap_or(f64::INFINITY)
+                    .total_cmp(&right.end.unwrap_or(f64::INFINITY))
+            })
+            .then_with(|| left.sequence.cmp(&right.sequence))
+            .then_with(|| left.asset.cmp(&right.asset))
+    });
+    corrections.crops = crops;
 }
 
 /// Merge regenerated corrections into an existing file.
