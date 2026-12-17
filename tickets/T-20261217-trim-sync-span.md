@@ -60,6 +60,8 @@ the suffix behaviour today ("the middle second is removed").
   shrink" explicit and mirrors `delete_span`.
   `T-20261213-track-shift-plan` may supersede the inference later; its
   structural plan must carry the same span and keep these tests green.
+  `T-20261217-ripple-sequence-markers` consumes the same removed span for
+  sequence point markers.
 - Add/adjust the unit and behaviour tests above, run the sync-focused core
   tests and the CLI behaviour battery, then `scripts/check.sh` before the
   final commit.
