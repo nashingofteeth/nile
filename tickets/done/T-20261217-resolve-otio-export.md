@@ -1,5 +1,5 @@
 kind: ticket
-status: active
+status: done
 area: otio
 branch: feat/resolve-otio-export
 parent:
@@ -51,7 +51,7 @@ OTIO export only.
   faithful with tests or stay typed lossy refusals (never silently changed),
   and a Resolve-targeted fixture plus manual smoke checklist covers import,
   relink and fps/track/cut checks.
-- [ ] Docs: `docs/pitfalls/otio.md`, `docs/cli.md`, README export section and
+- [x] Docs: `docs/pitfalls/otio.md`, `docs/cli.md`, README export section and
   `docs/clipgen-port.md` Resolve note; the manual Resolve smoke steps/results
   are recorded in the ticket Outcome.
 
@@ -112,3 +112,48 @@ Cover offline/missing media paths, unicode/space paths, multi-track audio and
 video, long timelines; update `docs/clipgen-port.md` (`.drp` import stays
 external, OTIO export is supported Resolve handoff), README and ticket
 Outcome with the exact smoke result.
+
+## Outcome
+
+Landed on `feat/resolve-otio-export` in commits `09d04c83` (core exporter),
+`c3a8dfe5` (CLI/docs/tests), `0b87585f` (LinearTimeWarp speed, markers,
+golden fixture and slice-1 review fixes), `fc58f2bb` (atomic write hardening,
+CLI round-trip and docs), plus the slice-3 tests/docs and this close.
+
+- `nile export-otio FILE|- [--sequence N] [--strict]` writes a
+  Resolve-compatible OTIO document from a selected sequence without saving or
+  switching the active sequence. Files write atomically through symlinks,
+  preserve existing mode, honor umask for new files and sync before rename;
+  `-` writes stdout.
+- OTIO shape: `Timeline.1`/`Stack.1`/`Track.1` (video bottom→top then audio,
+  `enabled = !muted`), `Clip.2` with external percent-encoded `file://` URLs
+  and `available_range`, `Gap.1` for gaps, exact-rational `RationalTime.1`
+  boundary (including `30000/1001`), and standard `LinearTimeWarp.1`
+  `time_scalar` for non-1× speed (parsed back by `import-otio`).
+- Typed lossy policy: static/keyed effects, text, transitions and marker
+  annotations report `LossyFeature`s with track/segment/kind; default writes
+  with stderr warnings (effects dropped; text/transitions as same-length gaps)
+  and `--strict` refuses before writing anything, leaving an existing output
+  untouched. Notes/expectations and sequence settings are documented nile/
+  Resolve project metadata, not interchange content.
+- Golden Resolve fixture: `fixtures/expected/export-otio.otio` pins a
+  multi-track export with gaps, muted audio and a 2× speed clip; core
+  round-trip tests cover cuts/gaps/mute/speed, unicode/reserved paths,
+  missing/offline media, long timelines, relative-base refusal and all effect
+  labels. CLI tests cover file/stdout, sequence selection, strict no-write,
+  symlink/mode behavior, relative project paths and a multi-track/muted/speed
+  `export-otio` → `import-otio` round-trip.
+- Docs updated: `docs/pitfalls/otio.md` (export rules + manual Resolve smoke
+  checklist), `docs/cli.md`, `README.md`, `docs/clipgen-port.md` (`.drp`
+  import stays external; OTIO export is nile's Resolve handoff) and
+  `fixtures/README.md`.
+- Verification: `PATH=/opt/homebrew/opt/ffmpeg-full/bin:$PATH
+  CHECK_SKIP_INSTALL=1 ./scripts/check.sh` on the branch: 3951 passed, 0
+  failed, 0 ignored (3168 default + 783 headless), plus fmt, clippy, budgets,
+  docs, parity and demo.
+- Manual Resolve smoke: **not run in this environment** (no DaVinci Resolve
+  installed); the exact version-independent checklist is in
+  `docs/pitfalls/otio.md`. Residual risk: Resolve-version-specific OTIO import
+  quirks; transitions and marker annotations intentionally remain typed
+  lossy warnings/refusals until a Resolve smoke test proves a faithful
+  mapping.

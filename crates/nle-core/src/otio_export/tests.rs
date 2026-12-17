@@ -550,3 +550,46 @@ fn speed_round_trips_with_linear_time_warp_and_valid_ranges() {
         assert_eq!(built, p.timeline);
     }
 }
+
+#[test]
+fn offline_and_very_long_timelines_export_without_probing_media() {
+    // A missing media file is still a valid offline Resolve reference.
+    let mut p = Project::new();
+    p.fps = Some(seconds(24));
+    let (offline, _) = p
+        .add_asset("/missing/offline clip.mp4".into(), probe_report("4"))
+        .expect("asset");
+    p.timeline.video_track_mut().unwrap().segments =
+        vec![Segment::Clip(Clip::new(1, offline, seconds(0), seconds(2)))];
+    let out = export(&p, 1, Path::new("/"), &OtioExportOptions::default()).expect("offline");
+    let doc: Value = serde_json::from_str(&out.json).unwrap();
+    assert_eq!(
+        doc["tracks"]["children"][0]["children"][0]["media_references"]["DEFAULT_MEDIA"]["target_url"],
+        "file:///missing/offline%20clip.mp4"
+    );
+
+    // A multi-hour clip stays exact frame counts (10 h @ 30 fps).
+    let mut p = Project::new();
+    p.fps = Some(seconds(30));
+    let (asset, _) = p
+        .add_asset("/media/long.mp4".into(), probe_report("36000"))
+        .expect("asset");
+    p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(Clip::new(
+        1,
+        asset,
+        seconds(0),
+        seconds(36000),
+    ))];
+    let out = export(&p, 1, Path::new("/"), &OtioExportOptions::default()).expect("long");
+    let doc: Value = serde_json::from_str(&out.json).unwrap();
+    assert_eq!(
+        doc["tracks"]["children"][0]["children"][0]["source_range"]["duration"]["value"],
+        1_080_000
+    );
+    let parsed = crate::otio::parse(&out.json).expect("parse long");
+    let built = crate::otio::build(&parsed, &|path| {
+        (path == Path::new("/media/long.mp4")).then_some(asset)
+    })
+    .expect("build long");
+    assert_eq!(built, p.timeline);
+}
