@@ -123,13 +123,23 @@ pub struct Cutoff {
     pub sources: Vec<String>,
 }
 
-/// A deterministic crop nudge from a crop note.
+/// A deterministic, source-windowed crop nudge from a crop note.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CropAdjust {
     /// Scale of the crop window (1.0 is unchanged, 0.9 tighter).
     pub scale: f64,
     /// Horizontal shift as a fraction of the source width.
     pub shift_x: f64,
+    /// Asset the note's containing shot belongs to, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset: Option<u32>,
+    /// Source start of the containing shot, when known.  `None` bounds are a
+    /// legacy whole-candidate nudge.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<f64>,
+    /// Source end of the containing shot, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end: Option<f64>,
     /// Sequence the nudge belongs to; `None` applies globally.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sequence: Option<u32>,
@@ -213,11 +223,39 @@ impl Corrections {
         out
     }
 
-    /// The active sequence's crop nudge, specific before global.
-    pub fn crop_for(&self, active: Option<u32>) -> Option<(f64, f64)> {
-        let specific = self.crops.iter().find(|crop| crop.sequence == active);
-        let global = self.crops.iter().find(|crop| crop.sequence.is_none());
-        specific.or(global).map(|crop| (crop.scale, crop.shift_x))
+    /// Active sequence's crop nudges, ordered by source time.
+    ///
+    /// A correction written for a delivered sequence applies while
+    /// re-planning its active source sequence; passing `asset` narrows to
+    /// entries for that asset, `None` keeps every asset's shot entries.
+    pub fn crop_adjusts_for(
+        &self,
+        project: &Project,
+        active: Option<u32>,
+        asset: Option<u32>,
+    ) -> Vec<&CropAdjust> {
+        let mut out: Vec<&CropAdjust> = self
+            .crops
+            .iter()
+            .filter(|crop| {
+                sequence_applies(project, active, crop.sequence)
+                    && asset.is_none_or(|asset| crop.asset.is_none_or(|value| value == asset))
+            })
+            .collect();
+        out.sort_by(|left, right| {
+            left.start
+                .unwrap_or(f64::NEG_INFINITY)
+                .total_cmp(&right.start.unwrap_or(f64::NEG_INFINITY))
+                .then_with(|| {
+                    left.end
+                        .unwrap_or(f64::INFINITY)
+                        .total_cmp(&right.end.unwrap_or(f64::INFINITY))
+                })
+                .then_with(|| left.shift_x.total_cmp(&right.shift_x))
+                .then_with(|| left.scale.total_cmp(&right.scale))
+                .then_with(|| left.sources.cmp(&right.sources))
+        });
+        out
     }
 }
 
@@ -230,6 +268,9 @@ pub use adjust::adjust_candidate;
 pub(crate) use build::extend_corrections;
 pub use build::{corrections_from_cases, corrections_from_cases_with_words, merge_corrections};
 
+#[cfg(test)]
+#[path = "pins_local_tests.rs"]
+mod local_tests;
 #[cfg(test)]
 #[path = "pins_marker_tests.rs"]
 mod marker_tests;

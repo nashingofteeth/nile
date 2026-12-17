@@ -559,9 +559,27 @@ fn crop_notes_produce_a_scale_and_shift() {
     assert_eq!(corrections.crops.len(), 1);
     assert!((corrections.crops[0].scale - 0.9).abs() < 1e-9);
     assert!((corrections.crops[0].shift_x - 0.05).abs() < 1e-9);
+    assert_eq!(corrections.crops[0].asset, Some(1));
+    assert_eq!(corrections.crops[0].start, Some(0.0));
+    assert_eq!(corrections.crops[0].end, Some(60.0));
     assert_eq!(corrections.crops[0].sources, vec!["a", "b"]);
-    assert_eq!(corrections.crop_for(Some(1)), Some((0.9, 0.05)));
-    assert_eq!(corrections.crop_for(Some(2)), None, "other sequence");
+    let project = project();
+    let active = corrections.crop_adjusts_for(&project, Some(1), Some(1));
+    assert_eq!(active.len(), 1);
+    assert!((active[0].scale - 0.9).abs() < 1e-9);
+    assert!((active[0].shift_x - 0.05).abs() < 1e-9);
+    assert!(
+        corrections
+            .crop_adjusts_for(&project, Some(1), Some(2))
+            .is_empty(),
+        "another asset"
+    );
+    assert!(
+        corrections
+            .crop_adjusts_for(&project, Some(2), Some(1))
+            .is_empty(),
+        "another sequence"
+    );
 }
 
 #[test]
@@ -577,6 +595,9 @@ fn writes_keep_another_sequences_cutoffs_and_crops() {
         crops: vec![CropAdjust {
             scale: 0.9,
             shift_x: 0.0,
+            asset: Some(1),
+            start: Some(0.0),
+            end: Some(60.0),
             sequence: Some(1),
             sources: vec!["a".into()],
         }],
@@ -601,6 +622,9 @@ fn writes_keep_another_sequences_cutoffs_and_crops() {
             crops: vec![CropAdjust {
                 scale: 1.1,
                 shift_x: 0.0,
+                asset: Some(2),
+                start: Some(0.0),
+                end: Some(60.0),
                 sequence: Some(2),
                 sources: vec!["b".into()],
             }],

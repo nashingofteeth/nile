@@ -6,6 +6,8 @@
 
 pub(crate) mod angles;
 pub(crate) mod crop;
+pub(crate) mod crop_adjust;
+pub(crate) mod crop_notes;
 pub(crate) mod crop_plan;
 pub(crate) mod pins;
 pub(crate) mod pins_apply;
@@ -299,10 +301,38 @@ pub fn plan(context: &mut ExpertContext, options: &SelectOptions) -> Result<Plan
         crate::pins::adjust_candidate(&project, &mut candidate, corrections);
     }
     let active = (!project.sequences.is_empty()).then(|| project.active_id());
-    let crop = options
+    // Separate legacy windowless nudges (whole candidate) from notes tied to
+    // one containing shot.  Windowed notes are overlaid after crop keys are
+    // built so reshaping one shot never moves its neighbours.
+    let adjustments: Vec<crate::pins::CropAdjust> = options
         .corrections
         .as_ref()
-        .and_then(|corrections| corrections.crop_for(active));
+        .map(|corrections| {
+            corrections
+                .crop_adjusts_for(&project, active, None)
+                .into_iter()
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut global_scale = 1.0;
+    let mut global_shift = 0.0;
+    let mut has_global = false;
+    for adjust in &adjustments {
+        if adjust.start.is_none()
+            && adjust.end.is_none()
+            && adjust.asset.is_none_or(|asset| asset == candidate.asset)
+        {
+            global_scale *= adjust.scale;
+            global_shift += adjust.shift_x;
+            has_global = true;
+        }
+    }
+    let crop = has_global.then_some((global_scale, global_shift));
+    let localized: Vec<crate::pins::CropAdjust> = adjustments
+        .into_iter()
+        .filter(|adjust| adjust.start.is_some() || adjust.end.is_some())
+        .collect();
     let anchors = options
         .corrections
         .as_ref()
@@ -420,11 +450,24 @@ pub fn plan(context: &mut ExpertContext, options: &SelectOptions) -> Result<Plan
             hint,
         )?;
         // The face camera never pans, whichever signal produced the keys.
-        if candidate.camera_number() == Some(options.face_cam) {
+        let mut keys = if candidate.camera_number() == Some(options.face_cam) {
             crate::crop_plan::hard_cut_keys(keys, frame)
         } else {
             keys
+        };
+        if !localized.is_empty() && !spliced {
+            crop_adjust::apply_crop_adjusts(
+                &mut keys,
+                &localized,
+                candidate.asset,
+                candidate.start,
+                candidate.end,
+                source_width,
+                source_height,
+                frame,
+            );
         }
+        keys
     } else {
         Vec::new()
     };
@@ -462,7 +505,7 @@ pub fn plan(context: &mut ExpertContext, options: &SelectOptions) -> Result<Plan
                             work_side,
                             &speaker_segments,
                         );
-                        if cam == options.face_cam {
+                        let mut keys = if cam == options.face_cam {
                             crate::crop_plan::face_keys_for(
                                 &motion_frames,
                                 Some(cam),
@@ -486,7 +529,20 @@ pub fn plan(context: &mut ExpertContext, options: &SelectOptions) -> Result<Plan
                                 source_width,
                                 source_height,
                             )
+                        };
+                        if !localized.is_empty() {
+                            crop_adjust::apply_crop_adjusts(
+                                &mut keys,
+                                &localized,
+                                span.asset,
+                                span.start,
+                                span.end,
+                                source_width,
+                                source_height,
+                                frame,
+                            );
                         }
+                        keys
                     }
                     _ => Vec::new(),
                 },
