@@ -1364,6 +1364,7 @@ Options:
       --height <HEIGHT>    Cell height in pixels (default 16:9 of --width)
       --cam <CAM=FILE>     Explicit row as CAM=FILE (repeatable); otherwise use CAM n groups
       --cams <1,2>         Restrict CAM n groups to these camera numbers, as 1,2
+      --timestamps         Stamp each cell with its clip-relative column time (`0.0s`, …)
       --out <FILE>         Output image (.ppm, .png, .jpg, …)
   -h, --help               Print help
 ########## nile show ##########

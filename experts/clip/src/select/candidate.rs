@@ -196,6 +196,8 @@ pub struct SelectOptions {
     pub judge: Option<JudgeOptions>,
     /// Live judge calls per plan; the medoid camera plan wins.
     pub judge_samples: usize,
+    /// Contact-sheet columns (must match the sheet prepared for the judge).
+    pub judge_columns: u32,
     /// One judge per composite moment, in order; empty uses the program cuts.
     pub moment_judges: Vec<JudgeOptions>,
     /// Active human directives, appended to the live judge prompt.
@@ -243,6 +245,7 @@ impl Default for SelectOptions {
             angle_fixture: None,
             judge: None,
             judge_samples: 1,
+            judge_columns: 3,
             moment_judges: Vec::new(),
             directives: Vec::new(),
             corrections: None,

@@ -65,6 +65,7 @@ pub(crate) struct SheetArgs<'a> {
     pub(crate) height: Option<u32>,
     pub(crate) cams: &'a [String],
     pub(crate) only: &'a [u32],
+    pub(crate) timestamps: bool,
     pub(crate) out: &'a Path,
 }
 
@@ -202,6 +203,132 @@ pub(crate) fn compose_ppm(rows: &[Vec<u8>], columns: u32, width: u32, height: u3
         }
     }
     out
+}
+
+/// Minimal 5x7 bitmap font for timestamp labels (`0.0s`).
+fn glyph(ch: char) -> [u8; 7] {
+    match ch {
+        '0' => [
+            0b01110, 0b10001, 0b10011, 0b10101, 0b11001, 0b10001, 0b01110,
+        ],
+        '1' => [
+            0b00100, 0b01100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110,
+        ],
+        '2' => [
+            0b01110, 0b10001, 0b00001, 0b00110, 0b01000, 0b10000, 0b11111,
+        ],
+        '3' => [
+            0b11110, 0b00001, 0b00001, 0b01110, 0b00001, 0b00001, 0b11110,
+        ],
+        '4' => [
+            0b00010, 0b00110, 0b01010, 0b10010, 0b11111, 0b00010, 0b00010,
+        ],
+        '5' => [
+            0b11111, 0b10000, 0b11110, 0b00001, 0b00001, 0b10001, 0b01110,
+        ],
+        '6' => [
+            0b00110, 0b01000, 0b10000, 0b11110, 0b10001, 0b10001, 0b01110,
+        ],
+        '7' => [
+            0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b01000, 0b01000,
+        ],
+        '8' => [
+            0b01110, 0b10001, 0b10001, 0b01110, 0b10001, 0b10001, 0b01110,
+        ],
+        '9' => [
+            0b01110, 0b10001, 0b10001, 0b01111, 0b00001, 0b00010, 0b01100,
+        ],
+        '.' => [0, 0, 0, 0, 0, 0b00110, 0b00110],
+        's' => [0, 0, 0b01111, 0b10000, 0b01110, 0b00001, 0b11110],
+        '-' => [0, 0, 0, 0b11111, 0, 0, 0],
+        _ => [0; 7],
+    }
+}
+
+fn draw_timestamp(
+    pixels: &mut [u8],
+    image_width: u32,
+    cell_x: u32,
+    cell_y: u32,
+    cell_w: u32,
+    cell_h: u32,
+    label: &str,
+) {
+    let glyph_len = label.chars().count() as u32 * 6 - 1;
+    let scale = [3u32, 2, 1].into_iter().find(|scale| {
+        let height = 7 * scale + 4 * scale;
+        let width = glyph_len * scale + 4 * scale;
+        height <= cell_h && width <= cell_w
+    });
+    let Some(scale) = scale else {
+        return;
+    };
+    let pad = 2 * scale;
+    let box_w = glyph_len * scale + 2 * pad;
+    let box_h = 7 * scale + 2 * pad;
+    let mut fill = |x0: u32, y0: u32, w: u32, h: u32, rgb: [u8; 3]| {
+        for y in y0..(y0 + h).min(cell_y + cell_h) {
+            for x in x0..(x0 + w).min(cell_x + cell_w) {
+                let at = ((y * image_width + x) * 3) as usize;
+                pixels[at..at + 3].copy_from_slice(&rgb);
+            }
+        }
+    };
+    fill(cell_x + 2, cell_y + 2, box_w, box_h, [0, 0, 0]);
+    let mut cursor = cell_x + 2 + pad;
+    for ch in label.chars() {
+        let rows = glyph(ch);
+        for (row, bits) in rows.iter().enumerate() {
+            for col in 0..5 {
+                if bits & (1 << (4 - col)) != 0 {
+                    fill(
+                        cursor + col * scale,
+                        cell_y + 2 + pad + row as u32 * scale,
+                        scale,
+                        scale,
+                        [255, 255, 255],
+                    );
+                }
+            }
+        }
+        cursor += 6 * scale;
+    }
+}
+
+/// Compose the sheet and optionally stamp each cell with its clip-relative
+/// column time (`duration * column / columns`).
+pub(crate) fn compose_ppm_labeled(
+    rows: &[Vec<u8>],
+    columns: u32,
+    width: u32,
+    height: u32,
+    duration: f64,
+    timestamps: bool,
+) -> Vec<u8> {
+    let mut ppm = compose_ppm(rows, columns, width, height);
+    if !timestamps {
+        return ppm;
+    }
+    let image_width = width * columns;
+    let image_height = height * rows.len() as u32;
+    let header_len = format!("P6\n{image_width} {image_height}\n255\n").len();
+    let pixels = &mut ppm[header_len..];
+    for row in 0..rows.len() as u32 {
+        for column in 0..columns {
+            let time = duration * column as f64 / columns as f64;
+            let label = format!("{time:.1}s");
+            draw_timestamp(
+                pixels,
+                image_width,
+                column * width,
+                row * height,
+                width,
+                height,
+                &label,
+            );
+        }
+    }
+    ppm
 }
 
 fn black_cell(width: u32, height: u32) -> Vec<u8> {
@@ -398,7 +525,14 @@ pub(crate) fn cmd_sheet(project_path: &Path, args: SheetArgs<'_>) -> Result<()> 
             height,
         )?);
     }
-    let ppm = compose_ppm(&strips, args.columns, args.width, height);
+    let ppm = compose_ppm_labeled(
+        &strips,
+        args.columns,
+        args.width,
+        height,
+        duration,
+        args.timestamps,
+    );
     write_image(args.out, &ppm)?;
     say!(
         "{} ({}x{}, {} cam(s) x {} column(s))",
@@ -467,6 +601,38 @@ mod tests {
         assert_eq!(&pixels[18..24], &[6, 6, 6, 6, 6, 6]);
         assert_eq!(&pixels[24..30], &[3, 3, 3, 3, 3, 3]);
         assert_eq!(&pixels[36..42], &[7, 7, 7, 7, 7, 7]);
+    }
+
+    #[test]
+    fn timestamp_labels_are_stamped_in_each_cell_only_when_requested() {
+        let width = 80;
+        let height = 40;
+        let row = vec![0u8; (width * height * 2 * 3) as usize];
+        let plain = compose_ppm_labeled(std::slice::from_ref(&row), 2, width, height, 4.0, false);
+        let labeled = compose_ppm_labeled(&[row], 2, width, height, 4.0, true);
+        assert_eq!(plain.len(), labeled.len());
+        assert!(labeled != plain, "labels change the cell pixels");
+        let header_len = "P6\n160 40\n255\n".len();
+        let pixel = |ppm: &[u8], x: usize, y: usize| {
+            let at = header_len + (y * 160 + x) * 3;
+            [ppm[at], ppm[at + 1], ppm[at + 2]]
+        };
+        // Each cell has a black label box and white glyph pixels at its
+        // top-left; the untouched bottom-right remains black.
+        for cell_x in [0usize, 80] {
+            assert_eq!(pixel(&labeled, cell_x + 1, 1), [0, 0, 0]);
+            let mut white = false;
+            for y in 0..25 {
+                for x in 0..cell_x + 60 {
+                    if pixel(&labeled, x, y) == [255, 255, 255] {
+                        white = true;
+                    }
+                }
+            }
+            assert!(white, "cell at {cell_x} has white glyph pixels");
+            assert_eq!(pixel(&labeled, cell_x + 79, 39), [0, 0, 0]);
+        }
+        assert_eq!(pixel(&plain, 1, 1), [0, 0, 0], "unlabelled sheet is black");
     }
 
     #[test]

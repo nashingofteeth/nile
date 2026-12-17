@@ -675,6 +675,7 @@ pub(crate) fn planned_angles(
                 options.work_cams,
                 &options.directives,
                 &options.judge_cams,
+                options.judge_columns,
             );
             for _ in 0..options.judge_samples.max(1) {
                 // The live prompt describes the sheet and speech from clip

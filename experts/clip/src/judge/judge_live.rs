@@ -192,6 +192,7 @@ pub(crate) fn judge_prompt(
     work_cams: [u32; 2],
     directives: &[String],
     allowed: &[u32],
+    columns: u32,
 ) -> String {
     let origin = crate::angles::session_part(project, candidate).map(|(origin, _)| origin);
     let cams = camera_assets(project, origin, candidate, false);
@@ -268,6 +269,11 @@ pub(crate) fn judge_prompt(
         _ => String::new(),
     };
     let duration = secs_f64(&candidate.end) - secs_f64(&candidate.start);
+    let columns = columns.max(1);
+    let column_times = (0..columns)
+        .map(|column| format!("{:.1}s", duration * column as f64 / columns as f64))
+        .collect::<Vec<_>>()
+        .join(", ");
     let transcript = phrases(candidate)
         .iter()
         .map(|phrase| format!("[{:.1}-{:.1}s] {}", phrase.start, phrase.end, phrase.text))
@@ -300,7 +306,7 @@ pub(crate) fn judge_prompt(
         "You are a live vision-switching director editing a clip. The image has one row per camera (top to bottom: {cam_list}); left-to-right is time across a {duration:.0}s moment: \"{}\". \
          {live}\
          Measured brightness per camera over this span: {brightness}. \
-         Sheet columns are evenly spaced from the clip start. Measured work coverage: {work}. \
+         Sheet columns are at clip-relative times [{column_times}] (column c = duration * c / {columns}, starting at the first frame). Measured work coverage: {work}. \
          Measured material coverage (higher usually means a closer shot): {coverage}. \
          {roles}\
          Read the speech semantically: detailed handwork words (fold, cut, clip, fringe, petal, stem) prefer the CLOSEST camera only when the wider overhead view cannot show the hands/action clearly; otherwise prefer the WIDER overhead work camera; layout/whole-table words (table, stack, place, tap, arrange, whole) prefer the WIDER overhead camera. \

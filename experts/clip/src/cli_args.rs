@@ -303,6 +303,9 @@ pub(crate) struct Common {
     /// Live judge samples per plan; the medoid camera plan wins
     #[arg(long, default_value_t = 1, value_name = "N")]
     pub(crate) judge_samples: u32,
+    /// Contact-sheet columns prepared for the live judge (default 3)
+    #[arg(long, default_value_t = 3, value_name = "N")]
+    pub(crate) judge_columns: u32,
     /// Provider/model for the live judge
     #[arg(
         long,

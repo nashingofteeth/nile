@@ -193,10 +193,13 @@ run picker only when no selection exists or `--no-selection` is passed.
   as planned: a gap is missing data, not an empty shot.
 
 - `nile sheet --asset ID --start T --end T [--cams 1,2] [--columns N]
-  [--width PX] [--height PX] [--cam CAM=FILE] --out IMAGE` builds the contact
-  sheet on the nile side (one row per camera, at most 12; one column per
-  sample), either from the project's `CAM n` groups or explicit `--cam` rows. The clip expert
-  never spawns ffmpeg; this is the image `--judge-sheet` consumes.
+  [--width PX] [--height PX] [--cam CAM=FILE] [--timestamps] --out IMAGE`
+  builds the contact sheet on the nile side (one row per camera, at most 12;
+  one column per sample), either from the project's `CAM n` groups or explicit
+  `--cam` rows. `--timestamps` draws a small built-in-friendly clock label
+  (`0.0s`, `duration * column / columns`) in each cell's top-left corner; the
+  unlabelled sheet is unchanged. The clip expert never spawns ffmpeg; this is
+  the image `--judge-sheet` consumes.
 
 - `clipgen plan --camera-decisions FILE` applies a decision file after the judge
 and **before** crop planning, so the crop keys regenerate for the pinned
@@ -207,10 +210,14 @@ camera-window generator and its measured caveats.
 - `clipgen plan --angles --judge-sheet IMAGE [--judge-sheet IMAGE ...]
   [--judge-cams C1,C2,...] [--per-cam FILE] [--frames FILE]
   [--work-cams C1,C2] [--face-cam N] [--judge-model M] [--judge-bin PATH]
-  [--crop-target material|motion] [--overhead-split] [--material-view]
-  [--judge-agent A] [--judge-timeout SECS] [--directives FILE]` sends that
-  prepared contact sheet to `opencode run` and plans the reply exactly like a
-  fixture. Repeat `--judge-sheet` once per composite moment (order matters);
+  [--judge-columns N] [--crop-target material|motion] [--overhead-split]
+  [--material-view] [--judge-agent A] [--judge-timeout SECS]
+  [--directives FILE]` sends that prepared contact sheet to `opencode run`
+  and plans the reply exactly like a fixture. `--judge-columns N` (default 3)
+  must match `--columns N` on `nile sheet`; the prompt lists the exact
+  clip-relative times `duration * c / N` for those columns so the judge can
+  cite beats against the same clock as the labels (build with `--timestamps`
+  so the image is self-describing too). Repeat `--judge-sheet` once per composite moment (order matters);
   a count mismatch is refused, and a single-span pick takes one sheet. Without
   sheets a composite follows the imported program cuts. With `--per-cam`, the
   sheet needs one row per scored usable camera;

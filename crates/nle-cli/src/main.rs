@@ -607,6 +607,7 @@ fn dispatch_sheet(project: &std::path::Path, command: &Cmd) -> Result<()> {
         height,
         cam,
         cams,
+        timestamps,
         out,
     } = command
     else {
@@ -642,6 +643,7 @@ fn dispatch_sheet(project: &std::path::Path, command: &Cmd) -> Result<()> {
             height: *height,
             cams: cam,
             only: &only,
+            timestamps: *timestamps,
             out,
         },
     )
