@@ -1,5 +1,5 @@
 kind: ticket
-status: active
+status: done
 area: sequences
 branch: fix/trim-sync-span
 parent:
@@ -23,20 +23,22 @@ the suffix behaviour today ("the middle second is removed").
 
 ## Acceptance
 
-- [ ] A base-track head trim (`TrimIn` ripple) passes the trimmed head's
+- [x] A base-track head trim (`TrimIn` ripple) passes the trimmed head's
       timeline span to the sync planner: with V1 and A2 both holding an aligned
       `src 0..4` clip, `I` at 1 s leaves V1 showing `src 1..4` and A2 showing
       `src 1..4`, both occupying `[0,3)`, with followers aligned; `O` at 3 s
       leaves both showing `src 0..3`.
-- [ ] Gap-region and blend trims pass the span their batch actually removed;
-      a trim that changes no length (non-ripple `i`/`o`, no-op) plans no sync
-      ops.
-- [ ] Unit tests in `crates/nle-core/src/action/tests/run/sync.rs` cover
-      head/tail clip trims, gap-region trims and a blend edge, replacing
-      `a_ripple_trim_shifts_every_track`; `crates/nle-cli/tests/behaviour_sync.rs`
-      (or a sibling battery) proves V1/A2 source stays equal after `I` and `O`
-      and one undo restores both tracks.
-- [ ] `docs/pitfalls/sequences.md` states that a synced track loses the span
+- [x] Gap-region, gap-consume (including a swallowed stale blend) and blend
+      trims pass the span their batch actually removed, and extend-mode trims
+      carry the same span; a trim that changes no length (non-ripple `i`/`o`,
+      no-op) plans no sync ops.
+- [x] Unit tests in `crates/nle-core/src/action/tests/run/sync_trim.rs` cover
+      head/tail clip trims, a leading-gap trim, a gap-edge consume beside a
+      stale blend, a blend-edge trim, an extend-mode head trim and non-ripple
+      no-ops, replacing `a_ripple_trim_shifts_every_track`;
+      `crates/nle-cli/tests/behaviour_sync.rs` proves V1/A2 source stays equal
+      after `I` and `O` and one undo restores both tracks.
+- [x] `docs/pitfalls/sequences.md` states that a synced track loses the span
       the base edit removed, not the suffix boundary; full gate green.
 
 ## Plan
@@ -67,3 +69,24 @@ the suffix behaviour today ("the middle second is removed").
   final commit.
 
 ## Outcome
+
+- Branch `fix/trim-sync-span`; commits `14523c28..d8a1335a` (claim + fix +
+  review fixes, plus this close commit).
+- Implementation: `edit::RemovedSpan` + `edit::TrimPlan { batch, removed }`
+  live in `edit`; `run_action` trims and `Action::Extend` commits carry the
+  plan into `apply_synced_with_span`. Trim spans come from the pre-edit
+  segment/region/transition bounds and snapped edge; gap consume shares the
+  new `edit::removed_range_span` (moved from `action/run/ops.rs`) with
+  `DeleteRange`, so swallowed boundary transitions and stale-handle
+  exclusions match. Extend keeps its old `trim_*_on` gap/blend routing through
+  new `*_on_plan` variants so the TUI blend-bound refusal still holds.
+- Review findings folded: F01.1 shared range span, F01.2 extend trim plan,
+  F01.4 gap-consume/stale-blend/blend-edge/extend tests; the blend tests moved
+  to a new `sync_trim.rs` to stay under the 800-code-line file budget.
+- Verified `CHECK_SKIP_INSTALL=1 scripts/check.sh` green (clippy, rustdoc,
+  budgets, tests, demo); `cargo test -p nle-core`, the TUI extend test and
+  `behaviour_sync` passed after the review fixes.
+- Deferred: `T-20261213-track-shift-plan` should carry the same explicit span
+  for structural sync planning; `T-20261217-ripple-sequence-markers` consumes
+  the resolved span; `Action::Extend`'s opposite-end Delete branch still uses
+  suffix inference.
