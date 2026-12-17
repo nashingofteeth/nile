@@ -1,7 +1,8 @@
 use super::super::croc::CrocAct;
 use super::super::keys::fx::form_for_effect;
-use super::super::keys::{completes_gg, handle_key};
+use super::super::keys::{active_track_sync_action, completes_gg, handle_key};
 use super::*;
+use nle_core::Action;
 use nle_core::Armed;
 use nle_core::Seconds;
 use nle_core::timeline::Effect;
@@ -144,6 +145,114 @@ fn normal_mode_counts_jump_tracks_and_seek() {
     assert_eq!(app.active_track, 2, "a digit alone never switches tracks");
     handle_key(&mut app, &fake, key('l'));
     assert_eq!(app.playhead, 4.0, "3l seeks three seconds");
+}
+
+// `a` is a thin mapping onto the catalog `Action::TrackSync`: the model owns
+// the flag flip, notice, undo entry and master refusal.
+#[test]
+fn a_toggles_the_active_tracks_sync_flag() {
+    let path = temp_project_path("sync-key");
+    let mut project = asset_project();
+    let overlay = project.timeline.add_track(TrackKind::Video);
+    let audio = project.timeline.add_track(TrackKind::Audio);
+    assert_eq!((overlay, audio), (1, 2), "two non-base tracks to address");
+    project.save(&path).unwrap();
+    let mut app = App::new(project, path.clone());
+    app.loaded = true;
+    app.playhead = 1.0;
+    let fake = FakeMpv::new();
+    let base_depth = app.project.depth();
+
+    // The key builds the action for whichever track is active, inverting
+    // that track's current flag.
+    app.active_track = overlay;
+    assert_eq!(
+        active_track_sync_action(&app),
+        Some(Action::TrackSync {
+            track: overlay,
+            sync: false
+        }),
+        "the key addresses the active track and inverts its flag"
+    );
+
+    // Non-base video: off then on, one history entry each, playhead put.
+    handle_key(&mut app, &fake, key('a'));
+    assert!(!app.project.timeline.track(overlay).unwrap().sync);
+    assert!(app.message.contains("sync off"), "{}", app.message);
+    assert_eq!(app.playhead, 1.0, "a sync toggle leaves the playhead put");
+    assert_eq!(app.project.depth(), base_depth + 1, "one undo entry");
+
+    handle_key(&mut app, &fake, key('a'));
+    assert!(app.project.timeline.track(overlay).unwrap().sync);
+    assert!(app.message.contains("synced"), "{}", app.message);
+    assert_eq!(
+        app.playhead, 1.0,
+        "the second toggle keeps the playhead put"
+    );
+    assert_eq!(
+        app.project.depth(),
+        base_depth + 2,
+        "each key press is one undo entry"
+    );
+
+    // Undo walks both presses back, one entry at a time.
+    handle_key(&mut app, &fake, key('u'));
+    assert!(
+        !app.project.timeline.track(overlay).unwrap().sync,
+        "the first undo restores sync off"
+    );
+    assert_eq!(app.project.depth(), base_depth + 1);
+    handle_key(&mut app, &fake, key('u'));
+    assert!(
+        app.project.timeline.track(overlay).unwrap().sync,
+        "the undo round-trip restores sync on"
+    );
+    assert_eq!(app.project.depth(), base_depth);
+    assert_eq!(
+        app.playhead, 1.0,
+        "undoing a sync toggle keeps the playhead"
+    );
+
+    // Audio track: the same key follows the active track's index.
+    app.active_track = audio;
+    assert_eq!(
+        active_track_sync_action(&app),
+        Some(Action::TrackSync {
+            track: audio,
+            sync: false
+        })
+    );
+    handle_key(&mut app, &fake, key('a'));
+    assert!(!app.project.timeline.track(audio).unwrap().sync);
+    assert_eq!(app.project.depth(), base_depth + 1);
+    assert_eq!(app.playhead, 1.0);
+
+    // Base video track: the existing master refusal notice, no change, no
+    // history entry, playhead unchanged.
+    app.active_track = 0;
+    let before = app.project.depth();
+    assert_eq!(
+        active_track_sync_action(&app),
+        Some(Action::TrackSync {
+            track: 0,
+            sync: false
+        })
+    );
+    handle_key(&mut app, &fake, key('a'));
+    assert!(
+        app.project.timeline.track(0).unwrap().sync,
+        "the master stays synced"
+    );
+    assert!(app.message.contains("master"), "{}", app.message);
+    assert_eq!(
+        app.project.depth(),
+        before,
+        "the refusal records no history entry"
+    );
+    assert_eq!(app.playhead, 1.0, "the refusal leaves the playhead put");
+
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
 }
 
 #[test]

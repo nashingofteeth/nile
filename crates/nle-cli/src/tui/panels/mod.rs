@@ -417,7 +417,7 @@ pub(crate) fn hints_for(app: &App) -> Vec<&'static str> {
         "motion     j/k cuts · w/b clips · n/N gaps · ]/[ markers · Ctrl-b/f pan",
         "edit       i/o trim · c split · s sequences · _ gap · dd/D del · yy/p/P",
         "           r speed · X transition · e/E extend · {} side · M pool · v visual",
-        "effects    x panel · c/s/e/o add/edit · d/D drop · u undo · Ctrl-r redo",
-        "tracks     t/T cycle · <N>t jump · Ctrl-t strips · R reload · : cmd · q quit",
+        "effects    x panel · c/s/e/o form · d/D drop · u undo · Ctrl-r redo · q quit",
+        "tracks     t/T cycle · <N>t jump · a sync · Ctrl-t strips · R reload · : cmd",
     ]
 }
