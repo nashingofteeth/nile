@@ -226,3 +226,13 @@ fn feedback_help_lists_dismissal_and_case_selection() {
         }
     }
 }
+
+#[test]
+fn plan_help_names_judge_columns() {
+    let out = Command::new(env!("CARGO_BIN_EXE_clipgen"))
+        .args(["plan", "--help"])
+        .output()
+        .expect("spawn help");
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("--judge-columns"), "{text}");
+}

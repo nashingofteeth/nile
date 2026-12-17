@@ -78,6 +78,7 @@ pub const BOOL_FLAGS: &[&str] = &[
     "stdio",
     "strict",
     "timeline",
+    "timestamps",
     "unset",
     "video-only",
 ];

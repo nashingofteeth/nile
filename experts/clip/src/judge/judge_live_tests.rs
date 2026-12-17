@@ -136,6 +136,7 @@ fn the_prompt_names_cameras_work_live_cut_and_speech() {
         [2, 3],
         &[],
         &[],
+        3,
     );
     assert!(
         prompt.contains("top to bottom: CAM 1, CAM 2, CAM 3"),
@@ -477,6 +478,7 @@ fn judge_cameras_skip_dead_cams_but_keep_partial_rows() {
         [2, 3],
         &[],
         &[],
+        3,
     );
     assert!(
         prompt.contains("The live cut inside this clip is: CAM 1. "),
@@ -512,6 +514,7 @@ fn the_judge_allowlist_excludes_holding_slides() {
         [2, 3],
         &[],
         &allowed,
+        3,
     );
     assert!(!prompt.contains("CAM 8"), "{prompt}");
 
@@ -558,6 +561,7 @@ fn a_programme_candidate_is_not_named_as_a_camera() {
         [2, 3],
         &[],
         &[],
+        3,
     );
     assert!(
         prompt.contains("not one of the project's camera assets"),
@@ -579,6 +583,7 @@ fn a_dead_live_camera_is_not_called_a_programme() {
         [2, 3],
         &[],
         &[],
+        3,
     );
     assert!(
         prompt
@@ -586,6 +591,40 @@ fn a_dead_live_camera_is_not_called_a_programme() {
         "{prompt}"
     );
     assert!(!prompt.contains("camera assets"), "{prompt}");
+}
+
+#[test]
+fn prompt_names_exact_sheet_column_times() {
+    let prompt = judge_prompt(
+        &project(),
+        &candidate(),
+        &per_cam(),
+        &FrameSet::new(),
+        1,
+        [2, 3],
+        &[],
+        &[],
+        3,
+    );
+    assert!(
+        prompt.contains("Sheet columns are at clip-relative times [0.0s, 3.3s, 6.7s]"),
+        "{prompt}"
+    );
+    let five = judge_prompt(
+        &project(),
+        &candidate(),
+        &per_cam(),
+        &FrameSet::new(),
+        1,
+        [2, 3],
+        &[],
+        &[],
+        5,
+    );
+    assert!(
+        five.contains("[0.0s, 2.0s, 4.0s, 6.0s, 8.0s]"),
+        "five columns use duration * c / 5: {five}"
+    );
 }
 
 #[test]
@@ -599,6 +638,7 @@ fn human_directives_reach_the_live_prompt() {
         [2, 3],
         &["keep CAM 2 on the host".into()],
         &[],
+        3,
     );
     assert!(
         prompt.contains("HUMAN DIRECTIVES") && prompt.contains("- keep CAM 2 on the host"),

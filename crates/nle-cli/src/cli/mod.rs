@@ -574,6 +574,9 @@ pub(crate) enum Cmd {
         /// Restrict CAM n groups to these camera numbers, as 1,2
         #[arg(long, value_name = "1,2", conflicts_with = "cam")]
         cams: Option<String>,
+        /// Stamp each cell with its clip-relative column time (`0.0s`, …)
+        #[arg(long)]
+        timestamps: bool,
         /// Output image (.ppm, .png, .jpg, …)
         #[arg(long, value_name = "FILE")]
         out: PathBuf,

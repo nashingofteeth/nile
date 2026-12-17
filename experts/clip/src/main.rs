@@ -494,6 +494,12 @@ fn options(common: &Common) -> Result<SelectOptions, Box<dyn std::error::Error>>
         .into());
     }
     options.judge_samples = common.judge_samples as usize;
+    if common.judge_columns == 0 {
+        return Err(
+            clip_expert::Error::Invalid("--judge-columns must be at least 1".into()).into(),
+        );
+    }
+    options.judge_columns = common.judge_columns;
     options.directives = load_directives(
         directives_path(&common.session, common.directives.as_deref())?.as_deref(),
     )?;

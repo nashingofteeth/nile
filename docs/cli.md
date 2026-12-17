@@ -112,9 +112,10 @@ nile frames --clip 2 --fps 2 --cache
 # is never pruned.
 nile sheet --asset 1 --start 0 --end 4 --cams 1,2,3 --columns 3 --out sheet.jpg
 # one row per camera (at most 12) and one column per sample; rows come from
-# CAM n groups (--cams filters) or explicit --cam N=FILE rows. Feed it to the
-# clip expert:
-#   clipgen plan --angles --judge-sheet sheet.jpg
+# CAM n groups (--cams filters) or explicit --cam N=FILE rows. --timestamps
+# stamps each cell with its clip-relative column time (`0.0s`, `1.3s`, `2.7s`).
+# Feed it to the clip expert with the matching column count:
+#   clipgen plan --angles --judge-sheet sheet.jpg --judge-columns 3
 nile still --at 12.5 --out frame.png
 # one composite timeline frame (top layers, effects, transitions); --at is
 # quantized to the containing frame, gaps are black, and --json prints
