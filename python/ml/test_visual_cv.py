@@ -173,12 +173,17 @@ class WorkRegionTest(unittest.TestCase):
             for x in range(20, 30):
                 offset = (y * width + x) * 3
                 pixels[offset:offset + 3] = bytes([20, 200, 40])
-        vivid, material, left, right = visual_cv.work_regions(
+            for x in range(44, 56):
+                offset = (y * width + x) * 3
+                pixels[offset:offset + 3] = bytes([225, 225, 220])
+        vivid, material, left, right, pale = visual_cv.work_regions(
             width, height, list(pixels), step=1
         )
         self.assertAlmostEqual(material["x"], 0.75, places=2)
         self.assertAlmostEqual(vivid["x"], 0.25, places=2)
+        self.assertAlmostEqual(pale["x"], 0.50, places=2)
         self.assertAlmostEqual(right["x"], 0.75, places=2)
         self.assertIsNone(left, "the synthetic left block is vivid, not warm")
         self.assertGreater(material["frac"], 0.05)
         self.assertGreater(vivid["frac"], 0.05)
+        self.assertGreater(pale["frac"], 0.05)

@@ -125,17 +125,20 @@ def _region_from_columns(counts, ys, width, height, samples, lo=0, hi=None):
 
 
 def work_regions(width, height, pixels, step=2):
-    """Warm/material and vivid regions: where the hands and work are.
+    """Warm/material, vivid and pale regions: where the hands and work are.
 
-    `material` mirrors clipgen's warm-column region (skin/pink catches hands
-    and pale strips); `vivid` catches saturated work objects outside skin.
-    Both are normalized centroids, so a crop can follow the action instead of
-    a changed-pixel blob. Pure stdlib; sampled on a coarse grid.
+    `material` mirrors clipgen's warm-column region (skin/pink catches hands);
+    `vivid` catches saturated work objects outside skin; `pale` catches bright
+    neutral workpieces (white petals, paper, pale material).  All are
+    normalized centroids, so a crop can follow the action instead of a
+    changed-pixel blob. Pure stdlib; sampled on a coarse grid.
     """
     warm_cols = [0] * width
     warm_ys = [0.0] * width
     vivid_cols = [0] * width
     vivid_ys = [0.0] * width
+    pale_cols = [0] * width
+    pale_ys = [0.0] * width
     samples = 0
     for y in range(0, height, step):
         base = y * width
@@ -156,6 +159,9 @@ def work_regions(width, height, pixels, step=2):
             elif mx > 70 and (mx - mn) / mx > 0.45:
                 vivid_cols[x] += 1
                 vivid_ys[x] += y
+            elif mx > 150 and mn > 120 and mx - mn < 45:
+                pale_cols[x] += 1
+                pale_ys[x] += y
     material = _region_from_columns(warm_cols, warm_ys, width, height, samples)
     material_left = _region_from_columns(
         warm_cols, warm_ys, width, height, samples, 0, width // 2
@@ -164,7 +170,8 @@ def work_regions(width, height, pixels, step=2):
         warm_cols, warm_ys, width, height, samples, width // 2, width
     )
     vivid = _region_from_columns(vivid_cols, vivid_ys, width, height, samples)
-    return vivid, material, material_left, material_right
+    pale = _region_from_columns(pale_cols, pale_ys, width, height, samples)
+    return vivid, material, material_left, material_right, pale
 
 
 def motion_centroid(rows, prior, width, height, threshold=12.0):
@@ -556,7 +563,9 @@ def main():
             diff = sum(abs(a - b) for a, b in zip(rows, prior)) / len(rows)
             activity = {"mag": round(diff * 10000.0, 1)}
             motion = motion_centroid(rows, prior, width, height)
-        vivid, material, material_left, material_right = work_regions(width, height, pixels)
+        vivid, material, material_left, material_right, pale = work_regions(
+            width, height, pixels
+        )
         faces = face_boxes(path, width, height, detector, landmarks) if args.faces else []
         if prior is not None and mouth_prior:
             for face in faces:
@@ -596,6 +605,7 @@ def main():
             "material": material,
             "material_left": material_left,
             "material_right": material_right,
+            "pale": pale,
             "faces": faces,
         }
         if name in times:
