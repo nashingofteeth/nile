@@ -1,5 +1,5 @@
 kind: ticket
-status: active
+status: done
 area: otio
 branch: feat/resolve-otio-mappings
 parent:
@@ -18,14 +18,14 @@ other case typed lossy instead of approximating silently.
 
 ## Acceptance
 
-- [ ] A sequence point marker (`AnnotationKind::Marker` with
+- [x] A sequence point marker (`AnnotationKind::Marker` with
   `Anchor::Sequence`) exports as a `Marker.2` on the top-level `tracks`
   `Stack.1`: `name` is its title (empty for a bare marker), `color` is
   `BLUE`, and `marked_range` starts at the exact sequence-fps time with zero
   duration. Strict export accepts mapped sequence markers; notes,
   expectations, range/source-anchored markers and other annotations stay
   omitted/lossy as before.
-- [ ] A video-track `TransitionKind::Dissolve` between two immediate clip
+- [x] A video-track `TransitionKind::Dissolve` between two immediate clip
   neighbours whose sides are contiguous clip spans at the neighbours' rates
   maps to a standard `Transition.1` (`SMPTE_Dissolve`) between those clips.
   The transition duration is split into whole-frame `in_offset`/`out_offset`
@@ -34,15 +34,15 @@ other case typed lossy instead of approximating silently.
   black-sided, edge/transition-only and non-contiguous/mismatched transitions
   stay typed lossy same-length gap placeholders; `--strict` still refuses
   them.
-- [ ] Core `otio_export` tests pin both mappings (including odd-frame dissolve
+- [x] Core `otio_export` tests pin both mappings (including odd-frame dissolve
   split, timeline-length/span preservation, continuity refusal and bare/titled
   markers), and a CLI `behaviour_export_otio` test exports a project with a
   dissolve and a sequence marker through `--strict`.
-- [ ] Resolve 21.0.2 smoke confirms the dissolve imports as Cross Dissolve
+- [x] Resolve 21.0.2 smoke confirms the dissolve imports as Cross Dissolve
   with the expected transition span and exact timeline end and sequence point
   markers appear in Resolve's timeline `GetMarkers` with their title/time
-  (point duration); results and residual limits are recorded in
-  `docs/pitfalls/otio.md` and the Outcome.
+  (Resolve reports zero-duration points as 1-frame durations); results and
+  residual limits are recorded in `docs/pitfalls/otio.md` and the Outcome.
 
 ## Plan
 
@@ -68,3 +68,43 @@ other case typed lossy instead of approximating silently.
   hand-edited blends from panicking or drifting.
 
 ## Outcome
+
+Landed on `feat/resolve-otio-mappings` in `1de6239b` (claim) and
+`afdf43d5` (dissolve + sequence marker mapping).
+
+- Sequence point markers (`AnnotationKind::Marker` +
+  `Anchor::Sequence`) emit as `Marker.2` entries on the top-level `tracks`
+  `Stack.1` (`name` title or empty, `color` `BLUE`, exact sequence-fps
+  `marked_range` with zero duration). Notes/expectations stay omitted;
+  range/source-anchored markers remain typed-lossy `LossyKind::Marker`;
+  `--strict` accepts the mapped point markers.
+- Video clip-to-clip `TransitionKind::Dissolve` maps to a standard
+  `Transition.1` (`SMPTE_Dissolve`) when sides match the immediate clip
+  neighbours' assets, contiguous source ranges, rates and effects and the
+  duration is a whole frame count. Whole-frame `in = frames / 2` / `out =
+  frames - in` offsets extend the left clip's duration and move the right
+  clip's source start back by `out * rate`, keeping track length and
+  transition span unchanged. `FadeBlack`, black-sided/edge/transition-only
+  blends and mismatched or non-contiguous sides stay same-length gap
+  placeholders with typed warnings; strict still refuses them.
+- Core tests (split into `otio_export/tests/transitions.rs` to stay under the
+  line budget) cover both splits, odd-frame offset math, a dissolve on both
+  ends of a middle clip and FadeBlack/continuity refusal; CLI
+  `behaviour_export_otio` covers a strict export with a dissolve and titled
+  + bare sequence markers.
+- Resolve 21.0.2 smoke (2026-12-17, free, macOS 27 arm64): imported the
+  strict export of a 30 fps red/green/blue sequence with a 15-frame odd
+  dissolve and markers `Intro` (0.5 s) and bare (3.5 s). Resolve timeline
+  `0..165`, Cross Dissolve frames `45..60` (offsets 7/8), clips `0..52`,
+  `52..105`, `105..165`, markers at 15 and 105 (`Intro` and empty name).
+  Resolve's API reports point markers as 1-frame durations and shows a bare
+  marker as `Blue Marker` in `GetMarkers`; its OTIO export keeps the empty
+  name and 1-frame range.
+- Verification: `PATH=/opt/homebrew/opt/ffmpeg-full/bin:$PATH
+  CHECK_SKIP_INSTALL=1 ./scripts/check.sh` on the branch: 3970 passed, 0
+  failed, 0 ignored (3185 default + 785 headless), plus fmt, clippy, line/
+  complexity budgets, docs, parity and demo.
+- Residual limits: FadeBlack/black-sided/edge/mismatched transitions remain
+  lossy placeholders; `import-otio` remains cuts-only and still warns on
+  `Transition.1` (not part of this export-mapping slice); non-sequence marker
+  anchors remain lossy.
