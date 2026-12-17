@@ -63,6 +63,10 @@ fn every_action_verb_flag_is_pinned_on_its_own_verb() {
         ("import-edl", "rebuild a project from an EDL"),
         ("import-atem", "rebuild a project from a switcher log"),
         ("import-otio", "rebuild a project from OTIO"),
+        (
+            "export-otio",
+            "write a Resolve-compatible OTIO timeline export",
+        ),
         ("state-path", "internal path print"),
         ("analysis-analyzer", "hidden analyzer child process"),
         ("kitty-relay", "internal kitty image relay child process"),

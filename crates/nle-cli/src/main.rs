@@ -85,6 +85,7 @@ use nle_ffmpeg::RawProbe;
 use cmd::check::cmd_annotation_check;
 use cmd::detect::{DetectArgs, cmd_detect_edits};
 use cmd::export::{ExportOptions, cmd_export};
+use cmd::export_otio::cmd_export_otio;
 use cmd::history::cmd_history;
 use cmd::import::{
     AtemImport, EdlImport, OtioImport, cmd_import, cmd_import_atem, cmd_import_edl, cmd_import_otio,
@@ -424,6 +425,11 @@ fn main() -> Result<()> {
         Cmd::Report { .. } => unreachable!("handled before project resolution"),
         Cmd::AnalysisAnalyzer { .. } => unreachable!("handled before project resolution"),
         Cmd::Job { action } => return cmd::job::cmd_job(&project, action),
+        Cmd::ExportOtio {
+            file,
+            sequence,
+            strict,
+        } => return cmd_export_otio(&project, file, *sequence, *strict),
         Cmd::ImportEdl {
             file,
             media,

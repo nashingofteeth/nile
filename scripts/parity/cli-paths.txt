@@ -27,6 +27,7 @@ nile edit
 nile edl
 nile effect
 nile export
+nile export-otio
 nile extend
 nile frames
 nile gap

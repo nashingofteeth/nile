@@ -250,9 +250,18 @@ nile import-edl extra.edl --media ~/footage --append
 # (no invented picture) and needs --size WxH for export's black canvas.
 nile import-otio sequence.otio
 # OpenTimelineIO e.g. a Kdenlive export; media paths come from the file;
-# --media/--remap/--fps/--size. Kdenlive timewarps import as clip speed.
+# --media/--remap/--fps/--size. Kdenlive conforms and LinearTimeWarp
+# time_scalar import as clip speed.
 nile import-otio extra.otio --append
 # --append is shared by both importers; --force conflicts with it (replace).
+nile export-otio out.otio                # DaVinci Resolve 18.5+ timeline handoff
+nile export-otio - --sequence 2          # stdout; another sequence, active unchanged
+nile export-otio out.otio --strict       # refuse if anything is lossy
+# Timeline.1/Stack.1/Track.1/Clip.2/Gap.1: tracks, mute state, cuts, gaps,
+# media file:// URLs and LinearTimeWarp for non-1× speed. nile-only effects/
+# keyframes/text/transitions/markers are reported as warnings and keep
+# timeline timing (effects dropped, text/blends as same-length gaps); --strict
+# refuses before writing and leaves an existing output untouched.
 nile import-atem show.jsonl --media ~/footage
 # An ATEM switcher-state log (JSON lines). Camera cuts become one video track,
 # long recordings become numbered parts on one show timeline, and each camera

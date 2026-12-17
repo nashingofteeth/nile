@@ -22,6 +22,7 @@ pub mod intent;
 pub mod jobs;
 pub mod media;
 pub mod otio;
+mod otio_export;
 pub mod project;
 pub mod provenance;
 pub mod report;
@@ -32,6 +33,13 @@ pub mod time;
 pub mod timeline;
 mod timemap;
 
+pub use crate::{
+    otio::OtioItem,
+    otio_export::{
+        LossyFeature, LossyKind, OtioExport, OtioExportError, OtioExportOptions,
+        export as export_otio,
+    },
+};
 pub use action::{
     Action, DEFAULT_TRANSITION_FRAMES, Edge, GapLen, Outcome, ParseDefaults, ParseError, Register,
     RegisterEntry, Target, TextLen, TransitionLen, TrimTarget, load_register,
@@ -69,7 +77,6 @@ pub use jobs::{
     Recovery,
 };
 pub use media::{RawFormat, RawProbe, RawStream};
-pub use otio::OtioItem;
 pub use project::{
     Asset, AudioSettings, AudioSource, CanvasPreset, Fit, PresetChoice, Project, ProjectDiff,
     ProjectError, Sequence, SequenceOrigin, VideoSettings,

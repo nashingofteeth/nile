@@ -20,8 +20,9 @@ The project and command are **nile**; **`nle` remains as a symlink alias**.
   undo history, one playhead and one yank register.
 - **Expert proposals with a human gate** — an expert proposes, a person
   approves, and applying is one undoable edit.
-- **Interoperability** — CMX3600 EDL and OpenTimelineIO import, cut detection
-  from a rendered file, frame-exact export.
+- **Interoperability** — CMX3600 EDL and OpenTimelineIO import,
+  OpenTimelineIO export for DaVinci Resolve, cut detection from a rendered
+  file, frame-exact export.
 
 Roadmap and milestone history: [PLAN.md](PLAN.md).
 
@@ -79,6 +80,7 @@ nile add b-roll.mov --at 10              # creates a gap before it
 nile add card.png --at 20                # a still image: a 5 s clip
 nile edit                                # TUI + mpv monitor
 nile export -o final.mp4
+nile export-otio out.otio                # timeline handoff for DaVinci Resolve (OTIO)
 nile still --at 12.5 --out frame.png     # one composite timeline frame as an image
 
 # Pick another default for this directory (stored in .nile/config.json)

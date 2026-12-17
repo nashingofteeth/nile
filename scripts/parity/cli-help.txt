@@ -43,6 +43,7 @@ Commands:
   track          Timeline tracks: list, add, mute, sync, remove
   sequence       Sequences: list, add, derive, switch the active one, audio post
   cache          On-disk caches: prune old proxy renders (explicit, never automatic)
+  export-otio    Export a sequence timeline as OpenTimelineIO (.otio) for DaVinci Resolve
   import-edl     Import a CMX3600 EDL, building a project from the listed media
   import-atem    Import an ATEM switcher-state log (JSON lines)
   import-otio    Import an OpenTimelineIO (.otio) timeline — e.g. a Kdenlive export
@@ -561,6 +562,19 @@ Options:
 
   -h, --help
           Print help (see a summary with '-h')
+########## nile export-otio ##########
+Export a sequence timeline as OpenTimelineIO (.otio) for DaVinci Resolve
+
+Usage: nile export-otio [OPTIONS] <FILE>
+
+Arguments:
+  <FILE>  Output .otio file (`-` for stdout)
+
+Options:
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+      --sequence <ID>   Export this sequence instead of the active one
+      --strict          Refuse if any feature cannot be exported faithfully (no file written)
+  -h, --help            Print help
 ########## nile extend ##########
 Move one edge of a clip or gap to a position (the extend commit)
 

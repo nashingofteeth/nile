@@ -1,0 +1,254 @@
+//! `nile export-otio`: Resolve-compatible OTIO export through the CLI.
+
+mod common;
+
+use common::{P, Sandbox};
+use nle_core::{Project, Seconds};
+use serde_json::{Value, json};
+
+fn show_timeline(s: &Sandbox, project: &str) -> Value {
+    let shown: Value =
+        serde_json::from_str(&s.ok_on(project, &["show", "--json"])).expect("show JSON");
+    shown["sequences"][0]["timeline"].clone()
+}
+
+#[test]
+fn export_otio_writes_file_and_stdout_without_mutating_project() {
+    let s = Sandbox::new();
+    s.base();
+    let before = std::fs::read(s.file(P)).expect("project bytes");
+    let out = s.ok(&["export-otio", "out.otio"]);
+    assert!(out.contains("exported out.otio"), "{out}");
+    assert!(out.contains("1 track(s), 3 clip(s), 0 warning(s)"), "{out}");
+    let doc: Value = serde_json::from_str(&s.read("out.otio")).expect("exported OTIO is JSON");
+    assert_eq!(doc["OTIO_SCHEMA"], "Timeline.1");
+    assert_eq!(doc["tracks"]["children"][0]["kind"], "Video");
+    assert_eq!(
+        doc["tracks"]["children"][0]["children"][0]["OTIO_SCHEMA"],
+        "Clip.2"
+    );
+    assert_eq!(
+        std::fs::read(s.file(P)).expect("project bytes after export"),
+        before,
+        "export does not touch nile.json"
+    );
+
+    let stdout = s.ok(&["export-otio", "-"]);
+    let from_stdout: Value = serde_json::from_str(&stdout).expect("stdout OTIO JSON");
+    assert_eq!(from_stdout, doc, "stdout matches the file payload");
+}
+
+#[test]
+fn export_otio_selects_a_sequence_without_switching_active() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&["sequence", "derive", "--from", "1", "--name", "Vertical"]);
+    let out = s.ok(&["export-otio", "vertical.otio", "--sequence", "2"]);
+    assert!(out.contains("exported vertical.otio"), "{out}");
+    let doc: Value = serde_json::from_str(&s.read("vertical.otio")).expect("exported OTIO is JSON");
+    assert_eq!(doc["name"], "Vertical");
+    let listed = s.ok(&["sequence", "ls"]);
+    assert!(
+        listed
+            .lines()
+            .any(|line| line.contains("*") && line.contains("1")),
+        "active sequence stays 1: {listed}"
+    );
+    assert!(!listed.contains("expanded"), "{listed}");
+}
+
+fn normalized_tracks(timeline: &Value) -> Value {
+    let mut tracks = Vec::new();
+    for track in timeline["tracks"].as_array().unwrap() {
+        let mut segments = Vec::new();
+        for segment in track["segments"].as_array().unwrap() {
+            if let Some(gap) = segment.get("Gap") {
+                segments.push(json!({"kind": "gap", "duration": gap["duration"]}));
+            } else if let Some(clip) = segment.get("Clip") {
+                segments.push(json!({
+                    "kind": "clip",
+                    "asset_in": clip["asset_in"],
+                    "asset_out": clip["asset_out"],
+                    "speed": clip["speed"],
+                    "effects": clip["effects"],
+                }));
+            } else {
+                segments.push(segment.clone());
+            }
+        }
+        tracks.push(json!({
+            "kind": track["kind"],
+            "muted": track["muted"],
+            "segments": segments,
+        }));
+    }
+    Value::Array(tracks)
+}
+
+#[test]
+fn export_otio_round_trips_through_import_otio() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&["gap", "--at", "1", "--frames", "15"]);
+    s.ok(&["track", "add", "video"]);
+    s.ok(&[
+        "add",
+        "green.mp4",
+        "--track",
+        "2",
+        "--at",
+        "0",
+        "--in",
+        "0",
+        "--out",
+        "1",
+    ]);
+    s.ok(&["track", "add", "audio"]);
+    s.ok(&[
+        "add", "red.mp4", "--track", "3", "--at", "0", "--in", "0", "--out", "1",
+    ]);
+    s.ok(&["track", "mute", "3"]);
+    s.ok(&["speed", "2", "50"]);
+    let before = show_timeline(&s, P);
+    s.ok(&["export-otio", "out.otio"]);
+    let exported: Value = serde_json::from_str(&s.read("out.otio")).unwrap();
+    let tracks = exported["tracks"]["children"].as_array().unwrap();
+    let kinds: Vec<&str> = tracks.iter().map(|t| t["kind"].as_str().unwrap()).collect();
+    assert_eq!(kinds, vec!["Video", "Video", "Audio"]);
+    assert_eq!(tracks[2]["enabled"], false, "muted audio track");
+    s.ok_on("round.json", &["import-otio", "out.otio"]);
+    let after = show_timeline(&s, "round.json");
+    assert_eq!(
+        normalized_tracks(&after),
+        normalized_tracks(&before),
+        "cuts, gaps, track order/kinds and mute state round-trip through export-otio -> import-otio"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn export_otio_follows_a_dangling_symlink() {
+    use std::os::unix::fs::symlink;
+    let s = Sandbox::new();
+    s.base();
+    let link = s.file("dangling.otio");
+    let target = s.file("missing.tgt");
+    symlink("missing.tgt", &link).unwrap();
+    s.ok(&["export-otio", "dangling.otio"]);
+    assert!(
+        std::fs::symlink_metadata(&link)
+            .unwrap()
+            .file_type()
+            .is_symlink(),
+        "a dangling symlink survives and its target is created"
+    );
+    assert!(target.exists(), "the link target was written");
+    let doc: Value = serde_json::from_str(&std::fs::read_to_string(&target).unwrap()).unwrap();
+    assert_eq!(doc["OTIO_SCHEMA"], "Timeline.1");
+}
+
+#[cfg(unix)]
+#[test]
+fn export_otio_writes_through_a_symlink_and_preserves_mode() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let s = Sandbox::new();
+    s.base();
+    let target = s.file("target.otio");
+    std::fs::write(&target, "old").unwrap();
+    std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o640)).unwrap();
+    let link = s.file("out.otio");
+    symlink("target.otio", &link).unwrap();
+    s.ok(&["export-otio", "out.otio"]);
+    assert!(
+        std::fs::symlink_metadata(&link)
+            .unwrap()
+            .file_type()
+            .is_symlink(),
+        "the symlink survives the atomic write"
+    );
+    let mode = std::fs::metadata(&target).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o640, "existing file mode is preserved");
+    let text = std::fs::read_to_string(&target).unwrap();
+    assert!(text.contains("\"OTIO_SCHEMA\": \"Timeline.1\""), "{text}");
+    s.ok(&["export-otio", "new.otio"]);
+    let mode = std::fs::metadata(s.file("new.otio"))
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o600, 0o600, "new file is owner read/write");
+}
+
+#[test]
+fn export_otio_resolves_relative_assets_against_the_real_project_dir() {
+    let root = tempfile::tempdir().expect("temp dir");
+    let sub = root.path().join("sub dir");
+    std::fs::create_dir_all(&sub).unwrap();
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (asset, _) = p
+        .add_asset(
+            "media/clip.mp4".into(),
+            nle_core::testing::Probe::new().duration("4").build(),
+        )
+        .expect("asset");
+    p.timeline.video_track_mut().unwrap().segments = vec![nle_core::timeline::Segment::Clip(
+        nle_core::Clip::new(1, asset, Seconds::from_integer(0), Seconds::from_integer(1)),
+    )];
+    p.save(&sub.join("nile.json")).expect("save");
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_nile"))
+        .current_dir(root.path())
+        .args([
+            "--project",
+            "sub dir/../sub dir/nile.json",
+            "export-otio",
+            "-",
+        ])
+        .output()
+        .expect("spawn nile");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let doc: Value = serde_json::from_slice(&out.stdout).expect("OTIO JSON");
+    let url = doc["tracks"]["children"][0]["children"][0]["media_references"]["DEFAULT_MEDIA"]
+        ["target_url"]
+        .as_str()
+        .unwrap();
+    assert!(url.starts_with("file:///"), "{url}");
+    assert!(!url.contains(".."), "path is normalized: {url}");
+    assert!(url.ends_with("/sub dir/media/clip.mp4"), "{url}");
+}
+
+#[test]
+fn export_otio_warns_on_lossy_mappings_and_strict_refuses_without_writing() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&["effect", "eq", "--clip", "1", "--brightness", "0.2"]);
+    let project_before = std::fs::read(s.file(P)).expect("project bytes");
+    s.write("keep.otio", "keep me");
+
+    let refused = s.err(&["export-otio", "keep.otio", "--strict"]);
+    assert!(
+        refused.contains("lossy: track #1: clip #1 effect eq"),
+        "{refused}"
+    );
+    assert!(refused.contains("OTIO export refused"), "{refused}");
+    assert_eq!(s.read("keep.otio"), "keep me", "strict wrote nothing");
+    assert_eq!(
+        std::fs::read(s.file(P)).expect("project bytes"),
+        project_before,
+        "strict did not touch the project"
+    );
+
+    let out = s.run(&["export-otio", "keep.otio"]);
+    assert!(out.status.success(), "default lossy export succeeds");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("warning: track #1: clip #1 effect eq not exported"),
+        "{stderr}"
+    );
+    let doc: Value = serde_json::from_str(&s.read("keep.otio")).expect("lossy OTIO JSON");
+    assert_eq!(doc["OTIO_SCHEMA"], "Timeline.1");
+    assert!(doc["tracks"]["children"][0]["children"][0].is_object());
+}
