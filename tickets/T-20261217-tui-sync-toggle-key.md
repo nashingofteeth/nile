@@ -1,7 +1,7 @@
 kind: ticket
-status: proposed
+status: active
 area: sequences
-branch:
+branch: feat/tui-sync-toggle-key
 parent:
 blocked-by:
 
