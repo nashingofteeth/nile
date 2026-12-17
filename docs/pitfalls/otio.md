@@ -73,7 +73,8 @@ Read before touching `crates/nle-core/src/otio_export.rs` or `export-otio`.
 2. `File > Import > Timeline > OpenTimelineIO` and choose the exported
    `.otio`; create a new timeline.
 3. Confirm track count/order (video bottom→top, audio last), muted audio
-   track, gaps, cut positions, clip source in/out and the speed clip's
-   timeline duration.
+   track, gaps, cut positions, clip source in/out, the speed clip's timeline
+   duration and mixed-rate media (e.g. 30 fps media in a 24 fps sequence;
+   all `RationalTime` values use the sequence reference rate).
 4. Relink any offline media and confirm the `file://` paths (spaces/unicode)
    resolve; note Resolve version and result in the ticket Outcome.

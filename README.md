@@ -20,8 +20,9 @@ The project and command are **nile**; **`nle` remains as a symlink alias**.
   undo history, one playhead and one yank register.
 - **Expert proposals with a human gate** — an expert proposes, a person
   approves, and applying is one undoable edit.
-- **Interoperability** — CMX3600 EDL and OpenTimelineIO import, cut detection
-  from a rendered file, frame-exact export.
+- **Interoperability** — CMX3600 EDL and OpenTimelineIO import,
+  OpenTimelineIO export for DaVinci Resolve, cut detection from a rendered
+  file, frame-exact export.
 
 Roadmap and milestone history: [PLAN.md](PLAN.md).
 

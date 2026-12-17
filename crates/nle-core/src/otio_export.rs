@@ -59,7 +59,8 @@ pub enum LossyKind {
     Text,
     /// A transition segment, exported as a same-length gap placeholder.
     Transition,
-    /// A marker annotation not mapped to an OTIO marker in this slice.
+    /// A marker annotation not mapped to an OTIO marker until a Resolve
+    /// smoke test proves the mapping.
     Marker,
 }
 

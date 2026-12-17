@@ -593,3 +593,37 @@ fn offline_and_very_long_timelines_export_without_probing_media() {
     .expect("build long");
     assert_eq!(built, p.timeline);
 }
+
+#[test]
+fn mixed_rate_media_uses_the_sequence_reference_rate() {
+    let mut p = Project::new();
+    p.fps = Some(seconds(24));
+    let (asset, _) = p
+        .add_asset(
+            "/media/cam30.mp4".into(),
+            crate::testing::Probe::new()
+                .duration("4")
+                .rate("30/1")
+                .build(),
+        )
+        .expect("asset");
+    assert_eq!(p.media[0].fps(), Some(seconds(30)));
+    p.timeline.video_track_mut().unwrap().segments =
+        vec![Segment::Clip(Clip::new(1, asset, seconds(0), seconds(1)))];
+    let out = export(&p, 1, Path::new("/"), &OtioExportOptions::default()).expect("export");
+    let doc: Value = serde_json::from_str(&out.json).unwrap();
+    let clip = &doc["tracks"]["children"][0]["children"][0];
+    assert_eq!(clip["source_range"]["start_time"]["rate"], 24.0);
+    assert_eq!(clip["source_range"]["duration"]["rate"], 24.0);
+    assert_eq!(
+        clip["media_references"]["DEFAULT_MEDIA"]["available_range"]["duration"]["rate"],
+        24.0
+    );
+    let parsed = crate::otio::parse(&out.json).expect("parse mixed rates");
+    assert_eq!(parsed.fps, seconds(24));
+    let built = crate::otio::build(&parsed, &|path| {
+        (path == Path::new("/media/cam30.mp4")).then_some(asset)
+    })
+    .expect("build mixed rates");
+    assert_eq!(built, p.timeline);
+}

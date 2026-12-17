@@ -4,12 +4,15 @@
 //! `tracks` `Stack` holds `Track`s of `Clip`s and `Gap`s. Each `Clip`
 //! carries an `ExternalReference` (`target_url`) and a `source_range`.
 //!
-//! **Rate conforms.** Kdenlive does *not* emit a `LinearTimeWarp` when it
-//! plays a clip at a different rate than its media — it writes the clip's
-//! `source_range` in *project* frames and the media reference's
-//! `available_range` in the *media* rate. So `speed = source_rate /
-//! media_rate`, and the source range maps into media seconds by that
-//! factor. Clips whose rates agree are 1:1 (`speed = 1`).
+//! **Rate conforms and timewarps.** Kdenlive does *not* emit a
+//! `LinearTimeWarp` when it plays a clip at a different rate than its media
+//! — it writes the clip's `source_range` in *project* frames and the media
+//! reference's `available_range` in the *media* rate, so the conform factor
+//! is `source_rate / media_rate` and the source range maps into media
+//! seconds by that factor (1:1 when the rates agree). Standard OTIO adds a
+//! `LinearTimeWarp.1` `time_scalar` for playback speed; the model speed is
+//! `conform * time_scalar`, while the source range still scales by the
+//! conform alone.
 //!
 //! Parsing walks `serde_json::Value` rather than deriving structs because
 //! OTIO's `OTIO_SCHEMA` tags are versioned (`Clip.1`, `Clip.2`, …);
@@ -100,7 +103,9 @@ pub struct OtioClip {
     pub asset_in: Seconds,
     /// Source out-point in media seconds.
     pub asset_out: Seconds,
-    /// Project rate / media rate, as a rational.
+    /// Playback rate in nile's `Clip.speed` sense: the Kdenlive conform
+    /// (`source_rate / media_rate`) multiplied by any `LinearTimeWarp`
+    /// `time_scalar`; the source range scales by the conform alone.
     pub speed: Seconds,
 }
 
@@ -855,5 +860,37 @@ mod tests {
             Err(OtioError::NotTimeline(_))
         ));
         assert!(matches!(parse("not json"), Err(OtioError::Json(_))));
+    }
+
+    #[test]
+    fn conform_and_linear_timewarp_multiply() {
+        // Project 24 over media 30 gives conform 4/5; a 2x time scalar makes
+        // playback speed 8/5, while source range scales only by the conform.
+        let doc = parse(
+            r#"{ "OTIO_SCHEMA": "Timeline.1", "tracks": { "OTIO_SCHEMA": "Stack.1", "children": [
+              { "OTIO_SCHEMA": "Track.1", "kind": "Video", "children": [
+                { "OTIO_SCHEMA": "Clip.1", "name": "mix.mp4",
+                  "source_range": { "OTIO_SCHEMA": "TimeRange.1",
+                    "start_time": { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 0.0 },
+                    "duration":   { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 24.0 } },
+                  "effects": [ { "OTIO_SCHEMA": "LinearTimeWarp.1", "time_scalar": 2.0 } ],
+                  "media_reference": { "OTIO_SCHEMA": "ExternalReference.1",
+                    "target_url": "/m/mix.mp4",
+                    "available_range": { "OTIO_SCHEMA": "TimeRange.1",
+                      "start_time": { "OTIO_SCHEMA": "RationalTime.1", "rate": 30.0, "value": 0.0 },
+                      "duration":   { "OTIO_SCHEMA": "RationalTime.1", "rate": 30.0, "value": 300.0 } } } }
+              ] }
+            ] } }"#,
+        )
+        .unwrap();
+        assert!(doc.warnings.is_empty(), "{:?}", doc.warnings);
+        match &doc.tracks[0].items[0] {
+            OtioItem::Clip(c) => {
+                assert_eq!(c.speed, Seconds::new(8, 5));
+                assert_eq!(c.asset_in, Seconds::from_integer(0));
+                assert_eq!(c.asset_out, Seconds::new(4, 5));
+            }
+            other => panic!("expected clip, got {other:?}"),
+        }
     }
 }

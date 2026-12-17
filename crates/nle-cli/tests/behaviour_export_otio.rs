@@ -127,6 +127,28 @@ fn export_otio_round_trips_through_import_otio() {
 
 #[cfg(unix)]
 #[test]
+fn export_otio_follows_a_dangling_symlink() {
+    use std::os::unix::fs::symlink;
+    let s = Sandbox::new();
+    s.base();
+    let link = s.file("dangling.otio");
+    let target = s.file("missing.tgt");
+    symlink("missing.tgt", &link).unwrap();
+    s.ok(&["export-otio", "dangling.otio"]);
+    assert!(
+        std::fs::symlink_metadata(&link)
+            .unwrap()
+            .file_type()
+            .is_symlink(),
+        "a dangling symlink survives and its target is created"
+    );
+    assert!(target.exists(), "the link target was written");
+    let doc: Value = serde_json::from_str(&std::fs::read_to_string(&target).unwrap()).unwrap();
+    assert_eq!(doc["OTIO_SCHEMA"], "Timeline.1");
+}
+
+#[cfg(unix)]
+#[test]
 fn export_otio_writes_through_a_symlink_and_preserves_mode() {
     use std::os::unix::fs::{PermissionsExt, symlink};
     let s = Sandbox::new();

@@ -3,7 +3,7 @@
 //! module only chooses the sequence, prints warnings and writes the file.
 
 use std::io::Write as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use nle_core::Project;
@@ -61,9 +61,38 @@ pub(crate) fn cmd_export_otio(
     Ok(())
 }
 
+/// Resolve a symlink chain (including a dangling final target) to the path
+/// the rename should replace, so the user's link always survives.
+fn follow_symlinks(path: &Path) -> PathBuf {
+    let mut current = path.to_path_buf();
+    for _ in 0..16 {
+        match std::fs::symlink_metadata(&current) {
+            Ok(meta) if meta.file_type().is_symlink() => {
+                let Ok(link) = std::fs::read_link(&current) else {
+                    break;
+                };
+                current = if link.is_absolute() {
+                    link
+                } else {
+                    current
+                        .parent()
+                        .filter(|p| !p.as_os_str().is_empty())
+                        .unwrap_or_else(|| Path::new("."))
+                        .join(link)
+                };
+            }
+            Ok(_) => {
+                return std::fs::canonicalize(&current).unwrap_or(current);
+            }
+            Err(_) => return current,
+        }
+    }
+    current
+}
+
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     // Follow an existing symlink so the link survives, like Project::save.
-    let target = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let target = follow_symlinks(path);
     let parent = target
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
