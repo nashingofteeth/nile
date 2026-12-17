@@ -144,6 +144,13 @@ fn dissolve_on_both_ends_extends_both_sides_of_the_middle_clip() {
         240,
         "2 s + 1 s + 2 s + 1 s + 2 s stays 8 s"
     );
+    let parsed = crate::otio::parse(&out.json).expect("parse both-ends export");
+    assert!(parsed.warnings.is_empty(), "{:?}", parsed.warnings);
+    let built = crate::otio::build(&parsed, &|path| {
+        (path == Path::new("/media/blend.mp4")).then_some(1)
+    })
+    .expect("build both-ends");
+    assert_eq!(built, p.timeline, "dissolves on both ends round-trip");
 }
 
 #[test]
@@ -282,4 +289,26 @@ fn dissolve_with_negative_right_preroll_stays_lossy() {
         .as_array()
         .expect("track children");
     assert_eq!(children[1]["OTIO_SCHEMA"], "Gap.1");
+}
+
+#[test]
+fn exported_dissolve_round_trips_through_parse_and_build() {
+    for frames in [30, 15] {
+        let p = dissolve_project(frames, TransitionKind::Dissolve);
+        let out = export(&p, 1, Path::new("/"), &OtioExportOptions::default()).expect("export");
+        let parsed = crate::otio::parse(&out.json).expect("parse exported dissolve");
+        assert!(parsed.warnings.is_empty(), "{:?}", parsed.warnings);
+        assert!(matches!(
+            parsed.tracks[0].items[1],
+            crate::otio::OtioItem::Transition(_)
+        ));
+        let built = crate::otio::build(&parsed, &|path| {
+            (path == Path::new("/media/blend.mp4")).then_some(1)
+        })
+        .expect("build dissolve");
+        assert_eq!(
+            built, p.timeline,
+            "dissolve round-trips for {frames} frames"
+        );
+    }
 }

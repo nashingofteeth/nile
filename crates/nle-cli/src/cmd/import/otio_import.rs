@@ -5,6 +5,8 @@ use super::*;
 use super::super::project::save_and_reset_history;
 use super::media::pool_media_dir;
 use crate::parse_fps_arg;
+use nle_core::time::checked_add;
+use nle_core::{Actor, Anchor, AnnotationKind, Provenance};
 
 /// Locate a clip's media: an explicit `--remap OLD=NEW`, then the path
 /// itself (relative paths resolved against the `.otio` file), then a
@@ -56,6 +58,35 @@ pub(crate) struct OtioImport<'a> {
     pub track: Option<usize>,
     pub size: Option<&'a str>,
     pub force: bool,
+}
+
+/// Add Stack point markers as open sequence annotations, shifted by `offset`
+/// for `--append`.
+fn add_imported_markers(
+    project: &mut Project,
+    markers: &[otio::OtioMarker],
+    offset: nle_core::Seconds,
+) -> Result<()> {
+    let provenance = Provenance {
+        actor: Actor::Human,
+        at: crate::history_view::now_ms(),
+    };
+    let sequence = project.active_id();
+    for marker in markers {
+        let time = checked_add(&marker.time, &offset)
+            .ok_or_else(|| anyhow::anyhow!("marker time overflow"))?;
+        project
+            .add_annotation(
+                sequence,
+                AnnotationKind::Marker {
+                    text: marker.name.clone(),
+                },
+                Anchor::Sequence { time },
+                provenance.clone(),
+            )
+            .with_context(|| format!("adding imported marker {:?}", marker.name))?;
+    }
+    Ok(())
 }
 
 pub(crate) fn cmd_import_otio(args: OtioImport<'_>) -> Result<()> {
@@ -168,17 +199,23 @@ pub(crate) fn import_otio_work(args: OtioImport<'_>) -> Result<CommandReport> {
                 .get(&c.path)
                 .and_then(|id| project.asset(*id))
                 .and_then(|a| a.video_size()),
-            OtioItem::Gap(_) => None,
+            OtioItem::Gap(_) | OtioItem::Transition(_) => None,
         });
     settle_video_size(&mut project, append, size_arg, size)?;
 
     let timeline = otio::build(&doc, &|p| by_path.get(p).copied())
         .with_context(|| format!("building timeline from {}", otio_path.display()))?;
+    let marker_offset = if append {
+        project.timeline.end()
+    } else {
+        nle_core::Seconds::from_integer(0)
+    };
     if append {
         append_timeline(&mut project, timeline, track)?;
     } else {
         project.timeline = timeline;
     }
+    add_imported_markers(&mut project, &doc.markers, marker_offset)?;
     // Keep every clip inside its media and on the frame grid.
     let clamp_notes = edit::clamp_project(&mut project);
     project.validate()?;
