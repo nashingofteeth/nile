@@ -471,9 +471,9 @@ deterministic annotation path, not clipgen's mpv flag watcher.
   `--face-model` must load), and writes the per-frame rows `plan --frames`,
   `subjects` and `speakers` read. Each row also carries `motion`
   (`x`/`y`/`frac`), the centroid of changed pixels across consecutive
-  samples, plus `luma3` (left/centre/right mean luma) and `vivid`/`material`
-  work-region centroids (warm/skin columns for the hands and pale material;
-  saturated objects). When faces are on, each face also carries
+  samples, plus `luma3` (left/centre/right mean luma) and `vivid`/`material`/`pale`
+  work-region centroids (saturated objects; warm/skin columns for the hands;
+  bright neutral workpieces such as white petals and paper). When faces are on, each face also carries
   `mouth_motion`: mean absolute luma change in the aligned lower-face
   mouth/jaw ROI against the previous sampled frame, which `speakers` prefers
   over noisy landmark MAR on glasses/profile faces. `--crop-analysis HASH` merges a fresh `subject_boxes`
@@ -493,10 +493,12 @@ deterministic annotation path, not clipgen's mpv flag watcher.
     a drift under 4% of the source width is ignored, the smoothed subject may
     wander inside the middle 50% of the current crop without a pan, a move
     must persist 0.6 s (2 s when reversing the previous move's direction) and
-    moves are at least 1.2 s apart, then slide over 0.75 s. A
-    measured `subject` region outranks the hands; a close-up prefers the
-    vivid work object over the material region (hands) and the motion
-    centroid; the wide overhead keeps its worker lock while that worker's
+    moves are at least 1.2 s apart, then slide over 0.75 s. A measured
+    `subject` region outranks the hands; a visible pale work object (`pale`,
+    covering at least 0.6% of the frame: white petals, paper, pale
+    workpieces) outranks the warm hand material, then a close-up prefers the
+    vivid work object and the cluster nearest the motion; the wide overhead
+    keeps its worker lock while that worker's
     material cluster covers at least 1.5% of the frame, then follows the
     cluster nearest the motion instead of panning to empty space on the old
     side; `--crop-target motion` still follows the changed pixels explicitly.

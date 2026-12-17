@@ -250,6 +250,8 @@ fn window_at_seat(base: CropWindow, seat: f64) -> CropWindow {
 /// The locked worker's material cluster must remain this visible, otherwise
 /// the wide shot follows the cluster nearest the action instead.
 const WORK_LOCK_MIN_FRAC: f64 = 0.015;
+/// A pale work region must cover this much of the frame to outrank hands.
+const WORK_PALE_MIN_FRAC: f64 = 0.006;
 /// A diarized turn shorter than this is a backchannel, not a reason to cut.
 const FACE_MIN_TURN: f64 = 0.4;
 /// Ignore face-tracking drift smaller than this share of the source width.
@@ -423,29 +425,35 @@ pub(crate) fn motion_keys_for(
                     .vivid
                     .as_ref()
                     .filter(|point| point.frac.is_none_or(|frac| frac >= 0.02));
+                // White petals and pale material are the work object, not the
+                // hands; prefer a visible pale region to the warm-skin mask.
+                let pale = row.pale.as_ref().filter(|point| {
+                    point.x.is_some() && point.frac.unwrap_or(0.0) >= WORK_PALE_MIN_FRAC
+                });
                 let subject_x = row.subject.as_ref().and_then(|point| point.x);
                 let x = if target == crate::candidate::CropTarget::Motion {
                     // An explicit motion target still follows the changed
                     // pixels; that is the historical "follow the action" mode.
                     motion_x
+                        .or_else(|| pale.and_then(|point| point.x))
                         .or_else(|| material.and_then(|point| point.x))
                         .or_else(|| vivid.and_then(|point| point.x))?
                 } else if let Some(x) = subject_x {
                     // A measured subject outranks the hand regions.
                     x
                 } else if close_up {
-                    // A close-up is already the hands/work: follow the cluster
-                    // nearest the action, not the overhead's worker lock (the
-                    // locked seat can sit outside a tight shot) and not a
-                    // stray vivid speck at the frame edge.
-                    nearest
-                        .and_then(|point| point.x)
+                    // A close-up is already the hands/work: follow the pale
+                    // work object first, then the cluster nearest the action
+                    // (not the overhead's worker lock and not a stray vivid
+                    // speck at the frame edge).
+                    pale.and_then(|point| point.x)
+                        .or_else(|| nearest.and_then(|point| point.x))
                         .or_else(|| vivid.and_then(|point| point.x))
                         .or_else(|| material.and_then(|point| point.x))
                         .or(motion_x)?
                 } else {
-                    material
-                        .and_then(|point| point.x)
+                    pale.and_then(|point| point.x)
+                        .or_else(|| material.and_then(|point| point.x))
                         .or_else(|| vivid.and_then(|point| point.x))
                         .or(motion_x)?
                 };

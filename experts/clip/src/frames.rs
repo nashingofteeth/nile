@@ -69,6 +69,9 @@ pub struct Frame {
     /// Vivid work region.
     #[serde(default)]
     pub vivid: Option<Point>,
+    /// Bright neutral work material (petals, paper, pale workpieces).
+    #[serde(default)]
+    pub pale: Option<Point>,
     /// Static subject region.
     #[serde(default)]
     pub subject: Option<Point>,
