@@ -365,6 +365,45 @@ def mouth_aspect_ratio(session, lm5):
     return mouth_ratio(p68)
 
 
+def lower_face_motion(rows, prior, width, height, face, prior_face):
+    """Mean absolute luma change in the mouth/jaw ROI between two frames.
+
+    Faces are aligned by their normalized box centre and size so small head
+    shifts do not read as speech; the ROI spans the centre/lower face where
+    the mouth moves. Both rasters must be the same sampled grid. Returns a
+    rounded 0..255 mean absolute difference, or None when no pixels overlap.
+    """
+    if (
+        width <= 0
+        or height <= 0
+        or len(rows) != width * height
+        or len(prior) != len(rows)
+    ):
+        return None
+
+    def sample(buffer, box, u, v):
+        cx, cy, bw, bh = box
+        x = int(round((cx + u * bw) * width - 0.5))
+        y = int(round((cy + v * bh) * height - 0.5))
+        if x < 0 or x >= width or y < 0 or y >= height:
+            return None
+        return buffer[y * width + x]
+
+    total = 0.0
+    count = 0
+    for gy in range(10):
+        v = 0.05 + 0.43 * (gy + 0.5) / 10
+        for gx in range(20):
+            u = -0.45 + 0.90 * (gx + 0.5) / 20
+            now = sample(rows, face, u, v)
+            before = sample(prior, prior_face, u, v)
+            if now is None or before is None:
+                continue
+            total += abs(now - before)
+            count += 1
+    return round(total / count, 4) if count else None
+
+
 def yunet_face(row, width, height, mar=None):
     """One YuNet row as a normalized face box, with yaw and optional MAR."""
     x, y, w, h = (float(row[0]), float(row[1]), float(row[2]), float(row[3]))
@@ -500,6 +539,7 @@ def main():
         if name.endswith(".ppm") and name.startswith(("cam", "frame"))
     )
     previous = {}
+    previous_faces = {}
     frames = []
     picks = []
     for path in files:
@@ -511,12 +551,40 @@ def main():
         activity = None
         motion = None
         prior = previous.get(group)
+        mouth_prior = previous_faces.get(group)
         if prior is not None and len(prior) == len(rows):
             diff = sum(abs(a - b) for a, b in zip(rows, prior)) / len(rows)
             activity = {"mag": round(diff * 10000.0, 1)}
             motion = motion_centroid(rows, prior, width, height)
-        previous[group] = rows
         vivid, material, material_left, material_right = work_regions(width, height, pixels)
+        faces = face_boxes(path, width, height, detector, landmarks) if args.faces else []
+        if prior is not None and mouth_prior:
+            for face in faces:
+                match = min(
+                    mouth_prior,
+                    key=lambda old: abs(old["x"] - face["x"]),
+                    default=None,
+                )
+                if match is None:
+                    continue
+                if (
+                    abs(match["x"] - face["x"]) > 0.15
+                    or abs(match["w"] - face["w"]) > 0.08
+                ):
+                    continue
+                value = lower_face_motion(
+                    rows,
+                    prior,
+                    width,
+                    height,
+                    (face["x"], face["y"], face["w"], face["h"]),
+                    (match["x"], match["y"], match["w"], match["h"]),
+                )
+                if value is not None:
+                    face["mouth_motion"] = value
+        previous[group] = rows
+        if args.faces:
+            previous_faces[group] = faces
         row = {
             "file": name,
             "cam": cam,
@@ -528,9 +596,7 @@ def main():
             "material": material,
             "material_left": material_left,
             "material_right": material_right,
-            "faces": face_boxes(path, width, height, detector, landmarks)
-            if args.faces
-            else [],
+            "faces": faces,
         }
         if name in times:
             row["t"] = times[name]

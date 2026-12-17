@@ -187,7 +187,17 @@ pub fn speaker_side_map(
         };
     }
 
-    // Per-frame side signal: the most-open face on each side, only where both
+    // Prefer lower-face mouth motion when the sidecar provides it: the 5->68
+    // mouth-aspect ratio produces false spikes on glasses/profile landmarks,
+    // while pixel motion in the mouth/jaw ROI is direct evidence of speech.
+    // Legacy rows without `mouth_motion` keep the MAR signal.
+    let use_motion = frames.values().flatten().any(|frame| {
+        frame
+            .faces
+            .iter()
+            .any(|face| face.mouth_motion.is_some_and(|value| value.is_finite()))
+    });
+    // Per-frame side signal: the strongest face on each side, only where both
     // sides are visible. Averaging each side over a different set of frames
     // (dropouts from glasses or profile poses) biases the margin.
     let mut signals: Vec<Signal> = Vec::new();
@@ -199,16 +209,21 @@ pub fn speaker_side_map(
             let mut left: Option<f64> = None;
             let mut right: Option<f64> = None;
             for face in &frame.faces {
-                let Some(mar) = face.mar.filter(|value| value.is_finite()) else {
+                let signal = if use_motion {
+                    face.mouth_motion
+                } else {
+                    face.mar
+                };
+                let Some(value) = signal.filter(|value| value.is_finite()) else {
                     continue;
                 };
                 let Some(x) = face.x.filter(|value| value.is_finite()) else {
                     continue;
                 };
                 if x < 0.5 {
-                    left = Some(left.map_or(mar, |value| value.max(mar)));
+                    left = Some(left.map_or(value, |current| current.max(value)));
                 } else {
-                    right = Some(right.map_or(mar, |value| value.max(mar)));
+                    right = Some(right.map_or(value, |current| current.max(value)));
                 }
             }
             if let (Some(left), Some(right)) = (left, right) {
@@ -655,6 +670,79 @@ mod tests {
         assert_eq!(full.confidence, 1.0);
         assert_eq!(full.basis, "manual mapping");
         assert_eq!(full.side_map["speaker_1"], Side::Right);
+    }
+
+    #[test]
+    fn mouth_motion_wins_even_when_mar_points_to_the_wrong_side() {
+        let rows: Vec<Frame> = (0..60)
+            .map(|i| {
+                let t = i as f64 * 0.25;
+                let talking = (4.0..=10.0).contains(&t);
+                Frame {
+                    t: Some(t),
+                    faces: vec![
+                        Face {
+                            x: Some(0.3),
+                            mar: Some(if talking { 0.02 } else { 0.10 }),
+                            mouth_motion: Some(if talking { 12.0 } else { 0.5 }),
+                            ..Face::default()
+                        },
+                        Face {
+                            x: Some(0.7),
+                            mar: Some(if talking { 0.30 } else { 0.02 }),
+                            mouth_motion: Some(if talking { 0.4 } else { 0.5 }),
+                            ..Face::default()
+                        },
+                    ],
+                    ..Frame::default()
+                }
+            })
+            .collect();
+        let map = speaker_side_map(
+            &[turn(4.0, 10.0, "speaker_0")],
+            &frames(rows),
+            &BTreeMap::new(),
+        );
+        assert_eq!(map.side_map["speaker_0"], Side::Left);
+        assert!(
+            map.confidence >= CONFIDENCE_FLOOR,
+            "motion contrast carries confidence: {}",
+            map.confidence
+        );
+    }
+
+    #[test]
+    fn mouth_motion_maps_the_right_seat() {
+        let rows: Vec<Frame> = (0..60)
+            .map(|i| {
+                let t = i as f64 * 0.25;
+                let talking = (4.0..=10.0).contains(&t);
+                Frame {
+                    t: Some(t),
+                    faces: vec![
+                        Face {
+                            x: Some(0.3),
+                            mar: Some(if talking { 0.25 } else { 0.02 }),
+                            mouth_motion: Some(if talking { 0.3 } else { 0.4 }),
+                            ..Face::default()
+                        },
+                        Face {
+                            x: Some(0.7),
+                            mar: Some(if talking { 0.02 } else { 0.10 }),
+                            mouth_motion: Some(if talking { 14.0 } else { 0.4 }),
+                            ..Face::default()
+                        },
+                    ],
+                    ..Frame::default()
+                }
+            })
+            .collect();
+        let map = speaker_side_map(
+            &[turn(4.0, 10.0, "speaker_0")],
+            &frames(rows),
+            &BTreeMap::new(),
+        );
+        assert_eq!(map.side_map["speaker_0"], Side::Right);
     }
 
     #[test]

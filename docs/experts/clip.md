@@ -468,7 +468,10 @@ deterministic annotation path, not clipgen's mpv flag watcher.
   (`x`/`y`/`frac`), the centroid of changed pixels across consecutive
   samples, plus `luma3` (left/centre/right mean luma) and `vivid`/`material`
   work-region centroids (warm/skin columns for the hands and pale material;
-  saturated objects). `--crop-analysis HASH` merges a fresh `subject_boxes`
+  saturated objects). When faces are on, each face also carries
+  `mouth_motion`: mean absolute luma change in the aligned lower-face
+  mouth/jaw ROI against the previous sampled frame, which `speakers` prefers
+  over noisy landmark MAR on glasses/profile faces. `--crop-analysis HASH` merges a fresh `subject_boxes`
   product's face boxes into `subject` rows at the sampled source times (the
   same product `plan --crop-analysis` votes on); a wrong kind, another asset
   or a stale product is refused. `plan --crop-motion
@@ -533,11 +536,13 @@ deterministic annotation path, not clipgen's mpv flag watcher.
 
 - `clipgen speakers --frames FILE --turns FILE [--speaker-pin SPK=SIDE]` maps
   each diarized speaker to `left`/`right`/`off`/`unknown` from mouth activity:
-  during a speaker's turns their side's MAR rises above its resting level while
-  the listener's stays near rest, and only turns covered by sampled frames
-  count. A fully pinned map is trusted outright; a partial pin overlays the
-  auto result without inflating its confidence. Turns take a JSON array or
-  JSONL (`start`, `end`, `speaker`).
+  during a speaker's turns their side's mouth motion (the lower-face ROI pixel
+  change recorded by `clipgen cv`) rises above its resting level while the
+  listener's stays near rest; legacy rows without `mouth_motion` use the
+  landmark MAR signal, and only turns covered by sampled frames count. A fully
+  pinned map is trusted outright; a partial pin overlays the auto result
+  without inflating its confidence. Turns take a JSON array or JSONL (`start`,
+  `end`, `speaker`).
 
 ## Clip preflight
 
