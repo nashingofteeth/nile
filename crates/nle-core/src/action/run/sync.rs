@@ -5,7 +5,7 @@
 //! algorithm (snapshot the track, diff its prefix sums) with its own error
 //! classification, and tests exercise it without a history or a register.
 
-use crate::edit::{self, EditError, EditOp, History};
+use crate::edit::{self, EditError, EditOp, History, RemovedSpan};
 use crate::project::{Project, ProjectError};
 use crate::time::{Seconds, checked_sub, grid_time, secs_f64};
 use crate::timeline::{MAX_TIMELINE_SECONDS, Segment, Track, TrackKind};
@@ -154,16 +154,16 @@ fn structural_growth_point(old: &Track, batch: &edit::Batch) -> Option<Seconds> 
 /// Compute the sync ops for a base-track batch. The structural growth point
 /// (an inserted segment or a gap growing at its old end) wins; `growth_at` is
 /// only the fallback when the first change is inside a clip (extend's armed
-/// edge, a split/paste). `shrink_span` overrides the removed span for a ripple
-/// delete: its start is the addressed clip/gap, which suffix matching cannot
-/// recover when a blend on the boundary restores the follower's borrowed
-/// handle.
+/// edge, a split/paste). `shrink_span` overrides the removed span for trims
+/// and ripple deletes: the addressed clip/gap/head or tail is known when the
+/// edit is planned, but suffix matching can point at the other end of a
+/// shortened clip (or misread a boundary blend that restores a handle).
 fn sync_ops(
     project: &Project,
     track: usize,
     batch: &edit::Batch,
     growth_at: Option<f64>,
-    shrink_span: Option<(Seconds, Seconds)>,
+    shrink_span: Option<RemovedSpan>,
 ) -> Result<Vec<EditOp>, SyncError> {
     let old = project
         .timeline
@@ -197,12 +197,11 @@ fn sync_ops(
             .unwrap_or(at);
         return shift_other_tracks(project, track, start, start, true, delta, &mut next);
     }
-    // Shrink: when the delete names its exact span, use both ends (a boundary
-    // blend restored, folded, or swallowed with the range changes the span
-    // independently of the nominal addressed segment); otherwise the suffix
-    // diff gives it.
+    // Shrink: when the edit names its exact span, use both ends (a trim's
+    // addressed edge, a boundary blend restored, folded, or swallowed with a
+    // range); otherwise the suffix diff gives it.
     let (start, end) = match shrink_span {
-        Some((start, end)) => (start, end),
+        Some(span) => (span.start, span.end),
         None => (at + delta, at),
     };
     let start = if start < zero { zero } else { start };
@@ -252,7 +251,7 @@ pub(super) fn apply_synced_with_span(
     mut batch: edit::Batch,
     from: f64,
     growth_at: Option<f64>,
-    shrink_span: Option<(Seconds, Seconds)>,
+    shrink_span: Option<RemovedSpan>,
 ) -> Result<Outcome, EditError> {
     if is_base_video_track(project, track) {
         match sync_ops(project, track, &batch, growth_at, shrink_span) {

@@ -95,7 +95,7 @@ fn a_ripple_insert_shifts_every_track() {
     assert_eq!(h.depth(), 0);
 }
 
-fn sync_pair() -> (Project, usize) {
+pub(super) fn sync_pair() -> (Project, usize) {
     let mut p = Project::new();
     p.fps = Some(Seconds::from_integer(30));
     let (a, _) = p
@@ -278,40 +278,6 @@ fn a_ripple_delete_shifts_every_track() {
         "undo restores the audio span"
     );
     assert_eq!(p.timeline.video_track().unwrap().segments.len(), 2);
-}
-
-#[test]
-fn a_ripple_trim_shifts_every_track() {
-    let (mut p, ai) = sync_pair();
-    let mut h = History::default();
-    let mut reg = None;
-    run_action(
-        &mut p,
-        &mut h,
-        &mut reg,
-        &Action::TrimIn {
-            track: 0,
-            at: 1.0,
-            ripple: true,
-            target: None,
-        },
-        1.0,
-    )
-    .unwrap();
-    assert_eq!(
-        total(p.timeline.track(ai).unwrap()),
-        Seconds::from_integer(3)
-    );
-    let audio = &p.timeline.track(ai).unwrap().segments;
-    assert_eq!(audio.len(), 2, "the middle second is removed: {audio:?}");
-    assert_eq!(
-        p.timeline.track(ai).unwrap().start_of(1),
-        Seconds::from_integer(1)
-    );
-    assert!(
-        matches!(&audio[1], Segment::Clip(c) if c.asset_in == Seconds::from_integer(2)),
-        "{audio:?}"
-    );
 }
 
 #[test]

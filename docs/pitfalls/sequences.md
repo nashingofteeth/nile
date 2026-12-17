@@ -102,6 +102,16 @@ off` (or `:track sync N off`, undoable); the project file stores
 `clamp_project` forces its flag back on; validation refuses a persisted
 master opt-out.
 
+A synced track loses the span the base edit actually removed, not the span
+between the old and new suffix boundaries: a head trim (`I`) takes
+`[clip start, playhead)` from every synced track, a tail trim (`O`)
+`[playhead, clip end)`, and a gap-region or blend trim its addressed span.
+`TrimIn`/`TrimOut` carry that `RemovedSpan` from the trim plan into
+`apply_synced_with_span`, like `Delete` passes `delete_span`; suffix matching
+would read a head trim as its tail and shift the other tracks' media out of
+sync. A trim that changes no length (non-ripple `i`/`o`, a no-op) still plans
+no sync ops.
+
 `Document::set_audio_source` bumps the revision and the sequence's manual-edit
 count on a real change but records no undo entry (a settings write, like
 `set_fit`). A derived sequence records the override in its origin spec, so

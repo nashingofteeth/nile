@@ -7,10 +7,11 @@ use crate::timeline::{Clip, MAX_TIMELINE_SECONDS, Segment, Transition, Transitio
 use super::super::transitions::{ensure_blend_fits, move_blend_edge, transition_only_span};
 use super::super::util::{at_least_a_frame, checked_source_span, secs_f64, snap, stamp, track_at};
 use super::super::{Batch, EditError, EditOp};
+use super::TrimPlan;
 use super::edge::{nothing_at, trim_in_at_on, trim_out_at_on};
 use super::gap::{ripple_gap_in_on, ripple_gap_out_on};
 use super::ripple::{trim_in_ripple_at_on, trim_out_ripple_at_on};
-use super::target::{TrimRoute, consume_segment, route_at};
+use super::target::{TrimRoute, consume_segment, consume_span, edge_span, route_at};
 
 /// The trim keys' routing (`i`/`I`/`o`/`O`): on a gap every case ripples
 /// (the gap just shortens and the followers slide left); on a clip,
@@ -26,10 +27,30 @@ pub fn trim_at_on(
     out: bool,
     ripple: bool,
 ) -> Result<Batch, EditError> {
+    trim_at_on_plan(project, track, playhead, out, ripple).map(|plan| plan.batch)
+}
+
+/// [`trim_at_on`] with the timeline span the trim addresses, for callers that
+/// sync the removed span onto other tracks.
+pub fn trim_at_on_plan(
+    project: &Project,
+    track: usize,
+    playhead: f64,
+    out: bool,
+    ripple: bool,
+) -> Result<TrimPlan, EditError> {
     match route_at(project, track, playhead, out)? {
         TrimRoute::Nothing => Err(nothing_at(project, playhead)),
-        TrimRoute::Consume(index) => consume_segment(project, track, index, ripple),
-        TrimRoute::Edge { index, edge } => dispatch_edge(project, track, index, edge, out, ripple),
+        TrimRoute::Consume(index) => {
+            let removed = consume_span(project, track, index);
+            let batch = consume_segment(project, track, index, ripple)?;
+            Ok(TrimPlan { batch, removed })
+        }
+        TrimRoute::Edge { index, edge } => {
+            let removed = edge_span(project, track, index, edge, out);
+            let batch = dispatch_edge(project, track, index, edge, out, ripple)?;
+            Ok(TrimPlan { batch, removed })
+        }
     }
 }
 

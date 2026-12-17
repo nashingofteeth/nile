@@ -19,11 +19,25 @@ mod gap;
 mod ripple;
 mod target;
 
+use super::{Batch, RemovedSpan};
+
 pub(super) use absorb::{trim_or_absorb_head, trim_or_absorb_tail};
-pub use blend::trim_at_on;
+pub use blend::{trim_at_on, trim_at_on_plan};
 pub use edge::{trim_in, trim_in_on, trim_out, trim_out_on};
 pub use gap::{
     is_gap_at, is_gap_at_on, ripple_gap_in, ripple_gap_in_on, ripple_gap_out, ripple_gap_out_on,
 };
 pub use ripple::{trim_in_ripple, trim_in_ripple_on, trim_out_ripple, trim_out_ripple_on};
-pub use target::trim_segment_on;
+pub use target::{trim_segment_on, trim_segment_on_plan};
+
+/// A trim's planned batch and the timeline span the trim addresses. The span
+/// is resolved with the edit's own intent, before suffix matching could
+/// mistake a head trim for a tail trim.
+pub struct TrimPlan {
+    /// The ops the trim will apply.
+    pub batch: Batch,
+    /// The `[start, end)` span the trim removes on the edited track, when the
+    /// route addresses one; a trim that leaves a gap still reports it, and
+    /// the sync planner ignores it when the track length did not change.
+    pub removed: Option<RemovedSpan>,
+}

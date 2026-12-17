@@ -45,19 +45,13 @@ pub fn run_action(
             at,
             ripple,
             target,
-        } => {
-            let (ti, batch) = trim(project, *track, *at, false, *ripple, *target)?;
-            apply_synced(project, history, ti, batch, from, Some(*at))
-        }
+        } => run_trim(project, history, *track, *at, false, *ripple, *target, from),
         Action::TrimOut {
             track,
             at,
             ripple,
             target,
-        } => {
-            let (ti, batch) = trim(project, *track, *at, true, *ripple, *target)?;
-            apply_synced(project, history, ti, batch, from, Some(*at))
-        }
+        } => run_trim(project, history, *track, *at, true, *ripple, *target, from),
         Action::Split { track, at } => {
             let batch = edit::split_on(project, *track, *at)?;
             apply(project, history, batch, from)
@@ -381,10 +375,34 @@ fn run_paste(
     )
 }
 
-/// Resolve a trim's optional stable addressee into `(track, batch)`.
+/// Plan a trim and apply it with the removed span the trim addressed.
+#[allow(clippy::too_many_arguments)]
+fn run_trim(
+    project: &mut Project,
+    history: &mut History,
+    track: usize,
+    at: f64,
+    out: bool,
+    ripple: bool,
+    target: Option<TrimTarget>,
+    from: f64,
+) -> Result<Outcome, EditError> {
+    let (ti, plan) = trim(project, track, at, out, ripple, target)?;
+    apply_synced_with_span(
+        project,
+        history,
+        ti,
+        plan.batch,
+        from,
+        Some(at),
+        plan.removed,
+    )
+}
+
+/// Resolve a trim's optional stable addressee into `(track, plan)`.
 /// `--clip` finds the clip's own track (ids are unique across tracks);
 /// `--seg` stays on the action's track. The positional form keeps the
-/// raw-position rule in `edit::trim_at_on`.
+/// raw-position rule in `edit::trim_at_on_plan`.
 fn trim(
     project: &Project,
     track: usize,
@@ -392,9 +410,12 @@ fn trim(
     out: bool,
     ripple: bool,
     target: Option<TrimTarget>,
-) -> Result<(usize, edit::Batch), EditError> {
+) -> Result<(usize, edit::TrimPlan), EditError> {
     match target {
-        None => Ok((track, edit::trim_at_on(project, track, at, out, ripple)?)),
+        None => Ok((
+            track,
+            edit::trim_at_on_plan(project, track, at, out, ripple)?,
+        )),
         Some(TrimTarget::Clip(id)) => {
             let ti = resolve_track(project, track, Target::Clip(id))?;
             let index = project
@@ -404,12 +425,12 @@ fn trim(
                 .ok_or(EditError::ClipNotFound(id))?;
             Ok((
                 ti,
-                edit::trim_segment_on(project, ti, index, at, out, ripple)?,
+                edit::trim_segment_on_plan(project, ti, index, at, out, ripple)?,
             ))
         }
         Some(TrimTarget::Segment(index)) => Ok((
             track,
-            edit::trim_segment_on(project, track, index, at, out, ripple)?,
+            edit::trim_segment_on_plan(project, track, index, at, out, ripple)?,
         )),
     }
 }

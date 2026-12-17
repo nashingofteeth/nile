@@ -6,10 +6,10 @@
 //! track because clip ids are unique across tracks, while position and
 //! segment targets use the action's own track.
 
-use crate::edit::{self, EditError};
+use crate::edit::{self, EditError, RemovedSpan};
 use crate::extend::Armed;
 use crate::project::Project;
-use crate::time::{Seconds, secs_f64};
+use crate::time::secs_f64;
 use crate::timeline::{Segment, Transition, TransitionSource};
 
 use super::super::{Edge, Target};
@@ -81,7 +81,7 @@ pub(super) fn delete_span(
     project: &Project,
     track: usize,
     target: Target,
-) -> Result<Option<(Seconds, Seconds)>, EditError> {
+) -> Result<Option<RemovedSpan>, EditError> {
     let (index, segment) = segment_index_at(project, track, target)?;
     if matches!(segment, Segment::Transition(_)) {
         return Ok(None);
@@ -108,7 +108,7 @@ pub(super) fn delete_span(
             end = tr.start_of(index + 1) + blend.dur;
         }
     }
-    Ok(Some((start, end)))
+    Ok(Some(RemovedSpan::new(start, end)))
 }
 
 /// The timeline span a whole-segment Extract removes from the base track,
@@ -122,7 +122,7 @@ pub(super) fn delete_range_span(
     track: usize,
     start: usize,
     end: usize,
-) -> Result<Option<(Seconds, Seconds)>, EditError> {
+) -> Result<Option<RemovedSpan>, EditError> {
     let tr = project
         .timeline
         .track(track)
@@ -152,7 +152,7 @@ pub(super) fn delete_range_span(
             span_end = tr.start_of(end);
         }
     }
-    Ok(Some((span_start, span_end)))
+    Ok(Some(RemovedSpan::new(span_start, span_end)))
 }
 
 fn restores_left(segment: Option<&Segment>, blend: &Transition) -> bool {

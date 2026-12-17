@@ -20,6 +20,88 @@ fn segments(project: &Value, track: usize) -> Vec<Value> {
         .expect("segments")
 }
 
+/// Base red 0–2 / green 2–4 / blue 4–6 plus an A2 track with the same three
+/// source spans, so media alignment can be asserted by comparing clip sources.
+fn aligned_a2_project(s: &Sandbox) {
+    s.local_base();
+    s.ok(&["track", "add", "audio"]);
+    for (file, at) in [("red.mp4", "0"), ("green.mp4", "2"), ("blue.mp4", "4")] {
+        s.ok(&[
+            "add", file, "--track", "2", "--at", at, "--in", "0", "--out", "2",
+        ]);
+    }
+}
+
+fn clip_sources(project: &Value, track: usize) -> Vec<(u64, String, String)> {
+    segments(project, track)
+        .iter()
+        .filter_map(|segment| {
+            segment.get("Clip").map(|clip| {
+                (
+                    clip["asset"].as_u64().expect("asset id"),
+                    clip["asset_in"].as_str().expect("asset_in").to_string(),
+                    clip["asset_out"].as_str().expect("asset_out").to_string(),
+                )
+            })
+        })
+        .collect()
+}
+
+#[test]
+fn ripple_trims_keep_matching_sources_on_a2() {
+    let s = Sandbox::new();
+    aligned_a2_project(&s);
+    let before: Value = serde_json::from_str(&s.ok(&["show", "--json"])).expect("project json");
+    let original = clip_sources(&before, 1);
+    assert_eq!(
+        clip_sources(&before, 0),
+        original,
+        "the fixture tracks start source-aligned"
+    );
+
+    // Head trim at 1 s removes the first second of red on both tracks.
+    s.ok(&["trim-in", "--at", "1", "--ripple"]);
+    let head: Value = serde_json::from_str(&s.ok(&["show", "--json"])).expect("project json");
+    assert_eq!(
+        clip_sources(&head, 1),
+        clip_sources(&head, 0),
+        "A2 keeps V1's source spans after a head trim"
+    );
+    assert_eq!(
+        clip_sources(&head, 1)[0].1,
+        "1/1",
+        "the trimmed head advanced the source in"
+    );
+    s.ok(&["undo"]);
+    let undone: Value = serde_json::from_str(&s.ok(&["show", "--json"])).expect("project json");
+    assert_eq!(
+        clip_sources(&undone, 1),
+        original,
+        "one undo restores both tracks' sources"
+    );
+
+    // Tail trim at 3 s removes the last second of green on both tracks.
+    s.ok(&["trim-out", "--at", "3", "--ripple"]);
+    let tail: Value = serde_json::from_str(&s.ok(&["show", "--json"])).expect("project json");
+    assert_eq!(
+        clip_sources(&tail, 1),
+        clip_sources(&tail, 0),
+        "A2 keeps V1's source spans after a tail trim"
+    );
+    assert_eq!(
+        clip_sources(&tail, 1)[1].2,
+        "1/1",
+        "the trimmed tail pulled the source out back"
+    );
+    s.ok(&["undo"]);
+    let undone: Value = serde_json::from_str(&s.ok(&["show", "--json"])).expect("project json");
+    assert_eq!(
+        clip_sources(&undone, 1),
+        original,
+        "one undo restores the tail trim"
+    );
+}
+
 #[test]
 fn the_default_sync_track_ripples_with_the_base() {
     let s = Sandbox::new();
