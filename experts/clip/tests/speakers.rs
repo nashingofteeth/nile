@@ -62,3 +62,35 @@ fn prints_a_map_and_accepts_a_manual_pin() {
         String::from_utf8_lossy(&out.stderr)
     );
 }
+
+#[test]
+fn mouth_motion_prefers_the_moving_mouth_over_inverted_mar() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let mut rows = Vec::new();
+    for i in 0..8 {
+        let talking = i % 2 == 0;
+        let (left_mar, right_mar) = if talking { (0.02, 0.30) } else { (0.10, 0.02) };
+        let (left_motion, right_motion) = if talking { (14.0, 0.4) } else { (0.5, 0.5) };
+        rows.push(format!(
+            r#"{{"cam":1,"t":{i},"faces":[{{"x":0.3,"mar":{left_mar},"mouth_motion":{left_motion}}},{{"x":0.7,"mar":{right_mar},"mouth_motion":{right_motion}}}]}}"#
+        ));
+    }
+    std::fs::write(
+        dir.path().join("frames.json"),
+        format!(r#"{{"frames":[{}]}}"#, rows.join(",")),
+    )
+    .expect("frames");
+    std::fs::write(
+        dir.path().join("turns.jsonl"),
+        r#"{"start":0,"end":8,"speaker":"speaker_0"}"#,
+    )
+    .expect("turns");
+    let out = run(dir.path(), &[]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let map: serde_json::Value = serde_json::from_slice(&out.stdout).expect("json");
+    assert_eq!(map["side_map"]["speaker_0"], "left", "{map}");
+}

@@ -40,6 +40,9 @@ pub struct Face {
     /// Mouth-aspect ratio (speaking activity).
     #[serde(default)]
     pub mar: Option<f64>,
+    /// Lower-face mouth/jaw pixel motion between consecutive frames.
+    #[serde(default)]
+    pub mouth_motion: Option<f64>,
 }
 
 /// One sampled frame.

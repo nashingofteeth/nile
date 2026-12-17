@@ -98,6 +98,53 @@ class LandmarkPathTest(unittest.TestCase):
         self.assertIn(os.path.join("python", "ml"), path)
 
 
+
+class LowerFaceMotionTest(unittest.TestCase):
+    def test_mouth_roi_change_beats_static(self):
+        width, height = 40, 30
+        prior = [20.0] * (width * height)
+        moved = list(prior)
+        box = (0.5, 0.5, 0.4, 0.4)
+        # Paint the mouth/jaw ROI in the current frame only.
+        for y in range(16, 26):
+            for x in range(12, 28):
+                moved[y * width + x] = 220.0
+        value = visual_cv.lower_face_motion(
+            moved, prior, width, height, box, box
+        )
+        self.assertIsNotNone(value)
+        self.assertGreater(value, 50.0)
+        self.assertEqual(
+            visual_cv.lower_face_motion(prior, prior, width, height, box, box),
+            0.0,
+        )
+
+    def test_face_box_alignment_keeps_a_shifted_face_still(self):
+        width, height = 40, 30
+        prior = [20.0] * (width * height)
+        for y in range(14, 26):
+            for x in range(12, 28):
+                prior[y * width + x] = 180.0
+        moved = [20.0] * (width * height)
+        # The same face pattern shifted one pixel right.
+        for y in range(14, 26):
+            for x in range(13, 29):
+                moved[y * width + x] = 180.0
+        a = (0.5, 0.5, 0.4, 0.4)
+        b = (0.5 + 1.0 / width, 0.5, 0.4, 0.4)
+        self.assertEqual(
+            visual_cv.lower_face_motion(moved, prior, width, height, a, b),
+            0.0,
+        )
+
+    def test_bad_rasters_return_none(self):
+        self.assertIsNone(
+            visual_cv.lower_face_motion([], [], 0, 0, (0.5, 0.5, 0.4, 0.4), (0.5, 0.5, 0.4, 0.4))
+        )
+        self.assertIsNone(
+            visual_cv.lower_face_motion([1.0], [1.0] * 4, 2, 2, (0.5, 0.5, 0.4, 0.4), (0.5, 0.5, 0.4, 0.4))
+        )
+
 if __name__ == "__main__":
     unittest.main()
 
