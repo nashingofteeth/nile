@@ -2141,9 +2141,9 @@ enforced_by = ["test:crates/nle-cli/tests/behaviour_import.rs", "test:crates/nle
 [[rule]]
 id = "PITFALLS.otio.007"
 statement = "OTIO is the Resolve handoff."
-kind = "rationale"
+kind = "enforced"
 doc = "docs/pitfalls/otio.md#export-resolve"
-ticket = "T-20261217-standards-rationale-maintenance"
+enforced_by = ["test:crates/nle-core/src/otio_export/tests.rs", "test:crates/nle-cli/tests/behaviour_export_otio.rs"]
 
 [[rule]]
 id = "PITFALLS.otio.008"
@@ -2848,9 +2848,9 @@ enforced_by = ["test:crates/nle-ffmpeg/src/graph/tests/text.rs", "test:crates/nl
 [[rule]]
 id = "PITFALLS.text.008"
 statement = "Local ffmpeg needs freetype/drawtext."
-kind = "rationale"
+kind = "enforced"
 doc = "docs/pitfalls/text.md#text-titles"
-ticket = "T-20261217-standards-rationale-maintenance"
+enforced_by = ["test:crates/nle-cli/tests/behaviour_text.rs"]
 
 [[rule]]
 id = "PITFALLS.transitions.001"
