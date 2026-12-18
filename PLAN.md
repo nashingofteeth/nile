@@ -198,7 +198,7 @@ editing (`i/o`, `I/O`, `s`, `_`, `dd/D`, `yy/p/P`, `u`), and extend
   current tree before it is trusted.
 - Old fixture-cache keys are never pruned (only `*.tmp-*` debris); `cargo
   clean` is the escape hatch.
-- `AGENTS.md` is at 250 lines against its 250 budget; keep it there.
+- `AGENTS.md` is capped at 249 lines by `scripts/line-budget.txt`; `docs/standards.toml` + `scripts/standards.sh`/`doc-budget.sh` guard rules and README/PLAN/docs ceilings; Slice 1–4 child tickets filed under `T-20261217-standards-as-checks`.
 
 ## Open decisions (non-blocking)
 

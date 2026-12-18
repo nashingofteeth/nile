@@ -26,6 +26,10 @@ jobs:
         run: |
           ./scripts/docs-paths.sh --self-test
           ./scripts/docs-paths.sh
+          ./scripts/doc-budget.sh --self-test
+          ./scripts/doc-budget.sh
+          ./scripts/standards.sh --self-test
+          ./scripts/standards.sh
           ./scripts/version-check.sh --self-test
           ./scripts/version-check.sh
           ./scripts/tickets.sh --self-test

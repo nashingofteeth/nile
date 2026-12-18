@@ -143,6 +143,18 @@ Replace prose rules with illegal states unrepresentable:
 - Craft/UX/review conventions that cannot be code-checked stay short prose in
   `AGENTS.md`/docs, not evaluator code.
 
+## Slice tickets (2026-12-17)
+
+- Slice 0: `T-20261217-standards-inventory` (done) — `docs/standards.toml`,
+  `scripts/standards.sh`, `scripts/doc-budget.sh`, child tickets below.
+- Slice 1: `T-20261217-standards-boundary-guards` (proposed).
+- Slice 2: `T-20261217-standards-invariants` (proposed).
+- Slice 3: `T-20261217-standards-types` (proposed).
+- Slice 4: `T-20261217-standards-prose-collapse` (proposed, blocked by 1–3).
+
+Decisions chosen: inventory first; checked TOML registry; hand-rolled
+deterministic property tests; staged prose collapse per area.
+
 ## Decisions for the next agent (defaults in parentheses)
 
 1. Start with **inventory + doc ratchet** or **boundary guards**? (Inventory
