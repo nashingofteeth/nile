@@ -375,6 +375,7 @@ fn parse_verb(verb: &str, f: &mut Flags, d: &ParseDefaults) -> Result<Action, Pa
         "trim-in" => trim::trim_in(f, d),
         "trim-out" => trim::trim_out(f, d),
         "split" => trim::split(f, d),
+        "split-all" => trim::split_all(f, d),
         "gap" => gap::parse(f, d),
         "transition" => transition::parse(f, d),
         "effect" => effect::parse(f, d),

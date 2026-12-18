@@ -113,8 +113,8 @@ agent edits arrive on the next poll, and `:import` uses `media.add`, while
 stopped. The timeline shows one row per track; navigation and edits follow the
 **active track**, while the monitor plays the composite of every unmuted
 track. The keymap is vim-flavored rather than a vim clone: motions use vim
-vocabulary, edits keep NLE mnemonics (`i`/`o` are trim in/out; `c` cuts/splits;
-`s` opens the sequence switcher). Commands that need processes (`:import`,
+vocabulary, edits keep NLE mnemonics (`i`/`o` are trim in/out; `c` cuts/splits
+the active track and `C` cuts every track; `s` opens the sequence switcher). Commands that need processes (`:import`,
 `:export`, `:detect`, `:edl-import`, `:otio-import`) run on a worker, so the
 monitor keeps playing; `:add` probes in-line.
 
@@ -147,7 +147,8 @@ Zoom is centred on the playhead; maximum zoom-in is one frame per column, and
 | Key | Action |
 |---|---|
 | `i` / `o` | Trim in/out; uppercase (`I`/`O`) ripples |
-| `c` | Cut/split at the playhead |
+| `c` | Cut/split the active track at the playhead |
+| `C` | Cut every track's clip at the playhead (one undo) |
 | `s` | Sequence switcher (also `:seq`; toggles) |
 | `S` | Settings panel for the active sequence |
 | `v` | Visual segment selection |

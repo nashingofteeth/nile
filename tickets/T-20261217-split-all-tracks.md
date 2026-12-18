@@ -25,7 +25,7 @@ be a catalog action so the CLI, `:cmd`, the protocol and the TUI share it.
 - [ ] `Action::SplitAll { at }` is catalog slot 35 (existing slots unchanged)
       with a sample action, `run_action` applies the batch as one undo entry,
       `reanchors` treats it as media-moving, and the TUI croc reaction is
-      Snip/Snap like `Split`.
+      `Snap` like `Split`.
 - [ ] `:split-all [--at T]` and `nile split-all --at T` parse to the same
       action (SPECS and CLI parity cases updated); the protocol gets the
       variant from the catalog with no parallel DTO.

@@ -93,6 +93,7 @@ pub(crate) fn run_cli_action(project_path: &Path, action: &Action) -> Result<()>
         Action::TrimIn { at, .. }
         | Action::TrimOut { at, .. }
         | Action::Split { at, .. }
+        | Action::SplitAll { at }
         | Action::InsertGap { at, .. }
         | Action::Paste { at, .. }
         | Action::PasteRange { at, .. }

@@ -86,6 +86,7 @@ nile sheet
 nile show
 nile speed
 nile split
+nile split-all
 nile still
 nile text
 nile text add

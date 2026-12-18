@@ -28,6 +28,7 @@ fn every_action_is_reachable_from_the_cli() {
         &["trim-in", "--at", "1"],
         &["trim-out", "--at", "1"],
         &["split", "--at", "1"],
+        &["split-all", "--at", "1"],
         &["gap", "--at", "1", "--frames", "3"],
         &["delete", "--at", "1"],
         &["delete", "--from-seg", "1", "--to-seg", "2"],

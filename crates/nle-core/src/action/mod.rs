@@ -255,6 +255,12 @@ pub enum Action {
         /// Timeline position of the cut, in seconds.
         at: f64,
     },
+    /// Cut every track's clip at `at` in one undo step (`C`,
+    /// `:split-all`, `nile split-all`).
+    SplitAll {
+        /// Timeline position of the cut, in seconds.
+        at: f64,
+    },
     /// Insert a gap at `at` (`_`).
     InsertGap {
         /// 0-based track index.
@@ -739,6 +745,7 @@ action_table! {
             duration: Seconds::from_integer(1),
         })],
     },
+    35 => Action::SplitAll { .. } => Action::SplitAll { at: 1.5 },
 }
 
 /// What running an action produced. `changed` tells the caller whether

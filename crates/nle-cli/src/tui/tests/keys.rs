@@ -523,3 +523,29 @@ fn play_unpauses_the_edl_inside_a_ready_window() {
         fake.calls()
     );
 }
+
+#[test]
+fn shift_c_cuts_every_track_at_the_playhead() {
+    use ratatui::crossterm::event::{KeyCode, KeyModifiers};
+    let mut p = asset_project();
+    let ti = p.timeline.add_track(TrackKind::Video);
+    let mut clip = match p.timeline.tracks[0].segments[0].clone() {
+        TimelineSegment::Clip(c) => c,
+        _ => panic!("asset_project starts with a clip"),
+    };
+    clip.id = 99;
+    p.timeline.tracks[ti].segments = vec![TimelineSegment::Clip(clip)];
+    let mut app = App::new(p, temp_project_path("shift-c-all"));
+    app.loaded = true;
+    app.playhead = 1.0;
+    let fake = FakeMpv::new();
+    handle_key(
+        &mut app,
+        &fake,
+        KeyEvent::new(KeyCode::Char('C'), KeyModifiers::SHIFT),
+    );
+    assert_eq!(app.project.timeline.tracks[0].segments.len(), 4);
+    assert_eq!(app.project.timeline.tracks[ti].segments.len(), 2);
+    assert!(app.message.contains("split 2 clips at"), "{}", app.message);
+    assert_eq!(app.playhead, 1.0, "a cut leaves the playhead on the cut");
+}

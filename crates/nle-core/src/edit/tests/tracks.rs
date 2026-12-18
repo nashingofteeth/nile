@@ -60,6 +60,62 @@ fn split_on_edits_the_chosen_track() {
 }
 
 #[test]
+fn split_all_splits_every_clip_track_in_one_batch_and_undoes() {
+    let mut p = two_track_fixture();
+    let before = p.timeline.tracks.clone();
+    let mut h = History::default();
+    let batch = split_all(&p, 1.0).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    let right_ids: Vec<u32> = p
+        .timeline
+        .tracks
+        .iter()
+        .enumerate()
+        .filter_map(|(ti, track)| match &track.segments[..] {
+            [Segment::Clip(left), Segment::Clip(right)] => {
+                assert_eq!(left.id, [1, 10][ti], "the left half keeps its id");
+                Some(right.id)
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(p.timeline.tracks[0].segments.len(), 2, "video split");
+    assert_eq!(p.timeline.tracks[1].segments.len(), 2, "audio split");
+    assert_eq!(right_ids.len(), 2, "both right halves have ids");
+    assert_ne!(right_ids[0], right_ids[1], "right ids are unique");
+    assert_eq!(h.depth(), 1, "one undo entry for both tracks");
+
+    h.undo(&mut p).unwrap();
+    assert_eq!(p.timeline.tracks, before, "one undo restores both tracks");
+}
+
+#[test]
+fn split_all_skips_non_clip_tracks_and_refuses_when_none_split() {
+    // Playhead in the fixture's gap or on an edge cuts nothing.
+    assert!(matches!(split_all(&fixture(), 2.5), Err(EditError::NoClip)));
+    assert!(matches!(split_all(&fixture(), 0.0), Err(EditError::NoClip)));
+
+    // A gap on the base track is left alone while a clip on audio splits.
+    let mut p = fixture();
+    let a = p.media[0].id;
+    let ai = p.timeline.add_track(TrackKind::Audio);
+    p.timeline.track_mut(ai).unwrap().segments = vec![crate::testing::clip(10, a, 0, 5)];
+    let base_before = p.timeline.tracks[0].segments.clone();
+    let mut h = History::default();
+    let batch = split_all(&p, 2.5).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    assert_eq!(
+        p.timeline.tracks[0].segments, base_before,
+        "the gap track is untouched"
+    );
+    assert_eq!(
+        p.timeline.tracks[ai].segments.len(),
+        2,
+        "the audio clip split"
+    );
+}
+
+#[test]
 fn ops_reject_a_missing_track() {
     let p = two_track_fixture();
     assert!(matches!(

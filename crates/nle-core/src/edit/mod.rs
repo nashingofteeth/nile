@@ -36,7 +36,7 @@ pub use clip::{
     delete_under, delete_under_on, insert_gap, insert_gap_on, insert_segments_on,
     insert_segments_on_explicit, paste, paste_on, paste_on_explicit, paste_ripple, paste_ripple_on,
     paste_ripple_on_explicit, remove_span_on, remove_span_on_reserving, removed_range_span,
-    ripple_other_tracks, split, split_on,
+    ripple_other_tracks, split, split_all, split_on,
 };
 pub use effects::{
     add_effect, add_effect_on, clear_effects_on, remove_effect_on, replace_effect_on,

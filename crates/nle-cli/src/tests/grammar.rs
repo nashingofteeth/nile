@@ -14,6 +14,7 @@ const PARITY_CASES: &[&[&str]] = &[
     &["trim-in", "--at", "2", "--track", "2", "--ripple"],
     &["trim-out", "--at", "1"],
     &["split", "--at", "1.5"],
+    &["split-all", "--at", "1.5"],
     &["gap", "--at", "1", "--frames", "3"],
     &["delete", "--at", "2"],
     &["yank", "--clip", "7"],

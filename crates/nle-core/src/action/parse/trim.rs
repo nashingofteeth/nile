@@ -60,3 +60,10 @@ pub(super) fn split(f: &mut Flags, d: &ParseDefaults) -> Result<Action, ParseErr
     f.finish(":split [--at T] [--track N]")?;
     Ok(Action::Split { track: t, at: a })
 }
+
+/// Parse `:split-all [--at T]`.
+pub(super) fn split_all(f: &mut Flags, d: &ParseDefaults) -> Result<Action, ParseError> {
+    let a = parse_at(f, d)?;
+    f.finish(":split-all [--at T]")?;
+    Ok(Action::SplitAll { at: a })
+}

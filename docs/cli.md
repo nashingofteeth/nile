@@ -136,6 +136,7 @@ nile seek 12.5                            # shared playhead
 
 ```sh
 nile split --at 3
+nile split-all --at 3
 nile trim-in --at 2 --ripple
 nile trim-out --at 6
 nile gap --at 4 --frames 30

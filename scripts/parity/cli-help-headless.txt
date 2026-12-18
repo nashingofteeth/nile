@@ -14,6 +14,7 @@ Commands:
   trim-in        Move a segment's in-edge to a position (TUI `i`; `--ripple` = `I`)
   trim-out       Move a segment's out-edge to a position (TUI `o` / `O`)
   split          Split the segment under a position (TUI `s`)
+  split-all      Cut every track's clip under a position (TUI `C`)
   gap            Insert a gap at a position (TUI `_`)
   replace-range  Replace a timeline interval with explicit segments (world-writable form for tracked segment kinds; prefer `nile action apply` for keyed plans)
   delete         Delete a segment or a whole-segment range (TUI `dd`; `--ripple` = `D`)
@@ -1400,6 +1401,15 @@ Options:
       --at <TIME>       Where to cut (seconds or timecode)
   -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
       --track <TRACK>   Track number (1-based; default 1) [default: 1]
+  -h, --help            Print help
+########## nile split-all ##########
+Cut every track's clip under a position (TUI `C`)
+
+Usage: nile split-all [OPTIONS] --at <TIME>
+
+Options:
+      --at <TIME>       Where to cut (seconds or timecode)
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
   -h, --help            Print help
 ########## nile still ##########
 Export one composite frame of the timeline as an image
