@@ -434,6 +434,13 @@ impl Document {
         (self.project, self.histories)
     }
 
+    /// Check the model invariants on this document (also reachable through
+    /// `Deref<Target = Project>`; this inherent method keeps the documented
+    /// `Document::invariants()` spelling explicit).
+    pub fn invariants(&self) -> Result<(), crate::project::InvariantError> {
+        self.project.invariants()
+    }
+
     /// Move the stored playhead to `at`, clamped to the timeline; returns
     /// where it landed.
     pub fn set_playhead(&mut self, at: f64) -> f64 {

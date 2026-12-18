@@ -168,7 +168,7 @@ impl History {
                 }),
             );
         }
-        debug_check_invariants(project, self.defer_annotations);
+        debug_check_invariants(project);
         project.bump_revision();
         Ok(true)
     }
@@ -230,7 +230,7 @@ impl History {
                 provenance: self.provenance(),
             }),
         );
-        debug_check_invariants(project, self.defer_annotations);
+        debug_check_invariants(project);
         project.bump_revision();
         Ok(true)
     }
@@ -492,9 +492,9 @@ fn substitute_assets(
 
 /// Apply ops in order; on any failure, roll back the applied prefix in
 /// reverse so the project is exactly as it was before.
-fn debug_check_invariants(project: &Project, defer_annotations: bool) {
+fn debug_check_invariants(project: &Project) {
     debug_assert!(
-        defer_annotations || project.invariants_for_edit().is_ok(),
+        project.invariants_for_edit().is_ok(),
         "model invariants after apply: {:?}",
         project.invariants_for_edit()
     );

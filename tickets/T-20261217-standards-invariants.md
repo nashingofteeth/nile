@@ -47,24 +47,36 @@ deterministic model-based property tests so the rules fail in one place.
 Added `Project::invariants()` / `Document::invariants()` (`InvariantError`) in
 `crates/nle-core/src/project/invariants.rs`: structural/reference checks
 through `Project::validate`, media clamps through `check_source_bounds`, no
-adjacent gaps, transition-side continuity/rates/asset matching, and each
-sequence's playhead within `0..=last_frame`. `History::apply` debug-asserts
-the edit-time subset (playhead excluded while a stale cursor waits for the
-front-end clamp), `Document::save` debug-asserts the full verifier after
-clamping. Chosen entry point: public verifier + tests/debug assertions; no
-new CLI/serve command in this slice.
+adjacent gaps, transition-side continuity/rates/asset matching/effects
+(except keyed effects, which `sync_effect_sides` refuses beside blends), and
+each sequence's playhead within `0..=last_frame`. `History::apply` debug-asserts
+the edit-time subset unconditionally (using `validate_without_annotations`
+when annotations are deferred; playhead excluded while a stale cursor waits
+for the front-end clamp), `Document::save` and `Document::edit_actions`
+debug-assert the full verifier. Chosen entry point: public verifier +
+tests/debug assertions; no new CLI/serve command in this slice.
 
 Added `crates/nle-core/src/document/tests/invariants.rs` with a hand-rolled
 LCG seeded generator over five seeds × 120 actions (split/trim/extend/delete
 range/gap/speed/transition/text/effect/track sync+mute/audio-track edits)
 asserting invariants after every edit and exact undo/redo round-trip state;
 failures print seed, action and op log. Added fixed cases for no-op playhead,
-seek clamp, speed retime, gap ripple, transition, overlay locality and range
-lift, plus seeded verifier violations (media bounds, adjacent gaps,
-transition continuity/rate, playhead). `serve` ownership fixture made valid
-(one gap + one clip instead of adjacent gaps). Promoted nine registry entries
-to `enforced` citing the new test file.
+seek clamp, speed duration/ripple, exact gap ripple on overlay + audio, sync
+off opt-out, overlay locality, range lift, clip↔clip transition + retime, and
+a deferred-annotation apply still checking invariants. Seeded verifier
+violations distinguish media bounds, adjacent gaps, transition asset/rate/
+contiguity/black-side/orphan/effects mismatches and playhead bounds. `serve`
+ownership fixture made valid (one gap + one clip instead of adjacent gaps).
+Promoted nine registry entries to `enforced` citing the invariants tests plus
+the existing focused tests for each rule family.
 
-Verification: `cargo test -p nle-core --lib` (983 passed), ownership tests,
+Review fixes (F02.1–F02.8): deferred edits check invariants; transition sides
+require matching clips unless black-sided (or moved contiguously across a gap)
+and compare static effects; clip↔clip/retime/deferred/sync-off cases added;
+gap ripple and lift assertions tightened; citations corrected; transition
+side checks distinguish each failure; `Document::invariants()` inherent method
+added.
+
+Verification: `cargo test -p nle-core --lib` (985 passed), ownership tests,
 `scripts/standards.sh` (50 enforced), and full `scripts/check.sh` (totals in
 final commit).

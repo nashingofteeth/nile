@@ -10,7 +10,7 @@ use thiserror::Error;
 
 use super::Project;
 use crate::time::Seconds;
-use crate::timeline::{Segment, TransitionSource};
+use crate::timeline::{Effect, Segment, TransitionSource};
 
 /// A violated model invariant, with the sequence/track/segment context.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -20,19 +20,29 @@ pub struct InvariantError(pub String);
 impl Project {
     /// Check every structural and edit invariant in one place.
     pub fn invariants(&self) -> Result<(), InvariantError> {
-        self.invariants_impl(true)
+        self.invariants_impl(true, true)
     }
 
-    /// Edit-time invariants: the same checks minus the stored-playhead bound,
-    /// because a shortening edit may leave the persisted cursor stale until
-    /// the front-end writes its landing frame (`Document::save` clamps it).
+    /// Edit-time invariants: the same checks minus the stored-playhead bound
+    /// and annotation validation, because a shortening edit may leave the
+    /// persisted cursor stale until the front-end writes its landing frame
+    /// (`Document::save` clamps it), and a deferred batch may transiently
+    /// dangle an annotation that a later child repairs.
     pub(crate) fn invariants_for_edit(&self) -> Result<(), InvariantError> {
-        self.invariants_impl(false)
+        self.invariants_impl(false, false)
     }
 
-    fn invariants_impl(&self, check_playhead: bool) -> Result<(), InvariantError> {
-        self.validate()
-            .map_err(|e| InvariantError(format!("validation: {e}")))?;
+    fn invariants_impl(
+        &self,
+        check_playhead: bool,
+        check_annotations: bool,
+    ) -> Result<(), InvariantError> {
+        let validation = if check_annotations {
+            self.validate()
+        } else {
+            self.validate_without_annotations()
+        };
+        validation.map_err(|e| InvariantError(format!("validation: {e}")))?;
         self.check_source_bounds()
             .map_err(|e| InvariantError(format!("media bounds: {e}")))?;
         for sequence in &self.sequences {
@@ -64,6 +74,8 @@ impl Project {
                             tr.dur,
                             si.checked_sub(1).and_then(|i| track.segments.get(i)),
                             Side::Outgoing,
+                            matches!(tr.b, TransitionSource::Black),
+                            &track.segments,
                         )?;
                         check_transition_side(
                             &where_,
@@ -72,6 +84,8 @@ impl Project {
                             tr.dur,
                             track.segments.get(si + 1),
                             Side::Incoming,
+                            matches!(tr.a, TransitionSource::Black),
+                            &track.segments,
                         )?;
                     }
                 }
@@ -93,6 +107,8 @@ fn check_transition_side(
     dur: Seconds,
     neighbour: Option<&Segment>,
     direction: Side,
+    other_black: bool,
+    segments: &[Segment],
 ) -> Result<(), InvariantError> {
     let side_rate = match side {
         TransitionSource::Clip { .. } => Some(side.checked_rate(dur).ok_or_else(|| {
@@ -100,22 +116,54 @@ fn check_transition_side(
         })?),
         TransitionSource::Black => None,
     };
-    let Some(Segment::Clip(clip)) = neighbour else {
-        return Ok(());
+    let neighbour_clip = match neighbour {
+        Some(Segment::Clip(clip)) => Some(clip),
+        _ => None,
     };
     let TransitionSource::Clip {
         asset,
         src_in,
         src_out,
-        ..
+        effects,
     } = side
     else {
+        if let Some(clip) = neighbour_clip {
+            return Err(InvariantError(format!(
+                "{where_}: transition side {name} is black beside clip #{}",
+                clip.id
+            )));
+        }
+        return Ok(());
+    };
+    let Some(clip) = neighbour_clip else {
+        // Only a black-sided fade may consume a clip whole
+        // (`transition_only_span`). A clip↔clip blend moved across a gap keeps
+        // its side contiguous with its clip somewhere on the track; a hand-
+        // edited side with no matching clip at all is still refused.
+        if other_black {
+            return Ok(());
+        }
+        let matched = segments.iter().any(|segment| match segment {
+            Segment::Clip(candidate) => {
+                let contiguous = match direction {
+                    Side::Outgoing => candidate.asset_out == *src_in,
+                    Side::Incoming => candidate.asset_in == *src_out,
+                };
+                candidate.asset == *asset && contiguous && Some(candidate.speed) == side_rate
+            }
+            Segment::Gap(_) | Segment::Transition(_) | Segment::Text(_) => false,
+        });
+        if matched {
+            return Ok(());
+        }
         return Err(InvariantError(format!(
-            "{where_}: transition side {name} is black beside clip #{}",
-            clip.id
+            "{where_}: transition side {name} has no matching clip on the track"
         )));
     };
-    if clip.asset != *asset {
+    // Keyed effects are refused adjacent to blends by `sync_effect_sides`;
+    // skip only that synthetic state, catch every stale static effect list.
+    let keyed = clip.effects.iter().any(Effect::is_keyed) || effects.iter().any(Effect::is_keyed);
+    if clip.asset != *asset || (!keyed && clip.effects != *effects) {
         return Err(InvariantError(format!(
             "{where_}: transition side {name} does not match clip #{}",
             clip.id
