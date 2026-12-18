@@ -33,6 +33,56 @@ fn transitions() {
 }
 
 #[test]
+fn a_dip_exports_its_color_at_the_midpoint() {
+    let s = Sandbox::new();
+    s.base(); // red 0..2, green 2..4, blue 4..6 at 30 fps
+    s.ok(&["transition", "dip", "--at", "2", "--frames", "30"]);
+    s.export("dip.mp4");
+    s.assert_dur(
+        "dip.mp4",
+        5.0,
+        "a 1 s clip|clip dip shortens the timeline by its duration",
+    );
+    // The dip occupies frames 30..59: frame 30 is still the outgoing red
+    // picture, frame 45 (the first incoming half frame) is the solid color,
+    // and frame 59 is the full incoming green picture.
+    let start = pixel_at(&s, "dip.mp4", 30, 0, 0);
+    let mid = pixel_at(&s, "dip.mp4", 45, 0, 0);
+    let end = pixel_at(&s, "dip.mp4", 59, 0, 0);
+    assert!(
+        start[0] > 180 && start[1] < 80,
+        "frame 30 is the outgoing red: {start:?}"
+    );
+    assert!(
+        mid[0] > 230 && mid[1] > 230 && mid[2] > 230,
+        "bare dip defaults to white at the midpoint: {mid:?}"
+    );
+    assert!(
+        end[1] > 80 && end[0] < 80,
+        "frame 59 is the incoming green: {end:?}"
+    );
+
+    // An explicit color: magenta at the same midpoint.
+    s.base();
+    s.ok(&[
+        "transition",
+        "dip",
+        "--color",
+        "#ff00ff",
+        "--at",
+        "2",
+        "--frames",
+        "30",
+    ]);
+    s.export("dip-magenta.mp4");
+    let px = pixel_at(&s, "dip-magenta.mp4", 45, 0, 0);
+    assert!(
+        px[0] > 180 && px[1] < 80 && px[2] > 180,
+        "the chosen #ff00ff fills the midpoint: {px:?}"
+    );
+}
+
+#[test]
 fn transition_defaults_to_twelve_frames() {
     let s = Sandbox::new();
     s.base();

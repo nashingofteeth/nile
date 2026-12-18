@@ -166,3 +166,30 @@ fn the_audio_master_key_tracks_the_asset_probe() {
         "a probe change invalidates the audio master"
     );
 }
+
+#[test]
+fn audio_hash_tracks_a_dip_color() {
+    let secs = Seconds::from_integer;
+    let mut p = Project::new();
+    p.fps = Some(secs(30));
+    let with_dip = |color| {
+        let mut q = p.clone();
+        q.timeline.tracks[0].segments = vec![TimelineSegment::Transition(
+            nle_core::timeline::Transition {
+                id: 1,
+                dur: secs(1),
+                kind: nle_core::TransitionKind::Dip { color },
+                a: nle_core::timeline::TransitionSource::Black,
+                b: nle_core::timeline::TransitionSource::Black,
+            },
+        )];
+        audio_hash(&q)
+    };
+    let white = with_dip(nle_core::timeline::Rgb::WHITE);
+    assert_eq!(white, with_dip(nle_core::timeline::Rgb::WHITE), "stable");
+    assert_ne!(
+        white,
+        with_dip(nle_core::timeline::Rgb::BLACK),
+        "the dip color is part of the audio master key"
+    );
+}

@@ -564,3 +564,130 @@ fn an_upper_black_transition_reveals_a_lower_segment() {
         "a black side over picture reveals the lower segment for both kinds:\n{fadeblack}"
     );
 }
+
+#[test]
+fn a_dip_compiles_as_two_frame_exact_halves_through_its_color() {
+    let mut p = project_with_two_clips();
+    let a = p.media[0].id;
+    let side = |i: i64| TransitionSource::Clip {
+        asset: a,
+        src_in: Seconds::new(i, 30),
+        src_out: Seconds::new(i + 30, 30),
+        effects: Vec::new(),
+    };
+    let dip = |dur: Seconds| {
+        Segment::Transition(Transition {
+            id: 3,
+            dur,
+            kind: TransitionKind::Dip {
+                color: nle_core::timeline::Rgb {
+                    r: 0x12,
+                    g: 0xab,
+                    b: 0xff,
+                },
+            },
+            a: side(0),
+            b: side(30),
+        })
+    };
+    // One second at 30 fps = 30 frames: 15 out, 15 in. The incoming half
+    // starts on the solid color and reaches the picture on its last frame.
+    p.timeline.video_track_mut().unwrap().segments = vec![dip(Seconds::from_integer(1))];
+    let plan = compile_export(&p).unwrap();
+    let g = &plan.graph;
+    assert!(
+        !g.contains("xfade"),
+        "no xfade for an arbitrary dip color:\n{g}"
+    );
+    assert!(g.contains("fade=t=out:st=0:d=0.5:color=0x12abff"), "{g}");
+    assert!(g.contains("trim=end_frame=15"), "{g}");
+    assert!(
+        g.contains("fade=t=in:st=0:d=0.466667:color=0x12abff"),
+        "{g}"
+    );
+    assert!(
+        g.contains("trim=start_frame=15:end_frame=30") && g.contains("concat=n=2:v=1:a=0"),
+        "the two halves join back into one 30-frame clip:\n{g}"
+    );
+    assert!(
+        g.contains("acrossfade=d=1"),
+        "audio stays on acrossfade:\n{g}"
+    );
+    assert_eq!(plan.frames, 30);
+
+    // An odd frame count gives the extra frame to the incoming half.
+    p.fps = Some(Seconds::from_integer(25));
+    p.timeline.video_track_mut().unwrap().segments = vec![dip(Seconds::from_integer(1))];
+    let g = compile_export(&p).unwrap().graph;
+    assert!(g.contains("trim=end_frame=12"), "{g}");
+    assert!(
+        g.contains("trim=start_frame=12:end_frame=25"),
+        "13 incoming frames:\n{g}"
+    );
+    assert!(g.contains("fade=t=in:st=0:d=0.48:color=0x12abff"), "{g}");
+}
+
+#[test]
+fn a_one_frame_dip_is_the_solid_color_frame() {
+    let mut p = project_with_two_clips();
+    let a = p.media[0].id;
+    p.timeline.video_track_mut().unwrap().segments = vec![Segment::Transition(Transition {
+        id: 3,
+        dur: Seconds::new(1, 30),
+        kind: TransitionKind::Dip {
+            color: nle_core::timeline::Rgb::WHITE,
+        },
+        a: TransitionSource::Clip {
+            asset: a,
+            src_in: Seconds::from_integer(0),
+            src_out: Seconds::new(1, 30),
+            effects: Vec::new(),
+        },
+        b: TransitionSource::Black,
+    })];
+    let g = compile_export(&p).unwrap().graph;
+    assert!(g.contains("trim=start_frame=0:end_frame=1"), "{g}");
+    assert!(g.contains("fade=t=in:st=0:d=0:color=0xffffff"), "{g}");
+    assert!(g.contains("null,format=yuva420p"), "{g}");
+    assert!(!g.contains("fade=t=out"), "no outgoing half:\n{g}");
+}
+
+#[test]
+fn a_dip_on_an_upper_track_over_picture_stays_opaque() {
+    let mut p = TestProject::new().with_fps("30").with_canvas(320, 180);
+    let asset = p.add_media("/media/cam.mp4", probe_report("4", 320, 180, "30/1", true));
+    p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(Clip::new(
+        1,
+        asset,
+        Seconds::from_integer(0),
+        Seconds::from_integer(2),
+    ))];
+    let ti = p.timeline.add_track(TrackKind::Video);
+    p.timeline.tracks[ti].segments = vec![
+        Segment::Transition(Transition {
+            id: 2,
+            dur: Seconds::from_integer(1),
+            kind: TransitionKind::Dip {
+                color: nle_core::timeline::Rgb::WHITE,
+            },
+            a: TransitionSource::Black,
+            b: TransitionSource::Clip {
+                asset,
+                src_in: Seconds::from_integer(0),
+                src_out: Seconds::from_integer(1),
+                effects: Vec::new(),
+            },
+        }),
+        Segment::Clip(Clip::new(
+            3,
+            asset,
+            Seconds::from_integer(1),
+            Seconds::from_integer(2),
+        )),
+    ];
+    let g = compile_export(&p).unwrap().graph;
+    assert!(
+        g.contains("color=0xffffff") && !g.contains("alpha=1"),
+        "a dip covers the lower picture with its color:\n{g}"
+    );
+}

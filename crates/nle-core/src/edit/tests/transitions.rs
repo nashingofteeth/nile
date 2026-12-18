@@ -2,7 +2,9 @@ use super::super::transitions::Straddle;
 use super::super::trim::trim_or_absorb_head;
 use super::*;
 use crate::time::Seconds;
-use crate::timeline::{Clip, Effect, Gap, Segment, TrackKind, TransitionKind, TransitionSource};
+use crate::timeline::{
+    Clip, Effect, Gap, Rgb, Segment, TrackKind, TransitionKind, TransitionSource,
+};
 
 // A transition renders as video (`xfade`); on an audio track the export
 // graph would carry a filter it can't apply, so refuse it — as effects are.
@@ -833,4 +835,63 @@ fn a_full_clip_fade_keeps_a_retimed_rate() {
         "the whole source / dur is still the clip's 2x"
     );
     assert_eq!(t.dur, Seconds::from_integer(2));
+}
+
+#[test]
+fn a_dip_keeps_its_color_through_add_retime_and_undo() {
+    let mut p = fixture(); // [C1 src 1..3] [gap] [C2 src 0..2]
+    let mut h = History::default();
+    let kind = TransitionKind::Dip {
+        color: Rgb {
+            r: 0x12,
+            g: 0xab,
+            b: 0xff,
+        },
+    };
+    let batch = add_transition(&p, 0, 2.0, kind, Seconds::from_integer(1)).unwrap();
+    assert!(batch.desc.contains("dip #12abff"), "{}", batch.desc);
+    h.apply(&mut p, batch, 0).unwrap();
+    let blend = |p: &Project| {
+        p.timeline
+            .video_track()
+            .unwrap()
+            .segments
+            .iter()
+            .find_map(|s| match s {
+                Segment::Transition(t) => Some(t.clone()),
+                _ => None,
+            })
+            .unwrap()
+    };
+    let before = blend(&p);
+    assert_eq!(before.kind, kind);
+    assert_eq!(before.b, TransitionSource::Black);
+
+    let retimed = retime_transition_on(&p, 0, 2.0, Seconds::new(1, 2))
+        .unwrap()
+        .expect("a half-second dip");
+    h.apply(&mut p, retimed, 0).unwrap();
+    let after = blend(&p);
+    assert_eq!(after.kind, kind, "retime keeps kind and color");
+    assert_eq!(after.dur, Seconds::new(1, 2));
+
+    h.undo(&mut p).unwrap();
+    assert_eq!(blend(&p), before, "undo restores color and duration");
+}
+
+#[test]
+fn a_clip_clip_dip_shortens_the_timeline_and_keeps_both_sides() {
+    let p = clip_pair(); // [C1 0..3][C2 0..3]
+    let kind = TransitionKind::Dip { color: Rgb::BLACK };
+    let mut q = p.clone();
+    let batch = add_transition(&p, 0, 3.0, kind, Seconds::from_integer(1)).unwrap();
+    assert!(batch.desc.contains("dip #000000"), "{}", batch.desc);
+    History::default().apply(&mut q, batch, 0).unwrap();
+    let segs = &q.timeline.video_track().unwrap().segments;
+    assert_eq!(segs.len(), 3, "A', dip, B'");
+    assert!(
+        matches!(&segs[1], Segment::Transition(t) if t.kind == kind),
+        "the dip carries its color"
+    );
+    assert_eq!(q.timeline.end(), Seconds::from_integer(5));
 }
