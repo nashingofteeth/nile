@@ -429,7 +429,8 @@ fn main() -> Result<()> {
             file,
             sequence,
             strict,
-        } => return cmd_export_otio(&project, file, *sequence, *strict),
+            bake_effects,
+        } => return cmd_export_otio(&project, file, *sequence, *strict, *bake_effects),
         Cmd::ImportEdl {
             file,
             media,

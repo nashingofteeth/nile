@@ -58,6 +58,7 @@ pub enum ParseError {
 /// value and silently mean `true` (`cache prune --dry-run=false`).
 pub const BOOL_FLAGS: &[&str] = &[
     "append",
+    "bake-effects",
     "black",
     "cache",
     "copy",

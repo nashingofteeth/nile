@@ -561,6 +561,7 @@ Options:
   -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
       --sequence <ID>   Export this sequence instead of the active one
       --strict          Refuse if any feature cannot be exported faithfully (no file written)
+      --bake-effects    Render effect-bearing video spans beside the .otio and place them on a top track; Resolve cannot import nile effects from OTIO
   -h, --help            Print help
 ########## nile extend ##########
 Move one edge of a clip or gap to a position (the extend commit)

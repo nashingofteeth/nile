@@ -639,6 +639,10 @@ pub(crate) enum Cmd {
         /// Refuse if any feature cannot be exported faithfully (no file written)
         #[arg(long)]
         strict: bool,
+        /// Render effect-bearing video spans beside the .otio and place them on
+        /// a top track; Resolve cannot import nile effects from OTIO
+        #[arg(long)]
+        bake_effects: bool,
     },
     /// Import a CMX3600 EDL, building a project from the listed media
     ImportEdl {

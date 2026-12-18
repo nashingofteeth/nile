@@ -2,6 +2,7 @@
 //! document from a nile sequence. Pure serialization in `nle-core`; this
 //! module only chooses the sequence, prints warnings and writes the file.
 
+use std::collections::BTreeSet;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
@@ -12,11 +13,14 @@ use nle_core::{
 
 use crate::{say, say_err};
 
+mod bake;
+
 pub(crate) fn cmd_export_otio(
     project_path: &Path,
     output: &Path,
     sequence: Option<u32>,
     strict: bool,
+    bake_effects: bool,
 ) -> Result<()> {
     let project = Project::load(project_path)?;
     let sequence = sequence.unwrap_or_else(|| project.active_id());
@@ -26,9 +30,19 @@ pub(crate) fn cmd_export_otio(
         .or_else(|_| std::path::absolute(project_path))
         .unwrap_or_else(|_| project_path.to_path_buf());
     let base = real.parent().unwrap_or_else(|| Path::new("."));
-    let origins = media_origins(&project, sequence, base);
+    let mut baked = if bake_effects {
+        Some(bake::bake_effect_spans(
+            &project, sequence, output, base, strict,
+        )?)
+    } else {
+        None
+    };
+    let export_project = baked.as_ref().map_or(&project, |b| &b.project);
+    let empty = BTreeSet::new();
+    let skip = baked.as_ref().map_or(&empty, |b| &b.baked_assets);
+    let origins = media_origins(export_project, sequence, base, skip);
     let export = export_otio_with_origins(
-        &project,
+        export_project,
         sequence,
         base,
         &OtioExportOptions { strict },
@@ -52,7 +66,15 @@ pub(crate) fn cmd_export_otio(
     if output == Path::new("-") {
         say!("{}", export.json.trim_end_matches('\n'));
     } else {
-        write_atomic(output, export.json.as_bytes())?;
+        if let Some(baked) = baked.as_mut() {
+            baked.publish()?;
+        }
+        if let Err(error) = write_atomic(output, export.json.as_bytes()) {
+            if let Some(baked) = baked.as_mut() {
+                baked.cleanup_published();
+            }
+            return Err(error);
+        }
         say!(
             "✓ exported {} — {} track(s), {} clip(s), {} warning(s)",
             output.display(),
@@ -67,16 +89,22 @@ pub(crate) fn cmd_export_otio(
 /// Read each referenced asset's embedded start timecode so Resolve's
 /// timecode-absolute OTIO ranges overlap the file's timecode. Missing or
 /// unreadable media (or media with no timecode) keeps the zero origin.
-fn media_origins(project: &Project, sequence: u32, base: &Path) -> MediaOrigins {
+fn media_origins(
+    project: &Project,
+    sequence: u32,
+    base: &Path,
+    skip: &BTreeSet<u32>,
+) -> MediaOrigins {
     let Some(seq) = project.sequence(sequence) else {
         return MediaOrigins::new();
     };
     let mut origins = MediaOrigins::new();
     for asset in &project.media {
-        if !project
-            .asset_usage_scoped(asset.id)
-            .iter()
-            .any(|(seq_id, _)| *seq_id == seq.id)
+        if skip.contains(&asset.id)
+            || !project
+                .asset_usage_scoped(asset.id)
+                .iter()
+                .any(|(seq_id, _)| *seq_id == seq.id)
         {
             continue;
         }
