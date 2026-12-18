@@ -30,6 +30,7 @@ use nle_core::atem::{
     Cut, Log, Session, log_video_mode_fps, manifest_iso_file, manifest_part_frames,
     manifest_program_frames, manifest_timeline_fps, parse_cam, parse_log,
 };
+mod dve;
 // ------------------------------------------------------------ build
 
 /// A resolved source file.
@@ -140,6 +141,7 @@ fn import_atem_work(args: AtemImport<'_>) -> Result<CommandReport> {
     let mut groups: BTreeMap<u32, Vec<MediaPart>> = BTreeMap::new();
     let mut notes = Vec::new();
     let mut timeline_start = Seconds::from_integer(0);
+    let mut session_offsets = Vec::with_capacity(log.sessions.len());
 
     for session in &log.sessions {
         let mut offset = timeline_start;
@@ -246,11 +248,34 @@ fn import_atem_work(args: AtemImport<'_>) -> Result<CommandReport> {
             )?);
             offset += seconds_between(start, end, fps)?;
         }
+        session_offsets.push(timeline_start);
         timeline_start = offset;
     }
     if timeline.tracks[0].segments.is_empty() {
         bail!("switcher log produced no video cuts");
     }
+
+    let inferred = first_video_size(&project, &timeline);
+    settle_video_size(&mut project, args.append, args.size, inferred)?;
+    let canvas = project
+        .video
+        .as_ref()
+        .map_or((1920, 1080), |v| (v.width, v.height));
+    dve::add_overlay_tracks(
+        &mut project,
+        &mut timeline,
+        &mut next_clip,
+        &log,
+        &session_offsets,
+        show_dir,
+        media_dir,
+        &maps,
+        manifest.as_ref(),
+        manifest_dir,
+        fps,
+        canvas,
+        &mut notes,
+    )?;
 
     // Optional programme audio: one clip from 0 to the timeline end (or the
     // file's own length, whichever is shorter).
@@ -276,8 +301,6 @@ fn import_atem_work(args: AtemImport<'_>) -> Result<CommandReport> {
             notes.push("warning: --audio is shorter than the timeline; the tail is silent".into());
         }
     }
-    let inferred = first_video_size(&project, &timeline);
-    settle_video_size(&mut project, args.append, args.size, inferred)?;
     let append_offset = if args.append {
         project.timeline.end()
     } else {

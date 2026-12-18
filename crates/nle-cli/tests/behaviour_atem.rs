@@ -144,6 +144,53 @@ fn import_atem_places_audio_and_reads_a_manifest() {
 }
 
 #[test]
+fn import_atem_maps_a_dve_key_to_a_keyed_overlay_track() {
+    let s = Sandbox::new();
+    atem_media(&s);
+    s.write(
+        "show.jsonl",
+        "{\"version\":1,\"masterTimecode\":\"00:00:00:00\",\"mixEffectBlocks\":[{\"source\":0,\"onAir\":true,\"upstreamKeys\":[{\"keyType\":\"Luma\",\"onAir\":false,\"fillSource\":12,\"xSizePercent\":1.5,\"ySizePercent\":1.5,\"xPosPercent\":0.0,\"yPosPercent\":0.0,\"_index_\":0}]}],\"sources\":[{\"_index_\":0,\"name\":\"Camera 1\",\"file\":\"cam_a.mp4\",\"startTimecode\":\"00:00:00:00\"},{\"_index_\":1,\"name\":\"Camera 2\",\"file\":\"cam_b.mp4\",\"startTimecode\":\"00:00:00:00\"}]}\n\
+         {\"masterTimecode\":\"00:00:00:12\",\"mixEffectBlocks\":[{\"upstreamKeys\":[{\"keyType\":\"DVE\",\"fillSource\":1,\"_index_\":0}]}]}\n\
+         {\"masterTimecode\":\"00:00:01:00\",\"mixEffectBlocks\":[{\"upstreamKeys\":[{\"onAir\":true,\"_index_\":0}]}]}\n\
+         {\"masterTimecode\":\"00:00:02:00\",\"mixEffectBlocks\":[{\"upstreamKeys\":[{\"xPosPercent\":-4.0,\"_index_\":0}]}]}\n\
+         {\"masterTimecode\":\"00:00:03:00\",\"mixEffectBlocks\":[{\"upstreamKeys\":[{\"onAir\":false,\"_index_\":0}],\"onAir\":false}]}\n",
+    );
+    s.ok(&["import-atem", "show.jsonl", "--media", ".", "--fps", "30"]);
+    let project: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project JSON");
+    let tracks = project["sequences"][0]["timeline"]["tracks"]
+        .as_array()
+        .unwrap();
+    assert_eq!(tracks.len(), 2, "program + overlay");
+    assert_eq!(tracks[1]["kind"], "Video");
+    let overlay = tracks[1]["segments"].as_array().unwrap();
+    assert_eq!(overlay.len(), 2, "leading gap + on-air clip: {overlay:?}");
+    assert_eq!(overlay[0]["Gap"]["duration"], "1/1");
+    let clip = &overlay[1]["Clip"];
+    assert_eq!(clip["asset_in"], "1/1");
+    assert_eq!(clip["asset_out"], "3/1");
+    let effects = clip["effects"].as_array().unwrap();
+    assert_eq!(effects.len(), 2);
+    let offset = &effects[0]["Offset"];
+    assert_eq!(
+        (offset["x"].as_f64(), offset["y"].as_f64()),
+        (Some(0.0), Some(0.0))
+    );
+    let scale = &effects[1]["Scale"];
+    assert_eq!(
+        (scale["w"].as_f64(), scale["h"].as_f64()),
+        (Some(150.0), Some(150.0))
+    );
+    assert_eq!(scale.get("keys"), None, "constant scale stays static");
+    let keys = offset["keys"].as_array().unwrap();
+    assert_eq!(keys.len(), 1);
+    assert_eq!(keys[0]["at"], "1/1");
+    assert_eq!(keys[0]["x"], -10.0);
+    s.ok(&["export", "-o", "dve.mp4"]);
+    assert_eq!(s.frame_count("dve.mp4"), 90);
+}
+
+#[test]
 fn import_atem_falls_back_to_the_part_length_without_off_air() {
     let s = Sandbox::new();
     atem_media(&s);
