@@ -119,6 +119,10 @@ dip-to-silence or audio-transition shape is added here.
   added migrate v29, upper-track export, trim/extend/speed preservation and
   one-frame tests; F01.4 restored the historical v29/v32 entry and added the
   v30/v33 dip entry; F01.5 updated two standards statements.
+- Second review (`7695502a`): `preview::composite` no longer treats a
+  black-side Dip on an upper track as a mixed composite (it plays as its own
+  segment proxy); protocol/mpv-ffmpeg/OTIO docs and their standards statements
+  mention Dip; the upper-track export test asserts its black side explicitly.
 - Deviations: the classic single-track concat path still refuses transitions,
   so a dip always compiles through the multi-track graph; history prose was
   tightened slightly to stay within `doc-budget`.
