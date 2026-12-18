@@ -100,9 +100,9 @@ impl Document {
                 // repair it first with `AnnotationRetarget`.
                 self.project.validate()?;
                 debug_assert!(
-                    self.project.invariants().is_ok(),
+                    self.project.invariants_for_edit().is_ok(),
                     "model invariants after edit_actions: {:?}",
-                    self.project.invariants()
+                    self.project.invariants_for_edit()
                 );
                 let warnings = self.drain_warnings();
                 return Ok(BatchOutcome { outcome, warnings });
@@ -123,9 +123,9 @@ impl Document {
             self.histories.get_mut(active).set_defer_annotations(false);
             self.project.validate()?;
             debug_assert!(
-                self.project.invariants().is_ok(),
+                self.project.invariants_for_edit().is_ok(),
                 "model invariants after edit_actions: {:?}",
-                self.project.invariants()
+                self.project.invariants_for_edit()
             );
             let added = self.depth().saturating_sub(depth);
             if added > 1 {

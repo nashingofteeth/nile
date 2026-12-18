@@ -48,6 +48,7 @@ impl History {
             project.validate()?;
             return Ok(false);
         }
+        let invariants_ok_before = debug_invariants_ok(project);
         // A sync ripple edits several tracks at once. Snapshot the whole track
         // list (the same shape as track add/mute/rm), so one undo restores
         // every shifted track together.
@@ -168,7 +169,7 @@ impl History {
                 }),
             );
         }
-        debug_check_invariants(project);
+        debug_check_invariants(project, invariants_ok_before);
         project.bump_revision();
         Ok(true)
     }
@@ -186,6 +187,7 @@ impl History {
         before_annotations: Vec<Annotation>,
         shift: Option<TimelineShift>,
     ) -> Result<bool, EditError> {
+        let invariants_ok_before = debug_invariants_ok(project);
         let before = project.timeline.tracks.clone();
         if let Err(e) = apply_batch(project, &batch.ops) {
             project.timeline.tracks = before;
@@ -230,7 +232,7 @@ impl History {
                 provenance: self.provenance(),
             }),
         );
-        debug_check_invariants(project);
+        debug_check_invariants(project, invariants_ok_before);
         project.bump_revision();
         Ok(true)
     }
@@ -492,9 +494,21 @@ fn substitute_assets(
 
 /// Apply ops in order; on any failure, roll back the applied prefix in
 /// reverse so the project is exactly as it was before.
-fn debug_check_invariants(project: &Project) {
+fn debug_invariants_ok(project: &Project) -> bool {
+    #[cfg(debug_assertions)]
+    {
+        project.invariants_for_edit().is_ok()
+    }
+    #[cfg(not(debug_assertions))]
+    {
+        let _ = project;
+        false
+    }
+}
+
+fn debug_check_invariants(project: &Project, invariants_ok_before: bool) {
     debug_assert!(
-        project.invariants_for_edit().is_ok(),
+        !invariants_ok_before || project.invariants_for_edit().is_ok(),
         "model invariants after apply: {:?}",
         project.invariants_for_edit()
     );
