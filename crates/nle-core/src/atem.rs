@@ -401,6 +401,14 @@ pub fn parse_log(text: &str, fps: Seconds) -> Result<Log, AtemError> {
         return Err(AtemError::NoHeader);
     }
 
+    let sessions = parse_sessions(&records, &headers, fps);
+    if sessions.is_empty() {
+        return Err(AtemError::NoCuts);
+    }
+    Ok(Log { sources, sessions })
+}
+
+fn parse_sessions(records: &[Record], headers: &[Header], fps: Seconds) -> Vec<Session> {
     let mut sessions = Vec::new();
     for (si, header) in headers.iter().enumerate() {
         let at = header.at;
@@ -461,10 +469,7 @@ pub fn parse_log(text: &str, fps: Seconds) -> Result<Log, AtemError> {
             dve_overlays,
         });
     }
-    if sessions.is_empty() {
-        return Err(AtemError::NoCuts);
-    }
-    Ok(Log { sources, sessions })
+    sessions
 }
 
 #[cfg(test)]

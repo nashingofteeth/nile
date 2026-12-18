@@ -169,17 +169,18 @@ pub(super) fn parse(
                     || span.key_type != state.key_type
                     || span.fill_source != state.fill_source
             });
-            if split && let Some(span) = open.remove(&index) {
-                if frame > span.start {
-                    overlays.push(DveOverlay {
-                        key: index,
-                        key_type: span.key_type,
-                        fill_source: span.fill_source,
-                        start: span.start,
-                        end: frame,
-                        samples: span.samples,
-                    });
-                }
+            if split
+                && let Some(span) = open.remove(&index)
+                && frame > span.start
+            {
+                overlays.push(DveOverlay {
+                    key: index,
+                    key_type: span.key_type,
+                    fill_source: span.fill_source,
+                    start: span.start,
+                    end: frame,
+                    samples: span.samples,
+                });
             }
             if state.on_air {
                 match open.get_mut(&index) {

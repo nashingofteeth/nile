@@ -277,30 +277,13 @@ fn import_atem_work(args: AtemImport<'_>) -> Result<CommandReport> {
         &mut notes,
     )?;
 
-    // Optional programme audio: one clip from 0 to the timeline end (or the
-    // file's own length, whichever is shorter).
-    if let Some(audio) = args.audio {
-        let canonical = audio
-            .canonicalize()
-            .with_context(|| format!("{} not found", audio.display()))?;
-        let report = probe(&canonical)?;
-        let (asset, _) = project.add_asset(canonical, report)?;
-        let duration = project.asset(asset).and_then(|a| a.duration());
-        let end = timeline.end();
-        let end = duration.map_or(end, |d| if d < end { d } else { end });
-        let track = timeline.add_track(TrackKind::Audio);
-        timeline.tracks[track]
-            .segments
-            .push(Segment::Clip(Clip::new(
-                take_clip(&mut next_clip)?,
-                asset,
-                Seconds::from_integer(0),
-                end,
-            )));
-        if duration.is_some_and(|d| d < timeline.end()) {
-            notes.push("warning: --audio is shorter than the timeline; the tail is silent".into());
-        }
-    }
+    add_audio_track(
+        &mut project,
+        &mut timeline,
+        &mut next_clip,
+        args.audio,
+        &mut notes,
+    )?;
     let append_offset = if args.append {
         project.timeline.end()
     } else {
@@ -348,6 +331,41 @@ fn import_atem_work(args: AtemImport<'_>) -> Result<CommandReport> {
     ));
     report.warnings = notes;
     Ok(report)
+}
+
+/// Optional programme audio: one clip from 0 to the timeline end (or the
+/// file's own length, whichever is shorter).
+fn add_audio_track(
+    project: &mut Project,
+    timeline: &mut Timeline,
+    next_clip: &mut u32,
+    audio: Option<&Path>,
+    notes: &mut Vec<String>,
+) -> Result<()> {
+    let Some(audio) = audio else {
+        return Ok(());
+    };
+    let canonical = audio
+        .canonicalize()
+        .with_context(|| format!("{} not found", audio.display()))?;
+    let report = probe(&canonical)?;
+    let (asset, _) = project.add_asset(canonical, report)?;
+    let duration = project.asset(asset).and_then(|a| a.duration());
+    let end = timeline.end();
+    let end = duration.map_or(end, |d| if d < end { d } else { end });
+    let track = timeline.add_track(TrackKind::Audio);
+    timeline.tracks[track]
+        .segments
+        .push(Segment::Clip(Clip::new(
+            take_clip(next_clip)?,
+            asset,
+            Seconds::from_integer(0),
+            end,
+        )));
+    if duration.is_some_and(|d| d < timeline.end()) {
+        notes.push("warning: --audio is shorter than the timeline; the tail is silent".into());
+    }
+    Ok(())
 }
 
 fn push_clip(timeline: &mut Timeline, clip: Clip) {

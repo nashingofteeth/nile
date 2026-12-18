@@ -87,7 +87,7 @@ pub(super) fn add_overlay_tracks(
         }
     }
     for (key, mut spans) in tracks {
-        spans.sort_by(|a, b| a.0.cmp(&b.0));
+        spans.sort_by_key(|span| span.0);
         let track = timeline.add_track(TrackKind::Video);
         let mut cursor = Seconds::from_integer(0);
         for (start, end, clip) in spans {
