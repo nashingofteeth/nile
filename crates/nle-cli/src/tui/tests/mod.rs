@@ -272,6 +272,20 @@ fn live_monitor_defaults_keep_filmstrips_off() {
         !app.filmstrip_enabled,
         "the live default stays off until Ctrl-t/:filmstrip"
     );
+    assert!(
+        app.message.is_empty(),
+        "a timeline with material has no import hint: {}",
+        app.message
+    );
+
+    let mut empty = App::new(Project::new(), temp_project_path("live-empty"));
+    enable_live_monitor(&mut empty);
+    assert!(
+        empty.message.contains("empty timeline"),
+        "an empty timeline opens with the import hint: {}",
+        empty.message
+    );
+    assert!(empty.preview_enabled);
 }
 
 impl Mpv for FakeMpv {

@@ -159,7 +159,10 @@ fn pan_and_follow_stay_inside_the_timeline() {
 
 #[test]
 fn zoom_keys_pan_and_fit() {
-    let mut app = App::new(asset_project(), temp_project_path("zoom-keys"));
+    let path = temp_project_path("zoom-keys");
+    let project = asset_project();
+    project.save(&path).expect("seed project file");
+    let mut app = App::new(project, path);
     app.loaded = true;
     app.note_terminal_width(40);
     let fake = FakeMpv::new();
@@ -241,7 +244,9 @@ fn zooming_a_short_project_explains_the_cap() {
 fn track_selection_is_saved_in_session_state() {
     let mut p = asset_project();
     p.timeline.add_track(TrackKind::Audio);
-    let mut app = App::new(p, temp_project_path("track-state"));
+    let path = temp_project_path("track-state");
+    p.save(&path).expect("seed project file");
+    let mut app = App::new(p, path);
     app.loaded = true;
     app.note_terminal_width(40);
     let fake = FakeMpv::new();

@@ -759,7 +759,10 @@ fn inserting_at_the_start_ripples_an_audio_track() {
 
 #[test]
 fn pool_source_marks_trim_the_insert() {
-    let mut app = App::new(asset_project(), temp_project_path("pool-marks"));
+    let path = temp_project_path("pool-marks");
+    let project = asset_project();
+    project.save(&path).expect("seed project file");
+    let mut app = App::new(project, path);
     app.loaded = true;
     app.playhead = 0.0;
     open_pool_mode(&mut app, 0);

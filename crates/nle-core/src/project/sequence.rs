@@ -145,31 +145,42 @@ impl Project {
         Ok(())
     }
 
-    /// Adopt the rate of material inserted into the active sequence when it
-    /// has none. Only a clip on a video track whose pooled asset reports a
-    /// video rate can define the grid; an existing rate is never overwritten,
-    /// and a gap, an audio-track insert, or an asset without a probed rate
-    /// leaves it `None`. The rate stays the exact rational from the probe.
+    /// Adopt the rate and canvas of material inserted into the active
+    /// sequence when it has none. Only a clip on a video track whose pooled
+    /// asset reports a video rate/size can define them; an existing setting
+    /// is never overwritten, and a gap, an audio-track insert, or an asset
+    /// without a probed value leaves it `None` (or its old value). The rate
+    /// stays the exact rational from the probe.
     ///
     /// Called by the paste action **before** planning the insert, so the
     /// batch, `History::apply`'s clamp and the recorded snapshot all share the
-    /// adopted grid; a failed edit restores the old rate.
-    pub(crate) fn adopt_inserted_fps(&mut self, track: usize, segments: &[Segment]) -> bool {
-        if self.fps.is_some() {
-            return false;
-        }
+    /// adopted grid; a failed edit restores the old settings.
+    pub(crate) fn adopt_inserted_format(&mut self, track: usize, segments: &[Segment]) -> bool {
         if self.timeline.track(track).map(|track| track.kind) != Some(TrackKind::Video) {
             return false;
         }
-        let fps = segments.iter().find_map(|segment| match segment {
-            Segment::Clip(clip) => self.asset(clip.asset).and_then(|asset| asset.fps()),
-            Segment::Gap(_) | Segment::Transition(_) | Segment::Text(_) => None,
-        });
-        let Some(fps) = fps else {
-            return false;
-        };
-        self.fps = Some(fps);
-        true
+        let mut changed = false;
+        if self.fps.is_none() {
+            let fps = segments.iter().find_map(|segment| match segment {
+                Segment::Clip(clip) => self.asset(clip.asset).and_then(|asset| asset.fps()),
+                Segment::Gap(_) | Segment::Transition(_) | Segment::Text(_) => None,
+            });
+            if let Some(fps) = fps {
+                self.fps = Some(fps);
+                changed = true;
+            }
+        }
+        if self.video.is_none() {
+            let size = segments.iter().find_map(|segment| match segment {
+                Segment::Clip(clip) => self.asset(clip.asset).and_then(|asset| asset.video_size()),
+                Segment::Gap(_) | Segment::Transition(_) | Segment::Text(_) => None,
+            });
+            if let Some((width, height)) = size {
+                self.video = Some(VideoSettings { width, height });
+                changed = true;
+            }
+        }
+        changed
     }
 
     /// Add an empty sequence and return its id. It does not become active.

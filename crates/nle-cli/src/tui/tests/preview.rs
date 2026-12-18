@@ -2,10 +2,28 @@
 //! window early (and only that window) while the rest of the timeline renders.
 
 use super::super::croc::CrocAct;
-use super::super::jobs::{PreviewMsg, scope_needs_rebuild};
+use super::super::jobs::{PreviewMsg, scope_needs_rebuild, start_preview};
 use super::*;
-use nle_core::Armed;
+use nle_core::{Armed, Project};
 use std::time::Instant;
+
+#[test]
+fn start_preview_skips_an_empty_timeline_without_a_failure_notice() {
+    let mut app = App::new(Project::new(), temp_project_path("empty-preview"));
+    app.preview_enabled = true;
+    app.last_preview = Some("edl://stale".into());
+    app.preview_ready = vec![(0.0, 1.0)];
+    start_preview(&mut app);
+    assert!(app.preview.is_none(), "no failing build is spawned");
+    assert!(app.preview_progress.is_none());
+    assert!(
+        app.message.is_empty(),
+        "an empty timeline is not an error: {}",
+        app.message
+    );
+    assert!(app.last_preview.is_none(), "stale preview state is cleared");
+    assert!(app.preview_ready.is_empty());
+}
 
 // The worker's progress and completion: the EDL loads at the playhead in
 // force when it lands, and the indicator clears.

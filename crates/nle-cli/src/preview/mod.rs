@@ -75,6 +75,23 @@ pub enum PreviewError {
     Cancelled,
 }
 
+/// Whether any video track holds picture material (a clip or rendered text):
+/// the monitor has something to build. An empty timeline, or one with only
+/// gaps and audio, has nothing to load yet.
+#[cfg(any(test, feature = "tui"))]
+pub fn has_material(project: &Project) -> bool {
+    project.timeline.video_tracks().any(|track| {
+        track.segments.iter().any(|segment| {
+            matches!(
+                segment,
+                TimelineSegment::Clip(_)
+                    | TimelineSegment::Transition(_)
+                    | TimelineSegment::Text(_)
+            )
+        })
+    })
+}
+
 /// Is `at` inside a blend? A one-frame slice cannot express a partial
 /// crossfade (`slice_tracks` keeps the whole blend), so the still skips it and
 /// the window proxy handles the transition.

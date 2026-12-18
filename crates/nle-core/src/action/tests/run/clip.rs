@@ -248,7 +248,35 @@ fn pasting_a_video_clip_fills_a_rate_less_sequence_exactly() {
         Some(Seconds::new(30000, 1001)),
         "the inserted clip's probed rational, not an f64 approximation"
     );
+    let video = p.video.clone().expect("the clip also supplies the canvas");
+    assert_eq!((video.width, video.height), (320, 240));
     assert_eq!(p.timeline.video_track().unwrap().segments.len(), 1);
+}
+
+#[test]
+fn pasting_a_video_clip_keeps_an_existing_sequence_canvas() {
+    let (mut p, asset) = rate_less_project(Some("30000/1001"));
+    p.video = Some(crate::project::VideoSettings {
+        width: 1920,
+        height: 1080,
+    });
+    let mut h = History::default();
+    let mut reg = None;
+    run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::Paste {
+            track: 0,
+            at: 0.0,
+            ripple: false,
+            segment: Some(pool_clip(asset)),
+        },
+        0.0,
+    )
+    .unwrap();
+    let video = p.video.clone().expect("canvas stays set");
+    assert_eq!((video.width, video.height), (1920, 1080));
 }
 
 #[test]
@@ -270,7 +298,13 @@ fn pasting_a_video_clip_keeps_an_existing_sequence_rate() {
         0.0,
     )
     .unwrap();
-    assert_eq!(p.fps, Some(Seconds::from_integer(24)));
+    assert_eq!(
+        p.fps,
+        Some(Seconds::from_integer(24)),
+        "the existing rate is kept"
+    );
+    let video = p.video.clone().expect("the canvas is still filled");
+    assert_eq!((video.width, video.height), (320, 240));
 }
 
 #[test]
@@ -397,6 +431,10 @@ fn a_refused_paste_restores_the_rate_it_adopted() {
         p.fps.is_none(),
         "the adoption belongs to the refused edit, not the sequence"
     );
+    assert!(
+        p.video.is_none(),
+        "the refused paste must not keep the adopted canvas either"
+    );
     assert!(p.timeline.video_track().unwrap().segments.is_empty());
 }
 
@@ -420,6 +458,10 @@ fn a_refused_range_paste_restores_the_rate_it_adopted() {
     assert!(
         p.fps.is_none(),
         "the adoption belongs to the refused edit, not the sequence"
+    );
+    assert!(
+        p.video.is_none(),
+        "the refused range paste must not keep the adopted canvas either"
     );
     assert!(p.timeline.video_track().unwrap().segments.is_empty());
 }

@@ -94,7 +94,9 @@ nile -p other.json show
 
 The project lives in `nile.json` (or the directory default); edits are saved
 automatically. Shell commands and an open TUI adopt each other's changes;
-`--project` overrides `.nile/config.json`.
+`--project` overrides `.nile/config.json`. For a TUI-only start, skip
+`nile init`: `nile edit` in a directory with no project opens an empty session
+and creates `nile.json` on the first edit or import.
 
 ## Demo
 
@@ -104,10 +106,14 @@ extend it rather than adding another demo. Maintenance: [docs/demo.md](docs/demo
 
 ## TUI
 
-Run `nile edit`. If `nile serve` is live for this project, the TUI attaches to
-its socket and sends edits through the protocol; without a server it opens the
-file directly and owns the session lock, so a second TUI or `nile serve`
-refuses until it exits. Attached mode keeps the server as the single writer:
+Run `nile edit`. In a directory with no project it starts an empty in-memory
+session (no `nile init` needed) and writes `nile.json` on the first edit or
+import; an empty timeline opens without a monitor window and the status row
+reads `empty` until material lands. If `nile serve` is live for this project,
+the TUI attaches to its socket and sends edits through the protocol; without a
+server it opens the file directly and owns the session lock, so a second TUI
+or `nile serve` refuses until it exits. Attached mode keeps the server as the
+single writer:
 agent edits arrive on the next poll, and `:import` uses `media.add`, while
 `:add`/`:detect`/`:edl-import`/`:otio-import` are refused until the server is
 stopped. The timeline shows one row per track; navigation and edits follow the
@@ -213,7 +219,9 @@ jump between video keyframes. `i`/`o` set the source in/out at the preview
 clock, `x` clears them, and `enter` inserts that range at the timeline cursor.
 `d` removes the asset, `Ctrl-t` (or `:filmstrip on|off`) toggles the timeline
 filmstrips, and `a` opens the import picker (yazi, or a pre-filled `:import`
-line without it).
+line without it). From a fresh directory: `a` or `:import PATH` fills the pool,
+`M` opens it, and `enter` inserts the selected asset; the first inserted clip
+also sets the sequence's frame rate and canvas.
 
 ### Panels
 

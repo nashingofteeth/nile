@@ -665,6 +665,19 @@ pub(crate) fn start_preview(app: &mut App) {
     if let Some(old) = app.preview.take() {
         old.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
     }
+    // An empty timeline has nothing for the monitor to load yet: skip the
+    // build (its `PreviewError::Empty` is not a failure), and let the first
+    // edit/insert call this again once there is material.
+    if !preview::has_material(&app.project) {
+        app.preview_progress = None;
+        app.preview_scope = None;
+        app.preview_ready.clear();
+        app.preview_pending_ready.clear();
+        app.preview_pending_fresh = false;
+        app.last_preview = None;
+        app.preview_needs_proxy = false;
+        return;
+    }
     let project = app.project.clone();
     let project_path = app.project.path().to_path_buf();
     // The playhead is the focus: its window renders first, so the monitor can

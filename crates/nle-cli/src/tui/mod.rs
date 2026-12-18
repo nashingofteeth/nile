@@ -819,6 +819,11 @@ impl App {
     /// Persist the viewport and active track beside the project. Failure is
     /// logged only: UI state is convenience and must not replace the message.
     pub(crate) fn save_session_state(&self) {
+        // An untouched fresh session has no project file yet: leave no view
+        // sidecar behind for a project that does not exist.
+        if !self.project.is_remote() && !self.project.path().exists() {
+            return;
+        }
         let state = view_state::SessionState {
             view: self.timeline_view,
             active_track: self.active_track,

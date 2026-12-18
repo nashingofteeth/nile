@@ -36,7 +36,7 @@ pub(crate) fn cmd_edit(
     // `--dump`: render once and print the state + grid, no monitor needed —
     // the diagnostic path (a rendering or placement question needs no mpv).
     if dump {
-        let project = Project::load(project_path)?;
+        let project = load_or_new_project(project_path)?;
         let (w, h) = parse_dump_size(dump_size)?;
         print!(
             "{}",
@@ -52,13 +52,9 @@ pub(crate) fn cmd_edit(
              `nile edit --dump` works without one"
         );
     }
-    // Attach to `nile serve` when its socket is live; otherwise load the file.
-    let session = crate::session::Session::open(project_path)?;
-    // The monitor plays the composite, so any video track with picture
-    // material — a clip or a rendered text — counts.
-    if !has_timeline_material(session.project()) {
-        bail!("timeline is empty — add clips or text first (the monitor needs content)");
-    }
+    // Attach to `nile serve` when its socket is live; otherwise load the
+    // file, or start an empty in-memory project when there is no file yet.
+    let session = crate::session::Session::open_or_new(project_path)?;
     let media_title = format!(
         "nile — {}",
         project_path
@@ -86,37 +82,12 @@ pub(crate) fn cmd_edit(
     Ok(())
 }
 
-/// Does any unmuted-or-not video track hold picture material (a clip or a
-/// rendered text)? A text-only timeline is valid content for the monitor.
-pub(crate) fn has_timeline_material(project: &nle_core::Project) -> bool {
-    project.timeline.video_tracks().any(|t| {
-        t.segments
-            .iter()
-            .any(|s| matches!(s, Segment::Clip(_) | Segment::Text(_)))
-    })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use nle_core::time::Seconds;
-    use nle_core::timeline::{TextSegment, TextStyle};
-
-    fn text_project() -> nle_core::Project {
-        let mut p = nle_core::Project::new();
-        p.fps = Some(Seconds::from_integer(30));
-        p.timeline.video_track_mut().unwrap().segments = vec![Segment::Text(TextSegment {
-            id: 1,
-            duration: Seconds::from_integer(1),
-            text: "Title".into(),
-            style: TextStyle::default(),
-        })];
-        p
-    }
-
-    #[test]
-    fn edit_launcher_accepts_a_text_only_timeline() {
-        assert!(!has_timeline_material(&nle_core::Project::new()));
-        assert!(has_timeline_material(&text_project()));
+/// Load the project for `--dump`; a missing file is the fresh, empty project
+/// the live TUI would open (an existing but invalid file still fails).
+fn load_or_new_project(path: &Path) -> Result<Project> {
+    match Project::load(path) {
+        Ok(project) => Ok(project),
+        Err(nle_core::ProjectError::NotFound(_)) => Ok(Project::new()),
+        Err(error) => Err(error.into()),
     }
 }
