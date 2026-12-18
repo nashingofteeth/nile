@@ -79,4 +79,8 @@ Verification: `scripts/standards-boundaries.sh --self-test` and live check,
 shellcheck, `scripts/standards.sh` (425 rules, 41 enforced),
 `scripts/doc-budget.sh`, `scripts/docs-paths.sh`, and full `scripts/check.sh`
 (`4063 passed, 0 failed, 0 ignored`: 3263 default + 800 headless; demo passed).
-Review findings F01.1–F01.8 fixed on the branch before close.
+Review findings F01.1–F01.12 fixed on the branch before close:
+parameterized/multi-line taint parsing, expert variable/shell ffmpeg spawn
+checks, per-spawn argv guard checks in multi-spawn files, and the 43 remaining
+enforceable rules reassigned from this done ticket to
+`T-20261217-standards-boundary-followups` with a done-ticket registry guard.

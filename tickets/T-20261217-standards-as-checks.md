@@ -147,7 +147,7 @@ Replace prose rules with illegal states unrepresentable:
 
 - Slice 0: `T-20261217-standards-inventory` (done) — `docs/standards.toml`,
   `scripts/standards.sh`, `scripts/doc-budget.sh`, child tickets below.
-- Slice 1: `T-20261217-standards-boundary-guards` (proposed).
+- Slice 1: `T-20261217-standards-boundary-guards` (done) — remaining 43 enforceable rules parked on `T-20261217-standards-boundary-followups`.
 - Slice 2: `T-20261217-standards-invariants` (proposed).
 - Slice 3: `T-20261217-standards-types` (proposed).
 - Slice 4: `T-20261217-standards-prose-collapse` (proposed, blocked by 1–3).

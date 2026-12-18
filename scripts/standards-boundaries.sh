@@ -68,7 +68,7 @@ fn sampling() {
     let _ = "select=";
     let _ = "eq(n";
     let _ = half_frame(rate);
-    let _ = Command::new("ffmpeg");
+    let _ = Command::new("ffmpeg").arg("--").arg(local_path_arg(out));
 }
 EOF
   cat > "$tmp/crates/nle-cli/src/waveform.rs" <<'EOF'
@@ -77,7 +77,7 @@ fn decode() {
     let _ = "--";
 }
 fn load() {
-    let _ = Command::new("ffmpeg");
+    let _ = Command::new("ffmpeg").arg("--").arg(local_path_arg(out));
 }
 EOF
   cat > "$tmp/crates/nle-cli/src/mpv.rs" <<'EOF'
@@ -286,6 +286,49 @@ fn spawn() {
 }
 EOF
   expect_fail "missing mpv IPC socket"
+  restore
+
+  cat > "$tmp/experts/clip/src/bad.rs" <<'EOF'
+fn bad(project: &std::path::Path) {
+    let target = project.join("nile.json");
+    std::fs::write(&target, b"x");
+}
+EOF
+  expect_fail "expert parameterized multi-line nile.json write"
+  restore
+
+  cat > "$tmp/experts/clip/src/bad.rs" <<'EOF'
+fn bad(project: &std::path::Path) {
+    let p = project.join(".nile");
+    std::fs::OpenOptions::new().write(true).open(p.join("x"));
+}
+EOF
+  expect_fail "expert parameterized OpenOptions .nile write"
+  restore
+
+  cat > "$tmp/experts/clip/src/bad.rs" <<'EOF'
+fn bad() {
+    let tool = "ffmpeg";
+    let _ = Command::new(tool);
+}
+EOF
+  expect_fail "expert variable ffmpeg command"
+  restore
+
+  printf 'fn bad() { let _ = Command::new("sh").arg("-c").arg("ffmpeg -i x y"); }\n' \
+    > "$tmp/experts/clip/src/bad.rs"
+  expect_fail "expert shell ffmpeg chain"
+  restore
+
+  cat > "$tmp/crates/nle-cli/src/cmd/sheet.rs" <<'EOF'
+fn good() {
+    let _ = Command::new("ffmpeg").arg("--").arg(local_path_arg(out));
+}
+fn bad() {
+    let _ = Command::new("ffmpeg").args(["-i", "x"]);
+}
+EOF
+  expect_fail "unguarded second spawn in multi-spawn file"
   restore
 
   echo "standards-boundaries: self-test ok"
@@ -510,7 +553,8 @@ def has_nile_literal(text: str) -> bool:
 def tainted_vars(text: str, predicate) -> set[str]:
     tainted: set[str] = set()
     assignment = re.compile(
-        r"\b(?:let\s+(?:mut\s+)?)?([A-Za-z_]\w*)\s*(?::[^=;]+)?=(?!=)\s*([^;]+);"
+        r"\blet\s+(?:mut\s+)?([A-Za-z_]\w*)"
+        r"(?:\s*:\s*[^=;{}()\n]+)?\s*=\s*([^;]+);"
     )
     for _ in range(3):
         changed = False
@@ -526,6 +570,130 @@ def tainted_vars(text: str, predicate) -> set[str]:
         if not changed:
             break
     return tainted
+
+
+def matching_delim(text: str, open_idx: int, open_ch: str, close_ch: str) -> int:
+    depth = 0
+    i = open_idx
+    while i < len(text):
+        literal = skip_literal(text, i)
+        if literal is not None:
+            i = literal
+            continue
+        if text[i] == open_ch:
+            depth += 1
+        elif text[i] == close_ch:
+            depth -= 1
+            if depth == 0:
+                return i
+        i += 1
+    return len(text) - 1
+
+
+def statement_span(text: str, pos: int) -> str:
+    depth = 0
+    i = pos
+    while i < len(text):
+        literal = skip_literal(text, i)
+        if literal is not None:
+            i = literal
+            continue
+        ch = text[i]
+        if ch in "({[":
+            depth += 1
+        elif ch in ")}]":
+            depth = max(0, depth - 1)
+        elif ch == ";" and depth == 0:
+            return text[pos : i + 1]
+        i += 1
+    return text[pos:]
+
+
+def enclosing_fn(text: str, pos: int):
+    fn_re = re.compile(r"\bfn\s+([A-Za-z_]\w*)")
+    best = None
+    for m in fn_re.finditer(text):
+        j = m.end()
+        while j < len(text) and text[j] not in "{;":
+            literal = skip_literal(text, j)
+            if literal is not None:
+                j = literal
+            else:
+                j += 1
+        if j >= len(text) or text[j] == ";":
+            continue
+        end = matching_delim(text, j, "{", "}") + 1
+        if m.start() < pos < end and (best is None or m.start() > best[1]):
+            best = (m.group(1), m.start(), j + 1, end)
+    return best
+
+
+def find_fn_body(text: str, name: str) -> str | None:
+    m = re.search(rf"\bfn\s+{re.escape(name)}\s*\(", text)
+    if not m:
+        return None
+    i = m.end() - 1
+    # skip the parameter list, then the return type, to the body brace
+    i = matching_delim(text, i, "(", ")") + 1
+    while i < len(text) and text[i] != "{":
+        literal = skip_literal(text, i)
+        if literal is not None:
+            i = literal
+        else:
+            i += 1
+    if i >= len(text):
+        return None
+    end = matching_delim(text, i, "{", "}")
+    return text[i + 1 : end]
+
+
+MARKER = re.compile(r"local_path_arg|input_args")
+
+
+def builder_has_markers(body: str) -> bool:
+    return '"--"' in body and MARKER.search(body) is not None
+
+
+def spawn_guarded(text: str, pos: int) -> bool:
+    """Check the argv/markers of one production ffmpeg/ffprobe spawn."""
+    stmt = statement_span(text, pos)
+    before = text[max(0, pos - stmt.find("Command") - 200) : pos]
+    assigned = re.search(r"\blet\s+(?:mut\s+)?([A-Za-z_]\w*)[^=;]*=\s*$", before)
+    context = stmt
+    fn = enclosing_fn(text, pos)
+    if assigned and fn is not None:
+        var = assigned.group(1)
+        tail = text[pos : fn[3]]
+        use = re.search(
+            rf"\b{re.escape(var)}\b[\s\S]*?\.(?:spawn|output|status)\s*\(",
+            tail,
+        )
+        if use:
+            context = stmt + use.group(0)
+        elif fn[0] in {"run_ffmpeg", "run_ffmpeg_inner"} and builder_has_markers(text):
+            return True
+    if '"--"' in context and MARKER.search(context):
+        return True
+    for m in re.finditer(r"\.args\s*\(", context):
+        arg_expr = balanced_call_args(context, m.end() - 1).strip()
+        ident = re.fullmatch(r"&?\s*([A-Za-z_]\w*)", arg_expr)
+        if ident:
+            var = ident.group(1)
+            if fn is not None:
+                body = text[fn[2] : fn[3]]
+                if builder_has_markers(body):
+                    return True
+                signature = text[fn[1] : fn[2]]
+                if fn[0] in {"run_ffmpeg", "run_ffmpeg_inner"} and re.search(
+                    rf"\b{re.escape(var)}\s*:", signature
+                ) and builder_has_markers(text):
+                    return True
+            continue
+        for call in re.finditer(r"\b([A-Za-z_]\w*)\s*\(", arg_expr):
+            body = find_fn_body(text, call.group(1))
+            if body is not None and builder_has_markers(body):
+                return True
+    return False
 
 
 def scan_file(path: Path, patterns: list[tuple[str, str]]) -> None:
@@ -646,14 +814,26 @@ expert_files = (
     if (root / "experts").is_dir()
     else []
 )
+def has_ffmpeg_literal(text: str) -> bool:
+    return any(
+        re.search(r"(?:ffmpeg|ffprobe|mpv)", literal)
+        for literal in string_literals(text)
+    )
+
+
 for path in expert_files:
     rel = path.relative_to(root).as_posix()
-    raw = strip_comments(path.read_text())
+    raw = production_text(path)
     tainted = tainted_vars(raw, has_nile_literal)
+    tool_tainted = tainted_vars(raw, has_ffmpeg_literal)
     for m in re.finditer(r"Command::new\s*\(", raw):
-        args = balanced_call_args(raw, m.end() - 1)
-        if re.search(r'"[^"]*(?:ffmpeg|ffprobe|mpv)[^"]*"', args):
-            line = raw.count("\n", 0, m.start()) + 1
+        stmt = statement_span(raw, m.start())
+        line = raw.count("\n", 0, m.start()) + 1
+        if re.match(r'Command::new\s*\(\s*"(?:sh|bash|/bin/sh|/bin/bash)"', stmt):
+            add(rel, line, "experts must not spawn through a shell")
+        if has_ffmpeg_literal(stmt) or any(
+            re.search(rf"\b{re.escape(v)}\b", stmt) for v in tool_tainted
+        ):
             add(rel, line, "experts must not spawn ffmpeg/mpv")
     fs_call = re.compile(
         r"(?:\b(?:std::)?fs::[A-Za-z_]\w*|\b(?:File|OpenOptions)::[A-Za-z_]\w*|\.open)\s*\("
@@ -752,7 +932,6 @@ ARGV_BUILDERS = [
     "crates/nle-ffmpeg/src/graph/export.rs",
     "crates/nle-ffmpeg/src/graph/normalize.rs",
 ]
-MARKER = re.compile(r"local_path_arg|input_args")
 for rel in ARGV_BUILDERS:
     path = root / rel
     if not path.is_file():
@@ -802,10 +981,15 @@ for path in files_under("crates"):
         continue
     rel = path.relative_to(root).as_posix()
     line = text.count("\n", 0, matches[0].start()) + 1
-    if '"--"' not in text:
-        add(rel, line, "ffmpeg/ffprobe spawn must place positional paths after --")
-    if not MARKER.search(text):
-        add(rel, line, "ffmpeg/ffprobe spawn must route paths through local_path_arg")
+    for m in matches:
+        spawn_line = text.count("\n", 0, m.start()) + 1
+        if not spawn_guarded(text, m.start()):
+            add(
+                rel,
+                spawn_line,
+                "ffmpeg/ffprobe spawn must place positional paths after --"
+                " and route them through local_path_arg",
+            )
     if rel not in EXPECTED_SPAWNS:
         add(
             rel,

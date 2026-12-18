@@ -142,6 +142,22 @@ EOF
     "$tmp/registry.keep" > "$tmp/docs/standards.toml"
   expect_fail "dangling ticket"
 
+  mkdir -p "$tmp/tickets/done"
+  sed 's|T-20261217-standards-invariants|T-20261217-done-fixture|' \
+    "$tmp/registry.keep" > "$tmp/docs/standards.toml"
+  cat > "$tmp/tickets/done/T-20261217-done-fixture.md" <<'EOF'
+kind: ticket
+status: done
+area: tooling
+branch:
+parent:
+blocked-by:
+
+# Done fixture
+EOF
+  expect_fail "unenforced rule parked on a done ticket"
+  rm -f "$tmp/tickets/done/T-20261217-done-fixture.md"
+
   sed '/id = "PITFALLS.example.002"/,/^$/d' \
     "$tmp/registry.keep" > "$tmp/docs/standards.toml"
   expect_fail "uncovered nested pitfall bullet"
@@ -414,6 +430,11 @@ for idx, rule in enumerate(rules, 1):
                 or (root / "tickets" / "done" / f"{ticket}.md").is_file()
             ):
                 errors.append(f"{rid}: ticket does not exist: {ticket}")
+            elif not (root / "tickets" / f"{ticket}.md").is_file():
+                errors.append(
+                    f"{rid}: open {kind} rule cites done ticket {ticket};"
+                    " reassign an open ticket"
+                )
             unenforced[ticket].append((rid, kind))
         if refs:
             errors.append(f"{rid}: non-enforced rule should not carry enforced_by")
