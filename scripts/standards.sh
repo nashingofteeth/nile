@@ -3,12 +3,14 @@
 #
 # Usage: scripts/standards.sh [--self-test|--report]
 #
-# Every bullet in AGENTS.md and docs/pitfalls/*.md must have exactly one entry
-# in docs/standards.toml. Each rule is classified `enforced` (cites existing
-# script/test paths), `enforceable`, `code-shape` or `rationale` (cites an
-# open ticket). `--report` lists the unenforced rules grouped by ticket for
-# /audit; default check fails on schema, missing refs, missing bullets or
-# duplicate ids.
+# Every list item (bullet, nested bullet, numbered step) in AGENTS.md and
+# docs/pitfalls/*.md must have exactly one entry in docs/standards.toml. Each
+# rule is classified `enforced` (cites existing script/test paths),
+# `enforceable`, `code-shape` or `rationale` (cites an open ticket). Paragraph
+# rules point at a Markdown heading slug; bullet rules at `#N` (1-based list
+# item in document order). `--report` lists unenforced rules grouped by ticket
+# for /audit; default check fails on schema, refs, coverage or duplicates.
+# Requires Python >= 3.11 (stdlib tomllib).
 set -euo pipefail
 set -f
 
@@ -19,9 +21,10 @@ root=$(cd "${STANDARDS_ROOT:-$self_dir/..}" && pwd -P)
 if [ "${1:-}" = "--self-test" ]; then
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
-  mkdir -p "$tmp/scripts" "$tmp/docs/pitfalls" "$tmp/tickets"
+  mkdir -p "$tmp/scripts" "$tmp/docs/pitfalls" "$tmp/tickets" "$tmp/bin"
   cp "$0" "$tmp/scripts/standards.sh"
   : > "$tmp/scripts/check.sh"
+  printf 'not a test\n' > "$tmp/README.md"
   cat > "$tmp/tickets/T-20261217-standards-invariants.md" <<'EOF'
 kind: ticket
 status: proposed
@@ -38,11 +41,14 @@ EOF
 - First rule.
 - Second rule with a continuation
   line.
+
+1. Numbered rule.
 EOF
   cat > "$tmp/docs/pitfalls/example.md" <<'EOF'
 # Example
 
 - **One rule.** details
+  - **Nested rule.** must be covered.
 - **Two rule.** more details
 EOF
   cat > "$tmp/docs/standards.toml" <<'EOF'
@@ -63,6 +69,20 @@ doc = "AGENTS.md#2"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
+id = "AGENTS.03"
+statement = "Numbered rule."
+kind = "rationale"
+doc = "AGENTS.md#3"
+ticket = "T-20261217-standards-invariants"
+
+[[rule]]
+id = "AGENTS.rule.paragraph"
+statement = "Paragraph rule."
+kind = "rationale"
+doc = "AGENTS.md#rules"
+ticket = "T-20261217-standards-invariants"
+
+[[rule]]
 id = "PITFALLS.example.001"
 statement = "One rule."
 kind = "enforceable"
@@ -71,9 +91,16 @@ ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.example.002"
+statement = "Nested rule."
+kind = "enforceable"
+doc = "docs/pitfalls/example.md#2"
+ticket = "T-20261217-standards-invariants"
+
+[[rule]]
+id = "PITFALLS.example.003"
 statement = "Two rule."
 kind = "code-shape"
-doc = "docs/pitfalls/example.md#2"
+doc = "docs/pitfalls/example.md#3"
 ticket = "T-20261217-standards-invariants"
 EOF
 
@@ -84,7 +111,7 @@ EOF
   }
   report=$(run --report)
   case "$report" in
-    *"T-20261217-standards-invariants: 3"*) ;;
+    *"T-20261217-standards-invariants: 6"*) ;;
     *)
       echo "standards: self-test: report did not group unenforced rules" >&2
       exit 1
@@ -103,12 +130,25 @@ EOF
     "$tmp/registry.keep" > "$tmp/docs/standards.toml"
   expect_fail "missing enforced_by script"
 
+  sed 's|script:scripts/check.sh|test:README.md|' \
+    "$tmp/registry.keep" > "$tmp/docs/standards.toml"
+  expect_fail "non-test enforced_by target"
+
+  sed 's|script:scripts/check.sh|script:README.md|' \
+    "$tmp/registry.keep" > "$tmp/docs/standards.toml"
+  expect_fail "non-script script target"
+
   sed 's|T-20261217-standards-invariants|T-20990101-gone|' \
     "$tmp/registry.keep" > "$tmp/docs/standards.toml"
   expect_fail "dangling ticket"
 
-  sed '/PITFALLS.example.002/,$d' "$tmp/registry.keep" > "$tmp/docs/standards.toml"
-  expect_fail "uncovered pitfall bullet"
+  sed '/id = "PITFALLS.example.002"/,/^$/d' \
+    "$tmp/registry.keep" > "$tmp/docs/standards.toml"
+  expect_fail "uncovered nested pitfall bullet"
+
+  sed '/id = "AGENTS.03"/,/^$/d' \
+    "$tmp/registry.keep" > "$tmp/docs/standards.toml"
+  expect_fail "uncovered numbered AGENTS item"
 
   sed 's/id = "AGENTS.02"/id = "AGENTS.01"/' \
     "$tmp/registry.keep" > "$tmp/docs/standards.toml"
@@ -122,10 +162,34 @@ EOF
     "$tmp/registry.keep" > "$tmp/docs/standards.toml"
   expect_fail "invalid kind"
 
+  sed 's/doc = "AGENTS.md#rules"/doc = "AGENTS.md"/' \
+    "$tmp/registry.keep" > "$tmp/docs/standards.toml"
+  expect_fail "bare doc pointer"
+
+  sed 's/doc = "AGENTS.md#rules"/doc = "AGENTS.md#missing-heading"/' \
+    "$tmp/registry.keep" > "$tmp/docs/standards.toml"
+  expect_fail "missing heading pointer"
+
+  sed 's/doc = "docs\/pitfalls\/example.md#2"/doc = "docs\/pitfalls\/example.md#1"/' \
+    "$tmp/registry.keep" > "$tmp/docs/standards.toml"
+  expect_fail "duplicate bullet pointer"
+
   cp "$tmp/registry.keep" "$tmp/docs/standards.toml"
-  sed -i.bak 's/AGENTS.md#2/AGENTS.md#9/' "$tmp/docs/standards.toml"
+  sed 's/doc = "AGENTS.md#2"/doc = "AGENTS.md#9"/' \
+    "$tmp/registry.keep" > "$tmp/docs/standards.toml"
   expect_fail "doc bullet pointer out of range"
-  rm -f "$tmp/docs/standards.toml.bak"
+
+  cp "$tmp/registry.keep" "$tmp/docs/standards.toml"
+  printf '#!/bin/sh\nexit 1\n' > "$tmp/bin/python3"
+  chmod +x "$tmp/bin/python3"
+  out=$(PATH="$tmp/bin:$PATH" STANDARDS_ROOT="$tmp" "$self" 2>&1 || true)
+  case "$out" in
+    *"Python >=3.11"*) ;;
+    *)
+      echo "standards: self-test: missing tomllib refusal was unclear" >&2
+      exit 1
+      ;;
+  esac
 
   echo "standards: self-test ok"
   exit 0
@@ -138,8 +202,9 @@ case "${1:-}" in
   *) echo "usage: scripts/standards.sh [--self-test|--report]" >&2; exit 2 ;;
 esac
 
-if ! command -v python3 >/dev/null 2>&1; then
-  echo "standards: python3 is required to read docs/standards.toml" >&2
+if ! command -v python3 >/dev/null 2>&1 \
+  || ! python3 -c 'import tomllib' >/dev/null 2>&1; then
+  echo "standards: python3 with tomllib (Python >=3.11) is required to read docs/standards.toml" >&2
   exit 1
 fi
 STANDARDS_ROOT="$root" STANDARDS_MODE="$mode" python3 - <<'PY'
@@ -161,7 +226,7 @@ ticket_re = re.compile(r"^T-[0-9]{8}-[a-z0-9]+(?:-[a-z0-9]+)*$")
 allowed = {"id", "statement", "kind", "doc", "enforced_by", "ticket"}
 
 
-def bullets(path: Path) -> list[str]:
+def list_items(path: Path) -> list[str]:
     lines = path.read_text().splitlines()
     fence = False
     items: list[str] = []
@@ -172,11 +237,11 @@ def bullets(path: Path) -> list[str]:
             continue
         if fence:
             continue
-        if re.match(r"^[-*] ", line):
+        if re.match(r"^\s*(?:[-*]|\d+\.)\s+", line):
             if cur is not None:
                 items.append(cur)
             cur = line
-        elif cur is not None and line.startswith("  "):
+        elif cur is not None and line.startswith("  ") and line.strip():
             cur += "\n" + line
         elif cur is not None:
             items.append(cur)
@@ -184,6 +249,19 @@ def bullets(path: Path) -> list[str]:
     if cur is not None:
         items.append(cur)
     return items
+
+
+def heading_slugs(path: Path) -> set[str]:
+    slugs: set[str] = set()
+    for line in path.read_text().splitlines():
+        m = re.match(r"^#{1,6}\s+(.*?)\s*$", line)
+        if not m:
+            continue
+        text = re.sub(r"`", "", m.group(1)).lower()
+        text = re.sub(r"[^\w\s-]", "", text)
+        text = re.sub(r"\s+", "-", text.strip())
+        slugs.add(text)
+    return slugs
 
 
 def die(msg: str) -> None:
@@ -209,14 +287,16 @@ if not isinstance(rules, list) or not rules:
 scope = [Path("AGENTS.md")] + sorted(
     p.relative_to(root) for p in (root / "docs" / "pitfalls").glob("*.md")
 )
-scope_bullets: dict[str, list[str]] = {}
+scope_items: dict[str, list[str]] = {}
+headings: dict[str, set[str]] = {}
 for rel in scope:
     p = root / rel
     if p.is_file():
-        scope_bullets[rel.as_posix()] = bullets(p)
+        scope_items[rel.as_posix()] = list_items(p)
+        headings[rel.as_posix()] = heading_slugs(p)
 
 expected: set[tuple[str, int]] = set()
-for rel, items in scope_bullets.items():
+for rel, items in scope_items.items():
     for i in range(1, len(items) + 1):
         expected.add((rel, i))
 
@@ -256,31 +336,31 @@ for idx, rule in enumerate(rules, 1):
     else:
         counts[kind] += 1
     doc = rule.get("doc")
-    if not isinstance(doc, str) or not doc:
-        errors.append(f"{rid}: missing doc pointer")
+    if not isinstance(doc, str) or "#" not in doc:
+        errors.append(f"{rid}: doc pointer needs a #bullet or #heading anchor")
     else:
         rel, _, frag = doc.partition("#")
         path = root / rel
         if not path.is_file():
             errors.append(f"{rid}: doc path does not exist: {rel}")
-        if frag:
-            if not frag.isdigit():
-                errors.append(f"{rid}: doc bullet index must be an integer: {doc}")
+        elif frag.isdigit():
+            n = int(frag)
+            items = scope_items.get(rel)
+            if items is None:
+                errors.append(f"{rid}: doc pointer not in registry scope: {doc}")
+            elif n < 1 or n > len(items):
+                errors.append(f"{rid}: doc bullet {doc} is out of range 1..{len(items)}")
             else:
-                n = int(frag)
-                items = scope_bullets.get(rel)
-                if items is None:
-                    errors.append(f"{rid}: doc pointer not in registry scope: {doc}")
-                elif n < 1 or n > len(items):
-                    errors.append(f"{rid}: doc bullet {doc} is out of range 1..{len(items)}")
+                key = (rel, n)
+                if key in covered:
+                    errors.append(
+                        f"{rid}: bullet {doc} already covered by {covered[key]}"
+                    )
                 else:
-                    key = (rel, n)
-                    if key in covered:
-                        errors.append(
-                            f"{rid}: bullet {doc} already covered by {covered[key]}"
-                        )
-                    else:
-                        covered[key] = rid
+                    covered[key] = rid
+        else:
+            if frag not in headings.get(rel, set()):
+                errors.append(f"{rid}: doc heading {doc} not found in {rel}")
     refs = rule.get("enforced_by")
     ticket = rule.get("ticket")
     if kind == "enforced":
@@ -292,11 +372,37 @@ for idx, rule in enumerate(rules, 1):
                     errors.append(f"{rid}: bad enforced_by entry {ref!r}")
                     continue
                 flavor, path_text = ref.split(":", 1)
-                if flavor not in {"script", "test"}:
-                    errors.append(f"{rid}: enforced_by must be script: or test:, got {ref!r}")
-                    continue
-                if not (root / path_text).is_file():
-                    errors.append(f"{rid}: enforced_by path does not exist: {path_text}")
+                target = root / path_text
+                if flavor == "script":
+                    if (
+                        not path_text.startswith("scripts/")
+                        or target.suffix not in {".sh", ".py"}
+                        or not target.is_file()
+                    ):
+                        errors.append(
+                            f"{rid}: script ref must be an existing scripts/*.sh|py: {ref}"
+                        )
+                elif flavor == "test":
+                    if (
+                        target.suffix != ".rs"
+                        or not path_text.startswith("crates/")
+                        or not target.is_file()
+                    ):
+                        errors.append(
+                            f"{rid}: test ref must be an existing crates/**/*.rs test path: {ref}"
+                        )
+                    else:
+                        text = target.read_text()
+                        if (
+                            "#[test]" not in text
+                            and "#[cfg(test)]" not in text
+                            and "/tests/" not in path_text
+                        ):
+                            errors.append(f"{rid}: test ref has no test marker: {ref}")
+                else:
+                    errors.append(
+                        f"{rid}: enforced_by must be script: or test:, got {ref!r}"
+                    )
         if ticket is not None:
             errors.append(f"{rid}: enforced rule should not also carry a ticket")
     elif kind in kinds:
@@ -313,7 +419,7 @@ for idx, rule in enumerate(rules, 1):
             errors.append(f"{rid}: non-enforced rule should not carry enforced_by")
 
 for key in sorted(expected - set(covered)):
-    errors.append(f"uncovered bullet: {key[0]}#{key[1]}")
+    errors.append(f"uncovered list item: {key[0]}#{key[1]}")
 
 if errors:
     for err in errors:

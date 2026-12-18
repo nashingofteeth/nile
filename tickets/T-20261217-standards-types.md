@@ -25,6 +25,8 @@ bad states cannot reach edit paths instead of relying on prose.
   previously warned.
 - [ ] Playhead/sequence cursor type encodes the per-sequence cursor and clamp
   to `last_frame` where feasible, with compile/test coverage.
+- [ ] The shared CLI/TUI/serve session boundary stays one loaded/edited/saved
+  entry API (no parallel session paths), documented and test-covered.
 - [ ] Each refactor names the Rust concept (newtype/typestate/exhaustive
   match) and deletes the corresponding prose rule once enforced; registry
   entries move to `enforced` or are removed; full gate passes.

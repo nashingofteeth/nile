@@ -1,7 +1,6 @@
-# Ceilings for user/agent-facing Markdown (raw lines, tickets excluded).
+# Ceilings for user/agent-facing Markdown (raw lines, tickets excluded; AGENTS.md lives in line-budget.txt).
 # Ratchet only downward with `scripts/doc-budget.sh --update`; new docs get an
 # explicit entry. Keep this list in the same order as the files when adding.
-AGENTS.md 249
 README.md 382
 PLAN.md 205
 docs/cli.md 484

@@ -27,7 +27,8 @@ drift without a red check.
   registry (schema, ids, referenced checks exist, docs exist) and reports
   unenforced rules; it fails on a seeded bad entry in its self-test.
 - [ ] Doc budgets with a shrink-only ratchet are enforced in `scripts/check.sh`
-  for `AGENTS.md` and `docs/**/*.md` (current counts as ceilings).
+  for `README.md`, `PLAN.md` and `docs/**/*.md` (current counts as ceilings);
+  `AGENTS.md` keeps its existing raw-line ceiling in `scripts/line-budget.txt`.
 - [ ] Child tickets are filed for the remaining slices/clusters (Slices 1–4)
   covering unenforced rules, with the plan updated to point to them.
 - [ ] Docs updated (`docs/`, `PLAN.md` pointers as needed), full gate passes

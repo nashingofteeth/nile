@@ -16,443 +16,443 @@ ticket = "T-20261217-standards-prose-collapse"
 
 [[rule]]
 id = "AGENTS.03"
-statement = "Experts are protocol clients: write only experts/<name>/, never nile.json/.nile/ directly, never spawn ffmpeg; nile never reads expert.json or runs experts."
-kind = "enforceable"
+statement = "Plan first: file or claim a ticket, settle scope/model/API/tests/docs before editing."
+kind = "rationale"
 doc = "AGENTS.md#3"
-ticket = "T-20261217-standards-boundary-guards"
+ticket = "T-20261217-standards-prose-collapse"
 
 [[rule]]
 id = "AGENTS.04"
-statement = "Expert runs apply post-review with Agent provenance; --propose-only stops before apply; approve/skip/reject stay local, never MCP; experts never render."
-kind = "enforceable"
+statement = "Branch from main in .worktrees/; never work or commit on main; parallel agents get own worktree/target; remove after merge."
+kind = "rationale"
 doc = "AGENTS.md#4"
-ticket = "T-20261217-standards-invariants"
+ticket = "T-20261217-standards-prose-collapse"
 
 [[rule]]
 id = "AGENTS.05"
-statement = "Compatibility is none by design: reject old project/sidecar versions with a clear error; exact rationals; floats only at ffmpeg/IPC."
-kind = "enforced"
+statement = "Commit in reviewable slices; one logical change per commit with subject/why, Rust concept and test."
+kind = "rationale"
 doc = "AGENTS.md#5"
-enforced_by = ["test:crates/nle-cli/tests/hostile_project.rs"]
+ticket = "T-20261217-standards-prose-collapse"
 
 [[rule]]
 id = "AGENTS.06"
-statement = "Frames are 0-based everywhere; a dur spans [0, dur); frame-to-seconds uses checked_frames_to_seconds."
-kind = "enforced"
+statement = "Verify focused tests then full scripts/check.sh before pushing; markdown-only skips with diff/tickets/link checks; push clean."
+kind = "rationale"
 doc = "AGENTS.md#6"
-enforced_by = ["test:crates/nle-core/src/time.rs"]
+ticket = "T-20261217-standards-prose-collapse"
 
 [[rule]]
 id = "AGENTS.07"
-statement = "Every write path clamps clips to media: Document::save before writing and History::apply after every batch."
-kind = "enforced"
+statement = "Run review on the branch and fix findings there; review is not merge permission; merge only on request with --no-ff, rerun gate, clean branch and track CI."
+kind = "rationale"
 doc = "AGENTS.md#7"
-enforced_by = ["test:crates/nle-cli/tests/hostile_project.rs", "test:crates/nle-cli/tests/behaviour_project.rs"]
+ticket = "T-20261217-standards-prose-collapse"
 
 [[rule]]
 id = "AGENTS.08"
-statement = "Sequences switch via Document::select_sequence (undo too) and Document::save clamps every sequence."
-kind = "enforced"
+statement = "Plan next after merge: propose the next slice and keep PLAN.md current."
+kind = "rationale"
 doc = "AGENTS.md#8"
-enforced_by = ["test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/nle-cli/tests/hostile_project.rs"]
+ticket = "T-20261217-standards-prose-collapse"
 
 [[rule]]
 id = "AGENTS.09"
-statement = "Track-scoped edits are *_on(project, track, ...); plain names wrap the first video track; stale indices return TrackNotFound."
-kind = "code-shape"
+statement = "Experts are protocol clients: write only experts/<name>/, never nile.json/.nile/ directly, never spawn ffmpeg; nile never reads expert.json or runs experts."
+kind = "enforceable"
 doc = "AGENTS.md#9"
-ticket = "T-20261217-standards-types"
+ticket = "T-20261217-standards-boundary-guards"
 
 [[rule]]
 id = "AGENTS.10"
-statement = "A track is a sequence: shortening trims/gap trims/inward gap moves ripple; append at end is one gap; slivers floored and zero-width skipped."
+statement = "Expert runs apply post-review with Agent provenance; --propose-only stops before apply; approve/skip/reject stay local, never MCP; experts never render."
 kind = "enforceable"
 doc = "AGENTS.md#10"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "AGENTS.11"
-statement = "The base video track is master: length-changing edits shift/remove the same span on every synced track; non-base sync off opts out; overlays/audio stay local."
-kind = "enforceable"
+statement = "Compatibility is none by design: reject old project/sidecar versions with a clear error; exact rationals; floats only at ffmpeg/IPC."
+kind = "enforced"
 doc = "AGENTS.md#11"
-ticket = "T-20261217-standards-invariants"
+enforced_by = ["test:crates/nle-cli/tests/hostile_project.rs"]
 
 [[rule]]
 id = "AGENTS.12"
-statement = "Speed is a rational rate with timeline duration = source/speed; cross via source_time/offset_of_source checked defs; speed change ripples/proxies; CLI/TUI percentages."
-kind = "enforceable"
+statement = "Frames are 0-based everywhere; a dur spans [0, dur); frame-to-seconds uses checked_frames_to_seconds."
+kind = "enforced"
 doc = "AGENTS.md#12"
-ticket = "T-20261217-standards-invariants"
+enforced_by = ["test:crates/nle-core/src/time.rs"]
 
 [[rule]]
 id = "AGENTS.13"
-statement = "Transitions: trims beside/through a blend move it; retime scales side spans not rate; blends are opaque video-only contiguous at one rate."
-kind = "enforceable"
+statement = "Every write path clamps clips to media: Document::save before writing and History::apply after every batch."
+kind = "enforced"
 doc = "AGENTS.md#13"
-ticket = "T-20261217-standards-invariants"
+enforced_by = ["test:crates/nle-cli/tests/hostile_project.rs", "test:crates/nle-cli/tests/behaviour_project.rs"]
 
 [[rule]]
 id = "AGENTS.14"
-statement = "An edge trim addresses the side segment (i/I ending, o/O starting at playhead) and never deletes a clip; opposite edge clamps to one frame."
-kind = "enforceable"
+statement = "Sequences switch via Document::select_sequence (undo too) and Document::save clamps every sequence."
+kind = "enforced"
 doc = "AGENTS.md#14"
-ticket = "T-20261217-standards-invariants"
+enforced_by = ["test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/nle-cli/tests/hostile_project.rs"]
 
 [[rule]]
 id = "AGENTS.15"
-statement = "Writes through History record; whole-project rebuilds re-baseline via save_and_reset_history; Change::Tracks covers track/sync changes by exact equality; stacks persist."
-kind = "enforceable"
+statement = "Track-scoped edits are *_on(project, track, ...); plain names wrap the first video track; stale indices return TrackNotFound."
+kind = "code-shape"
 doc = "AGENTS.md#15"
-ticket = "T-20261217-standards-invariants"
+ticket = "T-20261217-standards-types"
 
 [[rule]]
 id = "AGENTS.16"
-statement = "State lives with the project under nile.json and .nile/project-<file>/; default sets .nile/config.json; --project overrides; no scattered state."
-kind = "enforced"
+statement = "A track is a sequence: shortening trims/gap trims/inward gap moves ripple; append at end is one gap; slivers floored and zero-width skipped."
+kind = "enforceable"
 doc = "AGENTS.md#16"
-enforced_by = ["test:crates/nle-cli/tests/behaviour_project.rs"]
+ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "AGENTS.17"
-statement = "Gaps and pool: Mode::Pool(PoolState) keeps pool open+selection; tracks 1-based (0 refused); shorter tracks pad; view marks by asset id; pool remember/open."
+statement = "The base video track is master: length-changing edits shift/remove the same span on every synced track; non-base sync off opts out; overlays/audio stay local."
 kind = "enforceable"
 doc = "AGENTS.md#17"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "AGENTS.18"
-statement = "One quantizer per axis: draw from Viewport::col/marker_col used by playhead/cut indicator so drawn edges never drift from cuts."
+statement = "Speed is a rational rate with timeline duration = source/speed; cross via source_time/offset_of_source checked defs; speed change ripples/proxies; CLI/TUI percentages."
 kind = "enforceable"
 doc = "AGENTS.md#18"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "AGENTS.19"
-statement = "Monitor plays the composite topmost unmuted material (black only where all gaps), not the active track; switching tracks does not reload it; nile edl prints it."
-kind = "enforced"
+statement = "Transitions: trims beside/through a blend move it; retime scales side spans not rate; blends are opaque video-only contiguous at one rate."
+kind = "enforceable"
 doc = "AGENTS.md#19"
-enforced_by = ["test:crates/nle-cli/tests/behaviour_preview.rs"]
+ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "AGENTS.20"
-statement = "The active track drives navigation/edits, not the monitor; digits are vim counts so selection is t/T/<N>t, not bare 1..9."
-kind = "enforced"
+statement = "An edge trim addresses the side segment (i/I ending, o/O starting at playhead) and never deletes a clip; opposite edge clamps to one frame."
+kind = "enforceable"
 doc = "AGENTS.md#20"
-enforced_by = ["test:crates/nle-cli/src/tests/grammar.rs"]
+ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "AGENTS.21"
-statement = "The monitor proxies whatever edl:// cannot express via the export graph and caches proxies under .nile/.../cache/proxy."
-kind = "enforced"
+statement = "Writes through History record; whole-project rebuilds re-baseline via save_and_reset_history; Change::Tracks covers track/sync changes by exact equality; stacks persist."
+kind = "enforceable"
 doc = "AGENTS.md#21"
-enforced_by = ["test:crates/nle-cli/tests/behaviour_preview.rs"]
+ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "AGENTS.22"
-statement = "A sequence's export preset is a setting: Document::set_export_preset bumps revision/manual_edits without undo; export/jobs fall back to its tier."
+statement = "State lives with the project under nile.json and .nile/project-<file>/; default sets .nile/config.json; --project overrides; no scattered state."
 kind = "enforced"
 doc = "AGENTS.md#22"
-enforced_by = ["test:crates/nle-cli/tests/serve_sequence_preset.rs"]
+enforced_by = ["test:crates/nle-cli/tests/behaviour_project.rs"]
 
 [[rule]]
 id = "AGENTS.23"
-statement = "Export stays byte-identical for simple one-video-no-audio case; otherwise pad tracks, overlay video bottom->top, amix audio, drop muted tracks; video+audio takes multi-track path."
-kind = "enforced"
+statement = "Gaps and pool: Mode::Pool(PoolState) keeps pool open+selection; tracks 1-based (0 refused); shorter tracks pad; view marks by asset id; pool remember/open."
+kind = "enforceable"
 doc = "AGENTS.md#23"
-enforced_by = ["test:crates/nle-cli/tests/behaviour_export.rs", "test:crates/nle-ffmpeg/src/graph/tests/compile.rs"]
+ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "AGENTS.24"
-statement = "Jobs are server state owned by nile serve under jobs/<id>/ (job.json+snapshot), CAS submit, never resume running or replace output, prune terminal only, sweep temp."
-kind = "enforced"
+statement = "One quantizer per axis: draw from Viewport::col/marker_col used by playhead/cut indicator so drawn edges never drift from cuts."
+kind = "enforceable"
 doc = "AGENTS.md#24"
-enforced_by = ["test:crates/nle-cli/tests/serve_jobs.rs"]
+ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "AGENTS.25"
-statement = "CV products are source products: subject-in-frame maps each output frame through report to (clip, source) then product grid/resolved geometry."
+statement = "Monitor plays the composite topmost unmuted material (black only where all gaps), not the active track; switching tracks does not reload it; nile edl prints it."
 kind = "enforced"
 doc = "AGENTS.md#25"
-enforced_by = ["test:crates/nle-core/src/expect/tests/subject.rs"]
+enforced_by = ["test:crates/nle-cli/tests/behaviour_preview.rs"]
 
 [[rule]]
 id = "AGENTS.26"
-statement = "Blends are unverifiable: never sample a composite; keyed crop/scale/offset resolve via Effect::geometry and cover via report canvas."
-kind = "enforceable"
+statement = "The active track drives navigation/edits, not the monitor; digits are vim counts so selection is t/T/<N>t, not bare 1..9."
+kind = "enforced"
 doc = "AGENTS.md#26"
-ticket = "T-20261217-standards-invariants"
+enforced_by = ["test:crates/nle-cli/src/tests/grammar.rs"]
 
 [[rule]]
 id = "AGENTS.27"
-statement = "One Action catalog powers all four front-ends; a new action adds variant+action_table row+matching SPECS/Cmd+parity tests; catalog is wire DTO; session state not action."
+statement = "The monitor proxies whatever edl:// cannot express via the export graph and caches proxies under .nile/.../cache/proxy."
 kind = "enforced"
 doc = "AGENTS.md#27"
-enforced_by = ["script:scripts/parity.sh", "test:crates/nle-protocol/tests/parity.rs"]
+enforced_by = ["test:crates/nle-cli/tests/behaviour_preview.rs"]
 
 [[rule]]
 id = "AGENTS.28"
-statement = "CLI, TUI and serve share one session through nle-cli/src/session/ load/edit/save and session/playhead.rs anchoring."
-kind = "code-shape"
+statement = "A sequence's export preset is a setting: Document::set_export_preset bumps revision/manual_edits without undo; export/jobs fall back to its tier."
+kind = "enforced"
 doc = "AGENTS.md#28"
-ticket = "T-20261217-standards-types"
+enforced_by = ["test:crates/nle-cli/tests/serve_sequence_preset.rs"]
 
 [[rule]]
 id = "AGENTS.29"
-statement = "One interactive session per project: TUI, nile serve and nile mcp share serve.lock; second refuses; --stdio --no-lock for pipes/tests; remote/--dump skip; CLI writes hand off."
+statement = "Export stays byte-identical for simple one-video-no-audio case; otherwise pad tracks, overlay video bottom->top, amix audio, drop muted tracks; video+audio takes multi-track path."
 kind = "enforced"
 doc = "AGENTS.md#29"
-enforced_by = ["test:crates/nle-cli/tests/refuse_live_session.rs", "test:crates/nle-cli/tests/serve_ownership.rs"]
+enforced_by = ["test:crates/nle-cli/tests/behaviour_export.rs", "test:crates/nle-ffmpeg/src/graph/tests/compile.rs"]
 
 [[rule]]
 id = "AGENTS.30"
-statement = "DeleteRange/YankRange/PasteRange are catalog actions backing d/y/p via run_action; DeleteRange extracts by default and --lift gaps; paste --range needs RangeRegister."
+statement = "Jobs are server state owned by nile serve under jobs/<id>/ (job.json+snapshot), CAS submit, never resume running or replace output, prune terminal only, sweep temp."
 kind = "enforced"
 doc = "AGENTS.md#30"
-enforced_by = ["test:crates/nle-core/src/action/tests/run/replace.rs"]
+enforced_by = ["test:crates/nle-cli/tests/serve_jobs.rs"]
 
 [[rule]]
 id = "AGENTS.31"
-statement = "Deleting a transition side removes the blend: dd leaves gap, D ripples, both restore surviving handle; gap beside blend follows ripple; range deletes apply at boundary."
+statement = "CV products are source products: subject-in-frame maps each output frame through report to (clip, source) then product grid/resolved geometry."
 kind = "enforced"
 doc = "AGENTS.md#31"
-enforced_by = ["test:crates/nle-core/src/edit/tests/transitions.rs"]
+enforced_by = ["test:crates/nle-core/src/expect/tests/subject.rs"]
 
 [[rule]]
 id = "AGENTS.32"
-statement = "--clip N resolves the clip's own track (resolve_track); --track addresses positional targets only; tracks 1-based (0 refused via cli_index)."
-kind = "code-shape"
+statement = "Blends are unverifiable: never sample a composite; keyed crop/scale/offset resolve via Effect::geometry and cover via report canvas."
+kind = "enforceable"
 doc = "AGENTS.md#32"
-ticket = "T-20261217-standards-types"
+ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "AGENTS.33"
-statement = "One message-line writer: run_action sets notice; commands that already set one return None (command_key/tui sync tests)."
+statement = "One Action catalog powers all four front-ends; a new action adds variant+action_table row+matching SPECS/Cmd+parity tests; catalog is wire DTO; session state not action."
 kind = "enforced"
 doc = "AGENTS.md#33"
-enforced_by = ["test:crates/nle-cli/src/tui/tests/sync.rs"]
+enforced_by = ["script:scripts/parity.sh", "test:crates/nle-protocol/tests/parity.rs"]
 
 [[rule]]
 id = "AGENTS.34"
-statement = "Case encodes ripple (e/E,i/I,o/O) except visual range deletes (d extract/D lift); hints_for is single mode-hint source; latest notice only; :help prints COMMAND_HELP."
-kind = "enforced"
+statement = "CLI, TUI and serve share one session through nle-cli/src/session/ load/edit/save and session/playhead.rs anchoring."
+kind = "code-shape"
 doc = "AGENTS.md#34"
-enforced_by = ["test:crates/nle-cli/src/tui/tests/sync.rs"]
+ticket = "T-20261217-standards-types"
 
 [[rule]]
 id = "AGENTS.35"
-statement = "A key-capturing panel forwards valid actions; M toggles pool; track changes retarget enter but keep preview via select_active_track."
+statement = "One interactive session per project: TUI, nile serve and nile mcp share serve.lock; second refuses; --stdio --no-lock for pipes/tests; remote/--dump skip; CLI writes hand off."
 kind = "enforced"
 doc = "AGENTS.md#35"
-enforced_by = ["test:crates/nle-cli/src/tui/tests/keys.rs"]
+enforced_by = ["test:crates/nle-cli/tests/refuse_live_session.rs", "test:crates/nle-cli/tests/serve_ownership.rs"]
 
 [[rule]]
 id = "AGENTS.36"
-statement = "Import is yazi-first but optional (a runs yazi --chooser-file else :import); never shell out; probe on a worker."
-kind = "enforceable"
+statement = "DeleteRange/YankRange/PasteRange are catalog actions backing d/y/p via run_action; DeleteRange extracts by default and --lift gaps; paste --range needs RangeRegister."
+kind = "enforced"
 doc = "AGENTS.md#36"
-ticket = "T-20261217-standards-boundary-guards"
+enforced_by = ["test:crates/nle-core/src/action/tests/run/replace.rs"]
 
 [[rule]]
 id = "AGENTS.37"
-statement = "Timeline panel sizes to show every track with filmstrip/waveform/marker rows; keys/message drop first; open fx fields outrank track rows and hints before field; hints <=76 cols."
+statement = "Deleting a transition side removes the blend: dd leaves gap, D ripples, both restore surviving handle; gap beside blend follows ripple; range deletes apply at boundary."
 kind = "enforced"
 doc = "AGENTS.md#37"
-enforced_by = ["test:crates/nle-cli/src/tui/tests/render/timeline.rs"]
+enforced_by = ["test:crates/nle-core/src/edit/tests/transitions.rs"]
 
 [[rule]]
 id = "AGENTS.38"
-statement = "Normal edits follow the media frame (clip id+source); extend lands on edge; undo/redo restore pre-edit; deletes keep offset (seam/gap)."
-kind = "enforceable"
+statement = "--clip N resolves the clip's own track (resolve_track); --track addresses positional targets only; tracks 1-based (0 refused via cli_index)."
+kind = "code-shape"
 doc = "AGENTS.md#38"
-ticket = "T-20261217-standards-invariants"
+ticket = "T-20261217-standards-types"
 
 [[rule]]
 id = "AGENTS.39"
-statement = "No-op edits never move playhead; anchor survives while segment does; each sequence keeps its cursor; writes clamp to last_frame, never end; track/pool changes leave it."
-kind = "enforceable"
+statement = "One message-line writer: run_action sets notice; commands that already set one return None (command_key/tui sync tests)."
+kind = "enforced"
 doc = "AGENTS.md#39"
-ticket = "T-20261217-standards-invariants"
+enforced_by = ["test:crates/nle-cli/src/tui/tests/sync.rs"]
 
 [[rule]]
 id = "AGENTS.40"
-statement = "Integration batteries back unit tests: behaviour_* assert results, hostile_* invariants, fixtures.rs 2-cam show; shared fixtures media cache with FIXTURE_REV."
-kind = "rationale"
+statement = "Case encodes ripple (e/E,i/I,o/O) except visual range deletes (d extract/D lift); hints_for is single mode-hint source; latest notice only; :help prints COMMAND_HELP."
+kind = "enforced"
 doc = "AGENTS.md#40"
-ticket = "T-20261217-standards-prose-collapse"
+enforced_by = ["test:crates/nle-cli/src/tui/tests/sync.rs"]
 
 [[rule]]
 id = "AGENTS.41"
-statement = "Split decide from apply so logic is testable without mpv/ffmpeg (e.g. plan_for_armed/apply_extend_plan, commit_batch/run_commit_action, pool_step_target/pool_step)."
-kind = "enforceable"
+statement = "A key-capturing panel forwards valid actions; M toggles pool; track changes retarget enter but keep preview via select_active_track."
+kind = "enforced"
 doc = "AGENTS.md#41"
-ticket = "T-20261217-standards-invariants"
+enforced_by = ["test:crates/nle-cli/src/tui/tests/keys.rs"]
 
 [[rule]]
 id = "AGENTS.42"
-statement = "TUI render tests use ratatui::backend::TestBackend, read Buffer cell by cell (count border) and print grid before assertions."
-kind = "enforced"
+statement = "Import is yazi-first but optional (a runs yazi --chooser-file else :import); never shell out; probe on a worker."
+kind = "enforceable"
 doc = "AGENTS.md#42"
-enforced_by = ["test:crates/nle-cli/src/tui/tests/render/timeline.rs"]
+ticket = "T-20261217-standards-boundary-guards"
 
 [[rule]]
 id = "AGENTS.43"
-statement = "Beware tests that pass by coincidence: build distinguishing cases (two assets) when id==index would hide bugs."
-kind = "rationale"
+statement = "Timeline panel sizes to show every track with filmstrip/waveform/marker rows; keys/message drop first; open fx fields outrank track rows and hints before field; hints <=76 cols."
+kind = "enforced"
 doc = "AGENTS.md#43"
-ticket = "T-20261217-standards-prose-collapse"
+enforced_by = ["test:crates/nle-cli/src/tui/tests/render/timeline.rs"]
 
 [[rule]]
 id = "AGENTS.44"
+statement = "Normal edits follow the media frame (clip id+source); extend lands on edge; undo/redo restore pre-edit; deletes keep offset (seam/gap)."
+kind = "enforceable"
+doc = "AGENTS.md#44"
+ticket = "T-20261217-standards-invariants"
+
+[[rule]]
+id = "AGENTS.45"
+statement = "No-op edits never move playhead; anchor survives while segment does; each sequence keeps its cursor; writes clamp to last_frame, never end; track/pool changes leave it."
+kind = "enforceable"
+doc = "AGENTS.md#45"
+ticket = "T-20261217-standards-invariants"
+
+[[rule]]
+id = "AGENTS.46"
+statement = "Integration batteries back unit tests: behaviour_* assert results, hostile_* invariants, fixtures.rs 2-cam show; shared fixtures media cache with FIXTURE_REV."
+kind = "rationale"
+doc = "AGENTS.md#46"
+ticket = "T-20261217-standards-prose-collapse"
+
+[[rule]]
+id = "AGENTS.47"
+statement = "Split decide from apply so logic is testable without mpv/ffmpeg (e.g. plan_for_armed/apply_extend_plan, commit_batch/run_commit_action, pool_step_target/pool_step)."
+kind = "enforceable"
+doc = "AGENTS.md#47"
+ticket = "T-20261217-standards-invariants"
+
+[[rule]]
+id = "AGENTS.48"
+statement = "TUI render tests use ratatui::backend::TestBackend, read Buffer cell by cell (count border) and print grid before assertions."
+kind = "enforced"
+doc = "AGENTS.md#48"
+enforced_by = ["test:crates/nle-cli/src/tui/tests/render/timeline.rs"]
+
+[[rule]]
+id = "AGENTS.49"
+statement = "Beware tests that pass by coincidence: build distinguishing cases (two assets) when id==index would hide bugs."
+kind = "rationale"
+doc = "AGENTS.md#49"
+ticket = "T-20261217-standards-prose-collapse"
+
+[[rule]]
+id = "AGENTS.50"
 statement = "The monitor is behind the Mpv trait; TUI routing is tested with FakeMpv (add Call variant, assert on it)."
 kind = "enforced"
-doc = "AGENTS.md#44"
+doc = "AGENTS.md#50"
 enforced_by = ["test:crates/nle-cli/src/tui/tests/preview.rs"]
 
 [[rule]]
 id = "AGENTS.rule.teaching"
 statement = "Every implementation step should teach the Rust concept and why."
 kind = "rationale"
-doc = "AGENTS.md"
+doc = "AGENTS.md#learning-rust-along-the-way"
 ticket = "T-20261217-standards-prose-collapse"
 
 [[rule]]
 id = "AGENTS.rule.docs-current"
 statement = "README is usage, PLAN is roadmap, AGENTS is always-on rules, docs are per-area notes read on demand."
 kind = "rationale"
-doc = "AGENTS.md"
+doc = "AGENTS.md#keeping-the-docs-current"
 ticket = "T-20261217-standards-prose-collapse"
 
 [[rule]]
 id = "AGENTS.rule.agents-approval"
 statement = "AGENTS.md changes need approval; README and docs move with the code."
 kind = "rationale"
-doc = "AGENTS.md"
+doc = "AGENTS.md#keeping-the-docs-current"
 ticket = "T-20261217-standards-prose-collapse"
 
 [[rule]]
 id = "AGENTS.rule.plan-updates"
 statement = "Agents may update PLAN.md status rows and next pointer but must not rewrite the roadmap unilaterally."
 kind = "rationale"
-doc = "AGENTS.md"
+doc = "AGENTS.md#keeping-the-docs-current"
 ticket = "T-20261217-standards-prose-collapse"
 
 [[rule]]
 id = "AGENTS.rule.default-dont-add"
 statement = "Add a note/rule only when it changes an agent default action and is not obvious from code/tests/README/commit."
 kind = "rationale"
-doc = "AGENTS.md"
+doc = "AGENTS.md#keeping-the-docs-current"
 ticket = "T-20261217-standards-prose-collapse"
 
 [[rule]]
 id = "AGENTS.rule.rule-shape"
 statement = "Keep AGENTS rules <=3 lines, imperative, with a file/symbol/test guard; fold detail into pitfalls and prune when code enforces it."
 kind = "rationale"
-doc = "AGENTS.md"
+doc = "AGENTS.md#keeping-the-docs-current"
 ticket = "T-20261217-standards-prose-collapse"
 
 [[rule]]
 id = "AGENTS.rule.low-dependency"
 statement = "The runtime dependency set is frozen; no runtime dep without explicit justification."
 kind = "enforceable"
-doc = "AGENTS.md"
+doc = "AGENTS.md#layout-and-where-to-read-first"
 ticket = "T-20261217-standards-boundary-guards"
 
 [[rule]]
 id = "AGENTS.rule.no-network"
 statement = "No external network except the loopback preview stream."
 kind = "enforceable"
-doc = "AGENTS.md"
+doc = "AGENTS.md#layout-and-where-to-read-first"
 ticket = "T-20261217-standards-boundary-guards"
 
 [[rule]]
 id = "AGENTS.rule.tui-feature"
 statement = "tui is a default Cargo feature; cargo build/test --no-default-features must stay green."
 kind = "enforced"
-doc = "AGENTS.md"
+doc = "AGENTS.md#layout-and-where-to-read-first"
 enforced_by = ["script:scripts/check.sh"]
 
 [[rule]]
 id = "AGENTS.rule.ffmpeg-surface"
 statement = "ffmpeg/ffprobe/mpv are the attack surface: no shell, -- before positional paths, isolated mpv config/IPC socket."
 kind = "enforceable"
-doc = "AGENTS.md"
+doc = "AGENTS.md#layout-and-where-to-read-first"
 ticket = "T-20261217-standards-boundary-guards"
 
 [[rule]]
 id = "AGENTS.rule.cargo-ownership"
 statement = "Cargo.toml/Cargo.lock/.cargo/config.toml own dependencies, profile and lld flags."
 kind = "enforceable"
-doc = "AGENTS.md"
+doc = "AGENTS.md#layout-and-where-to-read-first"
 ticket = "T-20261217-standards-boundary-guards"
 
 [[rule]]
 id = "AGENTS.rule.layout-read-first"
 statement = "Before touching a subsystem, read the matching docs/pitfalls area note and use the documented commands."
-kind = "enforced"
-doc = "AGENTS.md"
-enforced_by = ["script:scripts/docs-paths.sh"]
+kind = "rationale"
+doc = "AGENTS.md#layout-and-where-to-read-first"
+ticket = "T-20261217-standards-prose-collapse"
 
 [[rule]]
 id = "AGENTS.rule.nle-core-pure"
 statement = "nle-core is pure timeline logic with no processes."
 kind = "enforceable"
-doc = "AGENTS.md"
+doc = "AGENTS.md#layout-and-where-to-read-first"
 ticket = "T-20261217-standards-boundary-guards"
 
 [[rule]]
 id = "AGENTS.rule.nle-protocol-pure"
 statement = "nle-protocol is envelopes and typed calls only; no project I/O, process or socket."
 kind = "enforceable"
-doc = "AGENTS.md"
+doc = "AGENTS.md#layout-and-where-to-read-first"
 ticket = "T-20261217-standards-boundary-guards"
 
 [[rule]]
 id = "AGENTS.rule.working-loop"
 statement = "One slice, one branch and worktree; fast lane is the only exception and runs scripts/fast.sh."
 kind = "rationale"
-doc = "AGENTS.md"
-ticket = "T-20261217-standards-prose-collapse"
-
-[[rule]]
-id = "AGENTS.rule.plan-first"
-statement = "Plan first: file or claim a ticket, settle scope/model/API/tests/docs before editing."
-kind = "rationale"
-doc = "AGENTS.md"
-ticket = "T-20261217-standards-prose-collapse"
-
-[[rule]]
-id = "AGENTS.rule.branch-worktree"
-statement = "Never work or commit on main; use feat/fix branches in .worktrees and remove after merge."
-kind = "rationale"
-doc = "AGENTS.md"
-ticket = "T-20261217-standards-prose-collapse"
-
-[[rule]]
-id = "AGENTS.rule.commit-slices"
-statement = "Commit in reviewable slices and one logical change per commit with concept and test."
-kind = "rationale"
-doc = "AGENTS.md"
-ticket = "T-20261217-standards-prose-collapse"
-
-[[rule]]
-id = "AGENTS.rule.verify-gate"
-statement = "Verify focused tests then full scripts/check.sh before pushing; markdown-only skips with diff/tickets/link checks."
-kind = "enforced"
-doc = "AGENTS.md"
-enforced_by = ["script:scripts/check.sh"]
-
-[[rule]]
-id = "AGENTS.rule.review-merge"
-statement = "Run review, fix findings there, merge only on request with --no-ff and rerun gate on main."
-kind = "rationale"
-doc = "AGENTS.md"
-ticket = "T-20261217-standards-prose-collapse"
-
-[[rule]]
-id = "AGENTS.rule.report-slice"
-statement = "Report each slice with branch, commit range, exact totals, gaps and next decision; never claim unobserved pass."
-kind = "rationale"
-doc = "AGENTS.md"
+doc = "AGENTS.md#working-loop"
 ticket = "T-20261217-standards-prose-collapse"
 
 [[rule]]
@@ -647,9 +647,9 @@ ticket = "T-20261217-standards-invariants"
 [[rule]]
 id = "PITFALLS.analysis.028"
 statement = "External product shape."
-kind = "code-shape"
+kind = "enforceable"
 doc = "docs/pitfalls/analysis.md#28"
-ticket = "T-20261217-standards-types"
+ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.analysis.029"
@@ -695,380 +695,415 @@ ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.analysis.035"
-statement = "Crop stability \u2014 in-tree."
+statement = "1."
 kind = "enforceable"
 doc = "docs/pitfalls/analysis.md#35"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.analysis.036"
-statement = "Duplicate frames \u2014 external."
-kind = "rationale"
+statement = "2."
+kind = "enforceable"
 doc = "docs/pitfalls/analysis.md#36"
-ticket = "T-20261217-standards-prose-collapse"
+ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.analysis.037"
-statement = "Pumping \u2014 external."
+statement = "3."
 kind = "enforceable"
 doc = "docs/pitfalls/analysis.md#37"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.analysis.038"
-statement = "Rendered vs source \u2014 external."
-kind = "code-shape"
+statement = "4."
+kind = "enforceable"
 doc = "docs/pitfalls/analysis.md#38"
-ticket = "T-20261217-standards-types"
+ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.analysis.039"
-statement = "Malformed JSON, an unknown method, a missing/wrong-typed field, a relative path, an escaping stage name or an over-cap request is refused with a..."
-kind = "code-shape"
+statement = "5."
+kind = "enforceable"
 doc = "docs/pitfalls/analysis.md#39"
-ticket = "T-20261217-standards-types"
+ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.analysis.040"
-statement = "The sampler bounds every request."
+statement = "Crop stability \u2014 in-tree."
 kind = "enforceable"
 doc = "docs/pitfalls/analysis.md#40"
-ticket = "T-20261217-standards-boundary-guards"
+ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.analysis.041"
-statement = "Missing source: SampleError::MissingFile (or the offline cache lookup) \u2014 ffmpeg is not spawned to discover it."
-kind = "enforceable"
+statement = "Duplicate frames \u2014 external."
+kind = "rationale"
 doc = "docs/pitfalls/analysis.md#41"
-ticket = "T-20261217-standards-boundary-guards"
+ticket = "T-20261217-standards-prose-collapse"
 
 [[rule]]
 id = "PITFALLS.analysis.042"
-statement = "ffmpeg failure: SampleError::Ffmpeg { status, message } with the tail from trim::error_lines, plus Ragged/Empty for a process that returned the..."
+statement = "Pumping \u2014 external."
 kind = "enforceable"
 doc = "docs/pitfalls/analysis.md#42"
-ticket = "T-20261217-standards-boundary-guards"
+ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.analysis.043"
-statement = "Corrupt cache: a bad metadata parse, an unknown version, or a length mismatch is a miss and an atomic overwrite, never a panic or an indexing read..."
+statement = "Rendered vs source \u2014 external."
 kind = "enforceable"
 doc = "docs/pitfalls/analysis.md#43"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.analysis.044"
-statement = "Cache poisoning is local and single-user, so it is not a security boundary \u2014 but every byte-affecting input is in the key, and a raw file that..."
+statement = "Malformed JSON, an unknown method, a missing/wrong-typed field, a relative path, an escaping stage name or an over-cap request is refused with a..."
 kind = "enforceable"
 doc = "docs/pitfalls/analysis.md#44"
-ticket = "T-20261217-standards-invariants"
+ticket = "T-20261217-standards-boundary-guards"
 
 [[rule]]
 id = "PITFALLS.analysis.045"
-statement = "Analyzer failure (missing binary, nonzero exit, malformed or oversized line, id mismatch, bad stage name) leaves the sample cache and the project..."
+statement = "The sampler bounds every request."
 kind = "enforceable"
 doc = "docs/pitfalls/analysis.md#45"
-ticket = "T-20261217-standards-invariants"
+ticket = "T-20261217-standards-boundary-guards"
 
 [[rule]]
 id = "PITFALLS.analysis.046"
-statement = "The wire names an allowlist key."
+statement = "Missing source: SampleError::MissingFile (or the offline cache lookup) \u2014 ffmpeg is not spawned to discover it."
 kind = "enforceable"
 doc = "docs/pitfalls/analysis.md#46"
-ticket = "T-20261217-standards-invariants"
+ticket = "T-20261217-standards-boundary-guards"
 
 [[rule]]
 id = "PITFALLS.analysis.047"
-statement = "analysis.run needs an external key."
+statement = "ffmpeg failure: SampleError::Ffmpeg { status, message } with the tail from trim::error_lines, plus Ragged/Empty for a process that returned the..."
 kind = "enforceable"
 doc = "docs/pitfalls/analysis.md#47"
-ticket = "T-20261217-standards-invariants"
+ticket = "T-20261217-standards-boundary-guards"
 
 [[rule]]
 id = "PITFALLS.analysis.048"
-statement = "A read is a read."
+statement = "Corrupt cache: a bad metadata parse, an unknown version, or a length mismatch is a miss and an atomic overwrite, never a panic or an indexing read..."
 kind = "enforceable"
 doc = "docs/pitfalls/analysis.md#48"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.analysis.049"
-statement = "Never hold the server lock across the child."
+statement = "Cache poisoning is local and single-user, so it is not a security boundary \u2014 but every byte-affecting input is in the key, and a raw file that..."
 kind = "enforceable"
 doc = "docs/pitfalls/analysis.md#49"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.analysis.050"
-statement = "Errors split by cause."
+statement = "Analyzer failure (missing binary, nonzero exit, malformed or oversized line, id mismatch, bad stage name) leaves the sample cache and the project..."
 kind = "enforceable"
 doc = "docs/pitfalls/analysis.md#50"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.analysis.051"
-statement = "Cache-backed."
+statement = "The wire names an allowlist key."
 kind = "enforceable"
 doc = "docs/pitfalls/analysis.md#51"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.analysis.052"
-statement = "The manifest is authoritative."
+statement = "analysis.run needs an external key."
 kind = "enforceable"
 doc = "docs/pitfalls/analysis.md#52"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.analysis.053"
-statement = "A cache entry is a disposable snapshot."
+statement = "A read is a read."
 kind = "enforceable"
 doc = "docs/pitfalls/analysis.md#53"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.analysis.054"
-statement = "Caps refuse before sampling."
+statement = "Never hold the server lock across the child."
 kind = "enforceable"
 doc = "docs/pitfalls/analysis.md#54"
-ticket = "T-20261217-standards-boundary-guards"
+ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.analysis.055"
-statement = "Frame bytes: a generated testsrc sampled at a grid \u2192 payload is exactly frames \u00d7 width \u00d7 height \u00d7 3, packed rows, expected RGB and dimensions."
+statement = "Errors split by cause."
 kind = "enforceable"
 doc = "docs/pitfalls/analysis.md#55"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.analysis.056"
-statement = "Times at 29.97: grid times are start + i/(30000/1001) exactly; index times are index/(30000/1001)."
+statement = "Cache-backed."
 kind = "enforceable"
 doc = "docs/pitfalls/analysis.md#56"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.analysis.057"
-statement = "Exact indices: a moving test pattern's index sample compares byte-for-byte with the same source frames from a 30 fps grid; a case whose first..."
+statement = "The manifest is authoritative."
 kind = "enforceable"
 doc = "docs/pitfalls/analysis.md#57"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.analysis.058"
-statement = "Index caps: an index request over MAX_INDEX_FRAMES is refused before any spawn; a request whose last index is past the media end returns..."
+statement = "A cache entry is a disposable snapshot."
 kind = "enforceable"
 doc = "docs/pitfalls/analysis.md#58"
-ticket = "T-20261217-standards-boundary-guards"
-
-[[rule]]
-id = "PITFALLS.analysis.059"
-statement = "Grid vs index keys: the two modes produce different params/key and two entries, never a shared one."
-kind = "enforceable"
-doc = "docs/pitfalls/analysis.md#59"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
-id = "PITFALLS.analysis.060"
-statement = "Caps: an over-byte or over-frame request to a missing source is refused before any spawn (TooLarge/TooManyFrames, no cache directory)."
+id = "PITFALLS.analysis.059"
+statement = "Caps refuse before sampling."
 kind = "enforceable"
-doc = "docs/pitfalls/analysis.md#60"
+doc = "docs/pitfalls/analysis.md#59"
 ticket = "T-20261217-standards-boundary-guards"
 
 [[rule]]
+id = "PITFALLS.analysis.060"
+statement = "Frame bytes: a generated testsrc sampled at a grid \u2192 payload is exactly frames \u00d7 width \u00d7 height \u00d7 3, packed rows, expected RGB and dimensions."
+kind = "enforceable"
+doc = "docs/pitfalls/analysis.md#60"
+ticket = "T-20261217-standards-invariants"
+
+[[rule]]
 id = "PITFALLS.analysis.061"
-statement = "Audio bytes: a generated tone at 48 kHz \u2192 the requested sample count, len == samples \u00d7 channels \u00d7 2, and a non-zero peak; an over-cap audio..."
+statement = "Times at 29.97: grid times are start + i/(30000/1001) exactly; index times are index/(30000/1001)."
 kind = "enforceable"
 doc = "docs/pitfalls/analysis.md#61"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.analysis.062"
-statement = "Cache hit after source removal: sample, delete the media, sample again \u2192 identical bytes/times/indices, no ffmpeg spawn; the offline lookup picks..."
+statement = "Exact indices: a moving test pattern's index sample compares byte-for-byte with the same source frames from a 30 fps grid; a case whose first..."
 kind = "enforceable"
 doc = "docs/pitfalls/analysis.md#62"
-ticket = "T-20261217-standards-boundary-guards"
+ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.analysis.063"
-statement = "Invalidation: a spec/source change produces a new key; a truncated raw turns a hit into a miss that re-extracts."
+statement = "Index caps: an index request over MAX_INDEX_FRAMES is refused before any spawn; a request whose last index is past the media end returns..."
 kind = "enforceable"
 doc = "docs/pitfalls/analysis.md#63"
-ticket = "T-20261217-standards-invariants"
-
-[[rule]]
-id = "PITFALLS.analysis.064"
-statement = "argv guard: no shell, -- before the positional output, the rawvideo/s16le flags, and select=eq(n\\,\u2026) + a half-frame-early seek for index requests."
-kind = "enforceable"
-doc = "docs/pitfalls/analysis.md#64"
 ticket = "T-20261217-standards-boundary-guards"
 
 [[rule]]
-id = "PITFALLS.analysis.065"
-statement = "The hidden analyzer \u2192 a1-\u2026 product via stage, with address re-hash and sample/source/times cross-checks; behaviour_analysis.rs also removes the..."
-kind = "enforced"
-doc = "docs/pitfalls/analysis.md#65"
-enforced_by = ["test:crates/nle-cli/tests/behaviour_analysis.rs"]
-
-[[rule]]
-id = "PITFALLS.analysis.066"
-statement = "A malformed line, oversized line, relative path and escaping stage name are typed errors; a grid request carrying rate/indices (or the reverse) is..."
-kind = "enforced"
-doc = "docs/pitfalls/analysis.md#66"
-enforced_by = ["test:crates/nle-cli/tests/hostile_io.rs"]
-
-[[rule]]
-id = "PITFALLS.analysis.067"
-statement = "Product staleness: ProductStore tests cover Fresh/Stale/Offline and an incompatible schema/sampler bump; a pruned sample leaves the product..."
+id = "PITFALLS.analysis.064"
+statement = "Grid vs index keys: the two modes produce different params/key and two entries, never a shared one."
 kind = "enforceable"
-doc = "docs/pitfalls/analysis.md#67"
+doc = "docs/pitfalls/analysis.md#64"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
+id = "PITFALLS.analysis.065"
+statement = "Caps: an over-byte or over-frame request to a missing source is refused before any spawn (TooLarge/TooManyFrames, no cache directory)."
+kind = "enforceable"
+doc = "docs/pitfalls/analysis.md#65"
+ticket = "T-20261217-standards-boundary-guards"
+
+[[rule]]
+id = "PITFALLS.analysis.066"
+statement = "Audio bytes: a generated tone at 48 kHz \u2192 the requested sample count, len == samples \u00d7 channels \u00d7 2, and a non-zero peak; an over-cap audio..."
+kind = "enforceable"
+doc = "docs/pitfalls/analysis.md#66"
+ticket = "T-20261217-standards-invariants"
+
+[[rule]]
+id = "PITFALLS.analysis.067"
+statement = "Cache hit after source removal: sample, delete the media, sample again \u2192 identical bytes/times/indices, no ffmpeg spawn; the offline lookup picks..."
+kind = "enforceable"
+doc = "docs/pitfalls/analysis.md#67"
+ticket = "T-20261217-standards-boundary-guards"
+
+[[rule]]
 id = "PITFALLS.analysis.068"
-statement = "Prune: analysis::prune removes old .raw/.json/tmp files and stale staging/<pid>-<seq>/ directories (dry run included), leaves a young entry, and..."
+statement = "Invalidation: a spec/source change produces a new key; a truncated raw turns a hit into a miss that re-extracts."
 kind = "enforceable"
 doc = "docs/pitfalls/analysis.md#68"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.analysis.069"
-statement = "Schema: subject boxes validate their grid, frame order, sorted labels and boxes, non-zero in-picture rects, the confidence floor, the exact..."
+statement = "argv guard: no shell, -- before the positional output, the rawvideo/s16le flags, and select=eq(n\\,\u2026) + a half-frame-early seek for index requests."
 kind = "enforceable"
 doc = "docs/pitfalls/analysis.md#69"
-ticket = "T-20261217-standards-invariants"
+ticket = "T-20261217-standards-boundary-guards"
 
 [[rule]]
 id = "PITFALLS.analysis.070"
-statement = "Process: the bundled subject_boxes task turns a known colour run into the exact millionth rect; typed task wire forms; an unsupported label is..."
-kind = "code-shape"
+statement = "The hidden analyzer \u2192 a1-\u2026 product via stage, with address re-hash and sample/source/times cross-checks; behaviour_analysis.rs also removes the..."
+kind = "enforced"
 doc = "docs/pitfalls/analysis.md#70"
-ticket = "T-20261217-standards-types"
+enforced_by = ["test:crates/nle-cli/tests/behaviour_analysis.rs"]
 
 [[rule]]
 id = "PITFALLS.analysis.071"
-statement = "Evaluation: synthetic SubjectInFrame products cover inside/outside margin, a crop window, static crop+scale+offset projection, a keyed crop at..."
-kind = "enforceable"
+statement = "A malformed line, oversized line, relative path and escaping stage name are typed errors; a grid request carrying rate/indices (or the reverse) is..."
+kind = "enforced"
 doc = "docs/pitfalls/analysis.md#71"
-ticket = "T-20261217-standards-invariants"
+enforced_by = ["test:crates/nle-cli/tests/hostile_io.rs"]
 
 [[rule]]
 id = "PITFALLS.analysis.072"
-statement = "Geometry: EffectGeometry is the export's own tracker, so Effect::chain's final pad and visible/project agree..."
+statement = "Product staleness: ProductStore tests cover Fresh/Stale/Offline and an incompatible schema/sampler bump; a pruned sample leaves the product..."
 kind = "enforceable"
 doc = "docs/pitfalls/analysis.md#72"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.analysis.073"
-statement = "End to end: behaviour_analysis.rs runs nile analysis detect --label red, then annotation add --expect subject-in-frame and annotation check on a..."
-kind = "enforced"
+statement = "Prune: analysis::prune removes old .raw/.json/tmp files and stale staging/<pid>-<seq>/ directories (dry run included), leaves a young entry, and..."
+kind = "enforceable"
 doc = "docs/pitfalls/analysis.md#73"
-enforced_by = ["test:crates/nle-cli/tests/behaviour_analysis.rs", "test:crates/nle-cli/tests/behaviour_annotation.rs"]
+ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.analysis.074"
-statement = "Compute: a known half-scale square wave is 500 000 RMS and peak, full scale is a 1 000 000 peak, silence is 0/0; windows tile 5 samples as 2+2+1,..."
+statement = "Schema: subject boxes validate their grid, frame order, sorted labels and boxes, non-zero in-picture rects, the confidence floor, the exact..."
 kind = "enforceable"
 doc = "docs/pitfalls/analysis.md#74"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.analysis.075"
-statement = "Schema: AudioLevels::validate refuses a hole, a short non-last window, zero rate/channels/window, empty windows, RMS above peak and a peak over..."
+statement = "Process: the bundled subject_boxes task turns a known colour run into the exact millionth rect; typed task wire forms; an unsupported label is..."
 kind = "enforceable"
 doc = "docs/pitfalls/analysis.md#75"
-ticket = "T-20261217-standards-invariants"
-
-[[rule]]
-id = "PITFALLS.analysis.076"
-statement = "Process: the analyzer derives the same windows from packed s16le, and require_audio_result refuses a product whose rate/channels/window or covered..."
-kind = "enforceable"
-doc = "docs/pitfalls/analysis.md#76"
 ticket = "T-20261217-standards-boundary-guards"
 
 [[rule]]
+id = "PITFALLS.analysis.076"
+statement = "Evaluation: synthetic SubjectInFrame products cover inside/outside margin, a crop window, static crop+scale+offset projection, a keyed crop at..."
+kind = "enforceable"
+doc = "docs/pitfalls/analysis.md#76"
+ticket = "T-20261217-standards-invariants"
+
+[[rule]]
 id = "PITFALLS.analysis.077"
-statement = "End to end: behaviour_analysis.rs runs nile analysis analyze-audio, checks the audio_levels product shape, proves a frame sample and an audio..."
-kind = "enforced"
+statement = "Geometry: EffectGeometry is the export's own tracker, so Effect::chain's final pad and visible/project agree..."
+kind = "enforceable"
 doc = "docs/pitfalls/analysis.md#77"
-enforced_by = ["test:crates/nle-cli/tests/behaviour_analysis.rs"]
+ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.analysis.078"
-statement = "Catalog and replies: every new method survives encode/decode, absent window/analyzer/kind fields stay omitted, and analysis.list/get round-trip..."
+statement = "End to end: behaviour_analysis.rs runs nile analysis detect --label red, then annotation add --expect subject-in-frame and annotation check on a..."
 kind = "enforced"
 doc = "docs/pitfalls/analysis.md#78"
-enforced_by = ["test:crates/nle-protocol/tests/wire_call.rs"]
+enforced_by = ["test:crates/nle-cli/tests/behaviour_analysis.rs", "test:crates/nle-cli/tests/behaviour_annotation.rs"]
 
 [[rule]]
 id = "PITFALLS.analysis.079"
-statement = "Serve reads and runs: analysis.detect/audio store a1-\u2026 products, analysis.list filters by family, analysis.get returns the typed record,..."
-kind = "enforced"
+statement = "Compute: a known half-scale square wave is 500 000 RMS and peak, full scale is a 1 000 000 peak, silence is 0/0; windows tile 5 samples as 2+2+1,..."
+kind = "enforceable"
 doc = "docs/pitfalls/analysis.md#79"
-enforced_by = ["test:crates/nle-cli/tests/serve_analysis.rs"]
+ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.analysis.080"
-statement = "Allowlist: an unknown key and a path-like value are refused; an allowlisted external script runs both a detect and an audio task; bundled needs no..."
+statement = "Schema: AudioLevels::validate refuses a hole, a short non-last window, zero rate/channels/window, empty windows, RMS above peak and a peak over..."
 kind = "enforceable"
 doc = "docs/pitfalls/analysis.md#80"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.analysis.081"
-statement = "Non-blocking: a script that sleeps 2 s before delegating to the bundled child proves a second socket connection's project.show returns in under a..."
+statement = "Process: the analyzer derives the same windows from packed s16le, and require_audio_result refuses a product whose rate/channels/window or covered..."
 kind = "enforceable"
 doc = "docs/pitfalls/analysis.md#81"
 ticket = "T-20261217-standards-boundary-guards"
 
 [[rule]]
 id = "PITFALLS.analysis.082"
-statement = "Store reads: list summarizes both families, skips foreign/corrupt members, and get returns the validated record (nle-core analysis tests)."
-kind = "enforceable"
+statement = "End to end: behaviour_analysis.rs runs nile analysis analyze-audio, checks the audio_levels product shape, proves a frame sample and an audio..."
+kind = "enforced"
 doc = "docs/pitfalls/analysis.md#82"
-ticket = "T-20261217-standards-invariants"
+enforced_by = ["test:crates/nle-cli/tests/behaviour_analysis.rs"]
 
 [[rule]]
 id = "PITFALLS.analysis.083"
-statement = "Product schema: an external product round-trips through ProductStore, its summary carries the schema and no frame/window count, a non-token or..."
-kind = "enforceable"
+statement = "Catalog and replies: every new method survives encode/decode, absent window/analyzer/kind fields stay omitted, and analysis.list/get round-trip..."
+kind = "enforced"
 doc = "docs/pitfalls/analysis.md#83"
-ticket = "T-20261217-standards-invariants"
+enforced_by = ["test:crates/nle-protocol/tests/wire_call.rs"]
 
 [[rule]]
 id = "PITFALLS.analysis.084"
-statement = "Sidecar contract: the hidden child's --external-task double answers an external task with the packed shape and the request params, absent params..."
+statement = "Serve reads and runs: analysis.detect/audio store a1-\u2026 products, analysis.list filters by family, analysis.get returns the typed record,..."
 kind = "enforced"
 doc = "docs/pitfalls/analysis.md#84"
 enforced_by = ["test:crates/nle-cli/tests/serve_analysis.rs"]
 
 [[rule]]
 id = "PITFALLS.analysis.085"
-statement = "Handshake v4: an allowlisted script that execs the child with --external-task runs through analysis.run; a script answering protocol 3 is refused..."
+statement = "Allowlist: an unknown key and a path-like value are refused; an allowlisted external script runs both a detect and an audio task; bundled needs no..."
 kind = "enforceable"
 doc = "docs/pitfalls/analysis.md#85"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.analysis.086"
-statement = "Non-blocking: a slow external analyzer's analysis.run does not delay a second connection's project.show..."
+statement = "Non-blocking: a script that sleeps 2 s before delegating to the bundled child proves a second socket connection's project.show returns in under a..."
 kind = "enforceable"
 doc = "docs/pitfalls/analysis.md#86"
-ticket = "T-20261217-standards-invariants"
+ticket = "T-20261217-standards-boundary-guards"
 
 [[rule]]
 id = "PITFALLS.analysis.087"
-statement = "Frames: frames_writes_ppm_stills_and_a_manifest_and_reuses_the_cache pins the count, P6 header/size, exact times, geometry, source signature and..."
+statement = "Store reads: list summarizes both families, skips foreign/corrupt members, and get returns the validated record (nle-core analysis tests)."
 kind = "enforceable"
 doc = "docs/pitfalls/analysis.md#87"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.analysis.088"
+statement = "Product schema: an external product round-trips through ProductStore, its summary carries the schema and no frame/window count, a non-token or..."
+kind = "enforceable"
+doc = "docs/pitfalls/analysis.md#88"
+ticket = "T-20261217-standards-invariants"
+
+[[rule]]
+id = "PITFALLS.analysis.089"
+statement = "Sidecar contract: the hidden child's --external-task double answers an external task with the packed shape and the request params, absent params..."
+kind = "enforced"
+doc = "docs/pitfalls/analysis.md#89"
+enforced_by = ["test:crates/nle-cli/tests/serve_analysis.rs"]
+
+[[rule]]
+id = "PITFALLS.analysis.090"
+statement = "Handshake v4: an allowlisted script that execs the child with --external-task runs through analysis.run; a script answering protocol 3 is refused..."
+kind = "enforceable"
+doc = "docs/pitfalls/analysis.md#90"
+ticket = "T-20261217-standards-invariants"
+
+[[rule]]
+id = "PITFALLS.analysis.091"
+statement = "Non-blocking: a slow external analyzer's analysis.run does not delay a second connection's project.show..."
+kind = "enforceable"
+doc = "docs/pitfalls/analysis.md#91"
+ticket = "T-20261217-standards-invariants"
+
+[[rule]]
+id = "PITFALLS.analysis.092"
+statement = "Frames: frames_writes_ppm_stills_and_a_manifest_and_reuses_the_cache pins the count, P6 header/size, exact times, geometry, source signature and..."
+kind = "enforceable"
+doc = "docs/pitfalls/analysis.md#92"
+ticket = "T-20261217-standards-invariants"
+
+[[rule]]
+id = "PITFALLS.analysis.093"
 statement = "Crop stability: annotation_check_crop_stable_reads_the_authored_plan (behaviour_annotation.rs) fails a keyed pan at 40 %/s against a 25 %/s budget..."
 kind = "enforced"
-doc = "docs/pitfalls/analysis.md#88"
+doc = "docs/pitfalls/analysis.md#93"
 enforced_by = ["test:crates/nle-cli/tests/behaviour_annotation.rs"]
 
 [[rule]]
@@ -1088,9 +1123,9 @@ ticket = "T-20261217-standards-invariants"
 [[rule]]
 id = "PITFALLS.annotations.003"
 statement = "A sequence anchor follows the edit's timeline span."
-kind = "code-shape"
+kind = "enforceable"
 doc = "docs/pitfalls/annotations.md#3"
-ticket = "T-20261217-standards-types"
+ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.annotations.004"
@@ -1165,106 +1200,155 @@ ticket = "T-20261217-standards-invariants"
 [[rule]]
 id = "PITFALLS.annotations.014"
 statement = "An expectation is a typed payload, not a note."
-kind = "code-shape"
+kind = "enforceable"
 doc = "docs/pitfalls/annotations.md#14"
-ticket = "T-20261217-standards-types"
+ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.annotations.015"
 statement = "Seven checks, one grammar."
-kind = "code-shape"
+kind = "enforceable"
 doc = "docs/pitfalls/annotations.md#15"
-ticket = "T-20261217-standards-types"
+ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.annotations.016"
-statement = "A check owns its flags."
+statement = "cam --asset N | --group N (exactly one) [--tolerance-frames N] (default 0): the topmost picture is that asset or group member."
 kind = "enforceable"
 doc = "docs/pitfalls/annotations.md#16"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.annotations.017"
-statement = "crop_stable is the one deliberate superset."
+statement = "crop-stable [--max-move P] [--no-hold-size]: the crop never moves faster than P percentage points per second (default 25) and, unless..."
 kind = "enforceable"
 doc = "docs/pitfalls/annotations.md#17"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.annotations.018"
-statement = "Selectors are uses."
+statement = "work-in-frame [--margin P]: the visible picture keeps P% of the frame on all four sides (default 5)."
 kind = "enforceable"
 doc = "docs/pitfalls/annotations.md#18"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.annotations.019"
-statement = "A check is computed, never stored."
+statement = "subject-in-frame --asset N --product a1-\u2026 --label NAME [--subject-id ID] [--margin P] [--min-confidence F] [--tolerance-frames N]: every detected..."
 kind = "enforceable"
 doc = "docs/pitfalls/annotations.md#19"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.annotations.020"
-statement = "The sequence defaults to the report's."
+statement = "words-complete [--min-coverage F] [--transcript HASH]: without a transcript, F of the checked frames carry audio (default 1.0)."
 kind = "enforceable"
 doc = "docs/pitfalls/annotations.md#20"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.annotations.021"
-statement = "The protocol path is absolute."
+statement = "absent [--asset N | --group N] [--black] [--tolerance-frames N]: none of that material appears; --black also refuses black frames and may stand..."
 kind = "enforceable"
 doc = "docs/pitfalls/annotations.md#21"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.annotations.022"
-statement = "TUI verdicts are session state."
+statement = "no-sliver [--min-frames N] [--asset N]: no visible run is shorter than N frames (default 2), optionally only runs showing that asset."
 kind = "enforceable"
 doc = "docs/pitfalls/annotations.md#22"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.annotations.023"
-statement = "Content, not a name."
+statement = "A check owns its flags."
 kind = "enforceable"
 doc = "docs/pitfalls/annotations.md#23"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.annotations.024"
-statement = "Import."
+statement = "crop_stable is the one deliberate superset."
 kind = "enforceable"
 doc = "docs/pitfalls/annotations.md#24"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.annotations.025"
-statement = "Samples are not transcripts."
+statement = "Selectors are uses."
 kind = "enforceable"
 doc = "docs/pitfalls/annotations.md#25"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.annotations.026"
-statement = "Check."
+statement = "A check is computed, never stored."
 kind = "enforceable"
 doc = "docs/pitfalls/annotations.md#26"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.annotations.027"
-statement = "The check reads the render's fit/canvas, not the project's."
+statement = "The sequence defaults to the report's."
 kind = "enforceable"
 doc = "docs/pitfalls/annotations.md#27"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.annotations.028"
-statement = "Both checks model cover."
+statement = "The protocol path is absolute."
 kind = "enforceable"
 doc = "docs/pitfalls/annotations.md#28"
+ticket = "T-20261217-standards-invariants"
+
+[[rule]]
+id = "PITFALLS.annotations.029"
+statement = "TUI verdicts are session state."
+kind = "enforceable"
+doc = "docs/pitfalls/annotations.md#29"
+ticket = "T-20261217-standards-invariants"
+
+[[rule]]
+id = "PITFALLS.annotations.030"
+statement = "Content, not a name."
+kind = "enforceable"
+doc = "docs/pitfalls/annotations.md#30"
+ticket = "T-20261217-standards-invariants"
+
+[[rule]]
+id = "PITFALLS.annotations.031"
+statement = "Import."
+kind = "enforceable"
+doc = "docs/pitfalls/annotations.md#31"
+ticket = "T-20261217-standards-invariants"
+
+[[rule]]
+id = "PITFALLS.annotations.032"
+statement = "Samples are not transcripts."
+kind = "enforceable"
+doc = "docs/pitfalls/annotations.md#32"
+ticket = "T-20261217-standards-invariants"
+
+[[rule]]
+id = "PITFALLS.annotations.033"
+statement = "Check."
+kind = "enforceable"
+doc = "docs/pitfalls/annotations.md#33"
+ticket = "T-20261217-standards-invariants"
+
+[[rule]]
+id = "PITFALLS.annotations.034"
+statement = "The check reads the render's fit/canvas, not the project's."
+kind = "enforceable"
+doc = "docs/pitfalls/annotations.md#34"
+ticket = "T-20261217-standards-invariants"
+
+[[rule]]
+id = "PITFALLS.annotations.035"
+statement = "Both checks model cover."
+kind = "enforceable"
+doc = "docs/pitfalls/annotations.md#35"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
@@ -1382,16 +1466,16 @@ ticket = "T-20261217-standards-invariants"
 [[rule]]
 id = "PITFALLS.crop-keyframes.005"
 statement = "Validation is per kind for every key."
-kind = "code-shape"
+kind = "enforceable"
 doc = "docs/pitfalls/crop-keyframes.md#5"
-ticket = "T-20261217-standards-types"
+ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.crop-keyframes.006"
 statement = "Crop is a canvas-space stack effect, not a reframe shortcut."
-kind = "code-shape"
+kind = "enforceable"
 doc = "docs/pitfalls/crop-keyframes.md#6"
-ticket = "T-20261217-standards-types"
+ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.crop-keyframes.007"
@@ -1619,373 +1703,408 @@ ticket = "T-20261217-standards-boundary-guards"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.002"
-statement = "The monitor window fits the visible screen at the video aspect and stays centred."
-kind = "code-shape"
+statement = "--no-config stops the user's mpv.conf, scripts and input bindings from changing the monitor."
+kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#2"
-ticket = "T-20261217-standards-types"
+ticket = "T-20261217-standards-boundary-guards"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.003"
-statement = "--keep-open=always holds at EOF a frame or two before the probe duration; the pool clock snaps to dur \u2212 1/fps at EOF."
+statement = "The per-PID socket keeps separate nile instances from sharing one monitor."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#3"
-ticket = "T-20261217-standards-invariants"
+ticket = "T-20261217-standards-boundary-guards"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.004"
-statement = "Pool preview stops at the reachable source: a clip head previews [0, aout], not the whole asset."
+statement = "The monitor window fits the visible screen at the video aspect and stays centred."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#4"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.005"
-statement = "The monitor proxies whatever edl:// can't express, rendered by the *export* graph (so there is no second filter chain to drift) and cached under..."
+statement = "--keep-open=always holds at EOF a frame or two before the probe duration; the pool clock snaps to dur \u2212 1/fps at EOF."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#5"
-ticket = "T-20261217-standards-boundary-guards"
+ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.006"
-statement = "Each asset's path and mtime are in the hash, so a replaced file re-renders \u2014 and so is each LUT file an effect reads (the segment JSON carries..."
+statement = "Pool preview stops at the reachable source: a clip head previews [0, aout], not the whole asset."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#6"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.007"
-statement = "The render is export_quiet: the monitor calls it, so ffmpeg must never write to the TUI's stderr."
+statement = "The monitor proxies whatever edl:// can't express, rendered by the *export* graph (so there is no second filter chain to drift) and cached under..."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#7"
-ticket = "T-20261217-standards-boundary-guards"
-
-[[rule]]
-id = "PITFALLS.mpv-ffmpeg.008"
-statement = "Proxies are capped to a 1280-px long edge (proxy_canvas, proxy/render.rs): the monitor is a small window and upscales the file anyway, so a..."
-kind = "enforceable"
-doc = "docs/pitfalls/mpv-ffmpeg.md#8"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
-id = "PITFALLS.mpv-ffmpeg.009"
-statement = "Hardware first, CPU fallback."
+id = "PITFALLS.mpv-ffmpeg.008"
+statement = "a *segment* (preview::composite::window_needs_proxy): an effect, a non-1\u00d7 retime, a transition, a non-stretch sequence fit, a picture size that..."
 kind = "enforceable"
-doc = "docs/pitfalls/mpv-ffmpeg.md#9"
+doc = "docs/pitfalls/mpv-ffmpeg.md#8"
 ticket = "T-20261217-standards-boundary-guards"
 
 [[rule]]
+id = "PITFALLS.mpv-ffmpeg.009"
+statement = "a *span* where another track is audible (proxy::composite_proxy_with): every unmuted track's slice of it, hashed the same way over the slices."
+kind = "enforceable"
+doc = "docs/pitfalls/mpv-ffmpeg.md#9"
+ticket = "T-20261217-standards-invariants"
+
+[[rule]]
 id = "PITFALLS.mpv-ffmpeg.010"
-statement = "Long renders are windowed."
+statement = "a proxy carries the clip's plain audio; the sequence audio post (normalize/fades) belongs to the one continuous master, so changing it does not..."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#10"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.011"
-statement = "Playhead first, and only around the playhead."
+statement = "Each asset's path and mtime are in the hash, so a replaced file re-renders \u2014 and so is each LUT file an effect reads (the segment JSON carries..."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#11"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.012"
-statement = "Playback extends the scope on demand."
+statement = "The render is export_quiet: the monitor calls it, so ffmpeg must never write to the TUI's stderr."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#12"
-ticket = "T-20261217-standards-invariants"
+ticket = "T-20261217-standards-boundary-guards"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.013"
-statement = "A far seek cancels the stale build."
+statement = "Proxies are capped to a 1280-px long edge (proxy_canvas, proxy/render.rs): the monitor is a small window and upscales the file anyway, so a..."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#13"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.014"
-statement = "A still fills the gap while a window renders."
+statement = "Hardware first, CPU fallback."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#14"
 ticket = "T-20261217-standards-boundary-guards"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.015"
-statement = "nile still is the export graph, not the monitor's sliced cache still."
+statement = "Long renders are windowed."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#15"
-ticket = "T-20261217-standards-boundary-guards"
+ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.016"
-statement = "The black filler is warmed off-thread."
+statement = "Playhead first, and only around the playhead."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#16"
-ticket = "T-20261217-standards-boundary-guards"
+ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.017"
-statement = "Scoped builds keep the audio master on a short timeline."
+statement = "Playback extends the scope on demand."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#17"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.018"
-statement = "An image is a clip with a chosen length."
+statement = "A far seek cancels the stale build."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#18"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.019"
-statement = "A composite span is widened to contain a transition whole and the slice keeps it whole \u2014 a partial crossfade isn't expressible in one edl:// entry."
+statement = "A still fills the gap while a window renders."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#19"
-ticket = "T-20261217-standards-invariants"
+ticket = "T-20261217-standards-boundary-guards"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.020"
-statement = "A preview seeks each input to its in-point."
+statement = "nile still is the export graph, not the monitor's sliced cache still."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#20"
-ticket = "T-20261217-standards-invariants"
+ticket = "T-20261217-standards-boundary-guards"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.021"
-statement = "The hash includes RENDER_VERSION (proxy/mod.rs), the segment/track JSON, each used asset's path + mtime and its stored probe (the graph reads..."
+statement = "The black filler is warmed off-thread."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#21"
-ticket = "T-20261217-standards-invariants"
+ticket = "T-20261217-standards-boundary-guards"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.022"
-statement = "crates/nle-cli/src/preview/stream.rs slices the project at the playhead, caps the canvas with proxy_canvas (720p for a 16:9 show), muxes AAC..."
+statement = "Scoped builds keep the audio master on a short timeline."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#22"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.023"
-statement = "nile picks an ephemeral port and starts ffmpeg on a worker."
+statement = "An image is a clip with a chosen length."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#23"
-ticket = "T-20261217-standards-boundary-guards"
+ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.024"
-statement = "Play prefers the cached EDL when the playhead is in a rendered window."
+statement = "A composite span is widened to contain a transition whole and the slice keeps it whole \u2014 a partial crossfade isn't expressible in one edl:// entry."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#24"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.025"
-statement = "sync adds the stream's offset back to timeline time; --no-stream disables the path."
+statement = "A preview seeks each input to its in-point."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#25"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.026"
-statement = "The pane's mpv must use --force-window=no --vo=kitty --input-terminal=no and --framedrop=vo; the windowed spawn also uses --force-window=no..."
+statement = "The hash includes RENDER_VERSION (proxy/mod.rs), the segment/track JSON, each used asset's path + mtime and its stored probe (the graph reads..."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#26"
-ticket = "T-20261217-standards-boundary-guards"
+ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.027"
-statement = "Do not pass --vo-kitty-use-shm=yes: Rex's sandbox rejects SHM images (EINVAL), so the pane renders black."
+statement = "crates/nle-cli/src/preview/stream.rs slices the project at the playhead, caps the canvas with proxy_canvas (720p for a 16:9 show), muxes AAC..."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#27"
-ticket = "T-20261217-standards-boundary-guards"
+ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.028"
-statement = "The pane runs mpv behind nile kitty-relay: the relay decodes each direct kitty image, box-filters images wider than 1280 down, and hands the..."
+statement = "nile picks an ephemeral port and starts ffmpeg on a worker."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#28"
 ticket = "T-20261217-standards-boundary-guards"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.029"
-statement = "A fresh Rex split reports its PTY as 80x24 with no pixel size, so mpv falls back to a 320x240 image in the corner."
+statement = "Play prefers the cached EDL when the playhead is in a rendered window."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#29"
-ticket = "T-20261217-standards-boundary-guards"
-
-[[rule]]
-id = "PITFALLS.mpv-ffmpeg.030"
-statement = "rex split ..."
-kind = "enforceable"
-doc = "docs/pitfalls/mpv-ffmpeg.md#30"
-ticket = "T-20261217-standards-boundary-guards"
-
-[[rule]]
-id = "PITFALLS.mpv-ffmpeg.031"
-statement = "--keep-open means nile explicitly calls rex block close on normal exit."
-kind = "enforceable"
-doc = "docs/pitfalls/mpv-ffmpeg.md#31"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
+id = "PITFALLS.mpv-ffmpeg.030"
+statement = "sync adds the stream's offset back to timeline time; --no-stream disables the path."
+kind = "enforceable"
+doc = "docs/pitfalls/mpv-ffmpeg.md#30"
+ticket = "T-20261217-standards-invariants"
+
+[[rule]]
+id = "PITFALLS.mpv-ffmpeg.031"
+statement = "The pane's mpv must use --force-window=no --vo=kitty --input-terminal=no and --framedrop=vo; the windowed spawn also uses --force-window=no..."
+kind = "enforceable"
+doc = "docs/pitfalls/mpv-ffmpeg.md#31"
+ticket = "T-20261217-standards-boundary-guards"
+
+[[rule]]
 id = "PITFALLS.mpv-ffmpeg.032"
-statement = "The 10 s socket timeout includes the pane's last lines (rex block call format first, stderr tail as fallback); the pane is closed and the Rex..."
+statement = "Do not pass --vo-kitty-use-shm=yes: Rex's sandbox rejects SHM images (EINVAL), so the pane renders black."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#32"
 ticket = "T-20261217-standards-boundary-guards"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.033"
-statement = "The session lock is taken before the split, so a refused second TUI never flashes a pane."
+statement = "The pane runs mpv behind nile kitty-relay: the relay decodes each direct kitty image, box-filters images wider than 1280 down, and hands the..."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#33"
 ticket = "T-20261217-standards-boundary-guards"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.034"
-statement = "Audio source is per sequence."
-kind = "rationale"
+statement = "A fresh Rex split reports its PTY as 80x24 with no pixel size, so mpv falls back to a 320x240 image in the corner."
+kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#34"
-ticket = "T-20261217-standards-prose-collapse"
+ticket = "T-20261217-standards-boundary-guards"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.035"
-statement = "Settings belong to the sequence, the chain to the final mix."
+statement = "rex split ..."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#35"
-ticket = "T-20261217-standards-invariants"
+ticket = "T-20261217-standards-boundary-guards"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.036"
-statement = "Target is EBU R128 speech-first: -16 LUFS integrated, -1.5 dBTP true peak, LRA 11 (LOUDNORM_FILTER)."
+statement = "--keep-open means nile explicitly calls rex block close on normal exit."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#36"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.037"
-statement = "Fades are clamped to the programme length when the chain is built, so afade never gets a negative st."
+statement = "The 10 s socket timeout includes the pane's last lines (rex block call format first, stderr tail as fallback); the pane is closed and the Rex..."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#37"
-ticket = "T-20261217-standards-invariants"
+ticket = "T-20261217-standards-boundary-guards"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.038"
-statement = "No audio stream, no audio post."
+statement = "The session lock is taken before the split, so a refused second TUI never flashes a pane."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#38"
-ticket = "T-20261217-standards-invariants"
+ticket = "T-20261217-standards-boundary-guards"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.039"
-statement = "A present-but-silent stream is scrubbed, not detected."
-kind = "enforceable"
+statement = "Audio source is per sequence."
+kind = "rationale"
 doc = "docs/pitfalls/mpv-ffmpeg.md#39"
-ticket = "T-20261217-standards-invariants"
+ticket = "T-20261217-standards-prose-collapse"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.040"
-statement = "Proxy previews never measure; the audio master can."
+statement = "Settings belong to the sequence, the chain to the final mix."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#40"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.041"
-statement = "Chunks defer audio post to the final mux."
+statement = "Target is EBU R128 speech-first: -16 LUFS integrated, -1.5 dBTP true peak, LRA 11 (LOUDNORM_FILTER)."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#41"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.042"
-statement = "The monitor's continuous audio master hashes the settings (AUDIO_PREVIEW_VERSION bumped), so changing them re-renders the preview mix, and..."
+statement = "Fades are clamped to the programme length when the chain is built, so afade never gets a negative st."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#42"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.043"
-statement = "-- stops option parsing, not ffmpeg's URL parser: a relative path whose first component contains : (a:b.mp4) is read as protocol a and fails with..."
+statement = "No audio stream, no audio post."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#43"
-ticket = "T-20261217-standards-boundary-guards"
+ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.044"
-statement = "Policy: local names get ./, real protocols do not."
+statement = "A present-but-silent stream is scrubbed, not detected."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#44"
-ticket = "T-20261217-standards-boundary-guards"
+ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.045"
-statement = "Use local_path_arg_os wherever the argv is already an OsString (Command::arg): it prefixes by pushing onto path.as_os_str(), so a non-UTF-8 asset..."
+statement = "Proxy previews never measure; the audio master can."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#45"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.046"
-statement = "The -i guards: export and the monitor proxy (run_export), the continuous audio master (export_audio_quiet), frame/audio sampling (nile frames,..."
+statement = "Chunks defer audio post to the final mux."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#46"
-ticket = "T-20261217-standards-boundary-guards"
+ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.047"
-statement = "crop/scale are masks: they keep the canvas and pad black@0 on yuva420p, so the export overlay (and the monitor's composite, gated by..."
+statement = "The monitor's continuous audio master hashes the settings (AUDIO_PREVIEW_VERSION bumped), so changing them re-renders the preview mix, and..."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#47"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.048"
-statement = "A transition Black side on an upper track is also a mask when a lower unmuted video track has picture across the span: the surviving side gets..."
+statement = "-- stops option parsing, not ffmpeg's URL parser: a relative path whose first component contains : (a:b.mp4) is read as protocol a and fails with..."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#48"
-ticket = "T-20261217-standards-invariants"
+ticket = "T-20261217-standards-boundary-guards"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.049"
-statement = "Crop is a window {x, y, w, h} in percentages of the current picture box (x/y top-left, w/h size), not four independent insets; later effects see..."
-kind = "code-shape"
+statement = "Policy: local names get ./, real protocols do not."
+kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#49"
-ticket = "T-20261217-standards-types"
+ticket = "T-20261217-standards-boundary-guards"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.050"
-statement = "One stack compiler for static and keyed effects."
+statement = "Use local_path_arg_os wherever the argv is already an OsString (Command::arg): it prefixes by pushing onto path.as_os_str(), so a non-UTF-8 asset..."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#50"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.051"
-statement = "Export retimes with setpts=(PTS-STARTPTS)/speed + atempo (chained outside [0.5, 2]); the 1\u00d7 graph stays byte-identical."
+statement = "The -i guards: export and the monitor proxy (run_export), the continuous audio master (export_audio_quiet), frame/audio sampling (nile frames,..."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#51"
-ticket = "T-20261217-standards-invariants"
+ticket = "T-20261217-standards-boundary-guards"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.052"
-statement = "overlay's format option accepts only yuv420/yuv422/yuv444/rgb/gbrp/ auto \u2014 yuva420p is rejected as invalid, but the overlay's alpha plane still..."
+statement = "crop/scale are masks: they keep the canvas and pad black@0 on yuva420p, so the export overlay (and the monitor's composite, gated by..."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#52"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.053"
-statement = "A helper that emits a filter chain must push its output label too: the multi-track audio pad emitted its anullsrc\u2026 chain but forgot the label, and..."
+statement = "A transition Black side on an upper track is also a mask when a lower unmuted video track has picture across the span: the surviving side gets..."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#53"
-ticket = "T-20261217-standards-boundary-guards"
+ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.054"
-statement = "A LUT path needs two escapes in this order: option-level (\\, :, ' each take a backslash), then the graph quote, where ' is '\\''."
+statement = "Crop is a window {x, y, w, h} in percentages of the current picture box (x/y top-left, w/h size), not four independent insets; later effects see..."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#54"
+ticket = "T-20261217-standards-invariants"
+
+[[rule]]
+id = "PITFALLS.mpv-ffmpeg.055"
+statement = "One stack compiler for static and keyed effects."
+kind = "enforceable"
+doc = "docs/pitfalls/mpv-ffmpeg.md#55"
+ticket = "T-20261217-standards-invariants"
+
+[[rule]]
+id = "PITFALLS.mpv-ffmpeg.056"
+statement = "Export retimes with setpts=(PTS-STARTPTS)/speed + atempo (chained outside [0.5, 2]); the 1\u00d7 graph stays byte-identical."
+kind = "enforceable"
+doc = "docs/pitfalls/mpv-ffmpeg.md#56"
+ticket = "T-20261217-standards-invariants"
+
+[[rule]]
+id = "PITFALLS.mpv-ffmpeg.057"
+statement = "overlay's format option accepts only yuv420/yuv422/yuv444/rgb/gbrp/ auto \u2014 yuva420p is rejected as invalid, but the overlay's alpha plane still..."
+kind = "enforceable"
+doc = "docs/pitfalls/mpv-ffmpeg.md#57"
+ticket = "T-20261217-standards-invariants"
+
+[[rule]]
+id = "PITFALLS.mpv-ffmpeg.058"
+statement = "A helper that emits a filter chain must push its output label too: the multi-track audio pad emitted its anullsrc\u2026 chain but forgot the label, and..."
+kind = "enforceable"
+doc = "docs/pitfalls/mpv-ffmpeg.md#58"
+ticket = "T-20261217-standards-boundary-guards"
+
+[[rule]]
+id = "PITFALLS.mpv-ffmpeg.059"
+statement = "A LUT path needs two escapes in this order: option-level (\\, :, ' each take a backslash), then the graph quote, where ' is '\\''."
+kind = "enforceable"
+doc = "docs/pitfalls/mpv-ffmpeg.md#59"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
@@ -2033,9 +2152,9 @@ ticket = "T-20261217-standards-invariants"
 [[rule]]
 id = "PITFALLS.otio.007"
 statement = "OTIO is the Resolve handoff."
-kind = "code-shape"
+kind = "rationale"
 doc = "docs/pitfalls/otio.md#7"
-ticket = "T-20261217-standards-types"
+ticket = "T-20261217-standards-prose-collapse"
 
 [[rule]]
 id = "PITFALLS.otio.008"
@@ -2073,6 +2192,34 @@ doc = "docs/pitfalls/otio.md#12"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
+id = "PITFALLS.otio.013"
+statement = "1."
+kind = "enforceable"
+doc = "docs/pitfalls/otio.md#13"
+ticket = "T-20261217-standards-invariants"
+
+[[rule]]
+id = "PITFALLS.otio.014"
+statement = "2."
+kind = "enforceable"
+doc = "docs/pitfalls/otio.md#14"
+ticket = "T-20261217-standards-invariants"
+
+[[rule]]
+id = "PITFALLS.otio.015"
+statement = "3."
+kind = "enforceable"
+doc = "docs/pitfalls/otio.md#15"
+ticket = "T-20261217-standards-invariants"
+
+[[rule]]
+id = "PITFALLS.otio.016"
+statement = "4."
+kind = "enforceable"
+doc = "docs/pitfalls/otio.md#16"
+ticket = "T-20261217-standards-invariants"
+
+[[rule]]
 id = "PITFALLS.playhead.001"
 statement = "The TUI checks project_changed() before a project/history write and register_changed() before the register; external_change() is their union, used..."
 kind = "enforceable"
@@ -2089,9 +2236,9 @@ ticket = "T-20261217-standards-invariants"
 [[rule]]
 id = "PITFALLS.playhead.003"
 statement = "A TUI extend commit lands on the edge (the committed target) \u2014 otherwise a tail extend lands one frame short; nile extend keeps the caller's cursor."
-kind = "code-shape"
+kind = "enforceable"
 doc = "docs/pitfalls/playhead.md#3"
-ticket = "T-20261217-standards-types"
+ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.playhead.004"
@@ -2117,9 +2264,9 @@ ticket = "T-20261217-standards-invariants"
 [[rule]]
 id = "PITFALLS.playhead.007"
 statement = "Every playhead write clamps to last_frame (dur - 1/fps), never end: an edit that shortens the timeline \u2014 or a redo restoring a pre-edit position..."
-kind = "code-shape"
+kind = "enforceable"
 doc = "docs/pitfalls/playhead.md#7"
-ticket = "T-20261217-standards-types"
+ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.playhead.008"
@@ -2131,9 +2278,9 @@ ticket = "T-20261217-standards-invariants"
 [[rule]]
 id = "PITFALLS.playhead.009"
 statement = ":marker next|prev are explicit seeks."
-kind = "code-shape"
+kind = "enforceable"
 doc = "docs/pitfalls/playhead.md#9"
-ticket = "T-20261217-standards-types"
+ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.playhead.010"
@@ -2453,9 +2600,9 @@ ticket = "T-20261217-standards-invariants"
 [[rule]]
 id = "PITFALLS.sequences.012"
 statement = "History::apply clamps the edited sequence."
-kind = "code-shape"
+kind = "enforceable"
 doc = "docs/pitfalls/sequences.md#12"
-ticket = "T-20261217-standards-types"
+ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.sequences.013"
@@ -2509,16 +2656,16 @@ ticket = "T-20261217-standards-invariants"
 [[rule]]
 id = "PITFALLS.sequences.020"
 statement = "sequence audio [--normalize [BOOL]] [--fade-in S] [--fade-out S] changes the active sequence's AudioSettings and records a Change::Audio (undoable..."
-kind = "code-shape"
+kind = "enforceable"
 doc = "docs/pitfalls/sequences.md#20"
-ticket = "T-20261217-standards-types"
+ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.sequences.021"
 statement = "AudioSettings is a typed struct with #[serde(default)]: a missing audio object reads as normalize off / fades zero."
-kind = "code-shape"
+kind = "enforceable"
 doc = "docs/pitfalls/sequences.md#21"
-ticket = "T-20261217-standards-types"
+ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.sequences.022"
@@ -2656,23 +2803,23 @@ ticket = "T-20261217-standards-invariants"
 [[rule]]
 id = "PITFALLS.text.001"
 statement = "A title is a segment, not an annotation."
-kind = "code-shape"
+kind = "enforceable"
 doc = "docs/pitfalls/text.md#1"
-ticket = "T-20261217-standards-types"
+ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.text.002"
 statement = "Style is typed data, never ffmpeg syntax."
-kind = "code-shape"
+kind = "enforceable"
 doc = "docs/pitfalls/text.md#2"
-ticket = "T-20261217-standards-types"
+ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.text.003"
 statement = "v1 edit refusals are typed and leave the project unchanged."
-kind = "code-shape"
+kind = "enforceable"
 doc = "docs/pitfalls/text.md#3"
-ticket = "T-20261217-standards-types"
+ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.text.004"
@@ -2705,9 +2852,9 @@ ticket = "T-20261217-standards-invariants"
 [[rule]]
 id = "PITFALLS.text.008"
 statement = "Local ffmpeg needs freetype/drawtext."
-kind = "code-shape"
+kind = "rationale"
 doc = "docs/pitfalls/text.md#8"
-ticket = "T-20261217-standards-types"
+ticket = "T-20261217-standards-prose-collapse"
 
 [[rule]]
 id = "PITFALLS.transitions.001"

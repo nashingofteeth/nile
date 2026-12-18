@@ -3,10 +3,11 @@
 #
 # Usage: scripts/doc-budget.sh [--update|--self-test]
 #
-# Scope: AGENTS.md, README.md, PLAN.md and docs/**/*.md (tickets excluded).
-# Every scoped file has a ceiling in scripts/doc-budget.txt; a file may only
-# shrink unless --update lowers it. --update appends new files at their current
-# count and refuses to raise a ceiling.
+# Scope: README.md, PLAN.md and docs/**/*.md (tickets excluded; AGENTS.md keeps
+# its raw-line ceiling in scripts/line-budget.txt). Every scoped file has a
+# ceiling in scripts/doc-budget.txt; a file may only shrink unless --update
+# lowers it. --update appends new files at their current count and refuses to
+# raise a ceiling.
 set -euo pipefail
 set -f
 
@@ -19,7 +20,7 @@ count_lines() { awk 'END { print NR + 0 }' "$1"; }
 
 doc_files() {
   {
-    for f in AGENTS.md README.md PLAN.md; do
+    for f in README.md PLAN.md; do
       [ -f "$f" ] && printf '%s\n' "$f"
     done
     if [ -d docs ]; then
@@ -42,7 +43,7 @@ if [ "$mode" = selftest ]; then
   mkdir -p "$tmp/scripts" "$tmp/docs/pitfalls"
   cp "$0" "$tmp/scripts/doc-budget.sh"
   : > "$tmp/scripts/doc-budget.txt"
-  printf '# one\ntwo\n' > "$tmp/AGENTS.md"
+  printf '# one\ntwo\n' > "$tmp/README.md"
   printf '# doc\nline\nline\n' > "$tmp/docs/pitfalls/example.md"
   run() { (cd "$tmp" && DOC_BUDGET_ROOT="$tmp" bash scripts/doc-budget.sh "$@"); }
   run --update >/dev/null || {
@@ -59,16 +60,16 @@ if [ "$mode" = selftest ]; then
     exit 1
   fi
   printf '# doc\nline\nline\n' > "$tmp/docs/pitfalls/example.md"
-  printf '# one\n' > "$tmp/AGENTS.md"
+  printf '# one\n' > "$tmp/README.md"
   run --update >/dev/null || {
     echo "doc-budget: self-test: shrink update failed" >&2
     exit 1
   }
-  grep -qx 'AGENTS.md 1' "$tmp/scripts/doc-budget.txt" || {
+  grep -qx 'README.md 1' "$tmp/scripts/doc-budget.txt" || {
     echo "doc-budget: self-test: shrink was not lowered" >&2
     exit 1
   }
-  printf '# new\n' > "$tmp/README.md"
+  printf '# new\n' > "$tmp/PLAN.md"
   if run 2>/dev/null; then
     echo "doc-budget: self-test: unbudgeted doc passed" >&2
     exit 1
@@ -81,7 +82,7 @@ if [ "$mode" = selftest ]; then
     echo "doc-budget: self-test: new baseline failed" >&2
     exit 1
   }
-  printf 'extra\n' >> "$tmp/AGENTS.md"
+  printf 'extra\n' >> "$tmp/README.md"
   if run --update 2>/dev/null; then
     echo "doc-budget: self-test: update raised a ceiling" >&2
     exit 1
