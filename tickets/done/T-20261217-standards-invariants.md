@@ -1,5 +1,5 @@
 kind: ticket
-status: active
+status: done
 area: tooling
 branch: feat/standards-invariants
 parent: T-20261217-standards-as-checks
@@ -80,6 +80,7 @@ added. Follow-up: serve extreme-rate fixture made invariant-valid so
 nearest clip across gaps when the other side touches its clip; keyed effects
 skip only keyed comparisons (static drift still fails).
 
-Verification: `cargo test -p nle-core --lib` (987 passed), ownership tests,
-`scripts/standards.sh` (50 enforced), and full `scripts/check.sh` (totals in
-final commit).
+Verification: `cargo test -p nle-core --lib` (987 passed), ownership/actions
+serve tests, `scripts/standards.sh` (425 rules, 50 enforced), and full
+`scripts/check.sh` (`4070 passed, 0 failed, 0 ignored`: 3270 default + 800
+headless; demo passed). Review findings F02.1–F02.12 closed on the branch.
