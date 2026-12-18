@@ -1,7 +1,7 @@
 kind: ticket
-status: proposed
+status: active
 area: tooling
-branch:
+branch: feat/standards-boundary-guards
 parent: T-20261217-standards-as-checks
 blocked-by:
 
