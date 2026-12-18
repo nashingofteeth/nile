@@ -279,9 +279,9 @@ enforced_by = ["test:crates/nle-cli/src/tui/tests/keys.rs"]
 [[rule]]
 id = "AGENTS.42"
 statement = "Import is yazi-first but optional (a runs yazi --chooser-file else :import); never shell out; probe on a worker."
-kind = "enforceable"
+kind = "enforced"
 doc = "AGENTS.md#editing-and-tui-conventions"
-ticket = "T-20261217-standards-boundary-followups"
+enforced_by = ["test:crates/nle-cli/src/tui/tests/pool.rs", "test:crates/nle-cli/src/tui/tests/import.rs", "test:crates/nle-cli/src/tui/import_picker.rs", "test:crates/nle-cli/src/tui/tests/command/grammar.rs", "script:scripts/standards-boundaries.sh"]
 
 [[rule]]
 id = "AGENTS.43"
@@ -391,9 +391,9 @@ enforced_by = ["script:scripts/standards-boundaries.sh"]
 [[rule]]
 id = "AGENTS.rule.no-network"
 statement = "No external network except the loopback preview stream."
-kind = "enforceable"
+kind = "enforced"
 doc = "AGENTS.md#layout-and-where-to-read-first"
-ticket = "T-20261217-standards-boundary-followups"
+enforced_by = ["script:scripts/standards-boundaries.sh"]
 
 [[rule]]
 id = "AGENTS.rule.tui-feature"
@@ -412,9 +412,9 @@ enforced_by = ["script:scripts/standards-boundaries.sh"]
 [[rule]]
 id = "AGENTS.rule.cargo-ownership"
 statement = "Cargo.toml/Cargo.lock/.cargo/config.toml own dependencies, profile and lld flags."
-kind = "enforceable"
+kind = "enforced"
 doc = "AGENTS.md#layout-and-where-to-read-first"
-ticket = "T-20261217-standards-boundary-followups"
+enforced_by = ["script:scripts/standards-boundaries.sh"]
 
 [[rule]]
 id = "AGENTS.rule.layout-read-first"
@@ -453,17 +453,17 @@ ticket = "T-20261217-standards-invariants-followups"
 
 [[rule]]
 id = "PITFALLS.analysis.002"
-statement = "crates/nle-ffmpeg/src/sampling/ owns the argv builder, the packed bytes and the cache entry; it stays free of .nile/ paths and project state."
-kind = "enforceable"
+statement = "crates/nle-ffmpeg/src/sampling/ owns the argv builder, packed bytes and cache entry; it stays free of .nile/ paths and project state."
+kind = "enforced"
 doc = "docs/pitfalls/analysis.md#purpose-and-where-it-lands"
-ticket = "T-20261217-standards-boundary-followups"
+enforced_by = ["script:scripts/standards-boundaries.sh", "test:crates/nle-ffmpeg/src/sampling/tests/frames.rs", "test:crates/nle-ffmpeg/src/sampling/tests/cache.rs"]
 
 [[rule]]
 id = "PITFALLS.analysis.003"
 statement = "ML stays out of process and out of the dependency graph."
-kind = "enforceable"
+kind = "enforced"
 doc = "docs/pitfalls/analysis.md#purpose-and-where-it-lands"
-ticket = "T-20261217-standards-boundary-followups"
+enforced_by = ["script:scripts/standards-boundaries.sh", "test:crates/nle-cli/src/analysis/tests/analyzer.rs"]
 
 [[rule]]
 id = "PITFALLS.analysis.004"
@@ -488,10 +488,10 @@ ticket = "T-20261217-standards-invariants-followups"
 
 [[rule]]
 id = "PITFALLS.analysis.007"
-statement = "Identity is mode-defined."
-kind = "enforceable"
+statement = "Identity is mode-defined: grid, index and audio requests have distinct params and cache keys."
+kind = "enforced"
 doc = "docs/pitfalls/analysis.md#packed-formats"
-ticket = "T-20261217-standards-boundary-followups"
+enforced_by = ["test:crates/nle-ffmpeg/src/sampling/tests/frames.rs", "test:crates/nle-ffmpeg/src/sampling/tests/cache.rs", "test:crates/nle-cli/src/analysis/tests/protocol.rs"]
 
 [[rule]]
 id = "PITFALLS.analysis.008"
@@ -510,9 +510,9 @@ ticket = "T-20261217-standards-invariants-followups"
 [[rule]]
 id = "PITFALLS.analysis.010"
 statement = "Validation is positivity plus the sampler's caps."
-kind = "enforceable"
+kind = "enforced"
 doc = "docs/pitfalls/analysis.md#packed-formats"
-ticket = "T-20261217-standards-boundary-followups"
+enforced_by = ["test:crates/nle-ffmpeg/src/sampling/tests/frames.rs", "test:crates/nle-ffmpeg/src/sampling/tests/audio.rs"]
 
 [[rule]]
 id = "PITFALLS.analysis.011"
@@ -524,9 +524,9 @@ ticket = "T-20261217-standards-invariants-followups"
 [[rule]]
 id = "PITFALLS.analysis.012"
 statement = "Key = request + source signature."
-kind = "enforceable"
+kind = "enforced"
 doc = "docs/pitfalls/analysis.md#cache"
-ticket = "T-20261217-standards-boundary-followups"
+enforced_by = ["test:crates/nle-ffmpeg/src/sampling/tests/cache.rs", "test:crates/nle-ffmpeg/src/sampling/tests/frames.rs"]
 
 [[rule]]
 id = "PITFALLS.analysis.013"
@@ -551,10 +551,10 @@ ticket = "T-20261217-standards-invariants-followups"
 
 [[rule]]
 id = "PITFALLS.analysis.016"
-statement = "A hit is only served when it is complete: metadata parses, version, params and key match, the source spelling matches, meta.bytes equals the raw..."
-kind = "enforceable"
+statement = "A cache hit requires parsable metadata, matching version/params/key/source spelling and byte length, plus recomputed geometry and time shape."
+kind = "enforced"
 doc = "docs/pitfalls/analysis.md#cache"
-ticket = "T-20261217-standards-boundary-followups"
+enforced_by = ["test:crates/nle-ffmpeg/src/sampling/tests/cache.rs"]
 
 [[rule]]
 id = "PITFALLS.analysis.017"
@@ -649,10 +649,10 @@ ticket = "T-20261217-standards-invariants-followups"
 
 [[rule]]
 id = "PITFALLS.analysis.030"
-statement = "The analyzer reads meta first, requires the request's sample to equal the entry it was handed, recomputes the payload length from meta, and..."
-kind = "enforceable"
+statement = "The analyzer reads meta first, matches the request sample key, recomputes payload length from meta and cross-checks geometry/time; it never decodes media or calls ffmpeg."
+kind = "enforced"
 doc = "docs/pitfalls/analysis.md#out-of-process-analyzer-boundary"
-ticket = "T-20261217-standards-boundary-followups"
+enforced_by = ["test:crates/nle-cli/src/analysis/tests/analyzer.rs"]
 
 [[rule]]
 id = "PITFALLS.analysis.031"
@@ -747,31 +747,31 @@ ticket = "T-20261217-standards-invariants-followups"
 
 [[rule]]
 id = "PITFALLS.analysis.044"
-statement = "Malformed JSON, an unknown method, a missing/wrong-typed field, a relative path, an escaping stage name or an over-cap request is refused with a..."
-kind = "enforceable"
+statement = "Malformed JSON, unknown method, missing/wrong-typed field, relative or escaping path and over-cap request are typed refusals before spawn; parseable ids echo."
+kind = "enforced"
 doc = "docs/pitfalls/analysis.md#security-and-failure-rules"
-ticket = "T-20261217-standards-boundary-followups"
+enforced_by = ["test:crates/nle-cli/src/analysis/tests/protocol.rs", "test:crates/nle-cli/src/analysis/tests/cache.rs", "test:crates/nle-cli/tests/hostile_io.rs"]
 
 [[rule]]
 id = "PITFALLS.analysis.045"
 statement = "The sampler bounds every request."
-kind = "enforceable"
+kind = "enforced"
 doc = "docs/pitfalls/analysis.md#security-and-failure-rules"
-ticket = "T-20261217-standards-boundary-followups"
+enforced_by = ["test:crates/nle-ffmpeg/src/sampling/tests/frames.rs", "test:crates/nle-ffmpeg/src/sampling/tests/audio.rs"]
 
 [[rule]]
 id = "PITFALLS.analysis.046"
-statement = "Missing source: SampleError::MissingFile (or the offline cache lookup) \u2014 ffmpeg is not spawned to discover it."
-kind = "enforceable"
+statement = "Missing source: SampleError::MissingFile (or offline lookup); ffmpeg is not spawned to discover it."
+kind = "enforced"
 doc = "docs/pitfalls/analysis.md#security-and-failure-rules"
-ticket = "T-20261217-standards-boundary-followups"
+enforced_by = ["test:crates/nle-ffmpeg/src/sampling/tests/cache.rs"]
 
 [[rule]]
 id = "PITFALLS.analysis.047"
-statement = "ffmpeg failure: SampleError::Ffmpeg { status, message } with the tail from trim::error_lines, plus Ragged/Empty for a process that returned the..."
-kind = "enforceable"
+statement = "ffmpeg failure: SampleError::Ffmpeg with trim::error_lines tail, plus Ragged/Empty for wrong-shaped output; no cache entry is committed."
+kind = "enforced"
 doc = "docs/pitfalls/analysis.md#security-and-failure-rules"
-ticket = "T-20261217-standards-boundary-followups"
+enforced_by = ["test:crates/nle-ffmpeg/src/sampling/tests/frames.rs", "test:crates/nle-ffmpeg/src/sampling/tests/audio.rs"]
 
 [[rule]]
 id = "PITFALLS.analysis.048"
@@ -853,9 +853,9 @@ ticket = "T-20261217-standards-invariants-followups"
 [[rule]]
 id = "PITFALLS.analysis.059"
 statement = "Caps refuse before sampling."
-kind = "enforceable"
+kind = "enforced"
 doc = "docs/pitfalls/analysis.md#frame-evidence-nile-frames"
-ticket = "T-20261217-standards-boundary-followups"
+enforced_by = ["test:crates/nle-cli/src/cmd/frames.rs", "test:crates/nle-cli/src/analysis/tests/cache.rs"]
 
 [[rule]]
 id = "PITFALLS.analysis.060"
@@ -880,10 +880,10 @@ ticket = "T-20261217-standards-invariants-followups"
 
 [[rule]]
 id = "PITFALLS.analysis.063"
-statement = "Index caps: an index request over MAX_INDEX_FRAMES is refused before any spawn; a request whose last index is past the media end returns..."
-kind = "enforceable"
+statement = "Index caps: an index request over MAX_INDEX_FRAMES is refused before any spawn; a last index past the media end is ShortIndex and writes no entry."
+kind = "enforced"
 doc = "docs/pitfalls/analysis.md#test-plan"
-ticket = "T-20261217-standards-boundary-followups"
+enforced_by = ["test:crates/nle-ffmpeg/src/sampling/tests/frames.rs"]
 
 [[rule]]
 id = "PITFALLS.analysis.064"
@@ -895,9 +895,9 @@ ticket = "T-20261217-standards-invariants-followups"
 [[rule]]
 id = "PITFALLS.analysis.065"
 statement = "Caps: an over-byte or over-frame request to a missing source is refused before any spawn (TooLarge/TooManyFrames, no cache directory)."
-kind = "enforceable"
+kind = "enforced"
 doc = "docs/pitfalls/analysis.md#test-plan"
-ticket = "T-20261217-standards-boundary-followups"
+enforced_by = ["test:crates/nle-ffmpeg/src/sampling/tests/frames.rs", "test:crates/nle-ffmpeg/src/sampling/tests/audio.rs"]
 
 [[rule]]
 id = "PITFALLS.analysis.066"
@@ -908,10 +908,10 @@ ticket = "T-20261217-standards-invariants-followups"
 
 [[rule]]
 id = "PITFALLS.analysis.067"
-statement = "Cache hit after source removal: sample, delete the media, sample again \u2192 identical bytes/times/indices, no ffmpeg spawn; the offline lookup picks..."
-kind = "enforceable"
+statement = "Cache hit after source removal: identical bytes/times/indices with no ffmpeg spawn; the offline lookup picks the newest valid generation."
+kind = "enforced"
 doc = "docs/pitfalls/analysis.md#test-plan"
-ticket = "T-20261217-standards-boundary-followups"
+enforced_by = ["test:crates/nle-ffmpeg/src/sampling/tests/cache.rs", "test:crates/nle-ffmpeg/src/sampling/tests/audio.rs"]
 
 [[rule]]
 id = "PITFALLS.analysis.068"
@@ -964,10 +964,10 @@ ticket = "T-20261217-standards-invariants-followups"
 
 [[rule]]
 id = "PITFALLS.analysis.075"
-statement = "Process: the bundled subject_boxes task turns a known colour run into the exact millionth rect; typed task wire forms; an unsupported label is..."
-kind = "enforceable"
+statement = "Process: bundled subject_boxes returns the exact millionth rect; typed task wire forms; an unsupported label is refused, not a silent empty result."
+kind = "enforced"
 doc = "docs/pitfalls/analysis.md#test-plan"
-ticket = "T-20261217-standards-boundary-followups"
+enforced_by = ["test:crates/nle-cli/src/analysis/tests/tasks.rs", "test:crates/nle-cli/src/analysis/tests/protocol.rs", "test:crates/nle-cli/src/analysis/tests/product.rs"]
 
 [[rule]]
 id = "PITFALLS.analysis.076"
@@ -1006,10 +1006,10 @@ ticket = "T-20261217-standards-invariants-followups"
 
 [[rule]]
 id = "PITFALLS.analysis.081"
-statement = "Process: the analyzer derives the same windows from packed s16le, and require_audio_result refuses a product whose rate/channels/window or covered..."
-kind = "enforceable"
+statement = "Process: the analyzer derives the same windows from packed s16le; require_audio_result refuses rate/channels/window or covered-count disagreement."
+kind = "enforced"
 doc = "docs/pitfalls/analysis.md#test-plan"
-ticket = "T-20261217-standards-boundary-followups"
+enforced_by = ["test:crates/nle-cli/src/analysis/tests/analyzer.rs", "test:crates/nle-cli/src/analysis/tests/product.rs"]
 
 [[rule]]
 id = "PITFALLS.analysis.082"
@@ -1041,10 +1041,10 @@ ticket = "T-20261217-standards-invariants-followups"
 
 [[rule]]
 id = "PITFALLS.analysis.086"
-statement = "Non-blocking: a script that sleeps 2 s before delegating to the bundled child proves a second socket connection's project.show returns in under a..."
-kind = "enforceable"
+statement = "Non-blocking: a script that sleeps 2 s before delegating proves a second socket connection's project.show returns in under a second while detection runs."
+kind = "enforced"
 doc = "docs/pitfalls/analysis.md#test-plan"
-ticket = "T-20261217-standards-boundary-followups"
+enforced_by = ["test:crates/nle-cli/tests/serve_analysis_run.rs", "test:crates/nle-cli/tests/serve_analysis.rs"]
 
 [[rule]]
 id = "PITFALLS.analysis.087"
@@ -1525,9 +1525,9 @@ ticket = "T-20261217-standards-invariants-followups"
 [[rule]]
 id = "PITFALLS.detect-edits.003"
 statement = "-vf argv needs ffmpeg-level quoting: the select comma must be protected as select='gt(scene,0.4)' (we pass argv without a shell)."
-kind = "enforceable"
+kind = "enforced"
 doc = "docs/pitfalls/detect-edits.md#detect-edits-pitfalls"
-ticket = "T-20261217-standards-boundary-followups"
+enforced_by = ["test:crates/nle-ffmpeg/src/detect.rs"]
 
 [[rule]]
 id = "PITFALLS.detect-edits.004"
@@ -1700,9 +1700,9 @@ enforced_by = ["script:scripts/standards-boundaries.sh"]
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.003"
 statement = "The per-PID socket keeps separate nile instances from sharing one monitor."
-kind = "enforceable"
+kind = "enforced"
 doc = "docs/pitfalls/mpv-ffmpeg.md#mpv-isolation"
-ticket = "T-20261217-standards-boundary-followups"
+enforced_by = ["test:crates/nle-cli/src/mpv.rs", "script:scripts/standards-boundaries.sh"]
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.004"
@@ -1734,10 +1734,10 @@ ticket = "T-20261217-standards-invariants-followups"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.008"
-statement = "a *segment* (preview::composite::window_needs_proxy): an effect, a non-1\u00d7 retime, a transition, a non-stretch sequence fit, a picture size that..."
-kind = "enforceable"
+statement = "A segment needs a proxy for an effect, non-1x retime, transition, non-stretch fit, foreign picture size or video audio silenced by Tracks."
+kind = "enforced"
 doc = "docs/pitfalls/mpv-ffmpeg.md#preview-proxy-cache"
-ticket = "T-20261217-standards-boundary-followups"
+enforced_by = ["test:crates/nle-cli/src/preview/tests/windows.rs", "test:crates/nle-cli/src/proxy/tests/mod.rs"]
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.009"
@@ -1763,9 +1763,9 @@ ticket = "T-20261217-standards-invariants-followups"
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.012"
 statement = "The render is export_quiet: the monitor calls it, so ffmpeg must never write to the TUI's stderr."
-kind = "enforceable"
+kind = "enforced"
 doc = "docs/pitfalls/mpv-ffmpeg.md#preview-proxy-cache"
-ticket = "T-20261217-standards-boundary-followups"
+enforced_by = ["script:scripts/standards-boundaries.sh", "test:crates/nle-ffmpeg/src/graph/tests/export.rs"]
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.013"
@@ -1777,9 +1777,9 @@ ticket = "T-20261217-standards-invariants-followups"
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.014"
 statement = "Hardware first, CPU fallback."
-kind = "enforceable"
+kind = "enforced"
 doc = "docs/pitfalls/mpv-ffmpeg.md#preview-proxy-cache"
-ticket = "T-20261217-standards-boundary-followups"
+enforced_by = ["test:crates/nle-cli/tests/behaviour_preview.rs"]
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.015"
@@ -1812,23 +1812,23 @@ ticket = "T-20261217-standards-invariants-followups"
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.019"
 statement = "A still fills the gap while a window renders."
-kind = "enforceable"
+kind = "enforced"
 doc = "docs/pitfalls/mpv-ffmpeg.md#preview-proxy-cache"
-ticket = "T-20261217-standards-boundary-followups"
+enforced_by = ["test:crates/nle-cli/src/tui/tests/preview.rs"]
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.020"
 statement = "nile still is the export graph, not the monitor's sliced cache still."
-kind = "enforceable"
+kind = "enforced"
 doc = "docs/pitfalls/mpv-ffmpeg.md#preview-proxy-cache"
-ticket = "T-20261217-standards-boundary-followups"
+enforced_by = ["test:crates/nle-cli/tests/behaviour_still.rs", "test:crates/nle-ffmpeg/src/graph/tests/export.rs", "script:scripts/standards-boundaries.sh"]
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.021"
 statement = "The black filler is warmed off-thread."
-kind = "enforceable"
+kind = "enforced"
 doc = "docs/pitfalls/mpv-ffmpeg.md#preview-proxy-cache"
-ticket = "T-20261217-standards-boundary-followups"
+enforced_by = ["script:scripts/standards-boundaries.sh", "test:crates/nle-cli/src/preview/tests/black.rs"]
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.022"
@@ -1875,9 +1875,9 @@ ticket = "T-20261217-standards-invariants-followups"
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.028"
 statement = "nile picks an ephemeral port and starts ffmpeg on a worker."
-kind = "enforceable"
+kind = "enforced"
 doc = "docs/pitfalls/mpv-ffmpeg.md#playback-stream-loopback-tcp"
-ticket = "T-20261217-standards-boundary-followups"
+enforced_by = ["test:crates/nle-cli/src/preview/stream.rs", "script:scripts/standards-boundaries.sh"]
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.029"
@@ -1895,38 +1895,38 @@ ticket = "T-20261217-standards-invariants-followups"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.031"
-statement = "The pane's mpv must use --force-window=no --vo=kitty --input-terminal=no and --framedrop=vo; the windowed spawn also uses --force-window=no..."
-kind = "enforceable"
+statement = "Pane mpv uses --force-window=no --vo=kitty --input-terminal=no --framedrop=vo; the windowed spawn uses --force-window=no plus autofit/centre and never --vo=kitty."
+kind = "enforced"
 doc = "docs/pitfalls/mpv-ffmpeg.md#monitor-pane-rex"
-ticket = "T-20261217-standards-boundary-followups"
+enforced_by = ["test:crates/nle-cli/src/mpv.rs"]
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.032"
 statement = "Do not pass --vo-kitty-use-shm=yes: Rex's sandbox rejects SHM images (EINVAL), so the pane renders black."
-kind = "enforceable"
+kind = "enforced"
 doc = "docs/pitfalls/mpv-ffmpeg.md#monitor-pane-rex"
-ticket = "T-20261217-standards-boundary-followups"
+enforced_by = ["script:scripts/standards-boundaries.sh", "test:crates/nle-cli/src/mpv.rs"]
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.033"
-statement = "The pane runs mpv behind nile kitty-relay: the relay decodes each direct kitty image, box-filters images wider than 1280 down, and hands the..."
-kind = "enforceable"
+statement = "The pane runs mpv behind nile kitty-relay: the relay decodes each direct kitty image, box-filters images wider than 1280 down and hands the terminal a temp file."
+kind = "enforced"
 doc = "docs/pitfalls/mpv-ffmpeg.md#monitor-pane-rex"
-ticket = "T-20261217-standards-boundary-followups"
+enforced_by = ["test:crates/nle-cli/src/mpv.rs", "test:crates/nle-cli/src/preview/kitty_relay.rs"]
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.034"
-statement = "A fresh Rex split reports its PTY as 80x24 with no pixel size, so mpv falls back to a 320x240 image in the corner."
-kind = "enforceable"
+statement = "Fresh Rex splits report 80x24 with no pixels, so mpv falls back to 320x240; pane_pixels asks the anchor before splitting and passes --vo-kitty-width/height."
+kind = "enforced"
 doc = "docs/pitfalls/mpv-ffmpeg.md#monitor-pane-rex"
-ticket = "T-20261217-standards-boundary-followups"
+enforced_by = ["test:crates/nle-cli/src/mpv.rs", "test:crates/nle-cli/src/rex.rs"]
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.035"
-statement = "rex split ..."
-kind = "enforceable"
+statement = "rex split ... --keep-open --wait --json prints creation JSON first; parse the first JSON document, then drain stdout/stderr on threads so --wait cannot block Rex."
+kind = "enforced"
 doc = "docs/pitfalls/mpv-ffmpeg.md#monitor-pane-rex"
-ticket = "T-20261217-standards-boundary-followups"
+enforced_by = ["test:crates/nle-cli/src/rex.rs"]
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.036"
@@ -1937,17 +1937,17 @@ ticket = "T-20261217-standards-invariants-followups"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.037"
-statement = "The 10 s socket timeout includes the pane's last lines (rex block call format first, stderr tail as fallback); the pane is closed and the Rex..."
-kind = "enforceable"
+statement = "The 10 s socket timeout includes the pane's last lines (rex block call format first, stderr tail fallback); on failure close the pane and kill the Rex client."
+kind = "enforced"
 doc = "docs/pitfalls/mpv-ffmpeg.md#monitor-pane-rex"
-ticket = "T-20261217-standards-boundary-followups"
+enforced_by = ["test:crates/nle-cli/src/rex.rs", "test:crates/nle-cli/src/mpv.rs", "script:scripts/standards-boundaries.sh"]
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.038"
 statement = "The session lock is taken before the split, so a refused second TUI never flashes a pane."
-kind = "enforceable"
+kind = "enforced"
 doc = "docs/pitfalls/mpv-ffmpeg.md#monitor-pane-rex"
-ticket = "T-20261217-standards-boundary-followups"
+enforced_by = ["script:scripts/standards-boundaries.sh", "test:crates/nle-cli/src/tui/tests/lock.rs"]
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.039"
@@ -2014,17 +2014,17 @@ ticket = "T-20261217-standards-invariants-followups"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.048"
-statement = "-- stops option parsing, not ffmpeg's URL parser: a relative path whose first component contains : (a:b.mp4) is read as protocol a and fails with..."
-kind = "enforceable"
+statement = "-- stops option parsing, not ffmpeg's URL parser: a relative path whose first component contains : (a:b.mp4) is read as protocol a; ./ makes it local."
+kind = "enforced"
 doc = "docs/pitfalls/mpv-ffmpeg.md#paths"
-ticket = "T-20261217-standards-boundary-followups"
+enforced_by = ["test:crates/nle-ffmpeg/src/paths.rs"]
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.049"
 statement = "Policy: local names get ./, real protocols do not."
-kind = "enforceable"
+kind = "enforced"
 doc = "docs/pitfalls/mpv-ffmpeg.md#paths"
-ticket = "T-20261217-standards-boundary-followups"
+enforced_by = ["test:crates/nle-ffmpeg/src/paths.rs"]
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.050"
@@ -2035,10 +2035,10 @@ ticket = "T-20261217-standards-invariants-followups"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.051"
-statement = "The -i guards: export and the monitor proxy (run_export), the continuous audio master (export_audio_quiet), frame/audio sampling (nile frames,..."
-kind = "enforceable"
+statement = "The -i guards: export/monitor proxy (run_export), audio master (export_audio_quiet), frame/audio sampling, detect/probe and CLI auxiliaries all use -- and local_path_arg."
+kind = "enforced"
 doc = "docs/pitfalls/mpv-ffmpeg.md#paths"
-ticket = "T-20261217-standards-boundary-followups"
+enforced_by = ["script:scripts/standards-boundaries.sh", "test:crates/nle-ffmpeg/src/paths.rs"]
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.052"
@@ -2084,10 +2084,10 @@ ticket = "T-20261217-standards-invariants-followups"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.058"
-statement = "A helper that emits a filter chain must push its output label too: the multi-track audio pad emitted its anullsrc\u2026 chain but forgot the label, and..."
-kind = "enforceable"
+statement = "A helper that emits a filter chain must push its output label: the multi-track audio pad once forgot [aout]; every audio graph helper emits its label."
+kind = "enforced"
 doc = "docs/pitfalls/mpv-ffmpeg.md#filter-graph-gotchas"
-ticket = "T-20261217-standards-boundary-followups"
+enforced_by = ["test:crates/nle-ffmpeg/src/graph/tests/compile.rs", "test:crates/nle-ffmpeg/src/graph/tests/effects_audio.rs"]
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.059"
@@ -2400,9 +2400,9 @@ ticket = "T-20261217-standards-invariants-followups"
 [[rule]]
 id = "PITFALLS.protocol.012"
 statement = "Timeouts belong to the transport owner, not this crate: the socket uses set_read_timeout, --stdio polls a pump thread."
-kind = "enforceable"
+kind = "enforced"
 doc = "docs/pitfalls/protocol.md#transport"
-ticket = "T-20261217-standards-boundary-followups"
+enforced_by = ["script:scripts/standards-boundaries.sh", "test:crates/nle-cli/tests/serve_protocol.rs", "test:crates/nle-cli/src/serve/tests/transport.rs"]
 
 [[rule]]
 id = "PITFALLS.protocol.013"
@@ -2827,9 +2827,9 @@ ticket = "T-20261217-standards-invariants-followups"
 [[rule]]
 id = "PITFALLS.text.005"
 statement = "Placeholders keep compile pure."
-kind = "enforceable"
+kind = "enforced"
 doc = "docs/pitfalls/text.md#text-titles"
-ticket = "T-20261217-standards-boundary-followups"
+enforced_by = ["test:crates/nle-ffmpeg/src/graph/text.rs", "test:crates/nle-ffmpeg/src/graph/export.rs"]
 
 [[rule]]
 id = "PITFALLS.text.006"
