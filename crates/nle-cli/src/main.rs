@@ -656,12 +656,18 @@ fn catalog_action(cli: &Cli, argv: &[std::ffi::OsString]) -> Result<Action, Stri
     match &cli.command {
         Cmd::Remove { id, ripple } => Ok(Action::Delete {
             track: 0,
-            target: Target::Clip(*id),
+            target: Target::Clip(
+                nle_core::SegmentId::new(*id)
+                    .map_err(|e| format!("--id: {e}"))?
+                    .get(),
+            ),
             ripple: *ripple,
         }),
         Cmd::Speed { id, rate, track } => Ok(Action::SetSpeed {
             track: cli_index(*track, "--track")?,
-            clip: *id,
+            clip: nle_core::SegmentId::new(*id)
+                .map_err(|e| format!("--id: {e}"))?
+                .get(),
             rate: parse_speed_arg(rate).map_err(|e| e.to_string())?,
         }),
         _ => shared_action(argv),
@@ -736,7 +742,9 @@ pub(crate) fn parse_fps_arg(s: &str) -> Result<Seconds> {
 /// A speed is a positive percentage (`100` = normal, `50` = half, `200` = 2×).
 /// The `:cmd` grammar parses the same argument through the same function.
 fn parse_speed_arg(s: &str) -> Result<Seconds> {
-    nle_core::parse_speed_percent(s).map_err(|e| anyhow::anyhow!(e.to_string()))
+    nle_core::SpeedPercent::parse(s)
+        .map(nle_core::SpeedPercent::rate)
+        .map_err(|e| anyhow::anyhow!(e.to_string()))
 }
 
 // ------------------------------------------------------------ media cmds (M0)

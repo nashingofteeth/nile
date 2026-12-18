@@ -30,6 +30,31 @@ pub enum PresetChoice {
     Inherit,
 }
 
+/// A sequence's stored playhead, clamped to its own `[0, last_frame]` range.
+///
+/// The project JSON keeps the field as `Seconds` (v29 compatibility), but all
+/// new writes go through this type so a cursor can never escape the sequence
+/// it belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SequenceCursor(Seconds);
+
+impl SequenceCursor {
+    /// Clamp `at` into `[0, last_frame]` for this sequence.
+    pub fn clamped(at: Seconds, last_frame: Seconds) -> Self {
+        Self(at.clamp(Seconds::from_integer(0), last_frame))
+    }
+
+    /// The stored exact position.
+    pub fn get(self) -> Seconds {
+        self.0
+    }
+
+    /// Whether this cursor lies in `[0, last_frame]`.
+    pub fn in_bounds(self, last_frame: Seconds) -> bool {
+        self.0 >= Seconds::from_integer(0) && self.0 <= last_frame
+    }
+}
+
 impl Sequence {
     /// The last representable playhead position on this sequence: a timeline
     /// of `dur` spans `[0, dur)`, so its final frame is `dur - 1/fps` (0 on an
@@ -37,6 +62,18 @@ impl Sequence {
     /// when a write targets a sequence that is not active.
     pub fn last_frame(&self) -> Seconds {
         last_frame_of(&self.timeline, self.fps)
+    }
+
+    /// Read this sequence's typed cursor.
+    pub fn cursor(&self) -> SequenceCursor {
+        SequenceCursor(self.playhead)
+    }
+
+    /// Clamp and write this sequence's cursor, returning where it landed.
+    pub fn set_cursor(&mut self, at: Seconds) -> SequenceCursor {
+        let cursor = SequenceCursor::clamped(at, self.last_frame());
+        self.playhead = cursor.get();
+        cursor
     }
 }
 
@@ -630,9 +667,9 @@ impl Project {
     /// clamped into the timeline. Returns where it landed, in seconds.
     pub fn set_playhead(&mut self, at: f64) -> f64 {
         let grid = grid_time(self.fps.as_ref(), at);
-        let landed = grid.clamp(Seconds::from_integer(0), self.last_frame());
-        self.playhead = landed;
-        secs_f64(&landed)
+        let landed = SequenceCursor::clamped(grid, self.last_frame());
+        self.active_sequence_mut().set_cursor(landed.get());
+        secs_f64(&landed.get())
     }
 }
 

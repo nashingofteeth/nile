@@ -1,0 +1,47 @@
+//! The CLI/TUI/serve edit-and-save boundary stays on `crate::session`.
+
+use std::path::Path;
+
+fn production_sources(dir: &Path, out: &mut Vec<(String, String)>) {
+    for entry in std::fs::read_dir(dir).expect("read src") {
+        let path = entry.expect("entry").path();
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if path.is_dir() {
+            if name == "tests" || name == "session" {
+                continue;
+            }
+            production_sources(&path, out);
+        } else if path.extension().and_then(|e| e.to_str()) == Some("rs") && name != "tests.rs" {
+            out.push((
+                path.display().to_string(),
+                std::fs::read_to_string(&path).expect("read"),
+            ));
+        }
+    }
+}
+
+#[test]
+fn edits_and_saves_stay_behind_the_session_boundary() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut sources = Vec::new();
+    production_sources(&src, &mut sources);
+    assert!(!sources.is_empty(), "the source walk must find files");
+    for (path, text) in &sources {
+        for needle in [
+            "Document::edit",
+            ".edit_actions(",
+            "Project::save(",
+            "Document::save(",
+        ] {
+            assert!(
+                !text.contains(needle),
+                "{path} bypasses crate::session with {needle}"
+            );
+        }
+    }
+    let read = |rel: &str| std::fs::read_to_string(src.join(rel)).expect(rel);
+    assert!(read("session/mod.rs").contains("all load, edit and save"));
+    assert!(read("cmd/mod.rs").contains("Session::load"));
+    assert!(read("serve/mod.rs").contains("Session::load"));
+    assert!(read("cmd/project/launcher.rs").contains("Session::open_or_new"));
+}

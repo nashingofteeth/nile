@@ -19,6 +19,7 @@ mod docs_grammar;
 mod grammar;
 mod import;
 mod project;
+mod session_boundary;
 
 /// Parse one argv through clap into the catalog, exactly as `main` does.
 ///

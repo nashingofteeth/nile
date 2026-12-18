@@ -21,3 +21,16 @@ fn decimal_speed_percentages_are_exact_rationals() {
         assert!(parse_speed_percent(bad).is_err(), "{bad:?} must be refused");
     }
 }
+
+#[test]
+fn speed_percent_is_typed_and_converts_to_the_model_rate() {
+    let percent = SpeedPercent::parse("150").unwrap();
+    assert_eq!(percent.percent(), Seconds::from_integer(150));
+    assert_eq!(percent.rate(), Seconds::new(3, 2));
+    assert_eq!(
+        SpeedPercent::parse("100").unwrap().rate(),
+        Seconds::from_integer(1)
+    );
+    assert!(SpeedPercent::parse("0").is_err());
+    assert!(SpeedPercent::parse("-50").is_err());
+}

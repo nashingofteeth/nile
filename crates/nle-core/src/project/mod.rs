@@ -34,8 +34,9 @@ pub use audio_source::AudioSource;
 pub use canvas::CanvasPreset;
 pub use diff::{ProjectDiff, SequenceDiff, TrackDiff};
 pub use fit::Fit;
+pub use id::{SegmentId, SegmentIdError};
 pub use invariants::InvariantError;
-pub use sequence::PresetChoice;
+pub use sequence::{PresetChoice, SequenceCursor};
 
 /// Project file format version. No migration path is kept (see
 /// README "Compatibility: none, by design"): old files are rejected,

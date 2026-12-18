@@ -7,7 +7,9 @@
 use serde::de::DeserializeOwned;
 
 use crate::expect::TimeRange;
+use crate::project::SegmentId;
 use crate::time::{Seconds, format_seconds, parse_signed_time, secs_f64};
+use crate::track_no::TrackNo;
 
 use super::super::Target;
 use super::{Flags, ParseDefaults, ParseError};
@@ -42,6 +44,16 @@ pub(super) fn opt_u32(f: &mut Flags, name: &str) -> Result<Option<u32>, ParseErr
 /// A signed count (`--tolerance-frames`, `--min-frames`). `i64`, because the
 /// model's tolerance fields are `i64` and a negative is a payload the check
 /// validation refuses with its own message.
+/// `--clip N`: a legal segment id (`1..=u32::MAX - 1`).
+pub(super) fn opt_segment_id(f: &mut Flags, name: &str) -> Result<Option<SegmentId>, ParseError> {
+    match opt_u32(f, name)? {
+        Some(id) => SegmentId::new(id)
+            .map(Some)
+            .map_err(|error| ParseError::Invalid(format!("--{name}: {error}"))),
+        None => Ok(None),
+    }
+}
+
 pub(super) fn opt_i64(f: &mut Flags, name: &str) -> Result<Option<i64>, ParseError> {
     match f.take(name) {
         Some(v) => v
@@ -87,7 +99,7 @@ pub(super) fn opt_seg_range(
 /// A range cannot be mixed with a single-target selector.
 pub(super) fn reject_target_flags(f: &mut Flags, usage: &str) -> Result<(), ParseError> {
     let at = opt_time(f, "at")?;
-    let clip = opt_u32(f, "clip")?;
+    let clip = opt_segment_id(f, "clip")?;
     let seg = opt_usize(f, "seg")?;
     if at.is_some() || clip.is_some() || seg.is_some() {
         return Err(ParseError::Invalid(format!(
@@ -128,7 +140,7 @@ pub(super) fn parse_target(
     usage: &str,
 ) -> Result<Target, ParseError> {
     let at = opt_time(f, "at")?;
-    let clip = opt_u32(f, "clip")?;
+    let clip = opt_segment_id(f, "clip")?;
     let seg = opt_usize(f, "seg")?;
     let given = [at.is_some(), clip.is_some(), seg.is_some()]
         .iter()
@@ -143,7 +155,7 @@ pub(super) fn parse_target(
         return Ok(Target::At(t));
     }
     if let Some(c) = clip {
-        return Ok(Target::Clip(c));
+        return Ok(Target::Clip(c.get()));
     }
     if let Some(s) = seg {
         return Ok(Target::Segment(s));
@@ -163,18 +175,19 @@ pub(super) fn parse_target(
 /// defaulting to the front-end's active track.
 pub(super) fn parse_track(f: &mut Flags, d: &ParseDefaults) -> Result<usize, ParseError> {
     match opt_usize(f, "track")? {
-        Some(n) => zero_based(n, "--track"),
+        Some(n) => parse_track_no(n, "--track").map(TrackNo::index),
         None => Ok(d.track),
     }
 }
 
+/// Parse a 1-based track number into the validated [`TrackNo`] type.
+pub(super) fn parse_track_no(n: usize, what: &str) -> Result<TrackNo, ParseError> {
+    TrackNo::from_one_based(n, what).map_err(ParseError::Invalid)
+}
+
 /// A 1-based CLI index → 0-based model index.
 pub(super) fn zero_based(n: usize, what: &str) -> Result<usize, ParseError> {
-    if n >= 1 {
-        Ok(n - 1)
-    } else {
-        Err(ParseError::Invalid(format!("{what} is 1-based, got {n}")))
-    }
+    parse_track_no(n, what).map(TrackNo::index)
 }
 
 /// Parse a comma-separated list of `START:END` half-open time ranges using the
@@ -263,6 +276,77 @@ fn range_label(range: &TimeRange) -> String {
     )
 }
 
+/// A user-facing speed percentage (`100` = normal, `50` = half, `200` = 2×).
+///
+/// Distinct from the model's `Seconds` rate (`1` = normal): the newtype keeps
+/// percentage and rate from being confused at the CLI/TUI boundary.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SpeedPercent(Seconds);
+
+impl SpeedPercent {
+    /// Parse a positive decimal percentage exactly (no `f64` round-trip).
+    pub fn parse(s: &str) -> Result<Self, ParseError> {
+        let bad = || ParseError::Invalid(format!("invalid speed {s:?} (try 100, 200, or 50)"));
+        let positive = || ParseError::Invalid(format!("speed must be positive (got {s:?})"));
+        let unsigned = s.strip_prefix('+').unwrap_or(s);
+        let (negative, body) = match unsigned.strip_prefix('-') {
+            Some(rest) => (true, rest),
+            None => (false, unsigned),
+        };
+        if body.is_empty() {
+            return Err(bad());
+        }
+        let (whole, frac) = match body.split_once('.') {
+            Some((w, f)) => (w, f),
+            None => (body, ""),
+        };
+        if whole.is_empty() && frac.is_empty() {
+            return Err(bad());
+        }
+        if !whole.bytes().all(|b| b.is_ascii_digit())
+            || !frac.bytes().all(|b| b.is_ascii_digit())
+            || (body.contains('.') && frac.is_empty())
+        {
+            return Err(bad());
+        }
+        let whole: i64 = if whole.is_empty() {
+            0
+        } else {
+            whole.parse().map_err(|_| bad())?
+        };
+        let scale = 10i64.checked_pow(frac.len() as u32).ok_or_else(bad)?;
+        let frac: i64 = if frac.is_empty() {
+            0
+        } else {
+            frac.parse().map_err(|_| bad())?
+        };
+        let numerator = whole
+            .checked_mul(scale)
+            .and_then(|w| w.checked_add(frac))
+            .ok_or_else(bad)?;
+        scale.checked_mul(100).ok_or_else(bad)?;
+        if negative || numerator == 0 {
+            return Err(positive());
+        }
+        let percent = Seconds::new(numerator, scale);
+        if crate::time::checked_div(&percent, &Seconds::from_integer(100)).is_none() {
+            return Err(bad());
+        }
+        Ok(Self(percent))
+    }
+
+    /// The percentage itself (`100` = normal).
+    pub fn percent(self) -> Seconds {
+        self.0
+    }
+
+    /// Convert to the model's rate (`percent / 100`, so `1` = normal).
+    pub fn rate(self) -> Seconds {
+        crate::time::checked_div(&self.0, &Seconds::from_integer(100))
+            .expect("SpeedPercent::parse guarantees a representable rate")
+    }
+}
+
 /// A speed percentage: `100` = normal, `50` = half, `200` = double. Returns
 /// the model's rate (`percent / 100`, so 1 = normal) parsed from the decimal
 /// text directly into an exact rational — going through `f64`
@@ -270,49 +354,7 @@ fn range_label(range: &TimeRange) -> String {
 /// `7/1000`. The one parser shared by the `:cmd` grammar and the CLI's
 /// `speed` argument.
 pub fn parse_speed_percent(s: &str) -> Result<Seconds, ParseError> {
-    let bad = || ParseError::Invalid(format!("invalid speed {s:?} (try 100, 200, or 50)"));
-    let positive = || ParseError::Invalid(format!("speed must be positive (got {s:?})"));
-    let unsigned = s.strip_prefix('+').unwrap_or(s);
-    let (negative, body) = match unsigned.strip_prefix('-') {
-        Some(rest) => (true, rest),
-        None => (false, unsigned),
-    };
-    if body.is_empty() {
-        return Err(bad());
-    }
-    let (whole, frac) = match body.split_once('.') {
-        Some((w, f)) => (w, f),
-        None => (body, ""),
-    };
-    if whole.is_empty() && frac.is_empty() {
-        return Err(bad());
-    }
-    if !whole.bytes().all(|b| b.is_ascii_digit())
-        || !frac.bytes().all(|b| b.is_ascii_digit())
-        || (body.contains('.') && frac.is_empty())
-    {
-        return Err(bad());
-    }
-    let whole: i64 = if whole.is_empty() {
-        0
-    } else {
-        whole.parse().map_err(|_| bad())?
-    };
-    let scale = 10i64.checked_pow(frac.len() as u32).ok_or_else(bad)?;
-    let frac: i64 = if frac.is_empty() {
-        0
-    } else {
-        frac.parse().map_err(|_| bad())?
-    };
-    let numerator = whole
-        .checked_mul(scale)
-        .and_then(|w| w.checked_add(frac))
-        .ok_or_else(bad)?;
-    let denominator = scale.checked_mul(100).ok_or_else(bad)?;
-    if negative || numerator == 0 {
-        return Err(positive());
-    }
-    Ok(Seconds::new(numerator, denominator))
+    SpeedPercent::parse(s).map(SpeedPercent::rate)
 }
 
 /// Parse a JSON-valued flag. Both the shell (already unquoted) and the

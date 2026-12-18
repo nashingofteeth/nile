@@ -495,3 +495,11 @@ fn a_derive_refuses_a_second_expectation_before_adding_a_sequence() {
     assert_eq!(p, before, "the first copied id was not retained");
     assert!(p.validate().is_ok(), "the source project is still valid");
 }
+
+#[test]
+fn segment_id_refuses_zero_and_the_reserved_ceiling() {
+    assert_eq!(SegmentId::new(0), Err(SegmentIdError::Zero));
+    assert_eq!(SegmentId::new(u32::MAX), Err(SegmentIdError::Reserved));
+    assert_eq!(SegmentId::new(1).unwrap().get(), 1);
+    assert_eq!(SegmentId::new(u32::MAX - 1).unwrap().get(), u32::MAX - 1);
+}

@@ -101,9 +101,10 @@ enforced_by = ["test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/n
 [[rule]]
 id = "AGENTS.15"
 statement = "Track-scoped edits are *_on(project, track, ...); plain names wrap the first video track; stale indices return TrackNotFound."
-kind = "code-shape"
+kind = "enforced"
 doc = "AGENTS.md#15"
-ticket = "T-20261217-standards-types"
+enforced_by = ["test:crates/nle-core/src/action/tests/parse_track.rs", "test:crates/nle-core/src/edit/tests/tracks.rs"]
+
 
 [[rule]]
 id = "AGENTS.16"
@@ -234,9 +235,10 @@ enforced_by = ["script:scripts/parity.sh", "test:crates/nle-protocol/tests/parit
 [[rule]]
 id = "AGENTS.34"
 statement = "CLI, TUI and serve share one session through nle-cli/src/session/ load/edit/save and session/playhead.rs anchoring."
-kind = "code-shape"
+kind = "enforced"
 doc = "AGENTS.md#34"
-ticket = "T-20261217-standards-types"
+enforced_by = ["test:crates/nle-cli/src/tests/session_boundary.rs", "test:crates/nle-cli/src/session/tests/mod.rs"]
+
 
 [[rule]]
 id = "AGENTS.35"
@@ -262,9 +264,10 @@ enforced_by = ["test:crates/nle-core/src/edit/tests/transitions.rs"]
 [[rule]]
 id = "AGENTS.38"
 statement = "--clip N resolves the clip's own track (resolve_track); --track addresses positional targets only; tracks 1-based (0 refused via cli_index)."
-kind = "code-shape"
+kind = "enforced"
 doc = "AGENTS.md#38"
-ticket = "T-20261217-standards-types"
+enforced_by = ["test:crates/nle-core/src/track_no.rs", "test:crates/nle-core/src/action/tests/parse_track.rs", "test:crates/nle-core/src/project/tests/id.rs"]
+
 
 [[rule]]
 id = "AGENTS.39"
