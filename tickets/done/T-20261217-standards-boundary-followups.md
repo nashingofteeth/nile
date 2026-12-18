@@ -47,6 +47,12 @@ the Rex SHM prohibition, off-thread black-filler/import probing,
 lock-before-split, protocol timeout ownership, and Rex 10 s timeout plus
 failed-pane tail/close/kill ordering.
 
+Review fixes F16.1–F16.5 folded in: failed-pane cleanup ordering is scoped
+to `cleanup_failed` with missing-kill and reversed-order seeds; import probing
+must sit inside the spawned closure; the Rex 10 s timeout is bound to
+`SPLIT_TIMEOUT` used by `split_with`; lld flags are required per Linux target;
+and `Cargo.lock` must be git-tracked when the root is a checkout.
+
 Rust coverage added/extended: sampling payload validators reject
 `Ragged`/`Empty` without caching and cache hits require complete matching
 metadata; the analyzer rejects a wrong sample key or metadata byte count;

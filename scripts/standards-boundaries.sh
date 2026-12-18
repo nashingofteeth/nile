@@ -45,6 +45,10 @@ EOF
 [target.x86_64-unknown-linux-gnu]
 linker = "clang"
 rustflags = ["-C", "target-cpu=native", "-C", "link-arg=-fuse-ld=lld"]
+
+[target.aarch64-unknown-linux-gnu]
+linker = "clang"
+rustflags = ["-C", "target-cpu=native", "-C", "link-arg=-fuse-ld=lld"]
 EOF
   for crate in nle-core nle-protocol nle-expert-kit nle-ffmpeg nle-cli; do
     printf '[package]\nname = "%s"\n\n[dependencies]\nserde.workspace = true\n' "$crate" \
@@ -101,9 +105,12 @@ fn spawn() {
     let _ = "--input-ipc-server=/tmp/x.sock";
     let _ = Command::new("mpv");
 }
-fn cleanup(pane: &mut Pane) {
-    let _ = rex::screen_tail(&pane.block_id, 20).or_else(|| None);
+fn cleanup_failed(pane: &mut Pane) {
+    let tail = rex::screen_tail(&pane.block_id, 20).or_else(|| None);
     let _ = rex::close(&pane.block_id);
+    let _ = pane.client.kill();
+}
+fn drop_pane(pane: &mut Pane) {
     let _ = pane.client.kill();
 }
 EOF
@@ -175,8 +182,9 @@ fn pump() {
 EOF
   cat > "$tmp/crates/nle-cli/src/rex.rs" <<'EOF'
 use std::time::Duration;
-fn timeout() -> Duration {
-    Duration::from_secs(10)
+const SPLIT_TIMEOUT: Duration = Duration::from_secs(10);
+fn split_with() {
+    split_with_timeout(SPLIT_TIMEOUT);
 }
 EOF
 
@@ -433,6 +441,11 @@ EOF
   expect_fail "sampling module holding project state"
   restore
 
+  printf 'fn bad() { let _ = Project; }\n' \
+    >> "$tmp/crates/nle-ffmpeg/src/sampling/ffmpeg.rs"
+  expect_fail "sampling module naming project state"
+  restore
+
   printf '[package]\nname = "nle-ffmpeg"\n\n[dependencies]\nserde.workspace = true\nort = "2"\n' \
     > "$tmp/crates/nle-ffmpeg/Cargo.toml"
   expect_fail "ML dependency allowlist"
@@ -444,6 +457,11 @@ fn render() {
 }
 EOF
   expect_fail "monitor proxy render is not quiet"
+  restore
+
+  printf 'use std::net::TcpListener;\nfn bind() { let _ = TcpListener::bind("127.0.0.1:0"); }\nfn render() { let _ = export(); }\n' \
+    > "$tmp/crates/nle-cli/src/preview/stream.rs"
+  expect_fail "loopback stream is not quiet"
   restore
 
   printf 'fn still() { let _ = still_export_quiet(); }\n' \
@@ -482,6 +500,9 @@ fn warm() {
 }
 fn start_import() {
     let _ = nle_ffmpeg::probe(&file);
+    std::thread::spawn(move || {
+        let _ = 0;
+    });
 }
 EOF
   expect_fail "import probing on the main thread"
@@ -505,16 +526,73 @@ EOF
   expect_fail "serve transport missing read timeout"
   restore
 
-  sed 's/pane.client.kill()/let _ = pane.client;/' "$tmp/crates/nle-cli/src/mpv.rs" \
-    > "$tmp/crates/nle-cli/src/mpv.rs.tmp"
-  mv "$tmp/crates/nle-cli/src/mpv.rs.tmp" "$tmp/crates/nle-cli/src/mpv.rs"
+  printf 'fn socket(reader: &mut Socket) { let _ = reader.set_read_timeout(Some(FRAME_POLL)); }\n' \
+    > "$tmp/crates/nle-cli/src/serve/transport.rs"
+  expect_fail "serve transport missing stdio pump"
+  restore
+
+  cat > "$tmp/crates/nle-cli/src/mpv.rs" <<'EOF'
+fn spawn() {
+    let _ = "--no-config";
+    let _ = "--input-ipc-server=/tmp/x.sock";
+    let _ = Command::new("mpv");
+}
+fn cleanup_failed(pane: &mut Pane) {
+    let tail = rex::screen_tail(&pane.block_id, 20).or_else(|| None);
+    let _ = rex::close(&pane.block_id);
+}
+fn drop_pane(pane: &mut Pane) {
+    let _ = pane.client.kill();
+}
+EOF
   expect_fail "failed pane keeps its Rex client"
   restore
 
-  printf 'use std::time::Duration;\nfn timeout() -> Duration { Duration::from_secs(1) }\n' \
-    > "$tmp/crates/nle-cli/src/rex.rs"
+  cat > "$tmp/crates/nle-cli/src/mpv.rs" <<'EOF'
+fn spawn() {
+    let _ = "--no-config";
+    let _ = "--input-ipc-server=/tmp/x.sock";
+    let _ = Command::new("mpv");
+}
+fn cleanup_failed(pane: &mut Pane) {
+    let _ = rex::close(&pane.block_id);
+    let tail = rex::screen_tail(&pane.block_id, 20).or_else(|| None);
+    let _ = pane.client.kill();
+}
+EOF
+  expect_fail "failed pane cleanup order"
+  restore
+
+  cat > "$tmp/crates/nle-cli/src/rex.rs" <<'EOF'
+use std::time::Duration;
+const SPLIT_TIMEOUT: Duration = Duration::from_secs(1);
+const UNUSED: Duration = Duration::from_secs(10);
+fn split_with() {
+    split_with_timeout(SPLIT_TIMEOUT);
+}
+EOF
   expect_fail "rex split timeout is not 10s"
   restore
+
+  cat > "$tmp/.cargo/config.toml" <<'EOF'
+[target.x86_64-unknown-linux-gnu]
+linker = "clang"
+rustflags = ["-C", "target-cpu=native", "-C", "link-arg=-fuse-ld=lld"]
+
+[target.aarch64-unknown-linux-gnu]
+linker = "clang"
+rustflags = ["-C", "target-cpu=native"]
+EOF
+  expect_fail "partial cargo lld flags"
+  restore
+
+  if command -v git >/dev/null 2>&1; then
+    git -C "$tmp" init -q
+    expect_fail "untracked Cargo.lock"
+    git -C "$tmp" add Cargo.lock
+    expect_pass "tracked Cargo.lock"
+    restore
+  fi
 
   echo "standards-boundaries: self-test ok"
   exit 0
@@ -535,6 +613,8 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
+import subprocess
 import sys
 import tomllib
 from pathlib import Path
@@ -1232,10 +1312,40 @@ for path in sorted((root / "crates" / "nle-ffmpeg" / "src" / "sampling").rglob("
 cargo_config = root / ".cargo" / "config.toml"
 if not cargo_config.is_file():
     add(".cargo/config.toml", 1, "cargo config must own the target/lld flags")
-elif "-fuse-ld=lld" not in cargo_config.read_text():
-    add(".cargo/config.toml", 1, "cargo config must own the lld link flag")
-if not (root / "Cargo.lock").is_file():
+else:
+    try:
+        config = tomllib.loads(cargo_config.read_text())
+    except tomllib.TOMLDecodeError as exc:
+        add(".cargo/config.toml", 1, f"invalid TOML: {exc}")
+    else:
+        targets = config.get("target", {})
+        linux_targets = {
+            name: table
+            for name, table in targets.items()
+            if isinstance(table, dict) and "linux" in name
+        } if isinstance(targets, dict) else {}
+        if not linux_targets:
+            add(".cargo/config.toml", 1, "cargo config must declare Linux lld targets")
+        for name, table in linux_targets.items():
+            flags = table.get("rustflags", [])
+            if not isinstance(flags, list) or not any(
+                "-fuse-ld=lld" in str(flag) for flag in flags
+            ):
+                add(
+                    ".cargo/config.toml",
+                    1,
+                    f"target {name} must keep the lld link flag",
+                )
+lock = root / "Cargo.lock"
+if not lock.is_file():
     add("Cargo.lock", 1, "Cargo.lock must be committed")
+elif (root / ".git").exists() and shutil.which("git"):
+    tracked = subprocess.run(
+        ["git", "-C", str(root), "ls-files", "--error-unmatch", "Cargo.lock"],
+        capture_output=True,
+    )
+    if tracked.returncode != 0:
+        add("Cargo.lock", 1, "Cargo.lock must be committed (tracked by git)")
 cargo_toml = root / "Cargo.toml"
 if cargo_toml.is_file():
     cargo_text = cargo_toml.read_text()
@@ -1287,8 +1397,20 @@ else:
     ):
         add(jobs_rel, 1, "the black filler must be warmed off-thread")
     import_body = find_fn_body(jobs_text, "start_import")
-    if import_body is None or "std::thread::spawn" not in import_body or "nle_ffmpeg::probe" not in import_body:
+    if import_body is None:
         add(jobs_rel, 1, "import expansion and probing must run on a worker")
+    else:
+        closures = []
+        for m in re.finditer(r"std::thread::spawn\s*\(\s*move\s*\|\|\s*\{", import_body):
+            open_idx = m.end() - 1
+            end = matching_delim(import_body, open_idx, "{", "}")
+            closures.append((m.start(), end + 1, import_body[open_idx + 1 : end]))
+        probes = [m.start() for m in re.finditer(r"nle_ffmpeg::probe\s*\(", import_body)]
+        if not closures or not probes or any(
+            not any(start <= pos < end for start, end, _ in closures)
+            for pos in probes
+        ):
+            add(jobs_rel, 1, "import expansion and probing must run inside a worker closure")
 
 launcher_rel = "crates/nle-cli/src/cmd/project/launcher.rs"
 launcher = root / launcher_rel
@@ -1324,19 +1446,37 @@ rex_rel = "crates/nle-cli/src/rex.rs"
 rex = root / rex_rel
 if not rex.is_file():
     add(rex_rel, 1, "rex pane launcher is missing")
-elif "Duration::from_secs(10)" not in production_text(rex):
-    add(rex_rel, 1, "the Rex split timeout must stay 10 s")
+else:
+    rex_text = production_text(rex)
+    const_ok = re.search(
+        r"const\s+SPLIT_TIMEOUT\s*:\s*Duration\s*=\s*Duration::from_secs\(10\)\s*;",
+        rex_text,
+    )
+    split_body = find_fn_body(rex_text, "split_with")
+    if (
+        not const_ok
+        or split_body is None
+        or "split_with_timeout" not in split_body
+        or "SPLIT_TIMEOUT" not in split_body
+    ):
+        add(rex_rel, 1, "the Rex split timeout must stay 10 s and be used by split_with")
 
 mpv_rel = "crates/nle-cli/src/mpv.rs"
-if mpv.is_file():
-    text = production_text(mpv)
-    tail_at = text.find("rex::screen_tail")
-    close_at = text.find("rex::close")
-    kill_at = text.find("pane.client.kill()")
-    if not all(i >= 0 for i in (tail_at, close_at, kill_at)):
-        add(mpv_rel, 1, "a failed pane launch must inspect the pane, close it and kill the client")
-    elif not (tail_at < close_at < kill_at):
-        add(mpv_rel, 1, "failed pane cleanup must read the tail, close and kill the client")
+if not mpv.is_file():
+    add(mpv_rel, 1, "mpv wrapper is missing")
+else:
+    cleanup = find_fn_body(production_text(mpv), "cleanup_failed")
+    if cleanup is None:
+        add(mpv_rel, 1, "failed pane cleanup_failed is missing")
+    else:
+        tail_at = cleanup.find("rex::screen_tail")
+        fallback_at = cleanup.find("or_else")
+        close_at = cleanup.find("rex::close")
+        kill_at = cleanup.find("pane.client.kill()")
+        if not all(i >= 0 for i in (tail_at, fallback_at, close_at, kill_at)):
+            add(mpv_rel, 1, "a failed pane launch must inspect the pane, close it and kill the client")
+        elif not (tail_at < fallback_at < close_at < kill_at):
+            add(mpv_rel, 1, "failed pane cleanup must read the tail/fallback, close and kill the client")
 
 if errors:
     for err in errors:
