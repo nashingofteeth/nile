@@ -9,7 +9,7 @@ blocked-by:
 
 ## Context
 
-The standards registry keeps 20 `rationale` entries (workflow, teaching and
+The standards registry keeps 18 `rationale` entries (workflow, teaching and
 explanation rules that stay prose) under this ticket so the registry report
 and the done-ticket guard have an open owner after Slice 4. They are the
 why/what-to-teach layer behind the enforced and ticketed rules; review them
