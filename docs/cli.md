@@ -416,7 +416,9 @@ undoing or redoing a change never rewrites who made it or when.
 
 `--dump` renders the TUI once without mpv, feeds the keys (`\n` = Enter,
 `\e` = Esc), and prints the model state plus a grid with a column ruler.
-Read-only: it runs on a copy and never changes the project. `nile edit` itself
+Read-only: it runs on a copy and never changes the project. In a directory
+with no project it renders the empty session `nile edit` would open and leaves
+`nile.json` unwritten. `nile edit` itself
 takes `--no-stream` (file-only monitor path) and `--monitor-pane` (mpv in a Rex
 pane, macOS); the transport is in `README.md`.
 
