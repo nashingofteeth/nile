@@ -85,6 +85,22 @@ fn the_analyzer_cross_checks_times_and_indices() {
         }
     );
 
+    // The request must name the entry it was handed.
+    let mut wrong_sample = request(None);
+    wrong_sample.input.sample = "ffffffffffffffff".to_string();
+    let error = analyze_request(&wrong_sample).unwrap_err();
+    assert!(matches!(error, SidecarError::CorruptInput(_)), "{error:?}");
+    assert!(error.to_string().contains("request names"), "{error}");
+
+    // The payload length is recomputed from metadata, never trusted.
+    let mut meta_value: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&meta_path).unwrap()).unwrap();
+    meta_value["bytes"] = serde_json::Value::from(5);
+    std::fs::write(&meta_path, serde_json::to_vec(&meta_value).unwrap()).unwrap();
+    let error = analyze_request(&request(None)).unwrap_err();
+    assert!(matches!(error, SidecarError::CorruptInput(_)), "{error:?}");
+    assert!(error.to_string().contains("bytes"), "{error}");
+
     // A recorded time that the request does not derive is corrupt input.
     write_meta(
         vec![Seconds::from_integer(0), Seconds::from_integer(2)],

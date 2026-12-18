@@ -58,7 +58,7 @@ pub use spec::{AudioSpec, FrameMode, FrameSpec};
 #[cfg(test)]
 use cache::tmp_name;
 #[cfg(test)]
-use ffmpeg::{audio_args, frame_args, rate_arg};
+use ffmpeg::{audio_args, audio_from_raw, frame_args, frames_from_raw, rate_arg};
 #[cfg(test)]
 use spec::product_floor;
 
