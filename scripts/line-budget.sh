@@ -5,7 +5,7 @@
 # excluded; tests included), so documentation can grow without failing the
 # budget. Files already over the cap are grandfathered in
 # scripts/line-budget.txt with their current count and may only shrink.
-# `AGENTS.md` is ratcheted by total lines (target 250).
+# `AGENTS.md` is ratcheted by total lines and may only shrink.
 # After a split or prune, `--update` lowers or removes entries, preserving the
 # file's comments and order, and refuses to add or raise one.
 set -euo pipefail
@@ -119,7 +119,7 @@ while IFS= read -r line; do
     continue
   fi
   # `.rs` entries drop out once they reach the cap; AGENTS.md has its own
-  # budget (target 250), so it stays listed and only shrinks.
+  # budget, so it stays listed and only shrinks.
   if [ "$path" = "AGENTS.md" ] || [ "$lines" -gt "$cap" ]; then
     printf '%s %s\n' "$path" "$lines" >> "$next"
     printf '%s\n' "$path" >> "$listed"

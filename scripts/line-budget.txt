@@ -1,6 +1,6 @@
 # Grandfathered Rust files over the 800-code-line cap (blank and // comments
 # excluded), with their current code-line count.
-# AGENTS.md is ratcheted here by total lines (target 250; prune deliberately).
+# AGENTS.md is ratcheted here by total lines; prune deliberately.
 # Shrink or remove entries with scripts/line-budget.sh --update after a split.
 # New files are capped at 800 code lines; this file must only get shorter.
-AGENTS.md 249
+AGENTS.md 131

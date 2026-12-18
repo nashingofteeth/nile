@@ -1,96 +1,53 @@
 # AGENTS.md
 
-`nile`'s operating manual: the rules an agent needs before acting. Usage:
-`README.md`; roadmap: `PLAN.md`; per-subsystem lore: `docs/`. The user is
-**learning Rust** through this project (from JS/PHP): teach as you build —
-see "Learning Rust along the way".
+`nile`'s operating manual: rules before acting. Usage: `README.md`; roadmap: `PLAN.md`; lore: `docs/`. The user is
+**learning Rust** (from JS/PHP): teach as you build. Exact rules, tickets and guards live in `docs/standards.toml`; a
+standard not listed there is not a standard.
 
 ## Layout and where to read first
 
-| Crate | Job |
-|---|---|
-| `crates/nle-core` | Pure timeline logic — time math, media metadata, EDL model, edit ops + undo history. No processes. |
-| `crates/nle-ffmpeg` | ffprobe/ffmpeg wrappers, filter-graph compiler. |
-| `crates/nle-protocol` | JSON-RPC 2.0 wire types + blocking client/server. Envelopes and typed calls only; no project I/O, process, or socket. |
-| `crates/nle-expert-kit` | Shared expert manifest/capability check, protocol context, intent drafts, artifact/case stores. Experts are clients, never engines. |
-| `crates/nle-cli` | The `nile` binary (plus an `nle` symlink alias) + TUI + mpv IPC client. |
+`crates/nle-core`: pure timeline logic (time math, media metadata, EDL model, edit ops + undo history; no processes).
+`crates/nle-ffmpeg`: ffprobe/ffmpeg wrappers and filter-graph compiler. `crates/nle-protocol`: JSON-RPC 2.0 wire types
+and blocking client/server (envelopes and typed calls only; no project I/O, process or socket). `crates/nle-expert-kit`:
+shared expert manifest/capability check, protocol context, intent drafts, artifact/case stores (experts are clients,
+never engines). `crates/nle-cli`: the `nile` binary, `nle` symlink alias, TUI and mpv IPC client.
+`scripts/standards-boundaries.sh` guards crate purity, expert/nile boundaries, frozen deps and ffmpeg/mpv argv.
 
-| Before touching | Read |
-|---|---|
-| `edl.rs`, `import-edl` | `docs/pitfalls/edl.md` |
-| `otio.rs`, `import-otio` | `docs/pitfalls/otio.md` |
-| `detect.rs`, `detect-edits` | `docs/pitfalls/detect-edits.md` |
-| `atem.rs`, `import-atem` | `docs/pitfalls/atem.md` |
-| `graph/`, `preview/`, `proxy/`, mpv | `docs/pitfalls/mpv-ffmpeg.md` |
-| actions, trims, playhead | `docs/pitfalls/playhead.md` |
-| transitions, blends | `docs/pitfalls/transitions.md` |
-| `nle-protocol`, `serve`, wire methods | `docs/pitfalls/protocol.md` |
-| sequences, selection, `nile sequence` | `docs/pitfalls/sequences.md` |
-| annotations, `nile annotation`, analysis (`nile analysis`); text, `nile text` | `docs/pitfalls/annotations.md`, `docs/pitfalls/text.md` |
-| analysis sampling, cache/analysis | `docs/pitfalls/analysis.md` |
-| render reports, `nile report`, export | `docs/pitfalls/render-report.md` |
-| effect keyframes, keyed effects, crop | `docs/pitfalls/crop-keyframes.md` |
-| experts, `expert.json`, kit, intents | `docs/experts.md`, `docs/pitfalls/intents.md` |
-| worktrees, parallel agents; fast lane | `docs/worktrees.md`, `docs/fast-lane.md` |
-| the borrow checker or clippy | `docs/rust-notes.md` |
-| long audits, `/audit` | `docs/review-loop.md` |
-
-Low-dependency stance: **the runtime set is frozen** — no runtime dep without
-explicit justification (hand-rolled ~50 lines beats a tree), no external
-network except the loopback preview stream. **`tui` is a default Cargo feature**: keep
-`cargo build/test --no-default-features` green. ffmpeg/ffprobe/mpv are the
-attack surface: no shell, `--` before positional paths, isolated mpv config
-and IPC socket; `Cargo.toml`/`Cargo.lock`/`.cargo/config.toml` own deps,
-profile and lld flags.
+Read the matching area note before touching it:
+`docs/pitfalls/{edl,otio,detect-edits,atem,mpv-ffmpeg,playhead,transitions,protocol,sequences,annotations,text,analysis,render-report,crop-keyframes,intents}.md`,
+`docs/experts.md`, `docs/experts/`, `docs/worktrees.md`, `docs/fast-lane.md`, `docs/rust-notes.md`,
+`docs/review-loop.md`. Registry prefixes are stable ids.
 
 ## Keeping the docs current
 
-`README.md` = how to **use** it; `PLAN.md` = where it is **going** (it links
-`tickets/`, the only backlog); `AGENTS.md` = the always-on rules; `docs/` = per-area notes read on demand.
+`README.md` = usage; `PLAN.md` = roadmap (`tickets/` is the backlog); `AGENTS.md` = always-on rules; `docs/` = per-area
+notes. `scripts/standards.sh` checks the registry; `./scripts/standards.sh --report` lists open/ticketed rules. Owners
+may always update `PLAN.md` status rows, pending lists, next pointer and deferrals without asking; keep it accurate when
+a slice lands, don't rewrite the roadmap. `AGENTS.md` changes need approval; docs move with code. Default is don't add: a note earns a place only if it changes a default action and isn't obvious from code/tests/README/commit.
 
-**Agents may always update `PLAN.md`** (status rows, pending lists, next pointer,
-milestone deferrals) without asking; keep it accurate when a slice lands, don't
-rewrite the roadmap unilaterally. `AGENTS.md` changes need approval; docs move with code.
-
-**Default is don't add.** A note earns a place only if it changes an agent's default action, not obvious from code/tests/README/commit.
-
-Keep AGENTS rules ≤3 lines, imperative, with a file/symbol/test guard; fold
-findings into existing rules, subsystem detail into `docs/pitfalls/<area>.md` (+ index),
-war stories into commit bodies. Prune at milestones: delete what code enforces first.
+**New standards need a guard.** A new standard does not land without a test/guard in the same commit, or a
+`docs/standards.toml` entry with an open ticket; update the registry and its doc pointer together. Keep AGENTS rules ≤3 lines, imperative, with a file/symbol/test guard; fold war stories into commit bodies and prune prose the code enforces.
 
 ## Learning Rust along the way
 
-**Every implementation step should teach, not just ship** — in plans,
-explainers and commit-adjacent notes:
+Name the Rust concept and what it replaces (illegal states unrepresentable, exhaustive `match`, decide/apply split), and
+log compiler/clippy gotchas in `docs/rust-notes.md` tied to a real file. Examples: boundary newtypes (`TrackNo`, `SegmentId`, `SpeedPercent`, `SequenceCursor`), `Project::invariants`, and the parameter-struct clippy note.
 
-- Name the Rust concept and why; prefer the idiomatic construction and say what it replaces (illegal states unrepresentable, exhaustive `match`, decide/apply split).
-- Call out the compiler/clippy gotcha; the running list is `docs/rust-notes.md`. Keep it tied to a real file/line.
 
 ## Working loop
 
-One slice, one branch; each step is the default, skipping one needs the user to say so — except **fast lane** ("fast lane"/"fast-lane"/"quick local"): edit in `.worktrees/fast` on `fast`, run `scripts/fast.sh "msg"` (fmt/build/install/commit, `Fast-Lane: true`; no ticket/review/gate, never push), harden with `scripts/harden.sh` — `docs/fast-lane.md`.
+One slice, one branch; skipping a step needs the user to say so — except **fast lane** ("fast lane"/"fast-lane"/"quick local"): edit in `.worktrees/fast` on `fast`, run `scripts/fast.sh "msg"` (fmt/build/install/commit, `Fast-Lane: true`;
+no ticket/review/gate, never push), harden with `scripts/harden.sh` — `docs/fast-lane.md`.
 
-1. **Plan first.** File or claim a `tickets/` item (`tickets/README.md`; a
-   one-commit fix is exempt), settle scope, model/API, tests and docs before editing; no second roadmap. In Plan mode, edit nothing.
-2. **Branch from `main` in a worktree.** `feat/<slice>` or `fix/<slice>` under
-   `.worktrees/`; never work or commit on `main`; parallel subagents get one
-   worktree each (own target, `CHECK_SKIP_INSTALL=1 scripts/check.sh`), removed
-   after merge.
-3. **Commit in reviewable slices.** Core/model, then front-ends and protocol,
-   then tests/docs; one logical change per commit (`feat:`/`fix:`/`refactor:`/
-   `docs:`), subject then a short why, naming the Rust concept and its test.
-4. **Verify before the final commit.** Code: focused tests, then
-   `scripts/check.sh` (full gate) before pushing. Markdown-only (`README.md`,
-   `PLAN.md`, `AGENTS.md`, `tickets/**`, `docs/**`) skips it: `git diff --check`,
-   `scripts/tickets.sh check`, touched paths/links, smoke-run changed examples;
-   doc comments still need `cargo doc -D warnings`. Push with a clean tree.
-5. **Review, then merge only on request.** Run `/review` (or `nile-review`) on
-   the branch and fix findings there; a review is not merge permission, and the
-   branch reviewed is the one that merges (no `fix/...-review`). To merge:
-   `git merge --no-ff`, rerun `scripts/check.sh` on `main`, push, delete the
-   branch locally and remotely, track CI and report the result, calling
-   queue/runner failures infrastructure. "review" or "proceed" is not "merge".
-6. **Plan next after merge.** Propose the next slice; keep `PLAN.md` current.
+**Plan first** (file/claim a `tickets/` item unless one-commit fix; settle scope/model/API/tests/docs; edit nothing in
+Plan mode). **Branch from `main`** in a worktree as `feat/<slice>` or `fix/<slice>`, never commit on `main`, one
+worktree per parallel agent (own target; `CHECK_SKIP_INSTALL=1 scripts/check.sh`). **Commit in reviewable slices**
+(core/model, front-ends/protocol, tests/docs): one logical change per commit with subject, why, Rust concept and test.
+**Verify before final commit:** focused tests then full `scripts/check.sh`; markdown-only skips the gate for
+`git diff --check`, `scripts/tickets.sh check`, touched paths/links and smoke-run changed examples; `cargo doc -D
+warnings` still applies; push with a clean tree. **Review, then merge only on request:** run `/review`/`nile-review`
+and fix findings on the branch; the branch reviewed is the one that merges (no `fix/...-review`); merge `--no-ff`,
+rerun gate on `main`, push, delete local/remote branches, track CI (queue/runner failures are infrastructure). **Plan next after merge**; keep `PLAN.md` current.
 
 **Report each slice** with branch, commit range, exact totals, what was not done and the next decision; never claim an unobserved pass.
 
@@ -100,146 +57,75 @@ One slice, one branch; each step is the default, skipping one needs the user to 
 
 ## Experts
 
-- Experts are protocol clients: write only `experts/<name>/`, never `nile.json`/`.nile/` directly (nile-owned analysis state is written through the protocol), never spawn ffmpeg; nile never reads `expert.json` or runs them.
-- Expert runs apply directly (post-review): propose/apply records Agent provenance, `--propose-only` stops before apply, and the human reviews/adjusts/leaves notes in the timeline afterward; approve/skip/reject stay local and never in MCP. Experts never render (nile previews/exports later). `nile-expert-kit` owns the manifest/capability check, run ledger, intent drafts and stores.
+Experts are protocol clients (`AGENTS.09`–`AGENTS.10`): write only `experts/<name>/`, never `nile.json`/`.nile/`
+directly, never spawn ffmpeg; nile never reads `expert.json` or runs experts (`scripts/standards-boundaries.sh`). Runs
+apply post-review with Agent provenance; `--propose-only` stops before apply; approve/skip/reject stay local and never
+in MCP; experts never render; `nile-expert-kit` owns manifest/capability checks, run ledger, intents and stores.
 
 ## Model invariants
 
-- **Compatibility: none, by design.** `nile.json` and `.nile/project-<file>/` are
-  local state: old files are **rejected** with a clear error, never misread —
-  rebuild (`./demo.sh`; v25: `nile project migrate`); bump the version, no
-  silent migration. Times are exact rationals (`"30000/1001"`); floats only at ffmpeg/IPC.
-- **Frames are 0-based everywhere** (`f0` = first frame); a `dur` timeline
-  spans `[0, dur)`, last at `dur - 1/fps`. Frame→seconds use
-  `checked_frames_to_seconds` (typed refusal, never a panic).
-- **Every write path clamps clips to their media.** `Document::save` clamps
-  before writing, `History::apply` after every batch; new saves use `Document`.
-- **Sequences.** Switch via `Document::select_sequence` (undo too);
-  `Document::save` clamps every sequence — `docs/pitfalls/sequences.md`.
-- **Track-scoped edits.** A track-resolving edit is `*_on(project, track, …)`; the
-  plain name wraps the first video track; new ops take the index, not a fresh
-  `video_track()`; a stale index returns `TrackNotFound` (`track_at`).
-- **A track is a sequence.** A trim that shortens a clip without a gap op ripples
-  the followers; gap trims always ripple; inward gap moves ripple, outward growth
-  honours `e`/`E`. An append at/past the end is one gap (`append_at_end`);
-  `e`/`E`, Normal `{`/`}` and Extend `[`/`]` agree on `GapHead`, no redundant variants.
-  Floors are slivers: `insert_from_pool` floors to whole frames; zero-width is skipped.
-- **The base video track is the master sequence.** A length-changing edit there
-  shifts/removes the same span on every other synced track (`apply_synced`); a non-base
-  track opts out with `track sync N off` (the master is clamped on). Overlay/audio
-  edits stay local; a boundary skips with a notice.
-- **Speed.** `Clip.speed` is a rational rate; timeline duration = source /
-  speed. Cross only via `source_time`/`offset_of_source` (`source_at`/
-  `timeline_offset_of`, checked `source_span`/`checked_source_span`); a speed change ripples and proxies any non-1× clip;
-  CLI/TUI take a **percentage** (100 = normal), the model the rate (`@2×`).
-- **Transitions.** Trimming beside or through a blend moves the blend, never a
-  gap; a retime scales each side's span, not its rate; a blend is opaque,
-  video-only, sides contiguous at one rate — full model:
-  `docs/pitfalls/transitions.md`.
-- **An edge trim addresses the segment on its side, never deletes a clip.**
-  `i`/`I` the one ending at the playhead, `o`/`O` the one starting there; a
-  clip's opposite edge clamps to one frame — `docs/pitfalls/playhead.md`.
-- **Undo/history.** Writes through `History` (edits, assets, `edit_tracks`)
-  record; whole-project rebuilds (`init`, `import-*`, `detect-edits`)
-  re-baseline via `save_and_reset_history`, or undo refuses. `Change::Tracks`
-  covers track add/mute/rm and sync ripples by exact equality; stacks persist.
-- **State lives with the project.** `nile.json` and `.nile/project-<file>/`
-  (`history.json`, `clipboard.json`, `analysis/`, `cache/`); `nile default FILE`
-  sets `.nile/config.json`, `--project` overrides. No scattered state files.
-- **Gaps and the pool.** `Mode::Pool(PoolState)` keeps "pool open" and its
-  selection together; tracks are 1-based (0 refused); a shorter track pads
-  with a trailing gap. `view.json` keys source marks by asset id;
-  `remember_pool` saves the asset, clock and timeline; `open_pool` restores.
-- **One quantizer per axis.** Draw from the same function the playhead/cut
-  indicator uses (`Viewport::col` with the active viewport; `marker_col` is
-  its unzoomed fit wrapper), or drawn edges drift from real cuts.
+Guards: `Project::invariants`/`Document::invariants` (`crates/nle-core/src/project/invariants.rs`),
+`History::apply`/`Document::save` debug asserts and `crates/nle-core/src/document/tests/invariants*.rs`; registry
+`AGENTS.11`–`AGENTS.24`.
+
+Compatibility is none: `nile.json` v30 and history v33 reject old files, never migrate silently (`nile project migrate`
+is explicit). Times are exact rationals; frames are 0-based (`[0, dur)`, last `dur - 1/fps`), frame→seconds through
+`checked_frames_to_seconds`. Every write clamps clips to media; `Document::select_sequence` switches and save clamps
+every sequence. Track-scoped edits are `*_on(project, track, …)` with plain names wrapping the first video track; stale
+indexes return `TrackNotFound`; boundaries use `TrackNo`/`SegmentId` (`AGENTS.15`). A track is a sequence: trims/gaps
+ripple, append-at-end is one gap, slivers floor/skip; base video is master (`apply_synced`), other tracks opt out with
+`track sync N off`, overlays/audio stay local. Speed is a rational rate crossed by `source_time`/`offset_of_source`;
+CLI/TUI take percentages (`SpeedPercent`); retimes ripple/proxy non-1× clips. Transitions are opaque video-only blends
+with contiguous sides at one rate; edge trims address the side segment and never delete a clip (one-frame clamp); see
+`docs/pitfalls/transitions.md` and `docs/pitfalls/playhead.md`. Writes go through `History` (`save_and_reset_history`
+rebuilds; `Change::Tracks` covers track/sync equality). State lives with the project (`nile.json`,
+`.nile/project-<file>/{history,clipboard,analysis,cache}`, `.nile/config.json`); no scattered state. Pool/gaps
+(`Mode::Pool`) keep selection, labels are 1-based, shorter tracks pad; one quantizer per axis
+(`Viewport::col`/`marker_col`).
 
 ## Monitor and export
 
-- The monitor plays the **composite**, not the active track: `composite_segments`
-  picks the topmost material on every unmuted track (black only where all are
-  gaps). Switching tracks does not reload it; `nile edl` prints it.
-- **The active track drives navigation and edits, not the monitor.** Digits are
-  vim counts, so selection is `t`/`T`/`<N>t` — bare `1..9` would break `3l`.
-- **The monitor proxies whatever `edl://` can't express** (effects, non-1×,
-  transitions, non-stretch fit, foreign sizes, audible mixes) via the export
-  graph; cache `.nile/project-<file>/cache/proxy` (`docs/pitfalls/mpv-ffmpeg.md`).
-- **A sequence's export preset is a setting.** `Document::set_export_preset`
-  bumps revision/`manual_edits`, no undo; export/job fall back to its tier.
-- **Export stays byte-identical for the simple case:** one video track + no
-  audio track keeps the classic concat path; otherwise every track is padded
-  to the timeline length, video layers `overlay` bottom→top (upper gaps
-  `black@0.0`/`yuva420p`), audio `amix`es, muted tracks drop out. A video
-  track plus audio takes the multi-track path (fast = no audio).
-- **Jobs are server state.** `nile serve` owns `.nile/project-<file>/jobs/<id>/`
-  (`job.json` + snapshot), renders under a CAS submit, never resumes `running`
-  or replaces an output, `rm`s/prunes only terminal jobs, and sweeps a
-  terminal record's hidden temp (`cargo test -p nile jobs`).
+The monitor plays `composite_segments` (topmost material across unmuted tracks; black only where all gap), not the
+active track; the active track drives edits. Proxy `edl://`-inexpressible spans through the export graph in
+`.nile/project-<file>/cache/proxy` (`docs/pitfalls/mpv-ffmpeg.md`). Sequence `export_preset` is a setting
+(revision/`manual_edits`, no undo). Export stays byte-identical for one video track + no audio (classic concat);
+otherwise pad every track, overlay bottom→top (`black@0.0`/`yuva420p` upper gaps), `amix` and drop muted tracks. Jobs
+are server state (`nile serve` owns records/snapshots, CAS submit, terminal-only cleanup, temp sweep).
 
 ## CV checks
 
-- **CV products are source products.** `subject-in-frame` maps each output
-  frame through the report to `(clip, source)`, then the product grid and the
-  resolved window (`Effect::resolved_stack`/`Effect::at` → `Effect::geometry`).
-- **Blends are unverifiable.** Never sample a composite (`expect/`, `timeline/`);
-  keyed crop/scale/offset resolve via `Effect::geometry`, `cover` via report canvas (`expect::tests`).
+CV products are source products: map output frame through the report to `(clip, source)`, then product grid and resolved
+`Effect::geometry`. Blends are unverifiable: never sample a composite; keyed crop/scale/offset resolve via
+`Effect::geometry`, `cover` via report canvas (`expect::tests`).
 
 ## Editing and TUI conventions
 
-- **One action catalog, four front-ends.** Every timeline edit is an `Action`
-  (`nle-core/src/action/mod.rs`) run by `run_action`; keys, `:cmd`, the CLI and
-  serve use it, and `:cmd` *is* the CLI grammar (`--at`/`--track`/`--clip` default
-  to playhead/active track/clip-under, except `:effect --at`, which keyframes a
-  static effect). A new action = variant + one `action_table!` row (`slot => pattern => sample`, the wire sample) + matching `SPECS`/`Cmd` entries + both parity tests; the
-  macro derives `slot`, `SLOTS` and `sample_actions()`. Session state is not
-  an action; the catalog is the wire DTO, so no parallel action request type.
-- **One interactive session per project.** A local TUI, `nile serve` and `nile mcp`
-  share `serve.lock` (`session/lock.rs`); a second interactive session refuses,
-  `--stdio --no-lock` for pipes/tests, remote/`--dump` skip; CLI writes keep the hand-off.
-- **Range ops are catalog actions.** `DeleteRange`/`YankRange`/`PasteRange` back
-  `d`/`y`/`p` via `run_action`, never `edit::delete_range_on`/
-  `insert_segments_on`; `DeleteRange` extracts by default (restores the boundary
-  blend's handle, drops interior ones), `--lift` replaces the span with a gap and
-  rewrites no outside segment; `p` (`RangeRegister`) needs `:paste --range`.
-- **Deleting a transition side removes the blend.** `dd` leaves the target's
-  visible span as a gap, `D` ripples it away, and both restore the surviving
-  side's borrowed handle; a gap beside a blend follows the ripple rule, and
-  range deletes apply this at the boundary.
-- **The message line has one writer.** `run_action` sets the notice; a command
-  that already set one returns `None` (`command_key`, `tui/tests/sync.rs`).
-- **Case encodes ripple** (`e`/`E`, `i`/`I`, `o`/`O`) everywhere except visual
-  range deletes (`d` extracts, `D` lifts). **`hints_for` is the single source of
-  mode hints**; the panel shows only the latest notice; `:help` prints `COMMAND_HELP`.
-- A key-capturing panel forwards valid actions; `M` toggles the pool; track
-  changes retarget `enter` but keep the preview (`select_active_track`).
-- **Import is yazi-first but optional.** `a` runs `yazi --chooser-file`,
-  else `:import`; never shell out — it quotes paths and probes on a worker.
-- **The timeline panel sizes to show every track** (`panel_heights_with_info`;
-  `panel_heights` is the test wrapper): one row per track, two filmstrip rows
-  per video track when on, waveform rows, marker and borders; keys/message drop first; an open fx form's fields outrank a track row and its hints drop before a field; hints ≲76 cols.
+One catalog, four front-ends: every edit is an `Action` (`nle-core/src/action/mod.rs`) run by `run_action`; keys,
+`:cmd`, CLI and serve share it (`:cmd` is the CLI grammar; defaults playhead/active track/clip-under except `:effect
+--at`). New action = variant + `action_table!` row + matching `SPECS`/`Cmd` + both parity tests; session state stays
+outside the catalog. CLI/TUI/serve share one `session/` load/edit/save path (contract
+`crates/nle-cli/src/tests/session_boundary.rs`; anchoring in `session/playhead.rs`) and one interactive session per
+project (`serve.lock`). `--clip N` finds the clip's own track; `--track` addresses positional targets (`TrackNo`
+1-based, `SegmentId`). Range ops are catalog actions (`DeleteRange`/`YankRange`/`PasteRange` via `run_action`, never raw
+ops); `DeleteRange` extracts by default, `--lift` leaves a gap; deleting a transition side removes the blend and
+restores the survivor's handle. One message-line writer (`run_action`; `command_key`); case encodes ripple except visual
+range deletes; `hints_for` is the single hint source and `:help` prints `COMMAND_HELP`. Panels forward actions; `M`
+toggles pool; track changes retarget `enter` and keep preview. Import is yazi-first optional (`a`, else `:import`; never
+shell out; probe on worker). Timeline panel sizes for every track (`panel_heights_with_info`; registry
+`AGENTS.33`, `AGENTS.35`–`AGENTS.37`, `AGENTS.39`–`AGENTS.43`).
 
 ## Playhead
 
-- Normal edits follow the **media frame** (clip id + source); extend lands on
-  the edge; undo/redo restore pre-edit; deletes keep the offset (seam/gap).
-- **A no-op edit must not move it**; an anchor survives while the segment
-  does; each sequence keeps its own cursor; writes clamp to `last_frame`
-  (`dur - 1/fps`), never `end`; track/pool changes leave it.
+Normal edits follow the media frame; extend lands on the edge; undo/redo restore pre-edit; deletes keep offset or land
+on the seam; a no-op never moves it; anchors survive while the segment does; each sequence keeps its `SequenceCursor`;
+writes clamp to `last_frame`, never `end`; track/pool changes leave it. Guards: `docs/pitfalls/playhead.md`,
+`Project::invariants`, `crates/nle-cli/src/tui/tests/playhead.rs` (`AGENTS.44`–`AGENTS.45`).
 
 ## Testing and debugging
 
-- **Integration batteries back the unit tests.** `tests/behaviour_*.rs` assert
-  *results*; `hostile_*` holds garbage to *invariants*; `fixtures.rs` pins the
-  2-cam show. New behaviour → `behaviour_*`; garbage → `hostile_*`; fixture →
-  `fixtures.rs`. `tests/common/fixtures/` shares media at
-  `~/.cache/nile/fixtures-media` (templates per binary); bump `FIXTURE_REV` or
-  delete the key if stale.
-- **Split decide from apply** so logic is testable without mpv/ffmpeg:
-  `plan_for_armed`/`apply_extend_plan`, `commit_batch`/`run_commit_action`,
-  `pool_step_target`/`pool_step`, `edit_anchor`/`reanchor_playhead`.
-- **TUI render tests** use `ratatui::backend::TestBackend`, read the `Buffer`
-  cell by cell (count the border) and print the grid before assertions.
-- **Beware tests that pass by coincidence.** A one-item fixture where id ==
-  index hides an id-vs-index bug; build the distinguishing case (two assets).
-- **The monitor is behind the `Mpv` trait**; TUI routing is tested with
-  `FakeMpv` (add a `Call` variant, assert on it).
+Integration batteries (`tests/behaviour_*.rs`, `hostile_*.rs`, `fixtures.rs`) back unit tests; shared media at
+`~/.cache/nile/fixtures-media` (bump `FIXTURE_REV` or delete). Split decide/apply (`plan_for_armed`/`apply_extend_plan`,
+`commit_batch`/`run_commit_action`, `pool_step_target`/`pool_step`, `edit_anchor`/`reanchor_playhead`) so logic runs
+without mpv/ffmpeg. TUI render tests use `ratatui::backend::TestBackend` and print the grid. Build distinguishing cases
+(id≠index; two assets). The monitor sits behind `Mpv`; routing tests use `FakeMpv`. Guards: `scripts/check.sh`,
+`crates/nle-core/src/document/tests/invariants*.rs`, `crates/nle-cli/tests/**` (`AGENTS.46`–`AGENTS.50`).

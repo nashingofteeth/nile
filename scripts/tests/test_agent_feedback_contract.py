@@ -23,10 +23,15 @@ class AgentFeedbackContract(unittest.TestCase):
         self.assertIn("never claim an unobserved pass", text)
 
     def test_agents_budget_ceiling_is_unchanged(self):
+        import re
+
         lines = read("AGENTS.md").splitlines()
-        self.assertLessEqual(len(lines), 249)
         budget = read("scripts/line-budget.txt")
-        self.assertIn("AGENTS.md 249", budget)
+        match = re.search(r"^AGENTS\.md (\d+)$", budget, re.M)
+        self.assertIsNotNone(match, "AGENTS.md needs a line-budget entry")
+        ceiling = int(match.group(1))
+        self.assertEqual(ceiling, len(lines), "AGENTS ceiling must equal its ratcheted line count")
+        self.assertLessEqual(ceiling, 249)
 
     def test_docs_point_to_the_loop(self):
         review = read("docs/review-loop.md")

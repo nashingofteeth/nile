@@ -142,8 +142,10 @@ propose missing garbage classes (non-UTF8 argv, 0-byte media, absurd fps, a
 duration under one frame, id collisions across tracks, negative or overflowing
 frame fields, symlinked project dirs) plus a same-flag → `Action` parity sweep
 across the CLI parser and the catalog parser. Watch for fixtures where id ==
-index hiding an id-vs-index bug.
-Done when: a ranked list of at most six concrete cases, each with argv.
+index hiding an id-vs-index bug. Run `./scripts/standards.sh --report` and
+check every unenforced rule is cited on an open ticket (or flag it as unowned).
+Done when: a ranked list of at most six concrete cases, each with argv, and the
+registry report is clean of unowned or done-ticket gaps.
 
 ### S14 docs drift
 
