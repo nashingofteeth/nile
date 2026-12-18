@@ -81,6 +81,7 @@ nearest clip across gaps when the other side touches its clip; keyed effects
 skip only keyed comparisons (static drift still fails).
 
 Verification: `cargo test -p nle-core --lib` (987 passed), ownership/actions
-serve tests, `scripts/standards.sh` (425 rules, 50 enforced), and full
-`scripts/check.sh` (`4070 passed, 0 failed, 0 ignored`: 3270 default + 800
-headless; demo passed). Review findings F02.1–F02.12 closed on the branch.
+serve tests, `scripts/standards.sh` (426 rules, 51 enforced on the rebased
+main tree), and full `scripts/check.sh` (`4106 passed, 0 failed, 0 ignored`:
+3295 default + 811 headless; demo passed; project v30/history v33). Review
+findings F02.1–F02.12 closed on the branch.
