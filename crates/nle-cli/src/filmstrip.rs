@@ -124,6 +124,7 @@ fn extract_args(asset: &Asset, src_in: Seconds, span: Seconds) -> Vec<OsString> 
         "rawvideo".into(),
         "-pix_fmt".into(),
         "rgb24".into(),
+        "--".into(),
         "-".into(),
     ]
 }

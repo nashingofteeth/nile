@@ -89,6 +89,8 @@ jobs:
           ./scripts/doc-budget.sh
           ./scripts/standards.sh --self-test
           ./scripts/standards.sh
+          ./scripts/standards-boundaries.sh --self-test
+          ./scripts/standards-boundaries.sh
 
       - name: Docs paths
         run: |
@@ -201,6 +203,8 @@ jobs:
           ./scripts/doc-budget.sh
           ./scripts/standards.sh --self-test
           ./scripts/standards.sh
+          ./scripts/standards-boundaries.sh --self-test
+          ./scripts/standards-boundaries.sh
 
       - name: Docs paths
         run: |

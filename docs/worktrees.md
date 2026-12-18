@@ -80,23 +80,23 @@ command timeout.
   media key, the project/history formats, the shared media path, the `nile`
   binary stamp and the `template.rs` recipe hash.
 - Per-slice loop: `cargo check -p <crate>` per cut, one focused test at the
-  branch end, and the full `cargo test -p nile` only for CLI/integration
-  changes. Concurrency is **machine-relative**: leave half the cores for the
-  user and other builds, so `usable = nproc/2`, run at most `usable/4` agents
-  (cap 4), and give each `CARGO_BUILD_JOBS=usable/agents` and
-  `RUST_TEST_THREADS` the same, with `nice -n 10`. On this 16-core host that
-  is 2 agents × 4 jobs; on 8 cores 1 × 4. Before dispatching, check `uptime`
-  (wait when load ≥ `nproc`), allow ~4 GB RAM per agent, and remember a debug
-  target is 6–13 GB. `cargo test -p nile --test fixtures` on a warm shared
-  media key is cheap enough for a focused run.
+  branch end, and full `cargo test -p nile` only for CLI/integration changes.
+  Concurrency is **machine-relative**: leave half the cores for the user and
+  other builds, so `usable = nproc/2`, at most `usable/4` agents (cap 4),
+  `CARGO_BUILD_JOBS=usable/agents` and the same `RUST_TEST_THREADS`, `nice -n 10`.
+  On this 16-core host that is 2 agents × 4 jobs; on 8 cores 1 × 4. Check
+  `uptime` before dispatch (wait when load ≥ `nproc`), allow ~4 GB RAM per agent,
+  remember a debug target is 6–13 GB; `cargo test -p nile --test fixtures` on a
+  warm shared media key is cheap enough for a focused run.
 - `scripts/line-budget.sh` runs in both gates: a new Rust file is capped at
-  800 code lines (blank and `//` comments excluded), and the entries in
-  `scripts/line-budget.txt` may only shrink. After a split run
-  `scripts/line-budget.sh --update` to lower or remove them.
-- `scripts/version-check.sh` cross-checks `PROJECT_VERSION`/`HISTORY_VERSION`
-  with the newest entries in their comments and the fixed phrases in
-  `PLAN.md`, `docs/pitfalls/sequences.md` and `docs/clipgen-port.md`; a bump
-  edits all of them in one commit.
+  800 code lines (blank and `//` comments excluded); entries in
+  `scripts/line-budget.txt` only shrink (`--update` after a split).
+- `scripts/standards.sh` validates `docs/standards.toml` rule coverage;
+  `scripts/standards-boundaries.sh` guards crate purity, expert/nile
+  boundaries, the frozen dependency allowlist (record any addition in the
+  script and commit) and ffmpeg/mpv argv. `scripts/version-check.sh`
+  cross-checks `PROJECT_VERSION`/`HISTORY_VERSION` with comments and the
+  fixed phrases in `PLAN.md`, `docs/pitfalls/sequences.md` and `docs/clipgen-port.md`.
 - Run `scripts/check.sh --quick` while iterating: the compiler/test half of
   CI (fmt, shellcheck, clippy, rustdoc, `cargo test`, headless tests) without
   the release build, install and demo.

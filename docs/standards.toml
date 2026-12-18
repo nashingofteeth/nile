@@ -59,9 +59,9 @@ ticket = "T-20261217-standards-prose-collapse"
 [[rule]]
 id = "AGENTS.09"
 statement = "Experts are protocol clients: write only experts/<name>/, never nile.json/.nile/ directly, never spawn ffmpeg; nile never reads expert.json or runs experts."
-kind = "enforceable"
+kind = "enforced"
 doc = "AGENTS.md#9"
-ticket = "T-20261217-standards-boundary-guards"
+enforced_by = ["script:scripts/standards-boundaries.sh"]
 
 [[rule]]
 id = "AGENTS.10"
@@ -292,7 +292,7 @@ id = "AGENTS.42"
 statement = "Import is yazi-first but optional (a runs yazi --chooser-file else :import); never shell out; probe on a worker."
 kind = "enforceable"
 doc = "AGENTS.md#42"
-ticket = "T-20261217-standards-boundary-guards"
+ticket = "T-20261217-standards-boundary-followups"
 
 [[rule]]
 id = "AGENTS.43"
@@ -395,16 +395,16 @@ ticket = "T-20261217-standards-prose-collapse"
 [[rule]]
 id = "AGENTS.rule.low-dependency"
 statement = "The runtime dependency set is frozen; no runtime dep without explicit justification."
-kind = "enforceable"
+kind = "enforced"
 doc = "AGENTS.md#layout-and-where-to-read-first"
-ticket = "T-20261217-standards-boundary-guards"
+enforced_by = ["script:scripts/standards-boundaries.sh"]
 
 [[rule]]
 id = "AGENTS.rule.no-network"
 statement = "No external network except the loopback preview stream."
 kind = "enforceable"
 doc = "AGENTS.md#layout-and-where-to-read-first"
-ticket = "T-20261217-standards-boundary-guards"
+ticket = "T-20261217-standards-boundary-followups"
 
 [[rule]]
 id = "AGENTS.rule.tui-feature"
@@ -416,16 +416,16 @@ enforced_by = ["script:scripts/check.sh"]
 [[rule]]
 id = "AGENTS.rule.ffmpeg-surface"
 statement = "ffmpeg/ffprobe/mpv are the attack surface: no shell, -- before positional paths, isolated mpv config/IPC socket."
-kind = "enforceable"
+kind = "enforced"
 doc = "AGENTS.md#layout-and-where-to-read-first"
-ticket = "T-20261217-standards-boundary-guards"
+enforced_by = ["script:scripts/standards-boundaries.sh"]
 
 [[rule]]
 id = "AGENTS.rule.cargo-ownership"
 statement = "Cargo.toml/Cargo.lock/.cargo/config.toml own dependencies, profile and lld flags."
 kind = "enforceable"
 doc = "AGENTS.md#layout-and-where-to-read-first"
-ticket = "T-20261217-standards-boundary-guards"
+ticket = "T-20261217-standards-boundary-followups"
 
 [[rule]]
 id = "AGENTS.rule.layout-read-first"
@@ -437,16 +437,16 @@ ticket = "T-20261217-standards-prose-collapse"
 [[rule]]
 id = "AGENTS.rule.nle-core-pure"
 statement = "nle-core is pure timeline logic with no processes."
-kind = "enforceable"
+kind = "enforced"
 doc = "AGENTS.md#layout-and-where-to-read-first"
-ticket = "T-20261217-standards-boundary-guards"
+enforced_by = ["script:scripts/standards-boundaries.sh"]
 
 [[rule]]
 id = "AGENTS.rule.nle-protocol-pure"
 statement = "nle-protocol is envelopes and typed calls only; no project I/O, process or socket."
-kind = "enforceable"
+kind = "enforced"
 doc = "AGENTS.md#layout-and-where-to-read-first"
-ticket = "T-20261217-standards-boundary-guards"
+enforced_by = ["script:scripts/standards-boundaries.sh"]
 
 [[rule]]
 id = "AGENTS.rule.working-loop"
@@ -467,14 +467,14 @@ id = "PITFALLS.analysis.002"
 statement = "crates/nle-ffmpeg/src/sampling/ owns the argv builder, the packed bytes and the cache entry; it stays free of .nile/ paths and project state."
 kind = "enforceable"
 doc = "docs/pitfalls/analysis.md#2"
-ticket = "T-20261217-standards-boundary-guards"
+ticket = "T-20261217-standards-boundary-followups"
 
 [[rule]]
 id = "PITFALLS.analysis.003"
 statement = "ML stays out of process and out of the dependency graph."
 kind = "enforceable"
 doc = "docs/pitfalls/analysis.md#3"
-ticket = "T-20261217-standards-boundary-guards"
+ticket = "T-20261217-standards-boundary-followups"
 
 [[rule]]
 id = "PITFALLS.analysis.004"
@@ -502,7 +502,7 @@ id = "PITFALLS.analysis.007"
 statement = "Identity is mode-defined."
 kind = "enforceable"
 doc = "docs/pitfalls/analysis.md#7"
-ticket = "T-20261217-standards-boundary-guards"
+ticket = "T-20261217-standards-boundary-followups"
 
 [[rule]]
 id = "PITFALLS.analysis.008"
@@ -523,7 +523,7 @@ id = "PITFALLS.analysis.010"
 statement = "Validation is positivity plus the sampler's caps."
 kind = "enforceable"
 doc = "docs/pitfalls/analysis.md#10"
-ticket = "T-20261217-standards-boundary-guards"
+ticket = "T-20261217-standards-boundary-followups"
 
 [[rule]]
 id = "PITFALLS.analysis.011"
@@ -537,7 +537,7 @@ id = "PITFALLS.analysis.012"
 statement = "Key = request + source signature."
 kind = "enforceable"
 doc = "docs/pitfalls/analysis.md#12"
-ticket = "T-20261217-standards-boundary-guards"
+ticket = "T-20261217-standards-boundary-followups"
 
 [[rule]]
 id = "PITFALLS.analysis.013"
@@ -565,7 +565,7 @@ id = "PITFALLS.analysis.016"
 statement = "A hit is only served when it is complete: metadata parses, version, params and key match, the source spelling matches, meta.bytes equals the raw..."
 kind = "enforceable"
 doc = "docs/pitfalls/analysis.md#16"
-ticket = "T-20261217-standards-boundary-guards"
+ticket = "T-20261217-standards-boundary-followups"
 
 [[rule]]
 id = "PITFALLS.analysis.017"
@@ -605,9 +605,9 @@ ticket = "T-20261217-standards-invariants"
 [[rule]]
 id = "PITFALLS.analysis.022"
 statement = "Spawn without a shell."
-kind = "enforceable"
+kind = "enforced"
 doc = "docs/pitfalls/analysis.md#22"
-ticket = "T-20261217-standards-boundary-guards"
+enforced_by = ["script:scripts/standards-boundaries.sh"]
 
 [[rule]]
 id = "PITFALLS.analysis.023"
@@ -663,7 +663,7 @@ id = "PITFALLS.analysis.030"
 statement = "The analyzer reads meta first, requires the request's sample to equal the entry it was handed, recomputes the payload length from meta, and..."
 kind = "enforceable"
 doc = "docs/pitfalls/analysis.md#30"
-ticket = "T-20261217-standards-boundary-guards"
+ticket = "T-20261217-standards-boundary-followups"
 
 [[rule]]
 id = "PITFALLS.analysis.031"
@@ -761,28 +761,28 @@ id = "PITFALLS.analysis.044"
 statement = "Malformed JSON, an unknown method, a missing/wrong-typed field, a relative path, an escaping stage name or an over-cap request is refused with a..."
 kind = "enforceable"
 doc = "docs/pitfalls/analysis.md#44"
-ticket = "T-20261217-standards-boundary-guards"
+ticket = "T-20261217-standards-boundary-followups"
 
 [[rule]]
 id = "PITFALLS.analysis.045"
 statement = "The sampler bounds every request."
 kind = "enforceable"
 doc = "docs/pitfalls/analysis.md#45"
-ticket = "T-20261217-standards-boundary-guards"
+ticket = "T-20261217-standards-boundary-followups"
 
 [[rule]]
 id = "PITFALLS.analysis.046"
 statement = "Missing source: SampleError::MissingFile (or the offline cache lookup) \u2014 ffmpeg is not spawned to discover it."
 kind = "enforceable"
 doc = "docs/pitfalls/analysis.md#46"
-ticket = "T-20261217-standards-boundary-guards"
+ticket = "T-20261217-standards-boundary-followups"
 
 [[rule]]
 id = "PITFALLS.analysis.047"
 statement = "ffmpeg failure: SampleError::Ffmpeg { status, message } with the tail from trim::error_lines, plus Ragged/Empty for a process that returned the..."
 kind = "enforceable"
 doc = "docs/pitfalls/analysis.md#47"
-ticket = "T-20261217-standards-boundary-guards"
+ticket = "T-20261217-standards-boundary-followups"
 
 [[rule]]
 id = "PITFALLS.analysis.048"
@@ -866,7 +866,7 @@ id = "PITFALLS.analysis.059"
 statement = "Caps refuse before sampling."
 kind = "enforceable"
 doc = "docs/pitfalls/analysis.md#59"
-ticket = "T-20261217-standards-boundary-guards"
+ticket = "T-20261217-standards-boundary-followups"
 
 [[rule]]
 id = "PITFALLS.analysis.060"
@@ -894,7 +894,7 @@ id = "PITFALLS.analysis.063"
 statement = "Index caps: an index request over MAX_INDEX_FRAMES is refused before any spawn; a request whose last index is past the media end returns..."
 kind = "enforceable"
 doc = "docs/pitfalls/analysis.md#63"
-ticket = "T-20261217-standards-boundary-guards"
+ticket = "T-20261217-standards-boundary-followups"
 
 [[rule]]
 id = "PITFALLS.analysis.064"
@@ -908,7 +908,7 @@ id = "PITFALLS.analysis.065"
 statement = "Caps: an over-byte or over-frame request to a missing source is refused before any spawn (TooLarge/TooManyFrames, no cache directory)."
 kind = "enforceable"
 doc = "docs/pitfalls/analysis.md#65"
-ticket = "T-20261217-standards-boundary-guards"
+ticket = "T-20261217-standards-boundary-followups"
 
 [[rule]]
 id = "PITFALLS.analysis.066"
@@ -922,7 +922,7 @@ id = "PITFALLS.analysis.067"
 statement = "Cache hit after source removal: sample, delete the media, sample again \u2192 identical bytes/times/indices, no ffmpeg spawn; the offline lookup picks..."
 kind = "enforceable"
 doc = "docs/pitfalls/analysis.md#67"
-ticket = "T-20261217-standards-boundary-guards"
+ticket = "T-20261217-standards-boundary-followups"
 
 [[rule]]
 id = "PITFALLS.analysis.068"
@@ -934,9 +934,9 @@ ticket = "T-20261217-standards-invariants"
 [[rule]]
 id = "PITFALLS.analysis.069"
 statement = "argv guard: no shell, -- before the positional output, the rawvideo/s16le flags, and select=eq(n\\,\u2026) + a half-frame-early seek for index requests."
-kind = "enforceable"
+kind = "enforced"
 doc = "docs/pitfalls/analysis.md#69"
-ticket = "T-20261217-standards-boundary-guards"
+enforced_by = ["script:scripts/standards-boundaries.sh"]
 
 [[rule]]
 id = "PITFALLS.analysis.070"
@@ -978,7 +978,7 @@ id = "PITFALLS.analysis.075"
 statement = "Process: the bundled subject_boxes task turns a known colour run into the exact millionth rect; typed task wire forms; an unsupported label is..."
 kind = "enforceable"
 doc = "docs/pitfalls/analysis.md#75"
-ticket = "T-20261217-standards-boundary-guards"
+ticket = "T-20261217-standards-boundary-followups"
 
 [[rule]]
 id = "PITFALLS.analysis.076"
@@ -1020,7 +1020,7 @@ id = "PITFALLS.analysis.081"
 statement = "Process: the analyzer derives the same windows from packed s16le, and require_audio_result refuses a product whose rate/channels/window or covered..."
 kind = "enforceable"
 doc = "docs/pitfalls/analysis.md#81"
-ticket = "T-20261217-standards-boundary-guards"
+ticket = "T-20261217-standards-boundary-followups"
 
 [[rule]]
 id = "PITFALLS.analysis.082"
@@ -1055,7 +1055,7 @@ id = "PITFALLS.analysis.086"
 statement = "Non-blocking: a script that sleeps 2 s before delegating to the bundled child proves a second socket connection's project.show returns in under a..."
 kind = "enforceable"
 doc = "docs/pitfalls/analysis.md#86"
-ticket = "T-20261217-standards-boundary-guards"
+ticket = "T-20261217-standards-boundary-followups"
 
 [[rule]]
 id = "PITFALLS.analysis.087"
@@ -1538,7 +1538,7 @@ id = "PITFALLS.detect-edits.003"
 statement = "-vf argv needs ffmpeg-level quoting: the select comma must be protected as select='gt(scene,0.4)' (we pass argv without a shell)."
 kind = "enforceable"
 doc = "docs/pitfalls/detect-edits.md#3"
-ticket = "T-20261217-standards-boundary-guards"
+ticket = "T-20261217-standards-boundary-followups"
 
 [[rule]]
 id = "PITFALLS.detect-edits.004"
@@ -1697,23 +1697,23 @@ ticket = "T-20261217-standards-invariants"
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.001"
 statement = "mpv is spawned with --no-config and a per-PID unix socket (--input-ipc-server)."
-kind = "enforceable"
+kind = "enforced"
 doc = "docs/pitfalls/mpv-ffmpeg.md#1"
-ticket = "T-20261217-standards-boundary-guards"
+enforced_by = ["script:scripts/standards-boundaries.sh"]
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.002"
 statement = "--no-config stops the user's mpv.conf, scripts and input bindings from changing the monitor."
-kind = "enforceable"
+kind = "enforced"
 doc = "docs/pitfalls/mpv-ffmpeg.md#2"
-ticket = "T-20261217-standards-boundary-guards"
+enforced_by = ["script:scripts/standards-boundaries.sh"]
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.003"
 statement = "The per-PID socket keeps separate nile instances from sharing one monitor."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#3"
-ticket = "T-20261217-standards-boundary-guards"
+ticket = "T-20261217-standards-boundary-followups"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.004"
@@ -1748,7 +1748,7 @@ id = "PITFALLS.mpv-ffmpeg.008"
 statement = "a *segment* (preview::composite::window_needs_proxy): an effect, a non-1\u00d7 retime, a transition, a non-stretch sequence fit, a picture size that..."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#8"
-ticket = "T-20261217-standards-boundary-guards"
+ticket = "T-20261217-standards-boundary-followups"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.009"
@@ -1776,7 +1776,7 @@ id = "PITFALLS.mpv-ffmpeg.012"
 statement = "The render is export_quiet: the monitor calls it, so ffmpeg must never write to the TUI's stderr."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#12"
-ticket = "T-20261217-standards-boundary-guards"
+ticket = "T-20261217-standards-boundary-followups"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.013"
@@ -1790,7 +1790,7 @@ id = "PITFALLS.mpv-ffmpeg.014"
 statement = "Hardware first, CPU fallback."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#14"
-ticket = "T-20261217-standards-boundary-guards"
+ticket = "T-20261217-standards-boundary-followups"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.015"
@@ -1825,21 +1825,21 @@ id = "PITFALLS.mpv-ffmpeg.019"
 statement = "A still fills the gap while a window renders."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#19"
-ticket = "T-20261217-standards-boundary-guards"
+ticket = "T-20261217-standards-boundary-followups"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.020"
 statement = "nile still is the export graph, not the monitor's sliced cache still."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#20"
-ticket = "T-20261217-standards-boundary-guards"
+ticket = "T-20261217-standards-boundary-followups"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.021"
 statement = "The black filler is warmed off-thread."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#21"
-ticket = "T-20261217-standards-boundary-guards"
+ticket = "T-20261217-standards-boundary-followups"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.022"
@@ -1888,7 +1888,7 @@ id = "PITFALLS.mpv-ffmpeg.028"
 statement = "nile picks an ephemeral port and starts ffmpeg on a worker."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#28"
-ticket = "T-20261217-standards-boundary-guards"
+ticket = "T-20261217-standards-boundary-followups"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.029"
@@ -1909,35 +1909,35 @@ id = "PITFALLS.mpv-ffmpeg.031"
 statement = "The pane's mpv must use --force-window=no --vo=kitty --input-terminal=no and --framedrop=vo; the windowed spawn also uses --force-window=no..."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#31"
-ticket = "T-20261217-standards-boundary-guards"
+ticket = "T-20261217-standards-boundary-followups"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.032"
 statement = "Do not pass --vo-kitty-use-shm=yes: Rex's sandbox rejects SHM images (EINVAL), so the pane renders black."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#32"
-ticket = "T-20261217-standards-boundary-guards"
+ticket = "T-20261217-standards-boundary-followups"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.033"
 statement = "The pane runs mpv behind nile kitty-relay: the relay decodes each direct kitty image, box-filters images wider than 1280 down, and hands the..."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#33"
-ticket = "T-20261217-standards-boundary-guards"
+ticket = "T-20261217-standards-boundary-followups"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.034"
 statement = "A fresh Rex split reports its PTY as 80x24 with no pixel size, so mpv falls back to a 320x240 image in the corner."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#34"
-ticket = "T-20261217-standards-boundary-guards"
+ticket = "T-20261217-standards-boundary-followups"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.035"
 statement = "rex split ..."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#35"
-ticket = "T-20261217-standards-boundary-guards"
+ticket = "T-20261217-standards-boundary-followups"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.036"
@@ -1951,14 +1951,14 @@ id = "PITFALLS.mpv-ffmpeg.037"
 statement = "The 10 s socket timeout includes the pane's last lines (rex block call format first, stderr tail as fallback); the pane is closed and the Rex..."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#37"
-ticket = "T-20261217-standards-boundary-guards"
+ticket = "T-20261217-standards-boundary-followups"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.038"
 statement = "The session lock is taken before the split, so a refused second TUI never flashes a pane."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#38"
-ticket = "T-20261217-standards-boundary-guards"
+ticket = "T-20261217-standards-boundary-followups"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.039"
@@ -2028,14 +2028,14 @@ id = "PITFALLS.mpv-ffmpeg.048"
 statement = "-- stops option parsing, not ffmpeg's URL parser: a relative path whose first component contains : (a:b.mp4) is read as protocol a and fails with..."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#48"
-ticket = "T-20261217-standards-boundary-guards"
+ticket = "T-20261217-standards-boundary-followups"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.049"
 statement = "Policy: local names get ./, real protocols do not."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#49"
-ticket = "T-20261217-standards-boundary-guards"
+ticket = "T-20261217-standards-boundary-followups"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.050"
@@ -2049,7 +2049,7 @@ id = "PITFALLS.mpv-ffmpeg.051"
 statement = "The -i guards: export and the monitor proxy (run_export), the continuous audio master (export_audio_quiet), frame/audio sampling (nile frames,..."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#51"
-ticket = "T-20261217-standards-boundary-guards"
+ticket = "T-20261217-standards-boundary-followups"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.052"
@@ -2098,7 +2098,7 @@ id = "PITFALLS.mpv-ffmpeg.058"
 statement = "A helper that emits a filter chain must push its output label too: the multi-track audio pad emitted its anullsrc\u2026 chain but forgot the label, and..."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#58"
-ticket = "T-20261217-standards-boundary-guards"
+ticket = "T-20261217-standards-boundary-followups"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.059"
@@ -2406,7 +2406,7 @@ id = "PITFALLS.protocol.012"
 statement = "Timeouts belong to the transport owner, not this crate: the socket uses set_read_timeout, --stdio polls a pump thread."
 kind = "enforceable"
 doc = "docs/pitfalls/protocol.md#12"
-ticket = "T-20261217-standards-boundary-guards"
+ticket = "T-20261217-standards-boundary-followups"
 
 [[rule]]
 id = "PITFALLS.protocol.013"
@@ -2833,7 +2833,7 @@ id = "PITFALLS.text.005"
 statement = "Placeholders keep compile pure."
 kind = "enforceable"
 doc = "docs/pitfalls/text.md#5"
-ticket = "T-20261217-standards-boundary-guards"
+ticket = "T-20261217-standards-boundary-followups"
 
 [[rule]]
 id = "PITFALLS.text.006"
