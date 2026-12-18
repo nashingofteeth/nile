@@ -38,6 +38,10 @@ done
 
 cargo fmt --all --check                      # formatting is enforced
 ./scripts/line-budget.sh                     # new files <=800; grandfathered only shrink
+./scripts/doc-budget.sh --self-test          # guard the doc line ceilings
+./scripts/doc-budget.sh
+./scripts/standards.sh --self-test           # guard the standards registry + bullet coverage
+./scripts/standards.sh
 ./scripts/complexity-budget.sh --self-test    # guard the function/pub/allow refusals
 ./scripts/complexity-budget.sh                # fns/pub/allow ratchet (only shrinks)
 ./scripts/docs-paths.sh --self-test           # guard the doc-path guard

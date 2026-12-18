@@ -83,6 +83,13 @@ jobs:
       - name: Line budget
         run: ./scripts/line-budget.sh
 
+      - name: Doc budget and standards registry
+        run: |
+          ./scripts/doc-budget.sh --self-test
+          ./scripts/doc-budget.sh
+          ./scripts/standards.sh --self-test
+          ./scripts/standards.sh
+
       - name: Docs paths
         run: |
           ./scripts/docs-paths.sh --self-test
@@ -187,6 +194,13 @@ jobs:
 
       - name: Line budget
         run: ./scripts/line-budget.sh
+
+      - name: Doc budget and standards registry
+        run: |
+          ./scripts/doc-budget.sh --self-test
+          ./scripts/doc-budget.sh
+          ./scripts/standards.sh --self-test
+          ./scripts/standards.sh
 
       - name: Docs paths
         run: |

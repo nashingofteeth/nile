@@ -1,0 +1,34 @@
+# Ceilings for user/agent-facing Markdown (raw lines, tickets excluded).
+# Ratchet only downward with `scripts/doc-budget.sh --update`; new docs get an
+# explicit entry. Keep this list in the same order as the files when adding.
+AGENTS.md 249
+README.md 382
+PLAN.md 205
+docs/cli.md 484
+docs/clipgen-port.md 368
+docs/demo.md 36
+docs/experts.md 188
+docs/experts/clip.md 651
+docs/experts/course.md 241
+docs/experts/jev.md 76
+docs/fast-lane.md 82
+docs/history.md 1087
+docs/pitfalls/analysis.md 702
+docs/pitfalls/annotations.md 241
+docs/pitfalls/atem.md 61
+docs/pitfalls/crop-keyframes.md 146
+docs/pitfalls/detect-edits.md 25
+docs/pitfalls/edl.md 60
+docs/pitfalls/intents.md 52
+docs/pitfalls/mpv-ffmpeg.md 410
+docs/pitfalls/otio.md 145
+docs/pitfalls/playhead.md 115
+docs/pitfalls/protocol.md 762
+docs/pitfalls/render-report.md 61
+docs/pitfalls/sequences.md 310
+docs/pitfalls/text.md 54
+docs/pitfalls/transitions.md 130
+docs/review-loop.md 80
+docs/rust-notes.md 50
+docs/transcribe.md 210
+docs/worktrees.md 143
