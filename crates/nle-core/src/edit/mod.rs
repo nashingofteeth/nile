@@ -479,5 +479,26 @@ impl RemovedSpan {
     }
 }
 
+/// A length change a whole-sequence edit makes to the timeline. The two
+/// variants keep the direction and endpoints from disagreeing; sync followers
+/// and sequence-level markers consume the same value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TimelineShift {
+    /// Insert `delta` seconds at timeline position `at`.
+    Insert {
+        /// Position where the inserted time lands.
+        at: Seconds,
+        /// Positive inserted length.
+        delta: Seconds,
+    },
+    /// Remove the half-open span `[start, end)`.
+    Remove {
+        /// First removed timeline time.
+        start: Seconds,
+        /// First time after the removed span.
+        end: Seconds,
+    },
+}
+
 #[cfg(test)]
 mod tests;

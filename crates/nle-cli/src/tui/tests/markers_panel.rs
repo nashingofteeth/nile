@@ -242,3 +242,27 @@ fn arrows_select_a_marker_and_enter_jumps_to_it() {
     );
     assert!((app.playhead - 5.0).abs() < 1e-9, "{}", app.playhead);
 }
+
+#[test]
+fn marker_panel_and_next_see_the_shifted_time_after_a_ripple_trim() {
+    let mut app = markers_app(0.0);
+    cmd(
+        &mut app,
+        "annotation add --marker shifted --timeline --at 2",
+    );
+    cmd(&mut app, "trim-in --at 1 --ripple");
+    // asset_project clip #1 is [0,3); trimming its head to 1 moves t=2 to 1.
+    assert_eq!(
+        app.project
+            .annotation_span(&app.project.annotations[0])
+            .map(|(start, _)| start),
+        Some(nle_core::Seconds::from_integer(1)),
+        "the sequence marker followed the removed head"
+    );
+    cmd(&mut app, "markers");
+    let rendered = text(&app);
+    assert!(rendered.contains("shifted"), "{rendered}");
+    assert!(rendered.contains("0:01"), "{rendered}");
+    let notice = cmd(&mut app, "marker next");
+    assert!(notice.contains("marker →"), "{notice}");
+}

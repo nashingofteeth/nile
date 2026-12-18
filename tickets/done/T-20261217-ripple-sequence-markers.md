@@ -1,9 +1,9 @@
 kind: ticket
-status: proposed
+status: done
 area: annotations
-branch:
+branch: feat/ripple-sequence-markers
 parent:
-blocked-by: T-20261217-trim-sync-span
+blocked-by:
 
 # Point markers ripple with the timeline span
 
@@ -25,35 +25,39 @@ shift markers at the suffix boundary instead of the trimmed head.
 
 ## Acceptance
 
-- [ ] Sequence-anchored annotations (point markers and any sequence-anchored
+- [x] Sequence-anchored annotations (point markers and any sequence-anchored
       note — one anchor class) follow the length-changing edit's actual span.
-      Insertion of `delta` at `at` moves `time >= at` right by `delta`.
-      Removal of `[start, end)` leaves `time <= start` put, shifts
-      `time >= end` left by `end - start` (so a marker at `end` lands at
-      `start`), keeps a marker at `start` at `start`, and drops a marker
-      strictly inside `(start, end)` with an annotation-drop warning that
-      undo restores.
-- [ ] Applies to every base/synced timeline length change: ripple trim `I`/`O`
-      (head and tail spans), ripple delete, ripple paste, gap insert, speed,
-      extend, range Extract/ReplaceRange, and a linked A/V or multi-cam group
-      when it ripples the base/synced timeline. A no-length-change edit
-      (non-ripple `i`/`o`, effect, marker retitle) and a local non-synced
-      overlay edit leave marker times untouched.
-- [ ] Marker read paths need no special case: `:marker ls`, `next`/`prev`,
+      Insertion of `delta` at the edit's structural growth point moves
+      `time >= point` right by `delta`. Removal of `[start, end)` leaves
+      `time <= start` put, shifts `time >= end` left by `end - start` (so a
+      marker at `end` lands at `start`), keeps a marker at `start` at
+      `start`, and drops a marker strictly inside `(start, end)` with an
+      annotation-drop warning that undo restores.
+- [x] Applies to every base/synced timeline length change: ripple trim `I`/`O`
+      (head and tail spans), ripple delete, ripple paste, overwrite paste
+      append/straddle, gap insert, speed, extend, range
+      Extract/ReplaceRange, `AddText`, `PasteRange`, and clip↔clip transition
+      add/retime (a linked group that ripples the base/synced timeline will
+      reuse the same shift when the linked ticket lands). A no-length-change
+      edit (non-ripple `i`/`o`, effect, marker retitle) and a local
+      non-synced overlay edit leave marker times untouched.
+- [x] Marker read paths need no special case: `:marker ls`, `next`/`prev`,
       the marker row `◆` and JSON anchors all report shifted times; markers
       beyond the old end shift by the same formula and stay non-negative.
       `AnnotationAddSequence` times remain absolute at add time.
-- [ ] Undo/redo restore shifted and dropped markers through the existing
+- [x] Undo/redo restore shifted and dropped markers through the existing
       `annotations_before`/`annotations_after` snapshots (one undo for the
       edit and its markers); a protocol `action.apply` batch containing
       length changes shifts markers in action order and validates once
       (deferred-annotation batch path covered).
-- [ ] Unit tests in `crates/nle-core/src/edit/tests/history/annotations.rs`
-      cover head/tail trim, insertion, inside/boundary drops, a non-ripple
-      no-op and undo; a CLI/behaviour test (`behaviour_markers` or the
-      existing marker battery) shows `nile trim-in --ripple` moving
-      `:marker ls` times and undo restoring them.
-- [ ] `docs/pitfalls/annotations.md` replaces the absolute-sequence-anchor
+- [x] Unit tests in
+      `crates/nle-core/src/edit/tests/history/sequence_markers.rs` cover
+      head/tail trim, insertion, inside/boundary drops, transitions,
+      overwrite paste, range/text, a non-ripple no-op, overflow drops,
+      deferred batches and undo; `behaviour_markers` shows
+      `nile trim-in --ripple` moving markers, JSON anchors and undo, and the
+      TUI markers-panel test covers the shifted panel/`next` read path.
+- [x] `docs/pitfalls/annotations.md` replaces the absolute-sequence-anchor
       rule with the ripple-span rule; `docs/pitfalls/sequences.md` notes the
       sync/timeline plan moves markers too; full gate green.
 
@@ -93,3 +97,27 @@ shift markers at the suffix boundary instead of the trimmed head.
   wrong markers.
 
 ## Outcome
+
+- Branch `feat/ripple-sequence-markers`; commits `9863cf3a..de43f077` plus
+  this close commit.
+- `edit::TimelineShift` (`Insert { at, delta }` / `Remove { start, end }`) is
+  planned with the sync plan and carried into `History::apply_shifted`;
+  `reanchor_sequence` moves/drops `Anchor::Sequence` markers while
+  `reanchor_timeline` stays clip-relative. Deferred action batches shift each
+  child immediately so marker drops and shifts stay undoable; non-base and
+  zero-length edits pass no shift.
+- All length-changing action paths carry the shift: trims/extend/delete/
+  ranges/text/speed/gap/paste share `SyncPlan`, clip↔clip transition
+  add/retime pass explicit spans around the old seam/blend end, and overwrite
+  paste append/straddle grows at the old end.
+- Review findings folded: F01.1 transition spans, F01.2 overwrite paste
+  shift, F01.3 structural growth wording/raw-playhead test, F01.4 coverage
+  (deferred drop, overflow, AddText, PasteRange, JSON, TUI panel), F02.1
+  overwrite-straddle growth at old end, F02.2 acceptance wording. Marker
+  tests split into `history/sequence_markers.rs` for the 800-line cap.
+- Verified `CHECK_SKIP_INSTALL=1 scripts/check.sh` green (clippy, rustdoc,
+  budgets, tests, demo); `docs/pitfalls/annotations.md`, `sequences.md` and
+  `README.md` updated.
+- Deferred: `T-20261213-track-shift-plan` can absorb the remaining suffix
+  fallback spans structurally; linked groups reuse this shift once their
+  ticket lands. No project/history version bump (anchor shape unchanged).

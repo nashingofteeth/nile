@@ -5,12 +5,13 @@
 //! each verifies the live project against the recorded side before writing
 //! the other one, so a stale entry refuses instead of corrupting the project.
 
-use crate::annotation::{Annotation, reanchor_timeline};
+use crate::annotation::{Annotation, reanchor_sequence, reanchor_timeline};
 use crate::project::Project;
+use crate::timeline::Track;
 
 use super::super::clamp::clamp_project;
 use super::super::util::video_track_index;
-use super::super::{Batch, EditError, EditOp};
+use super::super::{Batch, EditError, EditOp, TimelineShift};
 use super::History;
 use super::change::{
     AnnotationsChange, AssetChange, AudioChange, Change, MediaGroupsChange, TrackChange,
@@ -29,6 +30,20 @@ impl History {
         batch: Batch,
         playhead: i64,
     ) -> Result<bool, EditError> {
+        self.apply_shifted(project, batch, playhead, None)
+    }
+
+    /// [`History::apply`] with the structural timeline shift the batch makes,
+    /// so sequence-level markers follow the inserted/removed span in action
+    /// order (including deferred action batches, where each child shifts now
+    /// and records the before/after annotation lists for undo).
+    pub fn apply_shifted(
+        &mut self,
+        project: &mut Project,
+        batch: Batch,
+        playhead: i64,
+        shift: Option<TimelineShift>,
+    ) -> Result<bool, EditError> {
         if batch.ops.is_empty() {
             project.validate()?;
             return Ok(false);
@@ -40,7 +55,14 @@ impl History {
         let before_annotations = scoped_annotations(project, sequence);
         let touched = batch_tracks(&batch);
         if touched.len() > 1 {
-            return self.apply_multi_track(project, batch, playhead, sequence, before_annotations);
+            return self.apply_multi_track(
+                project,
+                batch,
+                playhead,
+                sequence,
+                before_annotations,
+                shift,
+            );
         }
         let track = batch_track(&batch, project)?;
         // The whole track list is needed to (a) reanchor timeline annotations
@@ -77,16 +99,13 @@ impl History {
             })
         });
         let defer = self.defer_annotations;
-        let (annotations_after, dropped) = if defer {
-            (before_annotations.clone(), Vec::new())
-        } else {
-            match &before_tracks {
-                Some(tracks) => {
-                    reanchor_timeline(&before_annotations, tracks, &project.timeline.tracks)
-                }
-                None => (before_annotations.clone(), Vec::new()),
-            }
-        };
+        let (annotations_after, dropped) = annotations_after_edit(
+            &before_annotations,
+            before_tracks.as_deref(),
+            &project.timeline.tracks,
+            shift,
+            defer,
+        );
         project.replace_annotations(sequence, annotations_after.clone());
         let validation = if defer {
             project.validate_without_annotations()
@@ -164,6 +183,7 @@ impl History {
         playhead: i64,
         sequence: u32,
         before_annotations: Vec<Annotation>,
+        shift: Option<TimelineShift>,
     ) -> Result<bool, EditError> {
         let before = project.timeline.tracks.clone();
         if let Err(e) = apply_batch(project, &batch.ops) {
@@ -172,11 +192,13 @@ impl History {
         }
         let notes = clamp_project(project);
         let defer = self.defer_annotations;
-        let (annotations_after, dropped) = if defer {
-            (before_annotations.clone(), Vec::new())
-        } else {
-            reanchor_timeline(&before_annotations, &before, &project.timeline.tracks)
-        };
+        let (annotations_after, dropped) = annotations_after_edit(
+            &before_annotations,
+            Some(&before),
+            &project.timeline.tracks,
+            shift,
+            defer,
+        );
         project.replace_annotations(sequence, annotations_after.clone());
         let validation = if defer {
             project.validate_without_annotations()
@@ -210,6 +232,28 @@ impl History {
         project.bump_revision();
         Ok(true)
     }
+}
+
+/// Re-anchor timeline annotations and shift sequence markers after an edit.
+/// Deferred action batches keep timeline anchors fixed for the final
+/// validation but still move sequence markers in action order.
+fn annotations_after_edit(
+    before: &[Annotation],
+    before_tracks: Option<&[Track]>,
+    after_tracks: &[Track],
+    shift: Option<TimelineShift>,
+    defer: bool,
+) -> (Vec<Annotation>, Vec<String>) {
+    let (mut after, mut warnings) = match (defer, before_tracks) {
+        (true, _) | (false, None) => (before.to_vec(), Vec::new()),
+        (false, Some(tracks)) => reanchor_timeline(before, tracks, after_tracks),
+    };
+    if let Some(shift) = shift {
+        let (shifted, shift_warnings) = reanchor_sequence(&after, shift);
+        after = shifted;
+        warnings.extend(shift_warnings);
+    }
+    (after, warnings)
 }
 
 /// The distinct tracks a batch touches, in first-seen order.
