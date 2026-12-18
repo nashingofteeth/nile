@@ -128,6 +128,15 @@ fn edit_delete_ripple(app: &mut App, player: &dyn Mpv) {
     }
 }
 
+/// The catalog action toggling the active track's base-ripple sync. Building
+/// it in one pure helper keeps the Normal-mode key a thin translation layer
+/// and lets a test assert the exact `Action::TrackSync` the key runs.
+pub(crate) fn active_track_sync_action(app: &App) -> Option<Action> {
+    let track = app.active();
+    let sync = app.project.timeline.track(track)?.sync;
+    Some(Action::TrackSync { track, sync: !sync })
+}
+
 pub(crate) fn normal_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
     let code = key.code;
 
@@ -398,6 +407,13 @@ pub(crate) fn normal_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
                 (app.active() + n.max(1) - 1) % n.max(1)
             };
             set_active_track(app, idx);
+        }
+        // `a` toggles the active track's base-ripple sync; the model owns the
+        // master refusal, notice and undo entry.
+        KeyCode::Char('a') => {
+            if let Some(action) = active_track_sync_action(app) {
+                run_action(app, player, &action);
+            }
         }
         KeyCode::Char('e') => enter_extend(app, player, false),
         KeyCode::Char('E') => enter_extend(app, player, true),
