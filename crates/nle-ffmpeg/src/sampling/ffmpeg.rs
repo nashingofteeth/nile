@@ -40,13 +40,21 @@ fn run_ffmpeg(args: &[OsString]) -> Result<Vec<u8>, SampleError> {
 }
 
 pub(super) fn sample_frames(spec: &FrameSpec) -> Result<FrameSample, SampleError> {
+    frames_from_raw(run_ffmpeg(&frame_args(spec))?, spec)
+}
+
+/// Validate the packed bytes independently of the ffmpeg process so the
+/// ragged/empty/short-shape refusals can be tested without a fake decoder.
+pub(super) fn frames_from_raw(
+    mut raw: Vec<u8>,
+    spec: &FrameSpec,
+) -> Result<FrameSample, SampleError> {
     let stride = (spec.width as usize)
         .checked_mul(spec.height as usize)
         .and_then(|n| n.checked_mul(3))
         .filter(|n| *n > 0)
         .ok_or_else(|| SampleError::InvalidSpec("frame size overflows".into()))?;
-    let mut raw = run_ffmpeg(&frame_args(spec))?;
-    if raw.len() % stride != 0 {
+    if !raw.len().is_multiple_of(stride) {
         return Err(SampleError::Ragged {
             bytes: raw.len(),
             unit: stride,
@@ -92,9 +100,16 @@ pub(super) fn sample_frames(spec: &FrameSpec) -> Result<FrameSample, SampleError
 }
 
 pub(super) fn sample_audio(spec: &AudioSpec) -> Result<AudioSample, SampleError> {
+    audio_from_raw(run_ffmpeg(&audio_args(spec))?, spec)
+}
+
+/// Validate packed s16le bytes independently of the ffmpeg process.
+pub(super) fn audio_from_raw(
+    mut raw: Vec<u8>,
+    spec: &AudioSpec,
+) -> Result<AudioSample, SampleError> {
     let unit = spec.bytes_per_sample();
-    let mut raw = run_ffmpeg(&audio_args(spec))?;
-    if raw.len() % unit != 0 {
+    if !raw.len().is_multiple_of(unit) {
         return Err(SampleError::Ragged {
             bytes: raw.len(),
             unit,

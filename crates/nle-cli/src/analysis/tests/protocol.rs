@@ -15,6 +15,24 @@ fn a_malformed_line_is_a_typed_bad_request() {
         "{error:?}"
     );
     assert!(error.error.to_string().contains("analyze"));
+
+    // Unknown methods and wrong-typed fields are typed refusals, not panics.
+    let error = parse_control(br#"{"id":3,"method":"dance"}"#).unwrap_err();
+    assert_eq!(error.id, 3);
+    assert!(
+        matches!(error.error, SidecarError::BadRequest(_)),
+        "{error:?}"
+    );
+    assert!(
+        error.error.to_string().contains("unknown method"),
+        "{error:?}"
+    );
+    let error = parse_control(br#"{"id":4,"method":"hello","protocol":"four"}"#).unwrap_err();
+    assert_eq!(error.id, 4);
+    assert!(
+        matches!(error.error, SidecarError::BadRequest(_)),
+        "{error:?}"
+    );
 }
 
 #[test]

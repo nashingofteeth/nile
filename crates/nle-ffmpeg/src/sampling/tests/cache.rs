@@ -270,3 +270,40 @@ fn a_missing_source_without_a_cache_entry_is_an_error() {
         .unwrap_err();
     assert!(matches!(err, SampleError::MissingFile(_)), "{err:?}");
 }
+
+/// Every metadata field that defines the hit must match; a tampered field is
+/// a miss that gets re-sampled and rewritten, never served as the old entry.
+#[test]
+fn a_hit_requires_complete_matching_metadata() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = video(dir.path(), "red");
+    let cache = SampleCache::new(dir.path().join("cache"));
+    let spec = frame_spec(&source);
+    let first = cache.frames(&spec).unwrap();
+    let meta_path = cache_file(&cache, "json");
+    let valid: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&meta_path).unwrap()).unwrap();
+    let mutations: &[(&str, serde_json::Value)] = &[
+        ("version", serde_json::Value::from(u64::MAX)),
+        ("params", serde_json::Value::from("0000000000000000")),
+        ("key", serde_json::Value::from("0000000000000000")),
+        ("source", serde_json::Value::from("/media/other.mp4")),
+        ("bytes", serde_json::Value::from(1)),
+        ("times", serde_json::json!(["0/1"])),
+    ];
+    for (field, value) in mutations {
+        let mut meta = valid.clone();
+        meta[*field] = value.clone();
+        if *field == "source" {
+            // Both recorded source spellings name the file; changing one alone
+            // still resolves the same source spelling.
+            meta["source_arg"] = value.clone();
+        }
+        std::fs::write(&meta_path, serde_json::to_vec(&meta).unwrap()).unwrap();
+        let again = cache.frames(&spec).unwrap();
+        assert_eq!(again, first, "{field} mismatch must re-sample");
+        let repaired: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&meta_path).unwrap()).unwrap();
+        assert_eq!(repaired, valid, "{field} mismatch must rewrite metadata");
+    }
+}

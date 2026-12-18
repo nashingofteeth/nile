@@ -130,6 +130,9 @@ pub(crate) struct RexPane {
     pub stderr: Arc<Mutex<String>>,
 }
 
+/// The default wait for the pane's creation JSON.
+const SPLIT_TIMEOUT: Duration = Duration::from_secs(10);
+
 /// Split `anchor` above the current pane and run `command` there.
 pub(crate) fn split_above(
     anchor: &str,
@@ -144,6 +147,16 @@ fn split_with(
     anchor: &str,
     cwd: &Path,
     command: &[String],
+) -> Result<RexPane, RexError> {
+    split_with_timeout(rex_bin, anchor, cwd, command, SPLIT_TIMEOUT)
+}
+
+fn split_with_timeout(
+    rex_bin: &Path,
+    anchor: &str,
+    cwd: &Path,
+    command: &[String],
+    timeout: Duration,
 ) -> Result<RexPane, RexError> {
     let argv = split_argv(anchor, cwd, command);
     let mut child = Command::new(rex_bin)
@@ -177,7 +190,7 @@ fn split_with(
         let _ = std::io::copy(&mut stdout, &mut std::io::sink());
     });
 
-    let block_id = match rx.recv_timeout(Duration::from_secs(10)) {
+    let block_id = match rx.recv_timeout(timeout) {
         Ok(Ok(block_id)) => block_id,
         Ok(Err(e)) => {
             let _ = child.kill();
@@ -475,6 +488,56 @@ fn close_classifies_not_found_as_success() {
         close_status(false, "permission denied"),
         Err(RexError::Split(_))
     ));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_split_returns_the_block_while_rex_stays_open() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let rex = dir.path().join("rex");
+    // `--wait` keeps the child (and its stdout) open after the JSON; parsing
+    // the first document must return without waiting for mpv to exit.
+    std::fs::write(
+        &rex,
+        "#!/bin/sh\nprintf '{\"block_ids\":[\"b7\"]}\\n'\nexec sleep 30\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&rex, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut pane = split_with(&rex, "a", Path::new("."), &[]).expect("split");
+    assert_eq!(pane.block_id, "b7");
+    assert!(
+        pane.client.try_wait().unwrap().is_none(),
+        "rex is still open"
+    );
+    let _ = pane.client.kill();
+    let _ = pane.client.wait();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_silent_split_times_out_and_kills_the_client() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let rex = dir.path().join("rex");
+    std::fs::write(&rex, "#!/bin/sh\nexec sleep 30\n").unwrap();
+    std::fs::set_permissions(&rex, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let started = std::time::Instant::now();
+    let err = split_with_timeout(
+        &rex,
+        "a",
+        Path::new("."),
+        &[],
+        std::time::Duration::from_millis(50),
+    )
+    .unwrap_err();
+    assert!(matches!(err, RexError::Timeout(_)), "{err}");
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(2),
+        "the timeout must not wait for the child"
+    );
 }
 
 #[cfg(unix)]

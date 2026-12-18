@@ -92,3 +92,25 @@ fn audio_args_name_the_resampler_and_guard_the_output() {
     assert_eq!(args[args.len() - 2], "--");
     assert_eq!(args.last().map(|a| a.to_str()), Some(Some("-")));
 }
+
+/// A wrong-shaped audio payload is a typed refusal, not an empty cache hit.
+#[test]
+fn ragged_or_empty_audio_payloads_are_refused() {
+    let spec = audio_spec(Path::new("/media/tone.wav"));
+    let ragged = audio_from_raw(vec![0; 3], &spec).unwrap_err();
+    assert!(
+        matches!(ragged, SampleError::Ragged { bytes: 3, unit: 4 }),
+        "{ragged:?}"
+    );
+    let empty = audio_from_raw(vec![], &spec).unwrap_err();
+    assert!(
+        matches!(
+            empty,
+            SampleError::Empty {
+                what: "audio samples",
+                ..
+            }
+        ),
+        "{empty:?}"
+    );
+}

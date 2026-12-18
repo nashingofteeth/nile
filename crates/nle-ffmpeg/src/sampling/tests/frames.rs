@@ -298,6 +298,26 @@ fn a_corrupt_source_reports_the_ffmpeg_failure() {
         unreachable!()
     };
     assert!(!message.is_empty(), "ffmpeg failure without a reason");
+    assert_eq!(entries(&cache), 0, "a failed sample commits no cache entry");
+}
+
+/// A wrong-shaped payload is a typed refusal, not a truncated/empty cache hit.
+#[test]
+fn ragged_or_empty_frame_payloads_are_refused() {
+    let spec = frame_spec(Path::new("/media/x.mp4"));
+    let stride = 32 * 24 * 3;
+    let ragged = frames_from_raw(vec![0; stride + 1], &spec).unwrap_err();
+    assert!(
+        matches!(ragged, SampleError::Ragged { bytes, unit } if bytes == stride + 1 && unit == stride),
+        "{ragged:?}"
+    );
+    let empty = frames_from_raw(vec![], &spec).unwrap_err();
+    assert!(
+        matches!(empty, SampleError::Empty { what: "frames", .. }),
+        "{empty:?}"
+    );
+    let three = frames_from_raw(vec![0; stride * 3], &spec).unwrap();
+    assert_eq!(three.frame_count(), 3);
 }
 
 #[test]
