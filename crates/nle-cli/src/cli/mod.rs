@@ -665,7 +665,7 @@ pub(crate) enum Cmd {
     },
     /// Import an ATEM switcher-state log (JSON lines)
     ImportAtem {
-        /// The switcher log (.jsonl)
+        /// The switcher log (.jsonl or .drp)
         file: PathBuf,
         /// Directory of media to match source file names against
         #[arg(long, value_name = "DIR")]

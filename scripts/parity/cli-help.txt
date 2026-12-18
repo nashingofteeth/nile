@@ -684,7 +684,7 @@ Import an ATEM switcher-state log (JSON lines)
 Usage: nile import-atem [OPTIONS] <FILE>
 
 Arguments:
-  <FILE>  The switcher log (.jsonl)
+  <FILE>  The switcher log (.jsonl or .drp)
 
 Options:
       --media <DIR>      Directory of media to match source file names against

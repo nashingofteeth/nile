@@ -27,8 +27,8 @@ use super::{CommandReport, append_timeline, prepare_import, settle_video_size};
 use crate::parse_fps_arg;
 
 use nle_core::atem::{
-    Cut, Log, Session, manifest_iso_file, manifest_part_frames, manifest_program_frames,
-    manifest_timeline_fps, parse_cam, parse_log,
+    Cut, Log, Session, log_video_mode_fps, manifest_iso_file, manifest_part_frames,
+    manifest_program_frames, manifest_timeline_fps, parse_cam, parse_log,
 };
 // ------------------------------------------------------------ build
 
@@ -80,12 +80,22 @@ fn import_atem_work(args: AtemImport<'_>) -> Result<CommandReport> {
         })
         .transpose()?;
 
-    let fps = match (args.fps, project.fps, manifest.as_ref()) {
-        (Some(arg), _, _) => parse_fps_arg(arg)?,
-        (None, Some(project_fps), _) if args.append => project_fps,
-        (None, _, Some(manifest)) => manifest_fps(manifest)?,
-        (None, Some(project_fps), None) => project_fps,
-        (None, None, None) => bail!("no frame rate known — pass --fps"),
+    let manifest_rate = manifest.as_ref().and_then(manifest_timeline_fps);
+    let header_rate = log_video_mode_fps(&text);
+    let fps = if let Some(arg) = args.fps {
+        parse_fps_arg(arg)?
+    } else if args.append
+        && let Some(project_fps) = project.fps
+    {
+        project_fps
+    } else if let Some(rate) = manifest_rate {
+        rate
+    } else if let Some(project_fps) = project.fps {
+        project_fps
+    } else if let Some(rate) = header_rate {
+        rate
+    } else {
+        bail!("no frame rate known — pass --fps or use a log with a videoMode header")
     };
     if args.append
         && let Some(project_fps) = project.fps
@@ -384,10 +394,6 @@ fn parse_maps(raw: &[String]) -> Result<BTreeMap<String, PathBuf>> {
         maps.insert(name.trim().to_string(), PathBuf::from(path.trim()));
     }
     Ok(maps)
-}
-
-fn manifest_fps(manifest: &Value) -> Result<Seconds> {
-    manifest_timeline_fps(manifest).with_context(|| "manifest has no timelineFps — pass --fps")
 }
 
 #[allow(clippy::too_many_arguments)]
