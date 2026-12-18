@@ -60,19 +60,29 @@ fn a_batch_playhead_at_an_extreme_rate_lands_on_a_representable_bound() {
     let path = dir.path().join("p.json");
     let mut project = Project::new();
     project.fps = Some(Seconds::new(i64::MAX, 86400));
+    let asset = project
+        .add_asset("/media/a.mp4".into(), nle_core::testing::probe_video("10"))
+        .expect("asset")
+        .0;
+    let clip = |id, out: Seconds| {
+        Segment::Clip(Clip {
+            id,
+            asset,
+            asset_in: Seconds::from_integer(0),
+            asset_out: out,
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+        })
+    };
     project.timeline.tracks[0].segments = vec![
         Segment::Gap(Gap {
             duration: Seconds::new(1, 2),
         }),
+        clip(1, Seconds::new(1, 2)),
         Segment::Gap(Gap {
             duration: Seconds::new(1, 2),
         }),
-        Segment::Gap(Gap {
-            duration: Seconds::new(1, 2),
-        }),
-        Segment::Gap(Gap {
-            duration: Seconds::from_integer(1),
-        }),
+        clip(2, Seconds::from_integer(1)),
     ];
     project.save(&path).expect("save");
     let session = Session::load(&path).expect("load");

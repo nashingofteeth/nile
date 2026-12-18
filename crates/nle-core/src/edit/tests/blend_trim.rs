@@ -772,11 +772,13 @@ fn undo_restores_a_transition_bit_for_bit() {
     let mut p = fixture();
     let track = p.timeline.video_track_mut().unwrap();
     let idx = track.segments.len();
-    track.segments.push(transition_seg(
-        50,
-        Seconds::from_integer(1),
-        Seconds::from_integer(1),
-    ));
+    let mut seg = transition_seg(50, Seconds::from_integer(1), Seconds::from_integer(3));
+    if let Segment::Transition(t) = &mut seg
+        && let TransitionSource::Clip { src_in, .. } = &mut t.a
+    {
+        *src_in = Seconds::from_integer(2);
+    }
+    track.segments.push(seg);
     let mut h = History::default();
     let before = p.clone();
     let batch = Batch {

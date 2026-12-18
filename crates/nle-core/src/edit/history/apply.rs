@@ -168,6 +168,7 @@ impl History {
                 }),
             );
         }
+        debug_check_invariants(project);
         project.bump_revision();
         Ok(true)
     }
@@ -229,6 +230,7 @@ impl History {
                 provenance: self.provenance(),
             }),
         );
+        debug_check_invariants(project);
         project.bump_revision();
         Ok(true)
     }
@@ -490,6 +492,14 @@ fn substitute_assets(
 
 /// Apply ops in order; on any failure, roll back the applied prefix in
 /// reverse so the project is exactly as it was before.
+fn debug_check_invariants(project: &Project) {
+    debug_assert!(
+        project.invariants_for_edit().is_ok(),
+        "model invariants after apply: {:?}",
+        project.invariants_for_edit()
+    );
+}
+
 fn apply_batch(project: &mut Project, ops: &[EditOp]) -> Result<(), EditError> {
     for (applied, op) in ops.iter().enumerate() {
         if let Err(e) = op.apply(project) {
