@@ -52,9 +52,10 @@ when actionable or repeated; non-blocking and no scattered state files.
 `Friction:`/`tickets/` format, the docs pointer, and the unchanged 249-line
 AGENTS ceiling (AGENTS edits condensed earlier prose to stay budget-neutral).
 Registry entry `AGENTS.rule.friction` cites the contract test. Verification:
-`scripts/check.sh --quick` passed (`4079 passed, 0 failed, 0 ignored`: 3276
-default + 803 headless), plus contract/standards/docs/ticket guards; final
-full gate run recorded in the slice report.
+full `scripts/check.sh` passed (`4119 passed, 0 failed, 0 ignored`: 3305
+default + 814 headless; demo passed; 425 rules, 53 enforced on the rebased
+main tree, project v30/history v33), plus the friction contract test and
+docs/ticket guards.
 
 Rust concept: none (workflow/doc contract); the guard is a Python unit test
 so `scripts/check.sh` runs it without adding a runtime dependency.
