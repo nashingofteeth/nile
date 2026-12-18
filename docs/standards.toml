@@ -2970,3 +2970,10 @@ statement = "A dip carries its typed color and compiles as two frame-exact halve
 kind = "enforced"
 doc = "docs/pitfalls/transitions.md#18"
 enforced_by = ["test:crates/nle-ffmpeg/src/graph/tests/compile.rs"]
+
+[[rule]]
+id = "AGENTS.rule.friction"
+statement = "Report concrete nile or repo friction as a Friction: line in each slice report; file a tickets/ item when actionable or repeated."
+kind = "enforced"
+doc = "AGENTS.md#working-loop"
+enforced_by = ["script:scripts/tests/test_agent_feedback_contract.py"]

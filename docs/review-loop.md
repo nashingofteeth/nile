@@ -53,13 +53,13 @@ Reports are append-only; the coverage table is the index.
 
 ## Why this is not the generic edit-review flow
 
-`nile-review` is deliberately a different contract from an edit-capable
-review agent: it is pinned to a read-only worktree, findings only, one slice
-at a time, and never fixes, commits or merges. That separation is the point —
-the reviewer cannot silently change the tree it is judging. The fix pass is a
-separate branch that reruns `scripts/check.sh`, as `AGENTS.md` requires. Keep
-the two flows separate; do not give this reviewer edit permissions to match a
-generic reviewer.
+`nile-review` is deliberately a different contract from an edit-capable review
+agent: pinned to a read-only worktree, findings only, one slice at a time, never
+fixes/commits/merges. It cannot silently change the judged tree; fixes are a separate
+branch rerunning `scripts/check.sh` as `AGENTS.md` requires. Keep flows separate; do
+not give this reviewer edit permissions to match a generic reviewer.
+
+Slice reports also end with a `Friction:` line for concrete nile/repo friction; file a `tickets/` item when actionable or repeated (AGENTS.md "Working loop").
 
 ## Models
 

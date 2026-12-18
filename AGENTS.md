@@ -48,19 +48,15 @@ profile and lld flags.
 `README.md` = how to **use** it; `PLAN.md` = where it is **going** (it links
 `tickets/`, the only backlog); `AGENTS.md` = the always-on rules; `docs/` = per-area notes read on demand.
 
-**Agents may always update `PLAN.md`** — status rows, pending lists, the next
-pointer, and a milestone landing's row/status/deferrals — without asking; keep
-it accurate when a slice lands, but don't rewrite the roadmap unilaterally.
-`AGENTS.md` changes need approval; `README.md` and `docs/` move with the code.
+**Agents may always update `PLAN.md`** (status rows, pending lists, next pointer,
+milestone deferrals) without asking; keep it accurate when a slice lands, don't
+rewrite the roadmap unilaterally. `AGENTS.md` changes need approval; docs move with code.
 
-**Default is don't add.** A note earns a place only if it changes an agent's
-default action and is not obvious from the code, a test, `README.md` or a
-commit body.
+**Default is don't add.** A note earns a place only if it changes an agent's default action, not obvious from code/tests/README/commit.
 
 Keep AGENTS rules ≤3 lines, imperative, with a file/symbol/test guard; fold
-findings into the existing rule, subsystem detail into
-`docs/pitfalls/<area>.md` (plus an index line), war stories into the commit
-body. Prune at each milestone: delete what the code enforces first.
+findings into existing rules, subsystem detail into `docs/pitfalls/<area>.md` (+ index),
+war stories into commit bodies. Prune at milestones: delete what code enforces first.
 
 ## Learning Rust along the way
 
@@ -97,6 +93,10 @@ One slice, one branch; each step is the default, skipping one needs the user to 
 6. **Plan next after merge.** Propose the next slice; keep `PLAN.md` current.
 
 **Report each slice** with branch, commit range, exact totals, what was not done and the next decision; never claim an unobserved pass.
+
+**Report friction.** Add a `Friction:` line to each slice report for concrete
+  confusion/issues using nile or this repo (CLI/error/help, stale doc, API/guard,
+  repeated workaround); file a `tickets/` item when actionable or repeated.
 
 ## Experts
 
