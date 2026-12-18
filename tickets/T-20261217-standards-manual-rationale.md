@@ -9,10 +9,11 @@ blocked-by:
 
 ## Context
 
-Triage of `T-20261217-standards-invariants-followups` promoted every
-deterministically checkable rule to `enforced`; these eight rules describe
-manual checks or external owners and are reclassified as `rationale` prose
-rather than pretending a test covers them:
+After the invariant follow-up triage and the rationale audit, these eight
+rules describe manual checks or external owners and stay `rationale` prose
+rather than pretending a test covers them (`PITFALLS.analysis.041` moved
+here from the maintenance owner; `PITFALLS.render-report.013` was promoted
+to `enforced`):
 
 - `PITFALLS.analysis.041`–`043` — duplicate frames, pumping and
   rendered-vs-source are owned externally by `clipgen audit --rendered`;

@@ -239,6 +239,12 @@ fn the_jobs_poll_waits_out_its_500ms_throttle_before_refreshing() {
         app.jobs_error.is_none(),
         "within the window poll_jobs does not call the server"
     );
+    app.jobs_polled = Some(std::time::Instant::now() - std::time::Duration::from_millis(400));
+    super::super::jobs::poll_jobs(&mut app);
+    assert!(
+        app.jobs_error.is_none(),
+        "400 ms is still inside the 500 ms throttle window"
+    );
     app.jobs_polled = Some(std::time::Instant::now() - std::time::Duration::from_millis(501));
     super::super::jobs::poll_jobs(&mut app);
     let error = app
