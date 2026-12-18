@@ -67,26 +67,7 @@ impl Project {
                     }
                     prev_gap = gap;
                     if let Segment::Transition(tr) = segment {
-                        check_transition_side(
-                            &where_,
-                            "a",
-                            &tr.a,
-                            tr.dur,
-                            si.checked_sub(1).and_then(|i| track.segments.get(i)),
-                            Side::Outgoing,
-                            matches!(tr.b, TransitionSource::Black),
-                            &track.segments,
-                        )?;
-                        check_transition_side(
-                            &where_,
-                            "b",
-                            &tr.b,
-                            tr.dur,
-                            track.segments.get(si + 1),
-                            Side::Incoming,
-                            matches!(tr.a, TransitionSource::Black),
-                            &track.segments,
-                        )?;
+                        check_transition(&where_, tr, si, track.segments.as_slice())?;
                     }
                 }
             }
@@ -95,96 +76,142 @@ impl Project {
     }
 }
 
+#[derive(Clone, Copy)]
 enum Side {
     Outgoing,
     Incoming,
 }
 
-fn check_transition_side(
-    where_: &str,
-    name: &str,
-    side: &TransitionSource,
+struct SideCheck<'a> {
+    where_: &'a str,
+    name: &'a str,
+    side: &'a TransitionSource,
     dur: Seconds,
-    neighbour: Option<&Segment>,
+    neighbour: Option<&'a Segment>,
     direction: Side,
     other_black: bool,
+    segments: &'a [Segment],
+}
+
+fn check_transition(
+    where_: &str,
+    tr: &crate::timeline::Transition,
+    si: usize,
     segments: &[Segment],
 ) -> Result<(), InvariantError> {
-    let side_rate = match side {
-        TransitionSource::Clip { .. } => Some(side.checked_rate(dur).ok_or_else(|| {
-            InvariantError(format!("{where_}: transition side {name} has no rate"))
-        })?),
-        TransitionSource::Black => None,
-    };
-    let neighbour_clip = match neighbour {
-        Some(Segment::Clip(clip)) => Some(clip),
-        _ => None,
-    };
-    let TransitionSource::Clip {
-        asset,
-        src_in,
-        src_out,
-        effects,
-    } = side
-    else {
-        if let Some(clip) = neighbour_clip {
+    SideCheck {
+        where_,
+        name: "a",
+        side: &tr.a,
+        dur: tr.dur,
+        neighbour: si.checked_sub(1).and_then(|i| segments.get(i)),
+        direction: Side::Outgoing,
+        other_black: matches!(tr.b, TransitionSource::Black),
+        segments,
+    }
+    .check()?;
+    SideCheck {
+        where_,
+        name: "b",
+        side: &tr.b,
+        dur: tr.dur,
+        neighbour: segments.get(si + 1),
+        direction: Side::Incoming,
+        other_black: matches!(tr.a, TransitionSource::Black),
+        segments,
+    }
+    .check()
+}
+
+impl SideCheck<'_> {
+    fn check(self) -> Result<(), InvariantError> {
+        let SideCheck {
+            where_,
+            name,
+            side,
+            dur,
+            neighbour,
+            direction,
+            other_black,
+            segments,
+        } = self;
+        let side_rate = match side {
+            TransitionSource::Clip { .. } => Some(side.checked_rate(dur).ok_or_else(|| {
+                InvariantError(format!("{where_}: transition side {name} has no rate"))
+            })?),
+            TransitionSource::Black => None,
+        };
+        let neighbour_clip = match neighbour {
+            Some(Segment::Clip(clip)) => Some(clip),
+            _ => None,
+        };
+        let TransitionSource::Clip {
+            asset,
+            src_in,
+            src_out,
+            effects,
+        } = side
+        else {
+            if let Some(clip) = neighbour_clip {
+                return Err(InvariantError(format!(
+                    "{where_}: transition side {name} is black beside clip #{}",
+                    clip.id
+                )));
+            }
+            return Ok(());
+        };
+        let Some(clip) = neighbour_clip else {
+            // Only a black-sided fade may consume a clip whole
+            // (`transition_only_span`). A clip↔clip blend moved across a gap keeps
+            // its side contiguous with its clip somewhere on the track; a hand-
+            // edited side with no matching clip at all is still refused.
+            if other_black {
+                return Ok(());
+            }
+            let matched = segments.iter().any(|segment| match segment {
+                Segment::Clip(candidate) => {
+                    let contiguous = match direction {
+                        Side::Outgoing => candidate.asset_out == *src_in,
+                        Side::Incoming => candidate.asset_in == *src_out,
+                    };
+                    candidate.asset == *asset && contiguous && Some(candidate.speed) == side_rate
+                }
+                Segment::Gap(_) | Segment::Transition(_) | Segment::Text(_) => false,
+            });
+            if matched {
+                return Ok(());
+            }
             return Err(InvariantError(format!(
-                "{where_}: transition side {name} is black beside clip #{}",
+                "{where_}: transition side {name} has no matching clip on the track"
+            )));
+        };
+        // Keyed effects are refused adjacent to blends by `sync_effect_sides`;
+        // skip only that synthetic state, catch every stale static effect list.
+        let keyed =
+            clip.effects.iter().any(Effect::is_keyed) || effects.iter().any(Effect::is_keyed);
+        if clip.asset != *asset || (!keyed && clip.effects != *effects) {
+            return Err(InvariantError(format!(
+                "{where_}: transition side {name} does not match clip #{}",
                 clip.id
             )));
         }
-        return Ok(());
-    };
-    let Some(clip) = neighbour_clip else {
-        // Only a black-sided fade may consume a clip whole
-        // (`transition_only_span`). A clip↔clip blend moved across a gap keeps
-        // its side contiguous with its clip somewhere on the track; a hand-
-        // edited side with no matching clip at all is still refused.
-        if other_black {
-            return Ok(());
+        let rate = side_rate.expect("clip side has a rate");
+        if clip.speed != rate {
+            return Err(InvariantError(format!(
+                "{where_}: transition side {name} rate does not match clip #{}",
+                clip.id
+            )));
         }
-        let matched = segments.iter().any(|segment| match segment {
-            Segment::Clip(candidate) => {
-                let contiguous = match direction {
-                    Side::Outgoing => candidate.asset_out == *src_in,
-                    Side::Incoming => candidate.asset_in == *src_out,
-                };
-                candidate.asset == *asset && contiguous && Some(candidate.speed) == side_rate
-            }
-            Segment::Gap(_) | Segment::Transition(_) | Segment::Text(_) => false,
-        });
-        if matched {
-            return Ok(());
+        let contiguous = match direction {
+            Side::Outgoing => clip.asset_out == *src_in,
+            Side::Incoming => clip.asset_in == *src_out,
+        };
+        if !contiguous {
+            return Err(InvariantError(format!(
+                "{where_}: transition side {name} is not contiguous with clip #{}",
+                clip.id
+            )));
         }
-        return Err(InvariantError(format!(
-            "{where_}: transition side {name} has no matching clip on the track"
-        )));
-    };
-    // Keyed effects are refused adjacent to blends by `sync_effect_sides`;
-    // skip only that synthetic state, catch every stale static effect list.
-    let keyed = clip.effects.iter().any(Effect::is_keyed) || effects.iter().any(Effect::is_keyed);
-    if clip.asset != *asset || (!keyed && clip.effects != *effects) {
-        return Err(InvariantError(format!(
-            "{where_}: transition side {name} does not match clip #{}",
-            clip.id
-        )));
+        Ok(())
     }
-    let rate = side_rate.expect("clip side has a rate");
-    if clip.speed != rate {
-        return Err(InvariantError(format!(
-            "{where_}: transition side {name} rate does not match clip #{}",
-            clip.id
-        )));
-    }
-    let contiguous = match direction {
-        Side::Outgoing => clip.asset_out == *src_in,
-        Side::Incoming => clip.asset_in == *src_out,
-    };
-    if !contiguous {
-        return Err(InvariantError(format!(
-            "{where_}: transition side {name} is not contiguous with clip #{}",
-            clip.id
-        )));
-    }
-    Ok(())
 }
