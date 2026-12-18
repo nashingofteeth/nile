@@ -4,6 +4,7 @@
 //! both front-ends run one validation path.
 
 use super::{Action, Edge};
+use crate::project::SegmentId;
 
 pub use annotation::{AnnotationAddArgs, ExpectArgs, annotation_add, expect_from_args};
 pub use effect::{EFFECT_USAGE, EffectArgs, effect_from_args, parse_ease};
@@ -20,8 +21,10 @@ mod transition;
 mod trim;
 mod values;
 
-pub use values::{normalize_time_ranges, parse_speed_percent, parse_time_ranges};
-use values::{opt_u32, opt_usize, parse_pos, parse_target, parse_track, zero_based};
+pub use values::{SpeedPercent, normalize_time_ranges, parse_speed_percent, parse_time_ranges};
+use values::{
+    default_segment_id, opt_segment_id, opt_usize, parse_pos, parse_target, parse_track, zero_based,
+};
 
 /// Defaults for the `:cmd` parser — the TUI supplies the playhead, the
 /// active track, and the clip under the playhead so commands can omit
@@ -391,8 +394,13 @@ fn parse_verb(verb: &str, f: &mut Flags, d: &ParseDefaults) -> Result<Action, Pa
             let rate = f.positional().or_else(|| f.take("rate")).ok_or_else(|| {
                 ParseError::Invalid("usage: :speed PERCENT [--clip N]".to_string())
             })?;
-            let rate = parse_speed_percent(&rate)?;
-            let clip = opt_u32(f, "clip")?.or(d.clip).ok_or_else(|| {
+            let rate = SpeedPercent::parse(&rate)?.rate();
+            let clip = match opt_segment_id(f, "clip")? {
+                Some(id) => Some(id),
+                None => default_segment_id(d.clip)?,
+            }
+            .map(SegmentId::get)
+            .ok_or_else(|| {
                 ParseError::Invalid(
                     ":speed addresses a clip — pass --clip N (or run it with the playhead on one)"
                         .to_string(),

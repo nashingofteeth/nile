@@ -71,11 +71,7 @@ pub(crate) fn cli_time(s: &str) -> Result<f64, String> {
 /// A 1-based CLI index (`--track N`, `nile track rm N`) → 0-based model
 /// index. Track numbers are 1-based everywhere, matching `v1`/`a1`.
 pub(crate) fn cli_index(n: usize, what: &str) -> Result<usize, String> {
-    if n >= 1 {
-        Ok(n - 1)
-    } else {
-        Err(format!("{what} is 1-based, got {n}"))
-    }
+    nle_core::TrackNo::from_one_based(n, what).map(nle_core::TrackNo::index)
 }
 
 /// Run one catalog action against the project file: load, apply through

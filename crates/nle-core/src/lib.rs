@@ -42,7 +42,7 @@ pub use crate::{
 };
 pub use action::{
     Action, DEFAULT_TRANSITION_FRAMES, Edge, GapLen, Outcome, ParseDefaults, ParseError, Register,
-    RegisterEntry, Target, TextLen, TransitionLen, TrimTarget, load_register,
+    RegisterEntry, SpeedPercent, Target, TextLen, TransitionLen, TrimTarget, load_register,
     load_register_without_migration, parse_speed_percent, register_path, run_action, save_register,
     track_label,
 };
@@ -79,7 +79,8 @@ pub use jobs::{
 pub use media::{RawFormat, RawProbe, RawStream};
 pub use project::{
     Asset, AudioSettings, AudioSource, CanvasPreset, Fit, InvariantError, PresetChoice, Project,
-    ProjectDiff, ProjectError, Sequence, SequenceOrigin, VideoSettings,
+    ProjectDiff, ProjectError, SegmentId, SegmentIdError, Sequence, SequenceCursor, SequenceOrigin,
+    TrackNo, VideoSettings,
 };
 pub use provenance::{Actor, Provenance};
 pub use report::{FrameLocation, RenderReport, RenderWindow};

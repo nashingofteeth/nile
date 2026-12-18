@@ -213,3 +213,28 @@ fn show_report_shows_keyed_effect_counts_and_parameters() {
         "{report}"
     );
 }
+
+#[test]
+fn cli_index_is_one_based_and_refuses_zero() {
+    assert_eq!(crate::cmd::cli_index(1, "--track"), Ok(0));
+    assert_eq!(crate::cmd::cli_index(2, "--track"), Ok(1));
+    assert!(
+        crate::cmd::cli_index(0, "--track")
+            .unwrap_err()
+            .contains("1-based")
+    );
+}
+
+#[test]
+fn cli_clip_ids_refuse_zero_and_the_reserved_ceiling() {
+    for argv in [
+        vec!["nile", "remove", "0"],
+        vec!["nile", "speed", "0", "100"],
+        vec!["nile", "remove", "4294967295"],
+        vec!["nile", "speed", "4294967295", "100"],
+    ] {
+        let full: Vec<std::ffi::OsString> = argv.iter().map(std::ffi::OsString::from).collect();
+        let cli = Cli::try_parse_from(full.clone()).expect("clap parses");
+        assert!(catalog_action(&cli, &full).is_err(), "{argv:?} must refuse");
+    }
+}

@@ -505,7 +505,8 @@ pub fn clamp_project_all(project: &mut Project) -> Vec<String> {
         notes.extend(clamp_project(project));
         let last = project.last_frame();
         // Both ends: a negative rational serializes but cannot be read back.
-        project.playhead = project.playhead.clamp(Seconds::from_integer(0), last);
+        let cursor = crate::project::SequenceCursor::clamped(project.playhead, last);
+        project.playhead = cursor.get();
     }
     let _ = project.select_sequence(active);
     notes

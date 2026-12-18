@@ -6,8 +6,49 @@
 //! ids; paths that hand out several ids share an `Option<u32>` cursor through
 //! [`take_id`], so two pieces can never share one.
 
+use std::num::NonZeroU32;
+
+use thiserror::Error;
+
 use super::{Project, ProjectError};
 use crate::timeline::Segment;
+
+/// Why a user-supplied clip/transition id is not a legal segment identity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum SegmentIdError {
+    /// Ids start at 1; zero is the "fresh id" placeholder, never an address.
+    #[error("clip/transition ids are 1-based, got 0")]
+    Zero,
+    /// `u32::MAX` is reserved so an allocator can never wrap into a valid id.
+    #[error("clip/transition id {} is reserved", u32::MAX)]
+    Reserved,
+}
+
+/// A validated clip/transition/segment id (`1..=u32::MAX - 1`).
+///
+/// Sharing the segment id space means `--clip N`/`--seg N` cannot confuse an
+/// index with a stable id or address the reserved sentinel; the raw `u32`
+/// remains the serialized model shape.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct SegmentId(NonZeroU32);
+
+impl SegmentId {
+    /// Validate a raw id at the parse/CLI boundary.
+    pub fn new(id: u32) -> Result<Self, SegmentIdError> {
+        if id == 0 {
+            return Err(SegmentIdError::Zero);
+        }
+        if id == u32::MAX {
+            return Err(SegmentIdError::Reserved);
+        }
+        Ok(Self(NonZeroU32::new(id).expect("non-zero checked above")))
+    }
+
+    /// The raw id stored in the model and on the wire.
+    pub fn get(self) -> u32 {
+        self.0.get()
+    }
+}
 
 /// The id after the highest in `ids`, reserving `u32::MAX`.
 ///
@@ -28,6 +69,9 @@ pub(super) fn next_id(
 
 /// Refuse an id at the ceiling before an allocator can add to it.
 pub(super) fn id_has_room(family: &'static str, id: u32) -> Result<(), ProjectError> {
+    if id == 0 {
+        return Err(ProjectError::IdZero(family));
+    }
     if id == u32::MAX {
         return Err(ProjectError::IdExhausted(family, id));
     }

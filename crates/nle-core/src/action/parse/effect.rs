@@ -5,7 +5,9 @@ use crate::time::Seconds;
 use crate::timeline::{Ease, Effect};
 
 use super::super::{Action, EffectKeyParams};
-use super::values::{opt_f64, opt_time, opt_u32, opt_usize, parse_track};
+use super::values::{
+    default_segment_id, opt_f64, opt_segment_id, opt_time, opt_usize, parse_track,
+};
 use super::{Flags, ParseDefaults, ParseError};
 
 /// The `:effect` / `nile effect` usage string — one spelling for both
@@ -143,7 +145,12 @@ pub fn effect_from_args(kind: &str, a: EffectArgs) -> Result<Effect, ParseError>
 /// Parse `:effect …` into an [`Action`].
 pub(super) fn parse(f: &mut Flags, d: &ParseDefaults) -> Result<Action, ParseError> {
     let track = parse_track(f, d)?;
-    let clip = opt_u32(f, "clip")?.or(d.clip).ok_or_else(|| {
+    let clip = match opt_segment_id(f, "clip")? {
+        Some(id) => Some(id),
+        None => default_segment_id(d.clip)?,
+    }
+    .map(crate::project::SegmentId::get)
+    .ok_or_else(|| {
         ParseError::Invalid(
             "effect addresses a clip — pass --clip N (or run it with the playhead on one)"
                 .to_string(),

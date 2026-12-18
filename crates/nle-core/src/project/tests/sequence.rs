@@ -835,3 +835,28 @@ fn a_missing_export_preset_reads_as_balanced() {
         "#[serde(default)] keeps an older hand-written sequence readable"
     );
 }
+
+#[test]
+fn sequence_cursor_clamps_to_its_own_last_frame() {
+    let mut p = sample_project(); // 5 s
+    p.fps = Some(Seconds::from_integer(30));
+    let last = p.last_frame();
+    assert_eq!(
+        SequenceCursor::clamped(Seconds::from_integer(-5), last).get(),
+        Seconds::from_integer(0)
+    );
+    assert_eq!(
+        SequenceCursor::clamped(Seconds::from_integer(99), last).get(),
+        last
+    );
+    let cursor = p
+        .active_sequence_mut()
+        .set_cursor(Seconds::from_integer(99));
+    assert_eq!(cursor.get(), last);
+    assert!(cursor.in_bounds(last));
+    assert_eq!(p.playhead, last);
+    p.playhead = Seconds::from_integer(99);
+    let clamped = p.active_sequence().cursor();
+    assert_eq!(clamped.get(), last, "cursor() clamps a raw stored playhead");
+    assert!(clamped.in_bounds(last));
+}

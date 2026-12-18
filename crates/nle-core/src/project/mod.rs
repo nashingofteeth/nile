@@ -28,14 +28,17 @@ mod id;
 mod invariants;
 mod io;
 mod sequence;
+mod track_no;
 mod validate;
 
 pub use audio_source::AudioSource;
 pub use canvas::CanvasPreset;
 pub use diff::{ProjectDiff, SequenceDiff, TrackDiff};
 pub use fit::Fit;
+pub use id::{SegmentId, SegmentIdError};
 pub use invariants::InvariantError;
-pub use sequence::PresetChoice;
+pub use sequence::{PresetChoice, SequenceCursor};
+pub use track_no::TrackNo;
 
 /// Project file format version. No migration path is kept (see
 /// README "Compatibility: none, by design"): old files are rejected,
@@ -123,6 +126,9 @@ pub enum ProjectError {
     /// A project must hold at least one sequence.
     #[error("project has no sequences")]
     NoSequences,
+    /// The id family named by the first field was stored as zero.
+    #[error("{0} id 0 is reserved; ids start at 1")]
+    IdZero(&'static str),
     /// The id family named by the first field is exhausted at `u32::MAX - 1`.
     #[error("no {0} id left at #{1}")]
     IdExhausted(&'static str, u32),
