@@ -21,6 +21,7 @@ use thiserror::Error;
 
 use crate::trim::FfmpegError;
 
+mod dip;
 mod effects;
 mod export;
 mod filter;
@@ -89,6 +90,9 @@ pub enum CompileError {
     /// A transition side's source span or rate is not a representable rational.
     #[error("transition #{0}: source span or rate is too large to represent")]
     TransitionRate(u32),
+    /// A transition is shorter than one whole frame.
+    #[error("transition #{0}: length is not a positive whole frame")]
+    TransitionLength(u32),
     /// A keyed-effect pass spans a range the exact rational cannot represent.
     #[error("a keyed effect pass has a span too large to represent")]
     CropSpan,

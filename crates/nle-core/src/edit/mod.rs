@@ -82,8 +82,9 @@ pub const MAX_HISTORY: usize = 100;
 /// split/trim-in advances instead of rewriting keys; v28 carries optional
 /// crop-keyframe easing; v29 carries sequence-level marker anchors; v30 drops
 /// the unused `TrackChange.start_frame`; v31 adds `Atom::Text`; v32
-/// generalizes effect keyframes (`Atom` carries keyed effects of every kind).
-pub const HISTORY_VERSION: u32 = 32;
+/// generalizes effect keyframes (`Atom` carries keyed effects of every kind);
+/// v33 carries the dip transition's color on `Atom::Transition`.
+pub const HISTORY_VERSION: u32 = 33;
 
 /// Why an edit could not be applied.
 #[derive(Debug, Error)]

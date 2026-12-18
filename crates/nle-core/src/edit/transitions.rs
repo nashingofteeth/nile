@@ -156,8 +156,9 @@ pub fn add_transition(
         });
     }
     let what = match kind {
-        TransitionKind::Dissolve => "dissolve",
-        TransitionKind::FadeBlack => "fade black",
+        TransitionKind::Dissolve => "dissolve".to_string(),
+        TransitionKind::FadeBlack => "fade black".to_string(),
+        TransitionKind::Dip { color } => format!("dip #{}", color.hex()),
     };
     Ok(Batch {
         ops,

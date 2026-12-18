@@ -63,7 +63,7 @@ pub(super) fn ensure_audio_master(project: &Project, project_path: &Path) -> Opt
 /// A graph rewrite still needs this human bump: the test pins this constant
 /// into the key, but it cannot see that the graph changed under it. A stale
 /// master is only detectable as "not this version's".
-pub(super) const AUDIO_PREVIEW_VERSION: u64 = 4;
+pub(super) const AUDIO_PREVIEW_VERSION: u64 = 5;
 
 #[derive(Hash)]
 struct AudioKeySide {
@@ -83,6 +83,7 @@ enum AudioKeySeg {
     Gap((i64, i64)),
     Transition {
         kind: u8,
+        color: (u8, u8, u8),
         dur: (i64, i64),
         a: AudioKeySide,
         b: AudioKeySide,
@@ -190,6 +191,12 @@ pub(super) fn audio_hash_for(project: &Project, version: u64) -> u64 {
                         kind: match t.kind {
                             nle_core::TransitionKind::Dissolve => 0,
                             nle_core::TransitionKind::FadeBlack => 1,
+                            nle_core::TransitionKind::Dip { .. } => 2,
+                        },
+                        color: match t.kind {
+                            nle_core::TransitionKind::Dip { color } => (color.r, color.g, color.b),
+                            nle_core::TransitionKind::Dissolve
+                            | nle_core::TransitionKind::FadeBlack => (0, 0, 0),
                         },
                         dur: pair(&t.dur),
                         a: audio_key_side(project, &t.a),

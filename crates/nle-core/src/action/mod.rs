@@ -648,7 +648,9 @@ action_table! {
     16 => Action::Transition { .. } => Action::Transition {
         track: 0,
         at: 2.0,
-        kind: TransitionKind::Dissolve,
+        kind: TransitionKind::Dip {
+            color: crate::timeline::Rgb::WHITE,
+        },
         len: TransitionLen::Frames(12),
     },
     17 => Action::AddEffect { .. } => Action::AddEffect {

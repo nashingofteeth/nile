@@ -12,12 +12,13 @@ use std::path::{Path, PathBuf};
 
 use nle_core::format_seconds;
 use nle_core::timeline::{
-    Effect, Segment, TextSegment, Track, TrackKind, TransitionKind, TransitionSource,
+    Effect, Segment, TextSegment, Track, TrackKind, Transition, TransitionKind, TransitionSource,
 };
 use nle_core::{Project, Seconds};
 
 use super::CompileError;
 use super::ExportPlan;
+use super::dip;
 use super::effects::{clip_effects, effect_chain, effects_need_geometry};
 use super::filter::{
     AUDIO_LAYOUT, AUDIO_RATE, audio_atempo, audio_post_chain, fit_chain, has_audio_material,
@@ -391,6 +392,7 @@ pub(super) fn compile_multi_track(
                     let alpha = if is_video
                         && Some(ti) != base_video
                         && (a_black ^ b_black)
+                        && !matches!(tr.kind, TransitionKind::Dip { .. })
                         && lower_has_picture(project, ti, start, start + dur)
                     {
                         Some(if a_black {
@@ -493,15 +495,7 @@ pub(super) fn compile_multi_track(
                         v_labels.push(format!("[{}]", vl[0]));
                         a_labels.push(format!("[{}]", al[0]));
                     } else {
-                        let xfade = match tr.kind {
-                            TransitionKind::Dissolve => "fade",
-                            TransitionKind::FadeBlack => "fadeblack",
-                        };
-                        graph.push_str(&format!(
-                            "[{}][{}]xfade=transition={xfade}:duration={dur_s}:offset=0,\
-                             format=yuva420p[v{ti}_{idx}];\n",
-                            vl[0], vl[1]
-                        ));
+                        emit_transition_video(&mut graph, tr, (&vl[0], &vl[1]), fps, (ti, idx))?;
                         graph.push_str(&format!(
                             "[{}][{}]acrossfade=d={dur_s}[a{ti}_{idx}];\n",
                             al[0], al[1]
@@ -662,6 +656,35 @@ fn multi_audio_post(
         has_audio_material(project, tracks_only),
         gain_db,
     )
+}
+
+/// Join the two rendered transition sides: `xfade` for dissolve/fadeblack,
+/// the two frame-exact color halves for a dip.
+fn emit_transition_video(
+    graph: &mut String,
+    tr: &Transition,
+    (a, b): (&str, &str),
+    fps: Seconds,
+    (ti, idx): (usize, usize),
+) -> Result<(), CompileError> {
+    match tr.kind {
+        TransitionKind::Dissolve | TransitionKind::FadeBlack => {
+            let xfade = if tr.kind == TransitionKind::Dissolve {
+                "fade"
+            } else {
+                "fadeblack"
+            };
+            let dur_s = format_seconds(&tr.dur);
+            graph.push_str(&format!(
+                "[{a}][{b}]xfade=transition={xfade}:duration={dur_s}:offset=0,\
+                 format=yuva420p[v{ti}_{idx}];\n"
+            ));
+        }
+        TransitionKind::Dip { color } => {
+            dip::emit(graph, (a, b), (tr.dur, fps), color, tr.id, ti, idx)?;
+        }
+    }
+    Ok(())
 }
 
 /// What a finished layer appends to (the graph and the outer label lists).

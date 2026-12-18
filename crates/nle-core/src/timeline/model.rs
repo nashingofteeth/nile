@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{Effect, TextSegment, Track};
+use super::{Effect, Rgb, TextSegment, Track};
 use crate::time::{Seconds, checked_add, checked_div, checked_mul, checked_sub, rational_ser};
 
 /// One piece of media on a track. Its timeline position is derived from
@@ -197,13 +197,20 @@ impl TransitionSource {
     }
 }
 
-/// The crossfade shape.
+/// The transition shape.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TransitionKind {
     /// `xfade=transition=fade` — blend the outgoing side into the incoming.
     Dissolve,
     /// `xfade=transition=fadeblack` — fade through black.
     FadeBlack,
+    /// Fade out through a solid color, then in from it. The color lives in
+    /// the variant because only a dip has one: there is no "dissolve with a
+    /// color" state to represent.
+    Dip {
+        /// The dip color (typed sRGB; never a filter expression).
+        color: Rgb,
+    },
 }
 
 /// A transition between two source sides, occupying `dur` of timeline. It
