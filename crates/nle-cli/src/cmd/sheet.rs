@@ -335,37 +335,41 @@ fn black_cell(width: u32, height: u32) -> Vec<u8> {
     vec![0; width as usize * height as usize * 3]
 }
 
-fn sample_cell(row: &SheetRow, time: f64, width: u32, height: u32) -> Result<Vec<u8>> {
-    let Some((file, source)) = row.source_at(time) else {
-        return Ok(black_cell(width, height));
-    };
+/// The ffmpeg argv for one cell: an `OsString` list so a non-UTF-8 asset
+/// path survives into `Command::args` byte-for-byte.
+fn sample_args(file: &Path, source: f64, width: u32, height: u32) -> Vec<std::ffi::OsString> {
     let filter = format!(
         "scale={width}:{height}:force_original_aspect_ratio=decrease,\
          pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:black"
     );
+    vec![
+        "-nostdin".into(),
+        "-v".into(),
+        "error".into(),
+        "-ss".into(),
+        format!("{source:.6}").into(),
+        "-i".into(),
+        nle_ffmpeg::local_path_arg_os(file),
+        "-frames:v".into(),
+        "1".into(),
+        "-an".into(),
+        "-vf".into(),
+        filter.into(),
+        "-f".into(),
+        "rawvideo".into(),
+        "-pix_fmt".into(),
+        "rgb24".into(),
+        "--".into(),
+        "-".into(),
+    ]
+}
+
+fn sample_cell(row: &SheetRow, time: f64, width: u32, height: u32) -> Result<Vec<u8>> {
+    let Some((file, source)) = row.source_at(time) else {
+        return Ok(black_cell(width, height));
+    };
     let output = Command::new("ffmpeg")
-        .args([
-            "-nostdin",
-            "-v",
-            "error",
-            "-ss",
-            &format!("{source:.6}"),
-            "-i",
-        ])
-        .arg(nle_ffmpeg::local_path_arg(file))
-        .args([
-            "-frames:v",
-            "1",
-            "-an",
-            "-vf",
-            &filter,
-            "-f",
-            "rawvideo",
-            "-pix_fmt",
-            "rgb24",
-            "--",
-            "-",
-        ])
+        .args(sample_args(file, source, width, height))
         .output()
         .with_context(|| format!("running ffmpeg for CAM {}", row.cam))?;
     if !output.status.success() {
@@ -432,9 +436,9 @@ fn write_image(out: &Path, ppm: &[u8]) -> Result<()> {
             .with_context(|| format!("writing {}", intermediate.display()))?;
         let output = Command::new("ffmpeg")
             .args(["-nostdin", "-v", "error", "-y", "-i"])
-            .arg(nle_ffmpeg::local_path_arg(&intermediate))
+            .arg(nle_ffmpeg::local_path_arg_os(&intermediate))
             .args(["-frames:v", "1", "--"])
-            .arg(nle_ffmpeg::local_path_arg(&temp))
+            .arg(nle_ffmpeg::local_path_arg_os(&temp))
             .output();
         let output = output.with_context(|| format!("converting {}", out.display()))?;
         if !output.status.success() {
@@ -749,6 +753,18 @@ mod tests {
                 .is_symlink()
         );
         assert_eq!(std::fs::read(&out).expect("out"), ppm);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn non_utf8_asset_bytes_survive_the_ffmpeg_argv() {
+        use std::ffi::OsString;
+        use std::os::unix::ffi::{OsStrExt, OsStringExt};
+
+        let raw = OsString::from_vec(b"a\xff:b.mp4".to_vec());
+        let args = sample_args(Path::new(&raw), 1.5, 32, 24);
+        let i = args.iter().position(|arg| arg == "-i").expect("-i");
+        assert_eq!(args[i + 1].as_os_str().as_bytes(), b"./a\xff:b.mp4");
     }
 
     #[test]

@@ -2031,7 +2031,7 @@ id = "PITFALLS.mpv-ffmpeg.050"
 statement = "Use local_path_arg_os wherever the argv is already an OsString (Command::arg): it prefixes by pushing onto path.as_os_str(), so a non-UTF-8 asset..."
 kind = "enforced"
 doc = "docs/pitfalls/mpv-ffmpeg.md#paths"
-enforced_by = ["test:crates/nle-ffmpeg/src/paths.rs", "test:crates/nle-ffmpeg/src/sampling/tests/frames.rs", "test:crates/nle-ffmpeg/src/sampling/tests/audio.rs", "test:crates/nle-cli/src/waveform.rs", "test:crates/nle-cli/src/thumbnails.rs", "test:crates/nle-cli/src/filmstrip.rs", "script:scripts/standards-boundaries.sh"]
+enforced_by = ["test:crates/nle-ffmpeg/src/paths.rs", "test:crates/nle-ffmpeg/src/sampling/tests/frames.rs", "test:crates/nle-ffmpeg/src/sampling/tests/audio.rs", "test:crates/nle-cli/src/waveform.rs", "test:crates/nle-cli/src/thumbnails.rs", "test:crates/nle-cli/src/filmstrip.rs", "test:crates/nle-cli/src/cmd/sheet.rs", "script:scripts/standards-boundaries.sh"]
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.051"

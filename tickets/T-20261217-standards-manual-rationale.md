@@ -15,8 +15,9 @@ manual checks or external owners and are reclassified as `rationale` prose
 rather than pretending a test covers them:
 
 - `PITFALLS.analysis.042` — pumping is owned externally by `clipgen audit
-  --rendered`; nile's in-tree evaluator is pure (owning check: `docs/pitfalls/analysis.md`
-  and `crates/nle-core/src/expect/tests/crop.rs`).
+  --rendered`; nile's in-tree `CropStable` check (`crates/nle-core/src/expect/tests/crop.rs`)
+  is not a pumping detector (owning check: `docs/pitfalls/analysis.md`
+  `#media-probes-verifyaudit` and the external `clipgen audit --rendered`).
 - `PITFALLS.analysis.043` — rendered-vs-source is owned externally by
   `clipgen audit --rendered` (owning check: `docs/pitfalls/analysis.md`).
 - `PITFALLS.otio.014`–`017` — manual DaVinci Resolve 18.5+ smoke checklist

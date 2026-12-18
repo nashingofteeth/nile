@@ -30,7 +30,7 @@ attribute open work to a done branch.
 
 ## Outcome
 
-Triaged all 306 remaining enforceable rules: 290 promoted to `enforced`
+Triaged all 306 remaining enforceable rules: 298 promoted to `enforced`
 citing existing focused tests plus the new coverage below; 8 manual/external-
 owner rules reclassified as `rationale` on open
 `T-20261217-standards-manual-rationale` with their reasons and owning checks
@@ -48,7 +48,7 @@ geometry/rate/channel/count cross-checks, product limits and sidecar response
 contracts; protocol catalog effect/length/transition/annotation-grid wire
 forms and server over-cap line refusal; subject/audio/product validation
 branches, product store foreign/corrupt handling and adoption symlink refusal;
-Rex split timeout/cleanup, proxy/span key version/path/mtime/track coverage,
+proxy/span key version/path/mtime/track coverage,
 stream slice canvas/playhead, audio-master settings/split hashing, loudnorm
 literal target, extreme speedup atempo, no `-threads`, and report-write
 failure survival; crop crop-key validation; EDL earliest-event origin;
@@ -58,9 +58,14 @@ transcript/product separation; ATEM session files/map precedence/group parts/
 append canvas-tracks-history; intent store ids/caps/provenance/panel
 non-mutation; and document history reset.
 
+Review fixes F17.1–F17.5 folded in: sheet/black OsString ffmpeg args now use
+`local_path_arg_os` with a sheet argv test and a call-site guard (plus seeded
+lossy-call tests), Outcome counts/citations corrected, and
+`docs/pitfalls/analysis.md` points at the current open tickets.
+
 Verification: `scripts/standards-boundaries.sh --self-test` and live check,
 `scripts/standards.sh --self-test` and live check, `scripts/doc-budget.sh`,
 `scripts/line-budget.sh`, `scripts/docs-paths.sh`, `scripts/version-check.sh`,
 `scripts/tickets.sh check`, 29 Python contract tests, and full
-`scripts/check.sh`: **4182 passed, 0 failed, 0 ignored** (3351 default + 831
+`scripts/check.sh`: **4184 passed, 0 failed, 0 ignored** (3352 default + 832
 headless; demo passed; project v30/history v33).

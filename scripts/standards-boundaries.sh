@@ -93,10 +93,11 @@ fn sampling() {
     let _ = "select=";
     let _ = "eq(n";
     let _ = half_frame(rate);
-    let _ = Command::new("ffmpeg").arg("--").arg(local_path_arg(out));
+    let _ = Command::new("ffmpeg").arg("--").arg(local_path_arg_os(out));
 }
 EOF
   cat > "$tmp/crates/nle-cli/src/waveform.rs" <<'EOF'
+use nle_ffmpeg::local_path_arg_os;
 fn decode() {
     let _ = local_path_arg_os(out);
     let _ = "--";
@@ -109,6 +110,12 @@ EOF
 fn f() { let _ = local_path_arg_os(&path); }
 EOF
   cat > "$tmp/crates/nle-cli/src/filmstrip.rs" <<'EOF'
+fn f() { let _ = local_path_arg_os(&path); }
+EOF
+  cat > "$tmp/crates/nle-cli/src/cmd/sheet.rs" <<'EOF'
+fn f() { let _ = local_path_arg_os(&path); }
+EOF
+  cat > "$tmp/crates/nle-cli/src/preview/black.rs" <<'EOF'
 fn f() { let _ = local_path_arg_os(&path); }
 EOF
   cat > "$tmp/crates/nle-cli/src/mpv.rs" <<'EOF'
@@ -636,9 +643,14 @@ EOF
   expect_fail "launcher ignores --no-stream"
   restore
 
-  printf 'fn f() { let _ = local_path_arg(out); }\n' \
+  printf 'use nle_ffmpeg::local_path_arg_os;\nfn decode() { let _ = local_path_arg(out); }\n' \
     > "$tmp/crates/nle-cli/src/waveform.rs"
-  expect_fail "OsString argv loses non-UTF-8 path bytes"
+  expect_fail "OsString argv call uses lossy helper even with import present"
+  restore
+
+  printf 'fn f() { let _ = Command::new("ffmpeg").arg(local_path_arg(path)); }\n' \
+    > "$tmp/crates/nle-cli/src/cmd/sheet.rs"
+  expect_fail "Command::arg uses lossy path helper"
   restore
 
   if command -v git >/dev/null 2>&1; then
@@ -1548,10 +1560,23 @@ for rel in [
     "crates/nle-cli/src/waveform.rs",
     "crates/nle-cli/src/thumbnails.rs",
     "crates/nle-cli/src/filmstrip.rs",
+    "crates/nle-cli/src/cmd/sheet.rs",
+    "crates/nle-cli/src/preview/black.rs",
 ]:
     path = root / rel
-    if not path.is_file() or "local_path_arg_os" not in production_text(path):
-        add(rel, 1, "OsString ffmpeg argv must use local_path_arg_os for paths")
+    if not path.is_file() or not re.search(r"local_path_arg_os\s*\(", production_text(path)):
+        add(rel, 1, "OsString ffmpeg argv must call local_path_arg_os for paths")
+
+for path in files_under("crates"):
+    if is_test_path(path):
+        continue
+    text = production_text(path)
+    if re.search(r"\.arg\s*\(\s*(?:&\s*)?(?:[A-Za-z_]\w*::)*local_path_arg\s*\(", text):
+        add(
+            path.relative_to(root).as_posix(),
+            1,
+            "Command::arg needs OsString paths; use local_path_arg_os",
+        )
 
 if errors:
     for err in errors:
