@@ -1,5 +1,5 @@
 kind: plan
-status: proposed
+status: done
 area: tooling
 branch:
 parent:
@@ -147,10 +147,20 @@ Replace prose rules with illegal states unrepresentable:
 
 - Slice 0: `T-20261217-standards-inventory` (done) — `docs/standards.toml`,
   `scripts/standards.sh`, `scripts/doc-budget.sh`, child tickets below.
-- Slice 1: `T-20261217-standards-boundary-guards` (done) — remaining 43 enforceable rules parked on `T-20261217-standards-boundary-followups`.
-- Slice 2: `T-20261217-standards-invariants` (proposed).
-- Slice 3: `T-20261217-standards-types` (proposed).
-- Slice 4: `T-20261217-standards-prose-collapse` (proposed, blocked by 1–3).
+- Slice 1: `T-20261217-standards-boundary-guards` (done) plus
+  `T-20261217-standards-boundary-followups` (done) — static guards and all
+  43 parked rules promoted.
+- Slice 2: `T-20261217-standards-invariants` (done) plus
+  `T-20261217-standards-invariants-followups` (done) — invariant verifier,
+  seeded tests and the remaining 298 rules promoted.
+- Slice 3: `T-20261217-standards-types` (done) — validated `TrackNo`,
+  `SegmentId`, `SpeedPercent` and `SequenceCursor`.
+- Slice 4: `T-20261217-standards-prose-collapse` (done) — prose collapsed
+  behind guards/registry with doc ceilings and the maintenance loop.
+- Rationale audit: `T-20261218-standards-rationale-audit` (branch
+  `feat/standards-rationale-audit`) — promote deterministically covered
+  rationale rules, fix doc drift and leave manual/process rationale on its
+  two open owner tickets.
 
 Decisions chosen: inventory first; checked TOML registry; hand-rolled
 deterministic property tests; staged prose collapse per area.
@@ -171,14 +181,31 @@ deterministic property tests; staged prose collapse per area.
 
 ## Acceptance
 
-- [ ] Slice 0 inventory + classification exists, doc-budget ratchet enforced in
+- [x] Slice 0 inventory + classification exists, doc-budget ratchet enforced in
   `scripts/check.sh`, and child tickets cover enforced gaps.
-- [ ] Each guard is self-tested/covered in `check.sh` and fails on a seeded
+- [x] Each guard is self-tested/covered in `check.sh` and fails on a seeded
   violation.
-- [ ] Invariant verifier is exercised by deterministic model-based tests with
+- [x] Invariant verifier is exercised by deterministic model-based tests with
   reproducible seeds; undo/redo round-trip covered.
-- [ ] Type refactors remove their prose rules; docs shrunk within budget.
-- [ ] A new rule without a guard is caught/reported by the maintenance check
+- [x] Type refactors remove their prose rules; docs shrunk within budget.
+- [x] A new rule without a guard is caught/reported by the maintenance check
   or audit slice.
 
 ## Outcome
+
+Closed after all four slices and their follow-ups landed: Slice 0 inventory
+`9506143b`; Slice 1 guards `5072e8a1` + follow-ups `8541e72d`; Slice 2
+invariants `6c86052b` + follow-ups `fd554710`; Slice 3 types `7ab64f86`;
+Slice 4 prose collapse `8fdc6193`. The rationale audit on
+`feat/standards-rationale-audit` promoted the four test-covered rationale
+rules (`PITFALLS.intents.004`, `PITFALLS.mpv-ffmpeg.039`,
+`PITFALLS.sequences.034`, `PITFALLS.render-report.013`), moved external
+duplicate-frame ownership beside the other external analysis probes, widened
+`scripts/standards.sh` test refs to workspace `experts/**` tests, and fixed
+the analysis sample-cache path.
+
+Final registry: **427 rules (399 enforced, 0 enforceable, 0 code-shape, 28
+rationale)**. The remaining rationale rules stay on the two open perpetual
+owners `T-20261217-standards-manual-rationale` (8) and
+`T-20261217-standards-rationale-maintenance` (20); the done-ticket guard
+requires an open owner, so those tickets remain proposed by design.

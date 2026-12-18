@@ -729,7 +729,7 @@ id = "PITFALLS.analysis.041"
 statement = "Duplicate frames \u2014 external."
 kind = "rationale"
 doc = "docs/pitfalls/analysis.md#media-probes-verifyaudit"
-ticket = "T-20261217-standards-rationale-maintenance"
+ticket = "T-20261217-standards-manual-rationale"
 
 [[rule]]
 id = "PITFALLS.analysis.042"
@@ -1658,9 +1658,9 @@ enforced_by = ["test:crates/nle-core/src/document/tests/intent.rs", "test:crates
 [[rule]]
 id = "PITFALLS.intents.004"
 statement = "Proposed applies directly; propose-only is a caller choice."
-kind = "rationale"
+kind = "enforced"
 doc = "docs/pitfalls/intents.md#intents-and-runs"
-ticket = "T-20261217-standards-rationale-maintenance"
+enforced_by = ["test:crates/nle-core/src/intent/tests.rs", "test:crates/nle-cli/tests/serve_intent.rs", "test:experts/clip/tests/run.rs"]
 
 [[rule]]
 id = "PITFALLS.intents.005"
@@ -1952,9 +1952,9 @@ enforced_by = ["script:scripts/standards-boundaries.sh", "test:crates/nle-cli/sr
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.039"
 statement = "Audio source is per sequence."
-kind = "rationale"
+kind = "enforced"
 doc = "docs/pitfalls/mpv-ffmpeg.md#sequence-audio-post"
-ticket = "T-20261217-standards-rationale-maintenance"
+enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs", "test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/nle-cli/tests/serve_sequence.rs", "test:crates/nle-cli/src/preview/tests/audio.rs", "test:crates/nle-cli/src/proxy/tests/mod.rs"]
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.040"
@@ -2512,9 +2512,9 @@ enforced_by = ["test:crates/nle-cli/tests/fixtures/cache.rs"]
 [[rule]]
 id = "PITFALLS.render-report.013"
 statement = "The 500 ms jobs poll is not a lock."
-kind = "rationale"
+kind = "enforced"
 doc = "docs/pitfalls/render-report.md#cpu-residuals-settled"
-ticket = "T-20261217-standards-manual-rationale"
+enforced_by = ["test:crates/nle-cli/src/tui/tests/jobs_panel.rs", "test:crates/nle-cli/src/tui/tests/lock.rs"]
 
 [[rule]]
 id = "PITFALLS.sequences.001"
@@ -2750,9 +2750,9 @@ enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs", "test:crat
 [[rule]]
 id = "PITFALLS.sequences.034"
 statement = "--preset TIER re-pins the tier in the regenerated spec; --inherit removes the pin and follows the source."
-kind = "rationale"
+kind = "enforced"
 doc = "docs/pitfalls/sequences.md#regenerating-a-derived-sequence"
-ticket = "T-20261217-standards-rationale-maintenance"
+enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs", "test:crates/nle-core/src/project/tests/sequence.rs", "test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/nle-cli/tests/serve_sequence_preset.rs"]
 
 [[rule]]
 id = "PITFALLS.sequences.035"
