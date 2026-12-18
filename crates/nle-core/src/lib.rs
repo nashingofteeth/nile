@@ -36,8 +36,8 @@ mod timemap;
 pub use crate::{
     otio::OtioItem,
     otio_export::{
-        LossyFeature, LossyKind, OtioExport, OtioExportError, OtioExportOptions,
-        export as export_otio,
+        LossyFeature, LossyKind, MediaOrigins, OtioExport, OtioExportError, OtioExportOptions,
+        export as export_otio, export_with_origins as export_otio_with_origins,
     },
 };
 pub use action::{

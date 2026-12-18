@@ -648,6 +648,102 @@ fn offline_and_very_long_timelines_export_without_probing_media() {
 }
 
 #[test]
+fn media_start_timecode_offsets_source_and_available_ranges_and_round_trips() {
+    let origin = Seconds::new(988_316, 24); // 11:26:19:20 at 24 fps
+    let mut p = Project::new();
+    p.fps = Some(seconds(24));
+    let (asset, _) = p
+        .add_asset("/media/cam.mp4".into(), probe_report("10"))
+        .expect("asset");
+    p.timeline.video_track_mut().unwrap().segments =
+        vec![Segment::Clip(Clip::new(1, asset, seconds(1), seconds(4)))];
+    let mut origins = MediaOrigins::new();
+    origins.insert(asset, origin);
+    let out = export_with_origins(
+        &p,
+        1,
+        Path::new("/"),
+        &OtioExportOptions::default(),
+        &origins,
+    )
+    .expect("export");
+    let doc: Value = serde_json::from_str(&out.json).unwrap();
+    let clip = &doc["tracks"]["children"][0]["children"][0];
+    assert_eq!(clip["source_range"]["start_time"]["value"], 988_340);
+    assert_eq!(clip["source_range"]["duration"]["value"], 72);
+    let available = &clip["media_references"]["DEFAULT_MEDIA"]["available_range"];
+    assert_eq!(available["start_time"]["value"], 988_316);
+    assert_eq!(available["duration"]["value"], 240);
+    let parsed = crate::otio::parse(&out.json).expect("parse timecoded export");
+    let built = crate::otio::build(&parsed, &|path| {
+        (path == Path::new("/media/cam.mp4")).then_some(asset)
+    })
+    .expect("build timecoded export");
+    assert_eq!(built, p.timeline, "the origin splits out on re-import");
+
+    // The same media timecode converted to a 30 fps sequence is still an
+    // exact whole frame count (988316 @ 24 = 1,235,395 @ 30).
+    p.fps = Some(seconds(30));
+    let out = export_with_origins(
+        &p,
+        1,
+        Path::new("/"),
+        &OtioExportOptions::default(),
+        &origins,
+    )
+    .expect("export 30 fps");
+    let doc: Value = serde_json::from_str(&out.json).unwrap();
+    let clip = &doc["tracks"]["children"][0]["children"][0];
+    assert_eq!(clip["source_range"]["start_time"]["value"], 1_235_425);
+    assert_eq!(clip["source_range"]["duration"]["value"], 90);
+    let available = &clip["media_references"]["DEFAULT_MEDIA"]["available_range"];
+    assert_eq!(available["start_time"]["value"], 1_235_395);
+    assert_eq!(available["duration"]["value"], 300);
+    let parsed = crate::otio::parse(&out.json).expect("parse 30 fps timecode");
+    let built = crate::otio::build(&parsed, &|path| {
+        (path == Path::new("/media/cam.mp4")).then_some(asset)
+    })
+    .expect("build 30 fps timecode");
+    assert_eq!(built, p.timeline);
+
+    // A 25 fps sequence does not divide the 24 fps timecode into whole
+    // sequence frames: the start stays an exact fractional RationalTime and
+    // still round-trips.
+    p.fps = Some(seconds(25));
+    let out = export_with_origins(
+        &p,
+        1,
+        Path::new("/"),
+        &OtioExportOptions::default(),
+        &origins,
+    )
+    .expect("export 25 fps");
+    let doc: Value = serde_json::from_str(&out.json).unwrap();
+    let clip = &doc["tracks"]["children"][0]["children"][0];
+    let source_start = clip["source_range"]["start_time"]["value"]
+        .as_f64()
+        .unwrap();
+    assert!(
+        (source_start - 1_029_520.833_333_333_4).abs() < 1e-6,
+        "fractional source start: {source_start}"
+    );
+    assert_eq!(clip["source_range"]["duration"]["value"], 75);
+    let available = &clip["media_references"]["DEFAULT_MEDIA"]["available_range"];
+    let available_start = available["start_time"]["value"].as_f64().unwrap();
+    assert!(
+        (available_start - 1_029_495.833_333_333_4).abs() < 1e-6,
+        "fractional available start: {available_start}"
+    );
+    assert_eq!(available["duration"]["value"], 250);
+    let parsed = crate::otio::parse(&out.json).expect("parse 25 fps timecode");
+    let built = crate::otio::build(&parsed, &|path| {
+        (path == Path::new("/media/cam.mp4")).then_some(asset)
+    })
+    .expect("build 25 fps timecode");
+    assert_eq!(built, p.timeline);
+}
+
+#[test]
 fn mixed_rate_media_uses_the_sequence_reference_rate() {
     let mut p = Project::new();
     p.fps = Some(seconds(24));

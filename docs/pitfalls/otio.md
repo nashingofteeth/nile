@@ -61,6 +61,9 @@ Read before touching `crates/nle-core/src/otio_export.rs` or `export-otio`.
   and cancels the whole import when it sees one (its own OTIO export writes
   raw paths too). One boundary helper turns exact `Seconds` into
   `RationalTime.1` at the sequence fps (whole frame counts stay integer).
+- **Ranges are timecode-absolute.** Export probes each asset's embedded start
+  timecode (video `timecode` tag incl. drop-frame; BWF `time_reference`) and
+  offsets both starts; missing/unreadable stays zero; `import-otio` subtracts it; zero-based ranges import offline in Resolve.
 - **Speed is standard LinearTimeWarp, sized by timeline duration.** A clip
   whose rational speed is not 1× keeps its source in-point as
   `source_range.start_time`, writes `source_range.duration` as the *timeline*
@@ -102,11 +105,8 @@ Read before touching `crates/nle-core/src/otio_export.rs` or `export-otio`.
   sequence settings (canvas, fit, audio post, export preset) are nile/Resolve
   project metadata, documented as not interchange content rather than warning
   noise.
-- **Read-only and atomic.** Export loads the project without saving or
-  switching the active sequence; `--sequence` selects the source timeline
-  only. The CLI writes atomically, follows an existing symlink, preserves an
-  existing file's mode, honors the umask for new files and syncs before
-  rename; `-` prints JSON to stdout.
+- **Read-only and atomic.** Export loads without saving or switching the active
+  sequence (`--sequence` only); CLI writes atomically (symlink/mode/umask/- stdout).
 
 ### Manual Resolve smoke checklist (not run in CI)
 
@@ -117,8 +117,8 @@ Read before touching `crates/nle-core/src/otio_export.rs` or `export-otio`.
    `.otio`; create a new timeline.
 3. Confirm track count/order (video bottom→top, audio last), muted audio
    track, gaps, cut positions, clip source in/out, the speed clip's timeline
-   duration and mixed-rate media (e.g. 30 fps media in a 24 fps sequence;
-   all `RationalTime` values use the sequence reference rate).
+   duration and mixed-rate timecoded media (e.g. 24 fps media in a 25 fps
+   sequence; starts use the sequence rate, fractional when not divisible).
 4. Relink any offline media and confirm the `file://` paths (spaces/unicode)
    resolve; note Resolve version and result in the ticket Outcome.
 

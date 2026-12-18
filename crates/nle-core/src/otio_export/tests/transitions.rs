@@ -320,4 +320,36 @@ fn exported_dissolve_round_trips_through_parse_and_build() {
             "dissolve round-trips for {frames} frames"
         );
     }
+    // A non-zero embedded media timecode shifts both ranges together; the
+    // importer normalizes the origin before checking dissolve handles.
+    let p = dissolve_project(15, TransitionKind::Dissolve);
+    let mut origins = MediaOrigins::new();
+    origins.insert(1, seconds(3600));
+    let out = export_with_origins(
+        &p,
+        1,
+        Path::new("/"),
+        &OtioExportOptions::default(),
+        &origins,
+    )
+    .expect("export timecoded dissolve");
+    let doc: Value = serde_json::from_str(&out.json).unwrap();
+    let children = doc["tracks"]["children"][0]["children"].as_array().unwrap();
+    assert_eq!(children[0]["source_range"]["start_time"]["value"], 108_000);
+    assert_eq!(
+        children[2]["source_range"]["start_time"]["value"],
+        108_000 + 150 - 8,
+        "the 15-frame dissolve's right side pre-rolls 8 frames"
+    );
+    assert_eq!(
+        children[0]["media_references"]["DEFAULT_MEDIA"]["available_range"]["start_time"]["value"],
+        108_000
+    );
+    let parsed = crate::otio::parse(&out.json).expect("parse timecoded dissolve");
+    assert!(parsed.warnings.is_empty(), "{:?}", parsed.warnings);
+    let built = crate::otio::build(&parsed, &|path| {
+        (path == Path::new("/media/blend.mp4")).then_some(1)
+    })
+    .expect("build timecoded dissolve");
+    assert_eq!(built, p.timeline, "timecoded dissolve round-trips");
 }
