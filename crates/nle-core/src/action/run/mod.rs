@@ -175,10 +175,10 @@ pub fn run_action(
                 validate_paste_segment(project, *track, segment)?;
             }
             // Range pastes share the paste rule: the first inserted video clip
-            // fills a rate-less sequence before the landing frame is read and
-            // before the batch is clamped/recorded.
+            // fills a rate/canvas-less sequence before the landing frame is
+            // read and before the batch is clamped/recorded.
             let mut out =
-                apply_adopting_fps(project, history, *track, &segments, from, |project| {
+                apply_adopting_format(project, history, *track, &segments, from, |project| {
                     let mut batch = edit::insert_segments_on(project, *track, *at, &segments)?;
                     let plan = plan_sync(project, *track, &batch, Some(*at))?;
                     if let Some(reason) = plan.skipped {
@@ -342,11 +342,11 @@ fn run_paste(
     // call can panic or clamp it away.
     validate_paste_segment(project, track, &seg)?;
     // A pool/register paste is the TUI's insert path: when the target
-    // sequence has no grid, the inserted video clip supplies it (an
-    // audio-track insert or a gap does not). Adopt it *before* the
-    // edit so the batch, the clamp and the history snapshot all use the
-    // same grid; a refused paste restores the old rate.
-    apply_adopting_fps(
+    // sequence has no grid or canvas, the inserted video clip supplies them
+    // (an audio-track insert or a gap does not). Adopt before the edit so the
+    // batch, the clamp and the history snapshot all use the same grid; a
+    // refused paste restores the old settings.
+    apply_adopting_format(
         project,
         history,
         track,
@@ -591,15 +591,16 @@ pub(super) fn apply_shifted(
     })
 }
 
-/// Adopt the inserted material's rate first, then build and apply the paste.
+/// Adopt the inserted material's rate/canvas first, then build and apply the
+/// paste.
 ///
 /// The adoption must precede the edit: `History::apply` clamps and snapshots
 /// the track, so a clip recorded against a rate-less grid would be clamped
 /// again by the next `Document::save`, changing the live timeline outside the
 /// undo stack and making undo refuse. `build` takes `&Project` so the caller's
 /// batch planner sees the adopted grid too. A refused edit (or batch) restores
-/// the previous rate, so a failed paste leaves the sequence unchanged.
-fn apply_adopting_fps(
+/// the previous settings, so a failed paste leaves the sequence unchanged.
+fn apply_adopting_format(
     project: &mut Project,
     history: &mut History,
     track: usize,
@@ -607,12 +608,13 @@ fn apply_adopting_fps(
     from: f64,
     build: impl FnOnce(&Project) -> Result<(edit::Batch, Option<edit::TimelineShift>), EditError>,
 ) -> Result<Outcome, EditError> {
-    let previous = project.fps;
-    project.adopt_inserted_fps(track, segments);
+    let previous = (project.fps, project.video.clone());
+    project.adopt_inserted_format(track, segments);
     let result = build(project)
         .and_then(|(batch, shift)| apply_shifted(project, history, batch, from, shift));
     if result.is_err() {
-        project.fps = previous;
+        project.fps = previous.0;
+        project.video = previous.1;
     }
     result
 }
