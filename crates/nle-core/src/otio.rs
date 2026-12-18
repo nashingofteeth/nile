@@ -9,7 +9,10 @@
 //! — it writes the clip's `source_range` in *project* frames and the media
 //! reference's `available_range` in the *media* rate, so the conform factor
 //! is `source_rate / media_rate` and the timeline start maps into media
-//! seconds by that factor (1:1 when the rates agree). Standard OTIO adds a
+//! seconds by that factor (1:1 when the rates agree). A timecode-absolute
+//! `available_range.start_time` is the media origin: the clip's source start
+//! is measured from it, so the importer subtracts it to recover nile's
+//! media-relative `asset_in`. Standard OTIO adds a
 //! `LinearTimeWarp.1` `time_scalar` for playback speed; the model speed is
 //! `conform * time_scalar`, `source_range.duration` is the timeline span,
 //! and the media seconds consumed are `duration * speed`.
@@ -121,8 +124,9 @@ pub struct OtioClip {
     /// `time_scalar`. `source_range.duration` is the timeline span, so the
     /// media span is `duration * speed`.
     pub speed: Seconds,
-    /// The media reference's `available_range` as `(start, end)` seconds when
-    /// declared; transition handles are checked against it.
+    /// The media reference's `available_range` normalized to media-relative
+    /// `(0, duration)` seconds when declared; transition handles are checked
+    /// against it.
     pub available: Option<(Seconds, Seconds)>,
 }
 
@@ -521,7 +525,24 @@ fn parse_clip(ch: &Value) -> Result<OtioClip, OtioError> {
         .filter(|speed| *speed > Seconds::from_integer(0))
         .ok_or_else(bad)?;
     let zero = Seconds::from_integer(0);
-    let asset_in = checked_source_time(zero, conform, start).ok_or_else(bad)?;
+    let raw_in = checked_source_time(zero, conform, start).ok_or_else(bad)?;
+    // Resolve-compatible OTIO ranges are timecode-absolute: the available
+    // range starts at the file's embedded timecode and the clip's source range
+    // shares that origin. nile's clip ranges are media-relative, so subtract
+    // the origin (and normalize the available range to zero) before building.
+    let origin = available.map_or(zero, |(start, _)| start);
+    let asset_in = if raw_in >= origin {
+        checked_sub(&raw_in, &origin).ok_or_else(bad)?
+    } else {
+        raw_in
+    };
+    let available = match available {
+        Some((avail_start, avail_end)) => {
+            let len = checked_sub(&avail_end, &avail_start).ok_or_else(bad)?;
+            Some((zero, len))
+        }
+        None => None,
+    };
     // Standard OTIO speed is a LinearTimeWarp time_scalar; multiply any
     // Kdenlive-style conform with it so both layouts round-trip.
     let mut speed = conform;

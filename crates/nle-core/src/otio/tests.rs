@@ -172,6 +172,43 @@ fn rate_conform_is_derived() {
 }
 
 #[test]
+fn build_normalizes_available_origin() {
+    // Resolve-compatible ranges are timecode-absolute: available starts at the
+    // file's embedded 01:00:00:00 (86400 @ 24), and source starts 1 s after it.
+    let doc = parse(
+        r#"{ "OTIO_SCHEMA": "Timeline.1", "tracks": { "OTIO_SCHEMA": "Stack.1", "children": [
+          { "OTIO_SCHEMA": "Track.1", "kind": "Video", "children": [
+            { "OTIO_SCHEMA": "Clip.2", "name": "a.mp4",
+              "source_range": { "OTIO_SCHEMA": "TimeRange.1",
+                "start_time": { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 86424.0 },
+                "duration":   { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 24.0 } },
+              "media_references": { "DEFAULT_MEDIA": { "OTIO_SCHEMA": "ExternalReference.1",
+                "target_url": "/m/a.mp4",
+                "available_range": { "OTIO_SCHEMA": "TimeRange.1",
+                  "start_time": { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 86400.0 },
+                  "duration":   { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 240.0 } } } } }
+          ] }
+        ] } }"#,
+    )
+    .unwrap();
+    let OtioItem::Clip(c) = &doc.tracks[0].items[0] else {
+        panic!("expected clip");
+    };
+    assert_eq!(c.asset_in, Seconds::from_integer(1));
+    assert_eq!(c.asset_out, Seconds::from_integer(2));
+    assert_eq!(
+        c.available,
+        Some((Seconds::from_integer(0), Seconds::from_integer(10)))
+    );
+    let timeline = build(&doc, &|_| Some(5)).unwrap();
+    let Segment::Clip(clip) = &timeline.tracks[0].segments[0] else {
+        panic!("expected clip");
+    };
+    assert_eq!(clip.asset_in, Seconds::from_integer(1));
+    assert_eq!(clip.asset_out, Seconds::from_integer(2));
+}
+
+#[test]
 fn versioned_schema_names_are_accepted() {
     // Clip.2 with the media_references map must parse like Clip.1.
     let doc = parse(&CUTS.replace("\"Clip.1\"", "\"Clip.2\"")).unwrap();

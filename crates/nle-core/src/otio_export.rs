@@ -13,6 +13,7 @@
 //! metadata) and sequence settings (canvas, fit, audio post, export preset)
 //! are nile/Resolve project metadata, documented as not interchange content.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
@@ -156,14 +157,34 @@ pub struct OtioExport {
     pub clip_count: usize,
 }
 
-/// Export one sequence of `project` as a Resolve-compatible OTIO JSON
-/// document. Relative asset paths resolve against `media_base`; the project
-/// is never mutated.
+/// Per-asset media origins: exact seconds from each file's zero frame to its
+/// first frame, i.e. the embedded start timecode as time. Resolve compares
+/// `available_range`/`source_range` target timecodes with the file's embedded
+/// timecode, so media with a non-zero start timecode must carry this offset
+/// or Resolve drops the link as "no overlap". Absent assets default to zero.
+pub type MediaOrigins = BTreeMap<u32, Seconds>;
+
+/// Export one sequence of `project` with zero media origins, as for media
+/// without an embedded start timecode. Relative asset paths resolve against
+/// `media_base`; the project is never mutated.
 pub fn export(
     project: &Project,
     sequence: u32,
     media_base: &Path,
     options: &OtioExportOptions,
+) -> Result<OtioExport, OtioExportError> {
+    export_with_origins(project, sequence, media_base, options, &MediaOrigins::new())
+}
+
+/// Export one sequence of `project` with each asset's embedded start
+/// timecode in `origins` (see [`MediaOrigins`]). Relative asset paths resolve
+/// against `media_base`; the project is never mutated.
+pub fn export_with_origins(
+    project: &Project,
+    sequence: u32,
+    media_base: &Path,
+    options: &OtioExportOptions,
+    origins: &MediaOrigins,
 ) -> Result<OtioExport, OtioExportError> {
     let seq = project
         .sequence(sequence)
@@ -198,6 +219,7 @@ pub fn export(
             track.kind,
             &track.segments,
             media_base,
+            origins,
             fps,
             &mut lossy,
             &mut clip_count,
@@ -289,6 +311,7 @@ fn track_items(
     kind: TrackKind,
     segments: &[Segment],
     media_base: &Path,
+    origins: &MediaOrigins,
     fps: Seconds,
     lossy: &mut Vec<LossyFeature>,
     clip_count: &mut usize,
@@ -315,7 +338,9 @@ fn track_items(
                 }
                 let head = i.checked_sub(1).and_then(|prev| mapped[prev]);
                 let tail = mapped.get(i + 1).copied().flatten();
-                items.push(clip_json(project, clip, media_base, fps, head, tail)?);
+                items.push(clip_json(
+                    project, clip, media_base, origins, fps, head, tail,
+                )?);
                 if let Some(transition) = tail {
                     items.push(transition_json(transition, fps));
                     i += 2;
@@ -474,6 +499,7 @@ fn clip_json(
     project: &Project,
     clip: &Clip,
     media_base: &Path,
+    origins: &MediaOrigins,
     fps: Seconds,
     head: Option<MappedTransition>,
     tail: Option<MappedTransition>,
@@ -509,8 +535,11 @@ fn clip_json(
         &tail_tl,
     )
     .ok_or(OtioExportError::TimeOverflow(clip.id))?;
-    let source_start = checked_sub(&clip.asset_in, &head.map_or(zero, |m| m.right_head_source))
+    let origin = origins.get(&asset.id).copied().unwrap_or(zero);
+    let source_offset = checked_sub(&clip.asset_in, &head.map_or(zero, |m| m.right_head_source))
         .ok_or(OtioExportError::TimeOverflow(clip.id))?;
+    let source_start =
+        checked_add(&origin, &source_offset).ok_or(OtioExportError::TimeOverflow(clip.id))?;
     let mut available = asset
         .duration()
         .unwrap_or(clip.asset_out)
@@ -522,7 +551,7 @@ fn clip_json(
         available = available.max(transition.left_media_end);
     }
     let source_range = time_range(source_start, duration, fps);
-    let available_range = time_range(Seconds::from_integer(0), available, fps);
+    let available_range = time_range(origin, available, fps);
     let effects = if clip.speed == Seconds::from_integer(1) {
         Vec::new()
     } else {
