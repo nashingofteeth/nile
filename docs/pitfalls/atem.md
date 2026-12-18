@@ -2,6 +2,11 @@
 
 Read before touching `crates/nle-core/src/atem.rs`, `crates/nle-cli/src/cmd/import/atem/mod.rs` or `import-atem`.
 
+- **ATEM `.drp` is a switcher log, not a Resolve project.** Blackmagic ATEM
+  live-edit `.drp` files (e.g. `261123_Amaranth.drp`) are the same JSON-lines
+  log (`videoMode`, `sources`, `mixEffectBlocks`); `import-atem FILE.drp`
+  accepts them directly. A binary Resolve project `.drp` is refused with the
+  OTIO handoff hint: import it in Resolve and export OTIO.
 - **One parser, two consumers.** `nle-core::atem::parse_log` is the single
   parser; `nile import-atem` builds a timeline from it and the course expert's
   switcher summary reuses it, so a summary cannot disagree with the import.
@@ -38,8 +43,11 @@ Read before touching `crates/nle-core/src/atem.rs`, `crates/nle-cli/src/cmd/impo
   media-length fallback applies to camera tails only.
 - **`--manifest` is optional** (`<log dir>/.clipgen/manifest.json` is picked
   up too): it supplies `timelineFps`, ISOs, and part durations for the
-  no-off-air fallback. Without it, `--fps` is required and a probed media
-  duration closes the tail.
+  no-off-air fallback. Frame-rate precedence is explicit `--fps` → project
+  rate on `--append` → manifest `timelineFps` → header `videoMode`
+  (`1080p24`, `1080p29.97`, `1080i59.94`, …) → refusal naming `--fps`; a
+  probed media duration closes an open camera tail. Interlaced `videoMode`
+  values resolve to the nominal field/rate written in the header.
 - **One media group per camera**, built from its on-air clips in show order
   with part-local `file_start`. The clip audio fallback adds the part's
   `group_start - file_start` offset when a candidate crosses cuts without a

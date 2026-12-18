@@ -27,8 +27,8 @@ use super::{CommandReport, append_timeline, prepare_import, settle_video_size};
 use crate::parse_fps_arg;
 
 use nle_core::atem::{
-    Cut, Log, Session, manifest_iso_file, manifest_part_frames, manifest_program_frames,
-    manifest_timeline_fps, parse_cam, parse_log,
+    Cut, Log, Session, log_video_mode_fps, manifest_iso_file, manifest_part_frames,
+    manifest_program_frames, manifest_timeline_fps, parse_cam, parse_log,
 };
 // ------------------------------------------------------------ build
 
@@ -56,13 +56,35 @@ pub(crate) fn cmd_import_atem(args: AtemImport<'_>) -> Result<()> {
     import_atem_work(args).map(|r| r.print())
 }
 
+/// Read a switcher log as UTF-8, giving binary Resolve `.drp` archives the
+/// OTIO handoff hint instead of a raw UTF-8 error.
+fn read_log_text(path: &Path) -> Result<String> {
+    let bytes = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+    match String::from_utf8(bytes) {
+        Ok(text) => Ok(text),
+        Err(_)
+            if path
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("drp")) =>
+        {
+            bail!(
+                "{} is not an ATEM switcher-state .drp log; it looks like a binary DaVinci Resolve project. Import it in Resolve and export OpenTimelineIO, then use `nile import-otio`",
+                path.display()
+            )
+        }
+        Err(_) => bail!(
+            "reading {}: not valid UTF-8 ATEM switcher-state JSON lines",
+            path.display()
+        ),
+    }
+}
+
 fn import_atem_work(args: AtemImport<'_>) -> Result<CommandReport> {
     if args.track.is_some() && !args.append {
         bail!("--track needs --append");
     }
     let (guard, mut project) = prepare_import(args.project, args.append, args.force)?;
-    let text = std::fs::read_to_string(args.file)
-        .with_context(|| format!("reading {}", args.file.display()))?;
+    let text = read_log_text(args.file)?;
     let show_dir = args.file.parent().unwrap_or(Path::new("."));
     let auto_manifest = show_dir.join(".clipgen").join("manifest.json");
     let manifest_path = args
@@ -80,12 +102,20 @@ fn import_atem_work(args: AtemImport<'_>) -> Result<CommandReport> {
         })
         .transpose()?;
 
-    let fps = match (args.fps, project.fps, manifest.as_ref()) {
-        (Some(arg), _, _) => parse_fps_arg(arg)?,
-        (None, Some(project_fps), _) if args.append => project_fps,
-        (None, _, Some(manifest)) => manifest_fps(manifest)?,
-        (None, Some(project_fps), None) => project_fps,
-        (None, None, None) => bail!("no frame rate known — pass --fps"),
+    let manifest_rate = manifest.as_ref().and_then(manifest_timeline_fps);
+    let header_rate = log_video_mode_fps(&text);
+    let fps = if let Some(arg) = args.fps {
+        parse_fps_arg(arg)?
+    } else if args.append
+        && let Some(project_fps) = project.fps
+    {
+        project_fps
+    } else if let Some(rate) = manifest_rate {
+        rate
+    } else if let Some(rate) = header_rate {
+        rate
+    } else {
+        bail!("no frame rate known — pass --fps or use a log with a videoMode header")
     };
     if args.append
         && let Some(project_fps) = project.fps
@@ -384,10 +414,6 @@ fn parse_maps(raw: &[String]) -> Result<BTreeMap<String, PathBuf>> {
         maps.insert(name.trim().to_string(), PathBuf::from(path.trim()));
     }
     Ok(maps)
-}
-
-fn manifest_fps(manifest: &Value) -> Result<Seconds> {
-    manifest_timeline_fps(manifest).with_context(|| "manifest has no timelineFps — pass --fps")
 }
 
 #[allow(clippy::too_many_arguments)]

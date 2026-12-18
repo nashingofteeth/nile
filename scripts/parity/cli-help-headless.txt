@@ -670,14 +670,14 @@ Import an ATEM switcher-state log (JSON lines)
 Usage: nile import-atem [OPTIONS] <FILE>
 
 Arguments:
-  <FILE>  The switcher log (.jsonl)
+  <FILE>  The switcher log (.jsonl or .drp)
 
 Options:
       --media <DIR>      Directory of media to match source file names against
   -p, --project <FILE>   Project file (default: .nile/config.json, else nile.json)
       --manifest <FILE>  clipgen manifest.json (ISOs and part lengths)
       --map <NAME=PATH>  Override a source: NAME=PATH (repeatable)
-      --fps <RATE>       Frame rate (default: the manifest's timelineFps)
+      --fps <RATE>       Frame rate (default: manifest timelineFps or header videoMode)
       --audio <FILE>     Programme audio for a new audio track
       --append           Append to the existing project instead of replacing it
       --track <N>        Video track to append to (1-based; default: first video track)

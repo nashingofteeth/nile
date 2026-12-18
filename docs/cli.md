@@ -267,7 +267,9 @@ nile export-otio out.otio --strict       # refuse if anything is lossy
 # timeline timing (effects dropped, text/unmapped transitions as same-length
 # gaps); --strict refuses before writing and leaves existing output untouched.
 nile import-atem show.jsonl --media ~/footage
-# An ATEM switcher-state log (JSON lines). Camera cuts become one video track,
+nile import-atem 261123_Amaranth.drp      # ATEM live-edit .drp log (same JSON lines)
+# An ATEM switcher-state log (JSON lines; manifest or header videoMode supplies
+# the fps when --fps is omitted). Camera cuts become one video track,
 # long recordings become numbered parts on one show timeline, and each camera
 # gets one media group. --manifest (or <log dir>/.clipgen/manifest.json)
 # supplies ISOs/part lengths; --map NAME=PATH overrides a source; --audio FILE

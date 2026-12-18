@@ -665,7 +665,7 @@ pub(crate) enum Cmd {
     },
     /// Import an ATEM switcher-state log (JSON lines)
     ImportAtem {
-        /// The switcher log (.jsonl)
+        /// The switcher log (.jsonl or .drp)
         file: PathBuf,
         /// Directory of media to match source file names against
         #[arg(long, value_name = "DIR")]
@@ -676,7 +676,7 @@ pub(crate) enum Cmd {
         /// Override a source: NAME=PATH (repeatable)
         #[arg(long = "map", value_name = "NAME=PATH")]
         map: Vec<String>,
-        /// Frame rate (default: the manifest's timelineFps)
+        /// Frame rate (default: manifest timelineFps or header videoMode)
         #[arg(long, value_name = "RATE")]
         fps: Option<String>,
         /// Programme audio for a new audio track

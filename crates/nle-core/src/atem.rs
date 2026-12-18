@@ -26,6 +26,9 @@ struct Record {
     /// Present on the first header only; a mid-log state dump omits it.
     #[serde(default)]
     version: Option<Value>,
+    /// ATEM output mode on the header, e.g. `1080p24` or `1080i59.94`.
+    #[serde(rename = "videoMode")]
+    video_mode: Option<String>,
 }
 
 /// One declared input in the switcher's source table.
@@ -124,6 +127,43 @@ fn records(text: &str) -> Result<Vec<Record>, AtemError> {
         return Err(AtemError::Empty);
     }
     Ok(out)
+}
+
+/// Exact frame rate named by an ATEM `videoMode` header (`1080p24`,
+/// `2160p29.97`, `1080i59.94`). Unknown/malformed modes return `None`.
+pub fn video_mode_fps(mode: &str) -> Option<Seconds> {
+    let mode = mode.trim();
+    let split = mode
+        .char_indices()
+        .rev()
+        .find(|&(_, c)| matches!(c, 'p' | 'P' | 'i' | 'I'))?
+        .0;
+    let suffix = &mode[split + 1..];
+    let rate = match suffix {
+        "23.976" | "23.98" => Seconds::new(24_000, 1001),
+        "29.97" => Seconds::new(30_000, 1001),
+        "47.95" => Seconds::new(48_000, 1001),
+        "59.94" => Seconds::new(60_000, 1001),
+        "119.88" => Seconds::new(120_000, 1001),
+        _ => {
+            let n: i64 = suffix.parse().ok()?;
+            if n <= 0 {
+                return None;
+            }
+            Seconds::from_integer(n)
+        }
+    };
+    Some(rate)
+}
+
+/// The exact frame rate of the first parseable `videoMode` header in a
+/// switcher log (a malformed earlier mode does not mask a later valid one).
+pub fn log_video_mode_fps(text: &str) -> Option<Seconds> {
+    let records = records(text).ok()?;
+    records
+        .iter()
+        .filter_map(|record| record.video_mode.as_deref())
+        .find_map(video_mode_fps)
 }
 
 /// Camera number from a source name: `CAM 3`, `Camera 3`, `camera 03`.
@@ -693,4 +733,32 @@ fn a_program_table_falls_back_to_the_whole_program() {
     let manifest = serde_json::json!({"program": {"duration": 3}});
     assert_eq!(manifest_program_frames(Some(&manifest), 1, fps), Some(90));
     assert_eq!(manifest_program_frames(Some(&manifest), 2, fps), None);
+}
+
+#[test]
+fn video_mode_header_rates_are_exact() {
+    assert_eq!(video_mode_fps("1080p24"), Some(Seconds::from_integer(24)));
+    assert_eq!(video_mode_fps("1080p25"), Some(Seconds::from_integer(25)));
+    assert_eq!(video_mode_fps("2160p50"), Some(Seconds::from_integer(50)));
+    assert_eq!(
+        video_mode_fps("1080p29.97"),
+        Some(Seconds::new(30_000, 1001))
+    );
+    assert_eq!(
+        video_mode_fps("1080i59.94"),
+        Some(Seconds::new(60_000, 1001))
+    );
+    assert_eq!(
+        video_mode_fps("2160p23.98"),
+        Some(Seconds::new(24_000, 1001))
+    );
+    assert_eq!(video_mode_fps("1080p0"), None);
+    assert_eq!(video_mode_fps("pal"), None);
+    let text = "{\"version\":1,\"videoMode\":\"1080p24\",\"masterTimecode\":\"00:00:00:00\"}\n";
+    assert_eq!(log_video_mode_fps(text), Some(Seconds::from_integer(24)));
+    assert_eq!(
+        log_video_mode_fps("{\"videoMode\":\"pal\"}\n{\"videoMode\":\"1080p24\"}\n"),
+        Some(Seconds::from_integer(24))
+    );
+    assert_eq!(log_video_mode_fps("not json\n"), None);
 }

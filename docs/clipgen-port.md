@@ -251,12 +251,15 @@ returned on the terminal event / record.
    (`subject-in-frame`, `work-in-frame`, `words-complete`) consume
    products/transcripts; new consumers (review, selection) belong in the
    toolkit.
-3. **Resolve `.drp` conversion stays toolkit-side; Resolve export is nile's.**
-   Native ingest is ATEM only: convert `.drp`/`.drt` to OTIO or EDL plus
-   `--group`, then use nile's importer. Do not add Resolve parsing to nile in
-   this port. In the other direction, `nile export-otio` writes a
-   Resolve-compatible OTIO timeline (Resolve 18.5+ native import); keep
-   `.drp` parsing external while the timeline handoff lives in nile.
+3. **ATEM `.drp` logs are native; Resolve project `.drp` archives stay
+   external.** Blackmagic ATEM live-edit `.drp` switcher logs use the same
+   JSON-lines format as `nile import-atem` (`videoMode`/`sources`/
+   `mixEffectBlocks`) and can be passed directly. Genuine Resolve project
+   `.drp`/`.drt` files remain toolkit-side: convert them in Resolve to OTIO
+   or EDL plus `--group`, then use nile's importer. In the other direction,
+   `nile export-otio` writes a Resolve-compatible OTIO timeline (Resolve
+   18.5+ native import); keep Resolve project-archive parsing external while
+   the timeline handoff lives in nile.
 4. **Chunked cancellation.** Jobs deliberately exclude the parallel knob; a
    job renders one cancellable graph. Do not promise chunked cancellation
    through the job API without a scheduler redesign.
