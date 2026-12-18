@@ -1,7 +1,7 @@
 kind: ticket
-status: proposed
+status: active
 area: transitions
-branch:
+branch: feat/dip-to-color-transitions
 parent:
 blocked-by:
 
