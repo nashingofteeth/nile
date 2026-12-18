@@ -520,3 +520,41 @@ fn a_remote_session_round_trips_actions_and_sequences() {
     serve.join().unwrap();
     let _ = std::fs::remove_file(&socket);
 }
+
+#[test]
+fn open_or_new_starts_an_empty_project_and_first_save_creates_the_file() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("nile.json");
+    let mut session = Session::open_or_new(&path).expect("open fresh");
+    assert!(session.project().media.is_empty());
+    assert!(!path.exists(), "opening a fresh session does not write");
+    assert!(
+        Session::load(&path).is_err(),
+        "the strict loader still refuses a missing project"
+    );
+
+    session.set_playhead(0.0);
+    session.persist().expect("first save");
+    assert!(path.exists(), "the first save creates the project file");
+    assert!(Project::load(&path).is_ok(), "the new file loads");
+    assert!(
+        Histories::sidecar_path(&path).exists(),
+        "the history sidecar lands beside it"
+    );
+}
+
+#[test]
+fn open_or_new_still_refuses_an_existing_invalid_project() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("nile.json");
+    std::fs::write(&path, "{}").expect("write corrupt project");
+    assert!(matches!(
+        Session::open_or_new(&path),
+        Err(SessionError::Project(_))
+    ));
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        "{}",
+        "the invalid file is not replaced"
+    );
+}

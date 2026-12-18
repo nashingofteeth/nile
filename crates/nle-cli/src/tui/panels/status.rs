@@ -28,8 +28,14 @@ pub(crate) fn render_status(f: &mut Frame, area: Rect, app: &App) {
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| app.project.path().display().to_string());
 
+    let empty = !crate::preview::has_material(&app.project)
+        && app.preview.is_none()
+        && app.preview_progress.is_none()
+        && !is_pool(app);
     let icon = if app.dead {
         "monitor closed"
+    } else if !app.loaded && empty {
+        "empty"
     } else if !app.loaded {
         "… loading"
     } else if app.paused {

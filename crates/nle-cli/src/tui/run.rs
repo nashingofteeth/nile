@@ -220,9 +220,12 @@ pub(crate) fn dump_with_dir(
 
 /// The live TUI's non-session defaults. Filmstrips stay off until the user
 /// asks for them; keeping this in one testable place stops `run` from quietly
-/// re-enabling the extractor.
+/// re-enabling the extractor. An empty timeline gets the import hint on open.
 pub(crate) fn enable_live_monitor(app: &mut App) {
     app.preview_enabled = true;
+    if !crate::preview::has_material(&app.project) {
+        app.set_message("empty timeline — a to import, :import PATH");
+    }
 }
 
 /// A live local TUI is a writer, so it owns the same session lock as

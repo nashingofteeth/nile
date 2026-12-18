@@ -7,6 +7,21 @@ use nle_core::Target;
 use nle_core::action::{Action, GapLen, TransitionLen};
 use nle_core::timeline::{Effect, TrackKind, TransitionKind};
 
+// A fresh session with no clips says `empty` rather than loading forever:
+// there is no preview to wait for until material exists.
+#[test]
+fn the_status_row_reads_empty_without_a_timeline() {
+    let app = App::new(nle_core::Project::new(), temp_project_path("empty-status"));
+    let row = status_row(&app);
+    assert!(row.contains("empty · NORMAL"), "{row}");
+    assert!(!row.contains("loading"), "{row}");
+
+    let with_material = App::new(asset_project(), temp_project_path("material-status"));
+    let row = status_row(&with_material);
+    assert!(row.contains("… loading"), "{row}");
+    assert!(!row.contains("empty"), "{row}");
+}
+
 // The status row carries the preview job's progress: finished/total, the
 // percentage (including the render in flight), and "queued" when a newer
 // edit is waiting.

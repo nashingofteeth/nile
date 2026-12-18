@@ -213,6 +213,35 @@ impl Session {
         Self::open_with(path, false)
     }
 
+    /// Open for the TUI: attach to a live server, else load the file, else
+    /// start an empty project in memory whose first save creates `path`.
+    /// Only a missing file falls back; a corrupt, wrong-version or refused
+    /// project still fails rather than being replaced.
+    #[cfg(any(test, feature = "tui"))]
+    pub fn open_or_new(path: &Path) -> Result<Self, SessionError> {
+        match RemoteSession::connect(path) {
+            Ok(Some(remote)) => Ok(Self {
+                backend: Backend::Remote(remote),
+                path: path.to_path_buf(),
+                project_stamp: None,
+                history_stamp: None,
+                register_stamp: None,
+                register_saved: None,
+                register_touched: false,
+            }),
+            Ok(None) => match Self::load(path) {
+                Ok(session) => Ok(session),
+                Err(SessionError::Project(ProjectError::NotFound(_))) => Ok(Self::from_histories(
+                    Project::new(),
+                    Histories::default(),
+                    path.to_path_buf(),
+                )),
+                Err(error) => Err(error),
+            },
+            Err(e) => Err(SessionError::Io(e)),
+        }
+    }
+
     /// Open like [`Session::open`], but a direct load never runs the legacy
     /// history copy-in: preview and other reads must not create `.nile/`.
     pub fn open_readonly(path: &Path) -> Result<Self, SessionError> {

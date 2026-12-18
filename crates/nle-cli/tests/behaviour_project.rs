@@ -757,3 +757,25 @@ fn version_names_the_product_and_schema() {
         assert!(text.contains(&want), "missing {want:?} in:\n{text}");
     }
 }
+
+// A fresh directory needs no `nile init` to open the TUI: `edit --dump`
+// renders the empty project it would start with, and writes nothing.
+#[cfg(feature = "tui")]
+#[test]
+fn edit_dump_opens_a_fresh_directory_without_init() {
+    let s = Sandbox::new();
+    let out = Command::new(env!("CARGO_BIN_EXE_nile"))
+        .current_dir(s.path())
+        .args(["edit", "--dump"])
+        .output()
+        .expect("spawn nile");
+    let text = merged(&out);
+    assert!(out.status.success(), "fresh dir dump must render: {text}");
+    assert!(!text.contains("panicked"), "{text}");
+    assert!(text.contains("project: nile.json"), "{text}");
+    assert!(text.contains("0 clip(s)"), "{text}");
+    assert!(
+        !s.file(P).exists(),
+        "the diagnostic must not create nile.json"
+    );
+}

@@ -30,3 +30,15 @@ fn a_local_tui_takes_the_lock_and_a_remote_one_does_not() {
     drop(guard);
     assert!(!lock.exists(), "drop releases the lock");
 }
+
+#[test]
+fn an_unsaved_fresh_session_writes_no_view_state() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("nile.json");
+    let app = App::new(Project::new(), path.clone());
+    app.save_session_state();
+    assert!(
+        !view_state::path(&path).exists(),
+        "an untouched fresh session leaves no view sidecar"
+    );
+}
