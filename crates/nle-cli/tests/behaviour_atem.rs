@@ -183,11 +183,46 @@ fn import_atem_maps_a_dve_key_to_a_keyed_overlay_track() {
     );
     assert_eq!(scale.get("keys"), None, "constant scale stays static");
     let keys = offset["keys"].as_array().unwrap();
-    assert_eq!(keys.len(), 1);
-    assert_eq!(keys[0]["at"], "1/1");
-    assert_eq!(keys[0]["x"], -10.0);
+    assert_eq!(keys.len(), 2, "hold frame 29 then step on frame 30");
+    assert_eq!(keys[0]["at"], "29/30");
+    assert_eq!(keys[0]["x"], 0.0);
+    assert_eq!(keys[1]["at"], "1/1");
+    assert_eq!(keys[1]["x"], -10.0);
     s.ok(&["export", "-o", "dve.mp4"]);
     assert_eq!(s.frame_count("dve.mp4"), 90);
+}
+
+#[test]
+fn import_atem_same_frame_dve_updates_and_open_tail_extension() {
+    let s = Sandbox::new();
+    atem_media(&s);
+    s.write(
+        "show.jsonl",
+        "{\"version\":1,\"masterTimecode\":\"00:00:00:00\",\"mixEffectBlocks\":[{\"source\":0,\"onAir\":true,\"upstreamKeys\":[{\"keyType\":\"Luma\",\"onAir\":false,\"fillSource\":12,\"xSizePercent\":1.5,\"ySizePercent\":1.5,\"xPosPercent\":0.0,\"yPosPercent\":0.0,\"_index_\":0}]}],\"sources\":[{\"_index_\":0,\"name\":\"Camera 1\",\"file\":\"cam_a.mp4\",\"startTimecode\":\"00:00:00:00\"},{\"_index_\":1,\"name\":\"Camera 2\",\"file\":\"cam_b.mp4\",\"startTimecode\":\"00:00:00:00\"}]}\n\
+         {\"masterTimecode\":\"00:00:00:12\",\"mixEffectBlocks\":[{\"upstreamKeys\":[{\"keyType\":\"DVE\",\"fillSource\":1,\"_index_\":0}]}]}\n\
+         {\"masterTimecode\":\"00:00:01:00\",\"mixEffectBlocks\":[{\"upstreamKeys\":[{\"onAir\":true,\"_index_\":0}]}]}\n\
+         {\"masterTimecode\":\"00:00:01:00\",\"mixEffectBlocks\":[{\"upstreamKeys\":[{\"xPosPercent\":-8.0,\"_index_\":0}]}]}\n",
+    );
+    s.ok(&["import-atem", "show.jsonl", "--media", ".", "--fps", "30"]);
+    let project: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project JSON");
+    let tracks = project["sequences"][0]["timeline"]["tracks"]
+        .as_array()
+        .unwrap();
+    let program = &tracks[0]["segments"].as_array().unwrap()[0]["Clip"];
+    let overlay = tracks[1]["segments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find_map(|segment| segment.get("Clip"))
+        .expect("overlay clip");
+    assert_eq!(
+        overlay["asset_out"], program["asset_out"],
+        "open-tail DVE extends to the program tail"
+    );
+    let offset = &overlay["effects"][0]["Offset"];
+    assert_eq!(offset["x"], -20.0, "same-frame pan reached the clip base");
+    assert_eq!(offset.get("keys"), None, "no duplicate-frame keyframe");
 }
 
 #[test]

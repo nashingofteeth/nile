@@ -444,6 +444,115 @@ fn export_otio_bake_effects_renders_a_top_track_and_clears_effect_warnings() {
 }
 
 #[test]
+fn export_otio_bake_widens_spans_to_contain_transitions() {
+    let s = Sandbox::new();
+    s.base(); // red 0–2, green 2–4, blue 4–6
+    s.ok(&["transition", "dissolve", "--at", "2", "--frames", "30"]);
+    s.ok(&["track", "add", "video"]);
+    s.ok(&[
+        "add",
+        "green.mp4",
+        "--track",
+        "2",
+        "--at",
+        "0.5",
+        "--in",
+        "0",
+        "--out",
+        "1",
+    ]);
+    let shown: Value = serde_json::from_str(&s.ok(&["show", "--json"])).unwrap();
+    let clip_id = shown["sequences"][0]["timeline"]["tracks"][1]["segments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find_map(|segment| segment.get("Clip").map(|c| c["id"].as_u64().unwrap()))
+        .unwrap();
+    s.ok(&[
+        "effect",
+        "scale",
+        "--clip",
+        &clip_id.to_string(),
+        "--w",
+        "80",
+        "--h",
+        "80",
+    ]);
+    s.ok(&["export-otio", "out.otio", "--bake-effects", "--strict"]);
+    let doc: Value = serde_json::from_str(&s.read("out.otio")).unwrap();
+    let tracks = doc["tracks"]["children"].as_array().unwrap();
+    let baked_track = tracks.last().unwrap();
+    assert_eq!(baked_track["kind"], "Video");
+    let baked = baked_track["children"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|child| child["OTIO_SCHEMA"] == "Clip.2")
+        .expect("baked clip");
+    // Effect clip 0.5..1.5 straddles the dissolve 1..2; the baked span must
+    // contain the whole transition, not cut through it.
+    assert_eq!(baked["source_range"]["duration"]["value"], 45);
+    assert_eq!(baked["source_range"]["start_time"]["value"], 0);
+}
+
+#[test]
+fn export_otio_bake_strict_failure_leaves_no_media_and_rebake_sweeps_stale() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&["effect", "scale", "--clip", "1", "--w", "80", "--h", "80"]);
+    s.ok(&["text", "add", "Card", "--at", "1", "--frames", "15"]);
+    let refused = s.err(&["export-otio", "out.otio", "--bake-effects", "--strict"]);
+    assert!(refused.contains("OTIO export refused"), "{refused}");
+    assert!(
+        !s.file(".out.otio-media").exists(),
+        "strict refusal must not leave rendered media"
+    );
+
+    // Default bake succeeds and writes only the span files it needs; a smaller
+    // second bake must sweep the stale extra span file.
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&["effect", "scale", "--clip", "1", "--w", "80", "--h", "80"]);
+    s.ok(&["effect", "scale", "--clip", "3", "--w", "80", "--h", "80"]);
+    s.ok(&["export-otio", "out.otio", "--bake-effects"]);
+    assert!(s.file(".out.otio-media/span-000.mp4").exists());
+    assert!(s.file(".out.otio-media/span-001.mp4").exists());
+    s.ok(&["effect", "rm", "--clip", "3", "--index", "0"]);
+    s.ok(&["export-otio", "out.otio", "--bake-effects"]);
+    assert!(s.file(".out.otio-media/span-000.mp4").exists());
+    assert!(
+        !s.file(".out.otio-media/span-001.mp4").exists(),
+        "stale span media swept"
+    );
+}
+
+#[test]
+fn export_otio_bake_track_stays_above_later_video_tracks() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&["track", "add", "audio"]);
+    s.ok(&["track", "add", "video"]);
+    s.ok(&[
+        "add", "blue.mp4", "--track", "3", "--at", "0", "--in", "0", "--out", "1",
+    ]);
+    s.ok(&["effect", "scale", "--clip", "4", "--w", "50", "--h", "50"]);
+    s.ok(&["export-otio", "out.otio", "--bake-effects", "--strict"]);
+    let doc: Value = serde_json::from_str(&s.read("out.otio")).unwrap();
+    let tracks = doc["tracks"]["children"].as_array().unwrap();
+    let kinds: Vec<&str> = tracks.iter().map(|t| t["kind"].as_str().unwrap()).collect();
+    assert_eq!(kinds, vec!["Video", "Video", "Video", "Audio"]);
+    let top_video = tracks
+        .iter()
+        .rev()
+        .find(|track| track["kind"] == "Video")
+        .unwrap();
+    let url = top_video["children"][0]["media_references"]["DEFAULT_MEDIA"]["target_url"]
+        .as_str()
+        .unwrap();
+    assert!(url.ends_with("/.out.otio-media/span-000.mp4"), "{url}");
+}
+
+#[test]
 fn export_otio_strict_accepts_a_mapped_dissolve_and_sequence_markers() {
     let s = Sandbox::new();
     s.base(); // red 0–2, green 2–4, blue 4–6

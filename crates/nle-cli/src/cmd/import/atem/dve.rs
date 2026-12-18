@@ -39,15 +39,18 @@ pub(super) fn add_overlay_tracks(
     notes: &mut Vec<String>,
 ) -> Result<()> {
     let mut tracks: BTreeMap<u32, Vec<Span>> = BTreeMap::new();
+    let mut warned_non_dve = std::collections::BTreeSet::new();
     for (si, session) in log.sessions.iter().enumerate() {
         let timeline_start = session_offsets.get(si).copied().unwrap_or_default();
         for overlay in &session.dve_overlays {
             if !overlay.key_type.eq_ignore_ascii_case("DVE") {
-                notes.push(format!(
-                    "warning: upstream key {} ({}) not imported (only DVE keys map to overlay clips)",
-                    overlay.key + 1,
-                    overlay.key_type
-                ));
+                if warned_non_dve.insert(overlay.key) {
+                    notes.push(format!(
+                        "warning: upstream key {} ({}) not imported (only DVE keys map to overlay clips)",
+                        overlay.key + 1,
+                        overlay.key_type
+                    ));
+                }
                 continue;
             }
             let resolved = match resolve_source(
@@ -71,8 +74,23 @@ pub(super) fn add_overlay_tracks(
                 }
             };
             let asset = probe_cached(project, &resolved.path)?;
+            let mut end_frame = overlay.end;
+            if overlay.open_tail && session.end.is_none() {
+                let part_frames = nle_core::atem::manifest_part_frames(manifest, session.part, fps)
+                    .or_else(|| {
+                        project.asset(asset).and_then(|a| a.duration()).map(|d| {
+                            (nle_core::secs_f64(&d) * nle_core::secs_f64(&fps)).round() as i64
+                        })
+                    });
+                if let Some(tail) = part_frames
+                    .filter(|frames| *frames > 0)
+                    .and_then(|frames| session.start.checked_add(frames))
+                {
+                    end_frame = tail;
+                }
+            }
             let start = seconds_between(session.start, overlay.start, fps)?;
-            let end = seconds_between(session.start, overlay.end, fps)?;
+            let end = seconds_between(session.start, end_frame, fps)?;
             if end <= start {
                 continue;
             }
@@ -146,21 +164,42 @@ fn overlay_effects(overlay: &DveOverlay, fps: Seconds, canvas: (u32, u32)) -> Re
     let mut scale_keys = Vec::new();
     let mut offset_keys = Vec::new();
     let (mut prev_scale, mut prev_offset) = (scale0, offset0);
+    let mut prev_frame = overlay.start;
     for sample in &overlay.samples[1..] {
-        let local = frames_to_seconds(sample.frames - overlay.start, fps)
-            .context("DVE keyframe time is too large to represent")?;
-        if local <= zero {
+        if sample.frames <= prev_frame {
             continue;
         }
+        let gap = sample.frames - prev_frame;
+        let step = frames_to_seconds(sample.frames - overlay.start, fps)
+            .context("DVE keyframe time is too large to represent")?;
+        // ATEM logs state changes at frame precision: hold the previous
+        // transform until the frame before a change, then reach the new value
+        // on the change frame (one frame of ramp only when changes are
+        // adjacent). This avoids a long fake ramp across a held state.
+        let hold = if gap > 1 {
+            Some(
+                frames_to_seconds(sample.frames - 1 - overlay.start, fps)
+                    .context("DVE keyframe time is too large to represent")?,
+            )
+        } else {
+            None
+        };
         let (scale, offset) = convert(sample.transform);
         if scale != prev_scale {
-            scale_keys.push(ScaleKey::new(local, Ease::Linear, scale));
+            if let Some(hold) = hold {
+                scale_keys.push(ScaleKey::new(hold, Ease::Linear, prev_scale));
+            }
+            scale_keys.push(ScaleKey::new(step, Ease::Linear, scale));
             prev_scale = scale;
         }
         if offset != prev_offset {
-            offset_keys.push(OffsetKey::new(local, Ease::Linear, offset));
+            if let Some(hold) = hold {
+                offset_keys.push(OffsetKey::new(hold, Ease::Linear, prev_offset));
+            }
+            offset_keys.push(OffsetKey::new(step, Ease::Linear, offset));
             prev_offset = offset;
         }
+        prev_frame = sample.frames;
     }
     Ok(vec![
         Effect::Offset {
@@ -211,6 +250,7 @@ mod tests {
                     },
                 },
             ],
+            open_tail: false,
         };
         let effects = overlay_effects(&overlay, Seconds::from_integer(24), (1920, 1080)).unwrap();
         let [
@@ -223,8 +263,31 @@ mod tests {
         assert_eq!((*w, *h), (150.0, 150.0));
         assert!((*x - -6.0).abs() < 1e-12, "x {x}");
         assert!((*y - -8.0).abs() < 1e-12, "y {y}");
-        assert_eq!(keys.len(), 1);
-        assert_eq!(keys[0].at, Seconds::from_integer(1));
-        assert_eq!((keys[0].x, keys[0].y), (0.0, 0.0));
+        assert_eq!(keys.len(), 2, "hold at frame 23 then step at frame 24");
+        assert_eq!(keys[0].at, Seconds::new(23, 24));
+        assert_eq!((keys[0].x, keys[0].y), (-6.0, -8.0));
+        assert_eq!(keys[1].at, Seconds::from_integer(1));
+        assert_eq!((keys[1].x, keys[1].y), (0.0, 0.0));
+        let zero = Seconds::from_integer(0);
+        let offset = Effect::Offset {
+            x: *x,
+            y: *y,
+            keys: keys.clone(),
+            origin: zero,
+        };
+        let nle_core::timeline::ResolvedEffect::Offset(held) = offset.at(Seconds::new(1, 2)) else {
+            panic!("offset");
+        };
+        assert_eq!((held.x, held.y), (-6.0, -8.0), "state holds between frames");
+        let nle_core::timeline::ResolvedEffect::Offset(stepped) =
+            offset.at(Seconds::from_integer(1))
+        else {
+            panic!("offset");
+        };
+        assert_eq!(
+            (stepped.x, stepped.y),
+            (0.0, 0.0),
+            "state steps on frame 24"
+        );
     }
 }

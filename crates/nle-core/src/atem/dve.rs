@@ -60,6 +60,10 @@ pub struct DveOverlay {
     pub end: i64,
     /// Transform at `start`, then every change while on air.
     pub samples: Vec<DveSample>,
+    /// True when the session had no explicit program off-air and this span
+    /// remained on air at the end of the log; the importer extends `end` to
+    /// the open part's media/manifest tail.
+    pub open_tail: bool,
 }
 
 /// A partial `mixEffectBlocks[].upstreamKeys[]` update.
@@ -152,6 +156,9 @@ pub(super) fn parse(
             .as_deref()
             .and_then(|tc| frames(Some(tc), fps))
             .unwrap_or(last_frame);
+        if session_end.is_some_and(|end| frame > end) {
+            continue;
+        }
         last_frame = frame;
         let Some(mix) = record.mix.as_ref().and_then(|m| m.first()) else {
             continue;
@@ -180,16 +187,14 @@ pub(super) fn parse(
                     start: span.start,
                     end: frame,
                     samples: span.samples,
+                    open_tail: false,
                 });
             }
             if state.on_air {
                 match open.get_mut(&index) {
                     Some(span) => {
                         if span.samples.last().map(|s| s.transform) != Some(transform) {
-                            span.samples.push(DveSample {
-                                frames: frame,
-                                transform,
-                            });
+                            push_sample(&mut span.samples, frame, transform);
                         }
                     }
                     None => {
@@ -211,20 +216,37 @@ pub(super) fn parse(
         }
     }
     let end = session_end.unwrap_or(last_frame);
+    let open_tail = session_end.is_none();
     for (index, span) in open {
-        if end > span.start {
+        if open_tail || end > span.start {
             overlays.push(DveOverlay {
                 key: index,
                 key_type: span.key_type,
                 fill_source: span.fill_source,
                 start: span.start,
-                end,
+                end: end.max(span.start),
                 samples: span.samples,
+                open_tail,
             });
         }
     }
     overlays.sort_by_key(|o| (o.start, o.end, o.key));
     overlays
+}
+
+/// Append a sample, replacing a same-frame predecessor so multiple partial
+/// updates at one timecode leave one state snapshot.
+fn push_sample(samples: &mut Vec<DveSample>, frame: i64, transform: DveTransform) {
+    if let Some(last) = samples.last_mut()
+        && last.frames == frame
+    {
+        last.transform = transform;
+        return;
+    }
+    samples.push(DveSample {
+        frames: frame,
+        transform,
+    });
 }
 
 #[cfg(test)]
@@ -307,5 +329,52 @@ mod tests {
             (spans[1].fill_source, spans[1].start, spans[1].end),
             (2, 48, 72)
         );
+    }
+
+    #[test]
+    fn same_frame_update_replaces_not_duplicates_sample() {
+        let text = [
+            header(),
+            update(
+                "00:00:00:12",
+                r#"{"keyType":"DVE","fillSource":2,"_index_":0}"#,
+            ),
+            update("00:00:01:00", r#"{"onAir":true,"_index_":0}"#),
+            update("00:00:01:00", r#"{"xPosPercent":-8.0,"_index_":0}"#),
+            update("00:00:02:00", r#"{"onAir":false,"_index_":0}"#),
+        ]
+        .join("\n");
+        let log = parse_log(&text, Seconds::from_integer(24)).unwrap();
+        let span = &log.sessions[0].dve_overlays[0];
+        assert_eq!(span.samples.len(), 1, "{:?}", span.samples);
+        assert_eq!(span.samples[0].frames, 24);
+        assert_eq!(span.samples[0].transform.x_pos, -8.0);
+    }
+
+    #[test]
+    fn records_after_session_end_do_not_extend_overlays() {
+        let text = [
+            r#"{"version":1,"masterTimecode":"00:00:00:00","videoMode":"1080p24","mixEffectBlocks":[{"source":0,"onAir":true,"upstreamKeys":[{"keyType":"DVE","onAir":true,"fillSource":2,"_index_":0}]}],"sources":[{"_index_":0,"name":"Camera 1","file":"CAM 1 01.mp4","startTimecode":"00:00:00:00"}]}"#.into(),
+            update("00:00:01:00", r#"{"onAir":false,"_index_":0}"#),
+            r#"{"masterTimecode":"00:00:02:00","mixEffectBlocks":[{"source":0,"onAir":false,"upstreamKeys":[{"fillSource":1,"_index_":0}]}]}"#.into(),
+        ]
+        .join("\n");
+        let log = parse_log(&text, Seconds::from_integer(24)).unwrap();
+        let span = &log.sessions[0].dve_overlays[0];
+        assert_eq!((span.start, span.end), (0, 24));
+        assert!(!span.open_tail);
+    }
+
+    #[test]
+    fn an_on_air_key_without_off_air_is_marked_open_tail() {
+        let text = [
+            r#"{"version":1,"masterTimecode":"00:00:00:00","videoMode":"1080p24","mixEffectBlocks":[{"source":0,"onAir":true,"upstreamKeys":[{"keyType":"DVE","onAir":false,"fillSource":2,"_index_":0}]}],"sources":[{"_index_":0,"name":"Camera 1","file":"CAM 1 01.mp4","startTimecode":"00:00:00:00"}]}"#.into(),
+            update("00:00:01:00", r#"{"onAir":true,"_index_":0}"#),
+        ]
+        .join("\n");
+        let log = parse_log(&text, Seconds::from_integer(24)).unwrap();
+        let span = &log.sessions[0].dve_overlays[0];
+        assert_eq!((span.start, span.end), (24, 24));
+        assert!(span.open_tail);
     }
 }
