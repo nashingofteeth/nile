@@ -554,3 +554,46 @@ fn import_atem_refuses_no_rate_without_manifest_header_or_fps() {
     assert!(text.contains("no frame rate known"), "{text}");
     assert!(!s.file(P).exists(), "no project was written");
 }
+
+#[test]
+fn import_atem_prefers_manifest_rate_and_falls_back_to_header() {
+    let s = Sandbox::new();
+    atem_media(&s);
+    let drp = ATEM_LOG.replacen(
+        r#"{"version":1,"#,
+        r#"{"version":1,"videoMode":"1080p24","#,
+        1,
+    );
+    s.write("show.drp", &drp);
+    fs::create_dir_all(s.path().join(".clipgen")).unwrap();
+    // A manifest with timelineFps beats a conflicting header videoMode.
+    s.write(".clipgen/manifest.json", r#"{"timelineFps":30,"isos":[]}"#);
+    s.ok(&["import-atem", "show.drp", "--media", "."]);
+    let project: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project JSON");
+    assert_eq!(project["sequences"][0]["fps"], "30/1");
+
+    // A manifest without timelineFps falls through to the header videoMode.
+    let s = Sandbox::new();
+    atem_media(&s);
+    s.write("show.drp", &drp);
+    fs::create_dir_all(s.path().join(".clipgen")).unwrap();
+    s.write(".clipgen/manifest.json", r#"{"isos":[]}"#);
+    s.ok(&["import-atem", "show.drp", "--media", "."]);
+    let project: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project JSON");
+    assert_eq!(project["sequences"][0]["fps"], "24/1");
+}
+
+#[test]
+fn import_atem_refuses_binary_resolve_drp_with_otio_hint() {
+    let s = Sandbox::new();
+    let binary = s.file("resolve-project.drp");
+    fs::write(&binary, [0x50, 0x4b, 0x03, 0x04, 0xff, 0x00, 0xfe]).unwrap();
+    let out = s.run(&["import-atem", "resolve-project.drp"]);
+    let text = merged(&out);
+    assert!(!out.status.success(), "{text}");
+    assert!(text.contains("binary DaVinci Resolve project"), "{text}");
+    assert!(text.contains("nile import-otio"), "{text}");
+    assert!(!s.file(P).exists(), "no project was written");
+}

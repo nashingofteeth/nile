@@ -676,7 +676,7 @@ pub(crate) enum Cmd {
         /// Override a source: NAME=PATH (repeatable)
         #[arg(long = "map", value_name = "NAME=PATH")]
         map: Vec<String>,
-        /// Frame rate (default: the manifest's timelineFps)
+        /// Frame rate (default: manifest timelineFps or header videoMode)
         #[arg(long, value_name = "RATE")]
         fps: Option<String>,
         /// Programme audio for a new audio track

@@ -56,13 +56,35 @@ pub(crate) fn cmd_import_atem(args: AtemImport<'_>) -> Result<()> {
     import_atem_work(args).map(|r| r.print())
 }
 
+/// Read a switcher log as UTF-8, giving binary Resolve `.drp` archives the
+/// OTIO handoff hint instead of a raw UTF-8 error.
+fn read_log_text(path: &Path) -> Result<String> {
+    let bytes = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+    match String::from_utf8(bytes) {
+        Ok(text) => Ok(text),
+        Err(_)
+            if path
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("drp")) =>
+        {
+            bail!(
+                "{} is not an ATEM switcher-state .drp log; it looks like a binary DaVinci Resolve project. Import it in Resolve and export OpenTimelineIO, then use `nile import-otio`",
+                path.display()
+            )
+        }
+        Err(_) => bail!(
+            "reading {}: not valid UTF-8 ATEM switcher-state JSON lines",
+            path.display()
+        ),
+    }
+}
+
 fn import_atem_work(args: AtemImport<'_>) -> Result<CommandReport> {
     if args.track.is_some() && !args.append {
         bail!("--track needs --append");
     }
     let (guard, mut project) = prepare_import(args.project, args.append, args.force)?;
-    let text = std::fs::read_to_string(args.file)
-        .with_context(|| format!("reading {}", args.file.display()))?;
+    let text = read_log_text(args.file)?;
     let show_dir = args.file.parent().unwrap_or(Path::new("."));
     let auto_manifest = show_dir.join(".clipgen").join("manifest.json");
     let manifest_path = args
@@ -90,8 +112,6 @@ fn import_atem_work(args: AtemImport<'_>) -> Result<CommandReport> {
         project_fps
     } else if let Some(rate) = manifest_rate {
         rate
-    } else if let Some(project_fps) = project.fps {
-        project_fps
     } else if let Some(rate) = header_rate {
         rate
     } else {

@@ -24,13 +24,13 @@ Make `.drp` a first-class input with frame rate inferred from the log's
   strings: integer rates (`1080p24`, `1080p25`, `2160p50`) and NTSC rates
   (`1080i59.94`, `2160p29.97`, `23.98` → `24000/1001`) map to exact
   `Seconds`; malformed/unknown modes return `None`. Unit tests cover each.
-- [ ] `nile import-atem FILE.drp` resolves the frame rate in this order:
+- [x] `nile import-atem FILE.drp` resolves the frame rate in this order:
   explicit `--fps` → existing project fps on `--append` → manifest
-  `timelineFps` → existing project fps → header `videoMode` → clear refusal
-  naming `--fps` when none exist. Help/docs call the argument
-  `The switcher log (.jsonl or .drp)`; `.drp` still uses the existing ATEM
-  relative-media resolution, manifest auto-discovery, `--media`, `--map`,
-  `--audio`, `--append` behavior.
+  `timelineFps` → header `videoMode` → clear refusal naming `--fps` when
+  none exist. Help/docs call the argument `The switcher log (.jsonl or
+  .drp)`; `.drp` still uses the existing ATEM relative-media resolution,
+  manifest auto-discovery, `--media`, `--map`, `--audio`, `--append`
+  behavior. A binary Resolve `.drp` refuses with the OTIO handoff hint.
 - [ ] CLI `behaviour_atem` covers: `.drp`-named fixture with `videoMode` and no
   `--fps` imports at the inferred rate; explicit `--fps` overrides
   `videoMode`; missing `videoMode` and no other rate refuses clearly;

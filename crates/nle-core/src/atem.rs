@@ -156,13 +156,14 @@ pub fn video_mode_fps(mode: &str) -> Option<Seconds> {
     Some(rate)
 }
 
-/// The exact frame rate of the first `videoMode` header in a switcher log.
+/// The exact frame rate of the first parseable `videoMode` header in a
+/// switcher log (a malformed earlier mode does not mask a later valid one).
 pub fn log_video_mode_fps(text: &str) -> Option<Seconds> {
     let records = records(text).ok()?;
     records
         .iter()
-        .find_map(|record| record.video_mode.as_deref())
-        .and_then(video_mode_fps)
+        .filter_map(|record| record.video_mode.as_deref())
+        .find_map(video_mode_fps)
 }
 
 /// Camera number from a source name: `CAM 3`, `Camera 3`, `camera 03`.
@@ -755,5 +756,9 @@ fn video_mode_header_rates_are_exact() {
     assert_eq!(video_mode_fps("pal"), None);
     let text = "{\"version\":1,\"videoMode\":\"1080p24\",\"masterTimecode\":\"00:00:00:00\"}\n";
     assert_eq!(log_video_mode_fps(text), Some(Seconds::from_integer(24)));
+    assert_eq!(
+        log_video_mode_fps("{\"videoMode\":\"pal\"}\n{\"videoMode\":\"1080p24\"}\n"),
+        Some(Seconds::from_integer(24))
+    );
     assert_eq!(log_video_mode_fps("not json\n"), None);
 }
