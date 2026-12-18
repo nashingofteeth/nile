@@ -178,6 +178,10 @@ EOF
     "$tmp/registry.keep" > "$tmp/docs/standards.toml"
   expect_fail "invalid kind"
 
+  sed 's/statement = "Two rule."/statement = "1."/' \
+    "$tmp/registry.keep" > "$tmp/docs/standards.toml"
+  expect_fail "stub numbered statement"
+
   sed 's/doc = "AGENTS.md#rules"/doc = "AGENTS.md"/' \
     "$tmp/registry.keep" > "$tmp/docs/standards.toml"
   expect_fail "bare doc pointer"
@@ -346,6 +350,8 @@ for idx, rule in enumerate(rules, 1):
         or len(statement) > 180
     ):
         errors.append(f"{rid}: statement must be one non-empty line <=180 chars")
+    elif re.fullmatch(r"\d+\.?", statement.strip()):
+        errors.append(f"{rid}: statement must be a rule, not a numbered-list stub")
     kind = rule.get("kind")
     if kind not in kinds:
         errors.append(f"{rid}: invalid kind {kind!r}")
