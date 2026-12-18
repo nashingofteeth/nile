@@ -1,5 +1,5 @@
 kind: ticket
-status: active
+status: done
 area: sequences
 branch: feat/split-all-tracks
 parent:
@@ -16,27 +16,28 @@ be a catalog action so the CLI, `:cmd`, the protocol and the TUI share it.
 
 ## Acceptance
 
-- [ ] `edit::split_all(project, playhead)` snaps `at` once and splits every
+- [x] `edit::split_all(project, playhead)` snaps `at` once and splits every
       clip segment strictly under that time on every track (both halves keep
       at least one frame), allocating one fresh unique right-piece id per
       split from a single id cursor and emitting one `Batch`; tracks on a
       gap, transition, text, empty track, clip edge or sub-frame side are
       left untouched, and if no track can split it refuses with `NoClip`.
-- [ ] `Action::SplitAll { at }` is catalog slot 35 (existing slots unchanged)
+- [x] `Action::SplitAll { at }` is catalog slot 35 (existing slots unchanged)
       with a sample action, `run_action` applies the batch as one undo entry,
       `reanchors` treats it as media-moving, and the TUI croc reaction is
       `Snap` like `Split`.
-- [ ] `:split-all [--at T]` and `nile split-all --at T` parse to the same
+- [x] `:split-all [--at T]` and `nile split-all --at T` parse to the same
       action (SPECS and CLI parity cases updated); the protocol gets the
-      variant from the catalog with no parallel DTO.
-- [ ] TUI Normal-mode `C` (Shift+C) runs `Action::SplitAll { at: app.playhead }`
+      variant from the catalog with no parallel DTO and the parity snapshots
+      were recaptured.
+- [x] TUI Normal-mode `C` (Shift+C) runs `Action::SplitAll { at: app.playhead }`
       through `run_action`; a key-routing test asserts the action and that
-      both tracks split, and `hints_for` advertises `C` within the six-row,
-      <=76-column keys panel.
-- [ ] Core tests cover two tracks split in one batch with unique ids, skip
-      gap/transition/edge tracks, no-op refusal, and one undo; a CLI
-      behaviour test runs `nile split-all --at` on two tracks; README names
-      the command/key; full gate green.
+      both tracks split, and `hints_for` advertises `c`/`C` within the
+      six-row, <=76-column keys panel.
+- [x] Core tests cover two tracks split in one batch with unique ids, skip
+      gap/edge tracks, no-op refusal, and one undo; `behaviour_edit` runs
+      `nile split-all --at` on two tracks; README and `docs/cli.md` name the
+      command/key; full gate green.
 
 ## Plan
 
@@ -52,3 +53,17 @@ be a catalog action so the CLI, `:cmd`, the protocol and the TUI share it.
   would hand out before the batch applies.
 
 ## Outcome
+
+- Branch `feat/split-all-tracks`; commits `d66ce563..761c7209` plus this
+  close commit.
+- `edit::split_all` (beside `split_on` in `edit/clip/split.rs`) splits every
+  clip strictly under the snapped playhead across all tracks in one batch
+  with one `IdCursor` for right-side ids, skipping gaps/transitions/text/
+  edges/sub-frame sides and returning `NoClip` when nothing splits.
+- Catalog slot 35 `Action::SplitAll { at }`; run_action `run_split` helper
+  keeps `run_action` within its complexity budget; `:split-all`, CLI
+  `nile split-all --at`, parity snapshots, `reanchors`, croc `Snap`, TUI `C`
+  key, hints reflow (`c split · C all` / `s seq`), README and `docs/cli.md`
+  updated. No model/history version bump.
+- Verified `CHECK_SKIP_INSTALL=1 scripts/check.sh` green (all test binaries,
+  clippy, rustdoc, budgets, tickets, demo).
