@@ -856,5 +856,7 @@ fn sequence_cursor_clamps_to_its_own_last_frame() {
     assert!(cursor.in_bounds(last));
     assert_eq!(p.playhead, last);
     p.playhead = Seconds::from_integer(99);
-    assert!(!p.active_sequence().cursor().in_bounds(last));
+    let clamped = p.active_sequence().cursor();
+    assert_eq!(clamped.get(), last, "cursor() clamps a raw stored playhead");
+    assert!(clamped.in_bounds(last));
 }

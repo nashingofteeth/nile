@@ -503,3 +503,49 @@ fn segment_id_refuses_zero_and_the_reserved_ceiling() {
     assert_eq!(SegmentId::new(1).unwrap().get(), 1);
     assert_eq!(SegmentId::new(u32::MAX - 1).unwrap().get(), u32::MAX - 1);
 }
+
+#[test]
+fn validate_rejects_zero_ids_for_stored_segments() {
+    let mut p = sample_project();
+    if let Segment::Clip(clip) = &mut p.timeline.video_track_mut().unwrap().segments[0] {
+        clip.id = 0;
+    }
+    assert!(matches!(p.validate(), Err(ProjectError::IdZero("clip"))));
+
+    let mut p = sample_project();
+    p.fps = Some(Seconds::from_integer(30));
+    let batch = edit::add_transition(
+        &p,
+        0,
+        2.0,
+        TransitionKind::Dissolve,
+        Seconds::from_integer(1),
+    )
+    .unwrap();
+    let mut history = History::default();
+    history.apply(&mut p, batch, 0).unwrap();
+    if let Some(Segment::Transition(tr)) = p
+        .timeline
+        .video_track_mut()
+        .unwrap()
+        .segments
+        .iter_mut()
+        .find(|s| matches!(s, Segment::Transition(_)))
+    {
+        tr.id = 0;
+    }
+    assert!(matches!(p.validate(), Err(ProjectError::IdZero("clip"))));
+
+    let mut p = sample_project();
+    p.timeline
+        .video_track_mut()
+        .unwrap()
+        .segments
+        .push(Segment::Text(crate::timeline::TextSegment {
+            id: 0,
+            duration: Seconds::from_integer(1),
+            text: "title".into(),
+            style: Default::default(),
+        }));
+    assert!(matches!(p.validate(), Err(ProjectError::IdZero("clip"))));
+}

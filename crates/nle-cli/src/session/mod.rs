@@ -4,8 +4,9 @@
 //! **remote** — a protocol client with a cached project when `nile serve`
 //! owns the project socket. The TUI uses [`Session::open_or_new`] to attach or
 //! start fresh, while [`Session::open`] and [`Session::load`] stay strict for
-//! the CLI and tests. The CLI, TUI and `nile serve` all load, edit and save
-//! through this one session API; do not add parallel Document paths.
+//! the CLI and tests. CLI, TUI and `nile serve` edits go through this one
+//! session API; whole-project rebuilds/imports and scratch dumps use the shared
+//! `WriteGuard`/`save_with_guard` helpers, never a parallel edit path.
 //!
 //! The media-frame playhead policy lives in [`playhead`] and is shared by the
 //! TUI and `nile serve`.

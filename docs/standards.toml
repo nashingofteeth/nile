@@ -232,125 +232,111 @@ kind = "enforced"
 doc = "AGENTS.md#33"
 enforced_by = ["script:scripts/parity.sh", "test:crates/nle-protocol/tests/parity.rs"]
 
-[[rule]]
-id = "AGENTS.34"
-statement = "CLI, TUI and serve share one session through nle-cli/src/session/ load/edit/save and session/playhead.rs anchoring."
-kind = "enforced"
-doc = "AGENTS.md#34"
-enforced_by = ["test:crates/nle-cli/src/tests/session_boundary.rs", "test:crates/nle-cli/src/session/tests/mod.rs"]
-
 
 [[rule]]
 id = "AGENTS.35"
 statement = "One interactive session per project: TUI, nile serve and nile mcp share serve.lock; second refuses; --stdio --no-lock for pipes/tests; remote/--dump skip; CLI writes hand off."
 kind = "enforced"
-doc = "AGENTS.md#35"
+doc = "AGENTS.md#34"
 enforced_by = ["test:crates/nle-cli/tests/refuse_live_session.rs", "test:crates/nle-cli/tests/serve_ownership.rs"]
 
 [[rule]]
 id = "AGENTS.36"
 statement = "DeleteRange/YankRange/PasteRange are catalog actions backing d/y/p via run_action; DeleteRange extracts by default and --lift gaps; paste --range needs RangeRegister."
 kind = "enforced"
-doc = "AGENTS.md#36"
+doc = "AGENTS.md#35"
 enforced_by = ["test:crates/nle-core/src/action/tests/run/replace.rs"]
 
 [[rule]]
 id = "AGENTS.37"
 statement = "Deleting a transition side removes the blend: dd leaves gap, D ripples, both restore surviving handle; gap beside blend follows ripple; range deletes apply at boundary."
 kind = "enforced"
-doc = "AGENTS.md#37"
+doc = "AGENTS.md#36"
 enforced_by = ["test:crates/nle-core/src/edit/tests/transitions.rs"]
-
-[[rule]]
-id = "AGENTS.38"
-statement = "--clip N resolves the clip's own track (resolve_track); --track addresses positional targets only; tracks 1-based (0 refused via cli_index)."
-kind = "enforced"
-doc = "AGENTS.md#38"
-enforced_by = ["test:crates/nle-core/src/track_no.rs", "test:crates/nle-core/src/action/tests/parse_track.rs", "test:crates/nle-core/src/project/tests/id.rs"]
 
 
 [[rule]]
 id = "AGENTS.39"
 statement = "One message-line writer: run_action sets notice; commands that already set one return None (command_key/tui sync tests)."
 kind = "enforced"
-doc = "AGENTS.md#39"
+doc = "AGENTS.md#37"
 enforced_by = ["test:crates/nle-cli/src/tui/tests/sync.rs"]
 
 [[rule]]
 id = "AGENTS.40"
 statement = "Case encodes ripple (e/E,i/I,o/O) except visual range deletes (d extract/D lift); hints_for is single mode-hint source; latest notice only; :help prints COMMAND_HELP."
 kind = "enforced"
-doc = "AGENTS.md#40"
+doc = "AGENTS.md#38"
 enforced_by = ["test:crates/nle-cli/src/tui/tests/sync.rs"]
 
 [[rule]]
 id = "AGENTS.41"
 statement = "A key-capturing panel forwards valid actions; M toggles pool; track changes retarget enter but keep preview via select_active_track."
 kind = "enforced"
-doc = "AGENTS.md#41"
+doc = "AGENTS.md#39"
 enforced_by = ["test:crates/nle-cli/src/tui/tests/keys.rs"]
 
 [[rule]]
 id = "AGENTS.42"
 statement = "Import is yazi-first but optional (a runs yazi --chooser-file else :import); never shell out; probe on a worker."
 kind = "enforceable"
-doc = "AGENTS.md#42"
+doc = "AGENTS.md#40"
 ticket = "T-20261217-standards-boundary-followups"
 
 [[rule]]
 id = "AGENTS.43"
 statement = "Timeline panel sizes to show every track with filmstrip/waveform/marker rows; keys/message drop first; open fx fields outrank track rows and hints before field; hints <=76 cols."
 kind = "enforced"
-doc = "AGENTS.md#43"
+doc = "AGENTS.md#41"
 enforced_by = ["test:crates/nle-cli/src/tui/tests/render/timeline.rs"]
 
 [[rule]]
 id = "AGENTS.44"
 statement = "Normal edits follow the media frame (clip id+source); extend lands on edge; undo/redo restore pre-edit; deletes keep offset (seam/gap)."
 kind = "enforced"
-doc = "AGENTS.md#44"
+doc = "AGENTS.md#42"
 enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs", "test:crates/nle-cli/src/tui/tests/playhead.rs"]
 
 [[rule]]
 id = "AGENTS.45"
 statement = "No-op edits never move playhead; anchor survives while segment does; each sequence keeps its cursor; writes clamp to last_frame, never end; track/pool changes leave it."
 kind = "enforced"
-doc = "AGENTS.md#45"
+doc = "AGENTS.md#43"
 enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs", "test:crates/nle-cli/src/tui/tests/playhead.rs", "test:crates/nle-core/src/project/tests/sequence.rs"]
 
 [[rule]]
 id = "AGENTS.46"
 statement = "Integration batteries back unit tests: behaviour_* assert results, hostile_* invariants, fixtures.rs 2-cam show; shared fixtures media cache with FIXTURE_REV."
 kind = "rationale"
-doc = "AGENTS.md#46"
+doc = "AGENTS.md#44"
 ticket = "T-20261217-standards-prose-collapse"
 
 [[rule]]
 id = "AGENTS.47"
 statement = "Split decide from apply so logic is testable without mpv/ffmpeg (e.g. plan_for_armed/apply_extend_plan, commit_batch/run_commit_action, pool_step_target/pool_step)."
 kind = "enforceable"
-doc = "AGENTS.md#47"
+doc = "AGENTS.md#45"
 ticket = "T-20261217-standards-invariants-followups"
 
 [[rule]]
 id = "AGENTS.48"
 statement = "TUI render tests use ratatui::backend::TestBackend, read Buffer cell by cell (count border) and print grid before assertions."
 kind = "enforced"
-doc = "AGENTS.md#48"
+doc = "AGENTS.md#46"
 enforced_by = ["test:crates/nle-cli/src/tui/tests/render/timeline.rs"]
 
 [[rule]]
 id = "AGENTS.49"
 statement = "Beware tests that pass by coincidence: build distinguishing cases (two assets) when id==index would hide bugs."
 kind = "rationale"
-doc = "AGENTS.md#49"
+doc = "AGENTS.md#47"
 ticket = "T-20261217-standards-prose-collapse"
 
 [[rule]]
 id = "AGENTS.50"
 statement = "The monitor is behind the Mpv trait; TUI routing is tested with FakeMpv (add Call variant, assert on it)."
 kind = "enforced"
-doc = "AGENTS.md#50"
+doc = "AGENTS.md#48"
 enforced_by = ["test:crates/nle-cli/src/tui/tests/preview.rs"]
 
 [[rule]]

@@ -7,9 +7,8 @@
 use serde::de::DeserializeOwned;
 
 use crate::expect::TimeRange;
-use crate::project::SegmentId;
+use crate::project::{SegmentId, TrackNo};
 use crate::time::{Seconds, format_seconds, parse_signed_time, secs_f64};
-use crate::track_no::TrackNo;
 
 use super::super::Target;
 use super::{Flags, ParseDefaults, ParseError};
@@ -45,6 +44,15 @@ pub(super) fn opt_u32(f: &mut Flags, name: &str) -> Result<Option<u32>, ParseErr
 /// model's tolerance fields are `i64` and a negative is a payload the check
 /// validation refuses with its own message.
 /// `--clip N`: a legal segment id (`1..=u32::MAX - 1`).
+pub(super) fn default_segment_id(fallback: Option<u32>) -> Result<Option<SegmentId>, ParseError> {
+    match fallback {
+        Some(id) => SegmentId::new(id)
+            .map(Some)
+            .map_err(|error| ParseError::Invalid(format!("--clip: {error}"))),
+        None => Ok(None),
+    }
+}
+
 pub(super) fn opt_segment_id(f: &mut Flags, name: &str) -> Result<Option<SegmentId>, ParseError> {
     match opt_u32(f, name)? {
         Some(id) => SegmentId::new(id)
@@ -163,8 +171,8 @@ pub(super) fn parse_target(
     if let Some(t) = d.at {
         return Ok(Target::At(t));
     }
-    if let Some(c) = d.clip {
-        return Ok(Target::Clip(c));
+    if let Some(c) = default_segment_id(d.clip)? {
+        return Ok(Target::Clip(c.get()));
     }
     Err(ParseError::Invalid(format!(
         "no position given — pass --at T, --clip N, or --seg N ({usage})"

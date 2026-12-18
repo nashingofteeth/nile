@@ -32,7 +32,6 @@ pub mod testing;
 pub mod time;
 pub mod timeline;
 mod timemap;
-pub mod track_no;
 
 pub use crate::{
     otio::OtioItem,
@@ -81,7 +80,7 @@ pub use media::{RawFormat, RawProbe, RawStream};
 pub use project::{
     Asset, AudioSettings, AudioSource, CanvasPreset, Fit, InvariantError, PresetChoice, Project,
     ProjectDiff, ProjectError, SegmentId, SegmentIdError, Sequence, SequenceCursor, SequenceOrigin,
-    VideoSettings,
+    TrackNo, VideoSettings,
 };
 pub use provenance::{Actor, Provenance};
 pub use report::{FrameLocation, RenderReport, RenderWindow};
@@ -94,4 +93,3 @@ pub use timeline::{
     Clip, Timeline, Track, TrackKind, Transition, TransitionKind, TransitionSource,
 };
 pub use timemap::{TimeMap, TimeMapError, TimeSpan};
-pub use track_no::TrackNo;

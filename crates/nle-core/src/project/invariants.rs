@@ -46,7 +46,10 @@ impl Project {
         self.check_source_bounds()
             .map_err(|e| InvariantError(format!("media bounds: {e}")))?;
         for sequence in &self.sequences {
-            if check_playhead && !sequence.cursor().in_bounds(sequence.last_frame()) {
+            let zero = Seconds::from_integer(0);
+            if check_playhead
+                && (sequence.playhead < zero || sequence.playhead > sequence.last_frame())
+            {
                 return Err(InvariantError(format!(
                     "sequence #{}: playhead {} outside 0..={}",
                     sequence.id,

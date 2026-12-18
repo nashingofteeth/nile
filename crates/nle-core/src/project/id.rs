@@ -69,6 +69,9 @@ pub(super) fn next_id(
 
 /// Refuse an id at the ceiling before an allocator can add to it.
 pub(super) fn id_has_room(family: &'static str, id: u32) -> Result<(), ProjectError> {
+    if id == 0 {
+        return Err(ProjectError::IdZero(family));
+    }
     if id == u32::MAX {
         return Err(ProjectError::IdExhausted(family, id));
     }

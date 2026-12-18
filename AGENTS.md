@@ -193,8 +193,6 @@ One slice, one branch; each step is the default, skipping one needs the user to 
   static effect). A new action = variant + one `action_table!` row (`slot => pattern => sample`, the wire sample) + matching `SPECS`/`Cmd` entries + both parity tests; the
   macro derives `slot`, `SLOTS` and `sample_actions()`. Session state is not
   an action; the catalog is the wire DTO, so no parallel action request type.
-- **CLI, TUI, and serve share one session.** Load/edit/save go through
-  `nle-cli/src/session/`; anchoring via `session/playhead.rs` — don't duplicate.
 - **One interactive session per project.** A local TUI, `nile serve` and `nile mcp`
   share `serve.lock` (`session/lock.rs`); a second interactive session refuses,
   `--stdio --no-lock` for pipes/tests, remote/`--dump` skip; CLI writes keep the hand-off.
@@ -207,8 +205,6 @@ One slice, one branch; each step is the default, skipping one needs the user to 
   visible span as a gap, `D` ripples it away, and both restore the surviving
   side's borrowed handle; a gap beside a blend follows the ripple rule, and
   range deletes apply this at the boundary.
-- **`--clip N` finds the clip's own track** (`resolve_track`); `--track`
-  addresses positional targets only; tracks are 1-based (0 refused, `cli_index`).
 - **The message line has one writer.** `run_action` sets the notice; a command
   that already set one returns `None` (`command_key`, `tui/tests/sync.rs`).
 - **Case encodes ripple** (`e`/`E`, `i`/`I`, `o`/`O`) everywhere except visual

@@ -22,7 +22,9 @@ mod trim;
 mod values;
 
 pub use values::{SpeedPercent, normalize_time_ranges, parse_speed_percent, parse_time_ranges};
-use values::{opt_segment_id, opt_usize, parse_pos, parse_target, parse_track, zero_based};
+use values::{
+    default_segment_id, opt_segment_id, opt_usize, parse_pos, parse_target, parse_track, zero_based,
+};
 
 /// Defaults for the `:cmd` parser — the TUI supplies the playhead, the
 /// active track, and the clip under the playhead so commands can omit
@@ -393,15 +395,17 @@ fn parse_verb(verb: &str, f: &mut Flags, d: &ParseDefaults) -> Result<Action, Pa
                 ParseError::Invalid("usage: :speed PERCENT [--clip N]".to_string())
             })?;
             let rate = SpeedPercent::parse(&rate)?.rate();
-            let clip = opt_segment_id(f, "clip")?
-                .map(SegmentId::get)
-                .or(d.clip)
-                .ok_or_else(|| {
-                    ParseError::Invalid(
+            let clip = match opt_segment_id(f, "clip")? {
+                Some(id) => Some(id),
+                None => default_segment_id(d.clip)?,
+            }
+            .map(SegmentId::get)
+            .ok_or_else(|| {
+                ParseError::Invalid(
                     ":speed addresses a clip — pass --clip N (or run it with the playhead on one)"
                         .to_string(),
                 )
-                })?;
+            })?;
             let track = parse_track(f, d)?;
             f.finish(":speed PERCENT [--clip N] [--track N]")?;
             Ok(Action::SetSpeed { track, clip, rate })

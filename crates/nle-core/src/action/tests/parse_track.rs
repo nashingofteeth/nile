@@ -35,3 +35,23 @@ fn track_zero_is_refused_at_the_boundary_and_stale_indices_stay_not_found() {
         .expect_err("the fixture has only base track index 0");
     assert!(matches!(error, EditError::TrackNotFound(1)), "{error:?}");
 }
+
+#[test]
+fn clip_id_boundary_rejects_zero_reserved_and_invalid_defaults() {
+    for spec in [
+        "delete --clip 0",
+        "speed 100 --clip 0",
+        "effect rm --clip 0",
+        "delete --clip 4294967295",
+        "speed 100 --clip 4294967295",
+        "trim-in --at 1 --clip 0",
+    ] {
+        assert!(parse(spec, &defaults()).is_err(), "{spec} parsed");
+    }
+    let mut bad_default = defaults();
+    bad_default.at = None;
+    bad_default.clip = Some(0);
+    assert!(parse("delete", &bad_default).is_err());
+    assert!(parse("speed 100", &bad_default).is_err());
+    assert!(parse("effect rm", &bad_default).is_err());
+}

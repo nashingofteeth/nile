@@ -64,9 +64,9 @@ impl Sequence {
         last_frame_of(&self.timeline, self.fps)
     }
 
-    /// Read this sequence's typed cursor.
+    /// Read this sequence's typed cursor, clamped to `[0, last_frame]`.
     pub fn cursor(&self) -> SequenceCursor {
-        SequenceCursor(self.playhead)
+        SequenceCursor::clamped(self.playhead, self.last_frame())
     }
 
     /// Clamp and write this sequence's cursor, returning where it landed.
