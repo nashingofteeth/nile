@@ -25,6 +25,10 @@ if [ "${1:-}" = "--self-test" ]; then
   cp "$0" "$tmp/scripts/standards.sh"
   : > "$tmp/scripts/check.sh"
   printf 'not a test\n' > "$tmp/README.md"
+  cat > "$tmp/Cargo.toml" <<'EOF'
+[workspace]
+members = ["experts/clip"]
+EOF
   cat > "$tmp/tickets/T-20261217-standards-invariants.md" <<'EOF'
 kind: ticket
 status: proposed
@@ -129,6 +133,26 @@ EOF
   sed 's|script:scripts/check.sh|script:scripts/gone.sh|' \
     "$tmp/registry.keep" > "$tmp/docs/standards.toml"
   expect_fail "missing enforced_by script"
+
+  mkdir -p "$tmp/experts/clip/tests" "$tmp/experts/_template/tests"
+  printf '#[test]\nfn starts_proposed() {}\n' \
+    > "$tmp/experts/clip/tests/run.rs"
+  printf '#[test]\nfn ghost() {}\n' \
+    > "$tmp/experts/_template/tests/ghost.rs"
+  sed 's|script:scripts/check.sh|test:experts/clip/tests/run.rs|' \
+    "$tmp/registry.keep" > "$tmp/docs/standards.toml"
+  run >/dev/null || {
+    echo "standards: self-test: workspace expert test ref was rejected" >&2
+    exit 1
+  }
+
+  sed 's|script:scripts/check.sh|test:experts/clip/tests/gone.rs|' \
+    "$tmp/registry.keep" > "$tmp/docs/standards.toml"
+  expect_fail "missing enforced_by workspace expert test"
+
+  sed 's|script:scripts/check.sh|test:experts/_template/tests/ghost.rs|' \
+    "$tmp/registry.keep" > "$tmp/docs/standards.toml"
+  expect_fail "non-workspace expert test ref"
 
   sed 's|script:scripts/check.sh|test:README.md|' \
     "$tmp/registry.keep" > "$tmp/docs/standards.toml"
@@ -326,6 +350,32 @@ errors: list[str] = []
 unenforced: dict[str, list[tuple[str, str]]] = defaultdict(list)
 counts = {k: 0 for k in kinds}
 
+workspace_members: list[str] = []
+cargo = root / "Cargo.toml"
+if cargo.is_file():
+    try:
+        manifest = tomllib.loads(cargo.read_text())
+    except tomllib.TOMLDecodeError as exc:
+        errors.append(f"Cargo.toml: invalid TOML: {exc}")
+    else:
+        workspace = manifest.get("workspace", {})
+        members = workspace.get("members", []) if isinstance(workspace, dict) else []
+        if isinstance(members, list):
+            workspace_members = [
+                member.strip("/") for member in members if isinstance(member, str)
+            ]
+
+
+def workspace_member(path_text: str) -> bool:
+    for member in workspace_members:
+        if member.endswith("/*"):
+            prefix = member[:-1]
+            if path_text.startswith(prefix) and "/" in path_text[len(prefix) :]:
+                return True
+        elif path_text == member or path_text.startswith(member + "/"):
+            return True
+    return False
+
 for idx, rule in enumerate(rules, 1):
     label = f"rule {idx}"
     if not isinstance(rule, dict):
@@ -407,13 +457,19 @@ for idx, rule in enumerate(rules, 1):
                 elif flavor == "test":
                     if (
                         target.suffix != ".rs"
-                        or not path_text.startswith("crates/")
+                        or not path_text.startswith(("crates/", "experts/"))
                         or not target.is_file()
                     ):
                         errors.append(
-                            f"{rid}: test ref must be an existing crates/**/*.rs test path: {ref}"
+                            f"{rid}: test ref must be an existing crates/** or experts/** .rs test path: {ref}"
                         )
                     else:
+                        if path_text.startswith(
+                            "experts/"
+                        ) and not workspace_member(path_text):
+                            errors.append(
+                                f"{rid}: test ref is not in a workspace expert member: {ref}"
+                            )
                         text = target.read_text()
                         if (
                             "#[test]" not in text

@@ -229,6 +229,31 @@ fn a_failed_refresh_still_stamps_the_poll_time() {
 }
 
 #[test]
+fn the_jobs_poll_waits_out_its_500ms_throttle_before_refreshing() {
+    let mut app = App::new(asset_project(), temp_project_path("jobs-throttle"));
+    app.mode = Mode::Jobs(JobsState { sel: 0 });
+    app.jobs_error = None;
+    app.jobs_polled = Some(std::time::Instant::now());
+    super::super::jobs::poll_jobs(&mut app);
+    assert!(
+        app.jobs_error.is_none(),
+        "within the window poll_jobs does not call the server"
+    );
+    app.jobs_polled = Some(std::time::Instant::now() - std::time::Duration::from_millis(400));
+    super::super::jobs::poll_jobs(&mut app);
+    assert!(
+        app.jobs_error.is_none(),
+        "400 ms is still inside the 500 ms throttle window"
+    );
+    app.jobs_polled = Some(std::time::Instant::now() - std::time::Duration::from_millis(501));
+    super::super::jobs::poll_jobs(&mut app);
+    let error = app
+        .jobs_error
+        .expect("after the throttle window poll_jobs refreshes and records the refusal");
+    assert!(error.contains("nile serve"), "{error}");
+}
+
+#[test]
 fn the_panel_scrolls_to_keep_the_selection_visible() {
     let mut app = App::new(asset_project(), temp_project_path("jobs-scroll"));
     app.mode = Mode::Jobs(JobsState { sel: 15 });
