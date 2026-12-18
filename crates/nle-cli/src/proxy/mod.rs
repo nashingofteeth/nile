@@ -26,9 +26,7 @@ mod render;
 
 pub use cache::{PruneReport, prune, prune_at, tmp_file};
 pub use graph::composite_proxy_with;
-#[cfg(any(test, feature = "tui"))]
-pub(crate) use graph::slice_tracks;
-pub(crate) use graph::trim_segment;
+pub(crate) use graph::{slice_tracks, trim_segment};
 #[cfg(feature = "tui")]
 pub(crate) use key::still_hash;
 #[cfg(any(test, feature = "tui"))]

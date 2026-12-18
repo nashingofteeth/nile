@@ -415,6 +415,35 @@ fn export_otio_warns_on_lossy_mappings_and_strict_refuses_without_writing() {
 }
 
 #[test]
+fn export_otio_bake_effects_renders_a_top_track_and_clears_effect_warnings() {
+    let s = Sandbox::new();
+    s.base(); // red 0–2, green 2–4, blue 4–6
+    s.ok(&["effect", "scale", "--clip", "1", "--w", "80", "--h", "80"]);
+    let out = s.ok(&["export-otio", "baked.otio", "--bake-effects", "--strict"]);
+    assert!(out.contains("2 track(s), 4 clip(s), 0 warning(s)"), "{out}");
+    let doc: Value = serde_json::from_str(&s.read("baked.otio")).expect("OTIO JSON");
+    let tracks = doc["tracks"]["children"].as_array().unwrap();
+    assert_eq!(tracks.len(), 2);
+    assert_eq!(tracks[0]["name"], "V1");
+    assert_eq!(tracks[0]["children"].as_array().unwrap().len(), 3);
+    assert_eq!(tracks[1]["name"], "V2");
+    let baked = &tracks[1]["children"][0];
+    assert_eq!(baked["OTIO_SCHEMA"], "Clip.2");
+    assert_eq!(baked["source_range"]["duration"]["value"], 60);
+    assert_eq!(baked["source_range"]["start_time"]["value"], 0);
+    let url = baked["media_references"]["DEFAULT_MEDIA"]["target_url"]
+        .as_str()
+        .expect("baked url");
+    assert!(url.ends_with("/.baked.otio-media/span-000.mp4"), "{url}");
+    let path = url.strip_prefix("file://").expect("file url");
+    assert!(std::path::Path::new(path).is_file(), "baked media exists");
+    assert!(
+        !doc.to_string().contains("\"effects\": [{"), // effects cleared from export clone
+        "{doc}"
+    );
+}
+
+#[test]
 fn export_otio_strict_accepts_a_mapped_dissolve_and_sequence_markers() {
     let s = Sandbox::new();
     s.base(); // red 0–2, green 2–4, blue 4–6

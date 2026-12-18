@@ -12,11 +12,14 @@ use nle_core::{
 
 use crate::{say, say_err};
 
+mod bake;
+
 pub(crate) fn cmd_export_otio(
     project_path: &Path,
     output: &Path,
     sequence: Option<u32>,
     strict: bool,
+    bake_effects: bool,
 ) -> Result<()> {
     let project = Project::load(project_path)?;
     let sequence = sequence.unwrap_or_else(|| project.active_id());
@@ -26,6 +29,11 @@ pub(crate) fn cmd_export_otio(
         .or_else(|_| std::path::absolute(project_path))
         .unwrap_or_else(|_| project_path.to_path_buf());
     let base = real.parent().unwrap_or_else(|| Path::new("."));
+    let project = if bake_effects {
+        bake::bake_effect_spans(&project, sequence, output)?
+    } else {
+        project
+    };
     let origins = media_origins(&project, sequence, base);
     let export = export_otio_with_origins(
         &project,
