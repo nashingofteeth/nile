@@ -130,6 +130,20 @@ EOF
     "$tmp/registry.keep" > "$tmp/docs/standards.toml"
   expect_fail "missing enforced_by script"
 
+  mkdir -p "$tmp/experts/clip/tests"
+  printf '#[test]\nfn starts_proposed() {}\n' \
+    > "$tmp/experts/clip/tests/run.rs"
+  sed 's|script:scripts/check.sh|test:experts/clip/tests/run.rs|' \
+    "$tmp/registry.keep" > "$tmp/docs/standards.toml"
+  run >/dev/null || {
+    echo "standards: self-test: workspace expert test ref was rejected" >&2
+    exit 1
+  }
+
+  sed 's|script:scripts/check.sh|test:experts/clip/tests/gone.rs|' \
+    "$tmp/registry.keep" > "$tmp/docs/standards.toml"
+  expect_fail "missing enforced_by workspace expert test"
+
   sed 's|script:scripts/check.sh|test:README.md|' \
     "$tmp/registry.keep" > "$tmp/docs/standards.toml"
   expect_fail "non-test enforced_by target"
@@ -407,11 +421,11 @@ for idx, rule in enumerate(rules, 1):
                 elif flavor == "test":
                     if (
                         target.suffix != ".rs"
-                        or not path_text.startswith("crates/")
+                        or not path_text.startswith(("crates/", "experts/"))
                         or not target.is_file()
                     ):
                         errors.append(
-                            f"{rid}: test ref must be an existing crates/**/*.rs test path: {ref}"
+                            f"{rid}: test ref must be an existing crates/** or experts/** .rs test path: {ref}"
                         )
                     else:
                         text = target.read_text()
