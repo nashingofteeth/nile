@@ -110,28 +110,28 @@ id = "AGENTS.16"
 statement = "A track is a sequence: shortening trims/gap trims/inward gap moves ripple; append at end is one gap; slivers floored and zero-width skipped."
 kind = "enforced"
 doc = "AGENTS.md#16"
-enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/edit/tests/clip/paste.rs", "test:crates/nle-core/src/edit/tests/trim.rs"]
+enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs", "test:crates/nle-core/src/edit/tests/clip/paste.rs", "test:crates/nle-core/src/edit/tests/trim.rs"]
 
 [[rule]]
 id = "AGENTS.17"
 statement = "The base video track is master: length-changing edits shift/remove the same span on every synced track; non-base sync off opts out; overlays/audio stay local."
 kind = "enforced"
 doc = "AGENTS.md#17"
-enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/action/tests/run/sync.rs", "test:crates/nle-core/src/action/tests/run/sync_trim.rs"]
+enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs", "test:crates/nle-core/src/action/tests/run/sync.rs", "test:crates/nle-core/src/action/tests/run/sync_trim.rs"]
 
 [[rule]]
 id = "AGENTS.18"
 statement = "Speed is a rational rate with timeline duration = source/speed; cross via source_time/offset_of_source checked defs; speed change ripples/proxies; CLI/TUI percentages."
 kind = "enforced"
 doc = "AGENTS.md#18"
-enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/edit/tests/speed.rs", "test:crates/nle-core/src/action/tests/parse_speed.rs"]
+enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs", "test:crates/nle-core/src/edit/tests/speed.rs", "test:crates/nle-core/src/action/tests/parse_speed.rs"]
 
 [[rule]]
 id = "AGENTS.19"
 statement = "Transitions: trims beside/through a blend move it; retime scales side spans not rate; blends are opaque video-only contiguous at one rate."
 kind = "enforced"
 doc = "AGENTS.md#19"
-enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/edit/tests/transitions.rs", "test:crates/nle-core/src/edit/tests/blend_trim.rs"]
+enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs", "test:crates/nle-core/src/edit/tests/transitions.rs", "test:crates/nle-core/src/edit/tests/blend_trim.rs"]
 
 [[rule]]
 id = "AGENTS.20"
@@ -306,14 +306,14 @@ id = "AGENTS.44"
 statement = "Normal edits follow the media frame (clip id+source); extend lands on edge; undo/redo restore pre-edit; deletes keep offset (seam/gap)."
 kind = "enforced"
 doc = "AGENTS.md#44"
-enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-cli/src/tui/tests/playhead.rs"]
+enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs", "test:crates/nle-cli/src/tui/tests/playhead.rs"]
 
 [[rule]]
 id = "AGENTS.45"
 statement = "No-op edits never move playhead; anchor survives while segment does; each sequence keeps its cursor; writes clamp to last_frame, never end; track/pool changes leave it."
 kind = "enforced"
 doc = "AGENTS.md#45"
-enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-cli/src/tui/tests/playhead.rs", "test:crates/nle-core/src/project/tests/sequence.rs"]
+enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs", "test:crates/nle-cli/src/tui/tests/playhead.rs", "test:crates/nle-core/src/project/tests/sequence.rs"]
 
 [[rule]]
 id = "AGENTS.46"
@@ -2266,7 +2266,7 @@ id = "PITFALLS.playhead.007"
 statement = "Every playhead write clamps to last_frame (dur - 1/fps), never end: an edit that shortens the timeline \u2014 or a redo restoring a pre-edit position..."
 kind = "enforced"
 doc = "docs/pitfalls/playhead.md#7"
-enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/persist.rs", "test:crates/nle-core/src/project/tests/sequence.rs"]
+enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs", "test:crates/nle-core/src/document/tests/persist.rs", "test:crates/nle-core/src/project/tests/sequence.rs"]
 
 [[rule]]
 id = "PITFALLS.playhead.008"

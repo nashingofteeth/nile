@@ -8,6 +8,7 @@ use std::path::Path;
 
 mod editing;
 mod intent;
+mod invariant_cases;
 mod invariants;
 mod persist;
 mod sequence;
