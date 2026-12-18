@@ -471,4 +471,23 @@ mod tests {
         assert!(!sidecar.exists());
         assert!(sidecar.with_extension("json.v31.bak").exists());
     }
+
+    #[test]
+    fn a_v29_project_migrates_to_v30_and_resets_a_v32_history_sidecar() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("nile.json");
+        let mut value = serde_json::to_value(Project::new()).unwrap();
+        value["version"] = json!(29);
+        let sidecar = Histories::sidecar_path(&path);
+        std::fs::create_dir_all(sidecar.parent().unwrap()).unwrap();
+        std::fs::write(&sidecar, r#"{"version":32,"stacks":{}}"#).unwrap();
+        std::fs::write(&path, serde_json::to_string_pretty(&value).unwrap()).unwrap();
+
+        cmd_project(&path, &ProjectCmd::Migrate).unwrap();
+        let value: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(value["version"], json!(30));
+        assert!(path.with_extension("json.v29.bak").exists());
+        assert!(!sidecar.exists(), "the v32 sidecar is reset");
+        assert!(sidecar.with_extension("json.v32.bak").exists());
+    }
 }

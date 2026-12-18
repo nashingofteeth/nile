@@ -57,11 +57,17 @@ pub(super) fn emit(
     let bh = format!("v{ti}_{idx}_dip_b");
     if out_frames > 0 {
         // The outgoing half plays its first `out_frames` frames and fades
-        // toward the color across them.
+        // toward the color across them. Its discrete ramp reaches zero on the
+        // seam frame (the incoming half's solid color), so every frame is
+        // accounted for: full outgoing at frame 0, pure color at the midpoint.
         graph.push_str(&format!(
             "[{a}]trim=end_frame={out_frames},setpts=PTS-STARTPTS,\
              fade=t=out:st=0:d={out_s}:color={hex}[{ah}];\n"
         ));
+    } else {
+        // A one-frame dip has no outgoing frame; consume the rendered side
+        // so the filter graph has no unconnected output.
+        graph.push_str(&format!("[{a}]nullsink;\n"));
     }
     // The incoming half starts at the frame where the outgoing half ended
     // (its `out_frames..total` frames) and fades in from the color; its

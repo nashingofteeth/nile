@@ -7,35 +7,35 @@ acceptance notes that should not be lost.
 ## Releases
 
 Release tags start at `v0.2.0` (2026-12-14), cut from the audit-remediation
-and close-out merge with project v27/history v30/protocol v6.
-Tags live on `main` and are immutable. The product uses SemVer `0.x` (minor
-for a schema/protocol/CLI break, patch for fixes); `nile --version` prints
-the product and schema versions together. The schema constants remain
-independent of the product version.
+and close-out merge with project v27/history v30/protocol v6. Tags live on
+`main` and are immutable. SemVer `0.x`: minor for schema/protocol/CLI breaks,
+patch for fixes; `nile --version` prints product plus independent schema versions.
 
 ## Text titles and the keyed-effect stack (2026-12-15)
 
 `T-20261210-text-tool` added `Segment::Text` (project v28 / history v31) and
-`T-20261215-keyed-effect-stack` generalized keyframes to every effect kind,
-made crop a canvas-space stack effect, and replaced the keyed-crop reframe
-renderer with one frame-aligned stack compiler. The schema pair is
-project v30 / history v33; `nile project migrate` converts v25/v26/v28/v29→v30
-and resets pre-v33 history.
+`T-20261215-keyed-effect-stack` generalized keyframes and crop into one
+canvas-space stack compiler. That slice was project v29 / history v32;
+`nile project migrate` converts v25/v26/v28/v29→v30 and resets pre-v33 history.
+
+## Colored dip transitions (2026-12-17)
+
+`T-20261217-dip-to-color-transitions` adds `TransitionKind::Dip { color: Rgb }`
+through white/black/#rrggbb as two frame-exact fade halves (project v30 / history v33).
 
 ### Clip-expert canvas-space reframe (2026-12-15)
 
 `T-20261215-clip-expert-reframe` adapted the clip planner and CV checks to
-canvas-space crop. Every planned span keeps its authored `Crop` window and
-compiles fit-aware `Offset`/`Scale` placement after it (`cover`: centered
-target-aspect viewport with 2 source-pixel resampling headroom; `stretch`:
-full source canvas non-uniformly), omitting identity placement; keyed derived
-parameters are frame-lattice sampled and tolerance-simplified, a negative
-origin holds the crop's static base placement, and landscape reframes over
-`contain` or over-cap stretch derive `cover` instead. `clipgen audit` reads
-the authored crop window; keyed `scale`/`offset` geometry and `cover`
-`subject-in-frame` are now modeled (remaining unverifiable case: blends).
-Old keyed-crop plans need re-planning / re-rendering under the new semantics;
-pixel fixtures cover a panned portrait and a vertical landscape render.
+canvas-space crop. Each planned span keeps its authored `Crop` and compiles
+fit-aware `Offset`/`Scale` after it (`cover` centres a target-aspect viewport
+with source-pixel headroom; `stretch` is a full non-uniform canvas), omitting
+identity placement; keyed derived parameters are frame-lattice sampled and
+tolerance-simplified, a negative origin keeps the crop's static base
+placement, and landscape reframes over `contain`/over-cap stretch derive
+`cover`. `clipgen audit` reads the authored window; keyed `scale`/`offset`
+geometry and `cover` `subject-in-frame` are modeled (blends stay
+unverifiable). Old keyed-crop plans need re-planning/re-rendering; pixel
+fixtures cover panned portrait and vertical landscape renders.
 
 ## Agentic protocol hardening (2026-12-14)
 

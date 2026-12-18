@@ -1500,7 +1500,7 @@ ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.crop-keyframes.010"
-statement = "Compatibility: v28 \u2192 v29 and history v32."
+statement = "Compatibility: current project v30 / history v33; migrate converts v28/v29 to v30, resets pre-v33 history."
 kind = "enforceable"
 doc = "docs/pitfalls/crop-keyframes.md#10"
 ticket = "T-20261217-standards-invariants"
@@ -2536,7 +2536,7 @@ ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.sequences.003"
-statement = "History sidecars are v32 (stacks keyed by id, plus grouped changes, media groups, annotations, timeline anchors, per-effect keyed stacks and..."
+statement = "History sidecars are v33 (stacks keyed by id, plus grouped changes, media groups, annotations, timeline anchors, per-effect keyed stacks and..."
 kind = "enforceable"
 doc = "docs/pitfalls/sequences.md#3"
 ticket = "T-20261217-standards-invariants"

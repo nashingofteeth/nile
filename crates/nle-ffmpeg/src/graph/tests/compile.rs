@@ -649,6 +649,10 @@ fn a_one_frame_dip_is_the_solid_color_frame() {
     assert!(g.contains("trim=start_frame=0:end_frame=1"), "{g}");
     assert!(g.contains("fade=t=in:st=0:d=0:color=0xffffff"), "{g}");
     assert!(g.contains("null,format=yuva420p"), "{g}");
+    assert!(
+        g.contains("nullsink"),
+        "the rendered outgoing side is still consumed:\n{g}"
+    );
     assert!(!g.contains("fade=t=out"), "no outgoing half:\n{g}");
 }
 
