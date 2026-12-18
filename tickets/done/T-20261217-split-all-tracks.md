@@ -54,8 +54,8 @@ be a catalog action so the CLI, `:cmd`, the protocol and the TUI share it.
 
 ## Outcome
 
-- Branch `feat/split-all-tracks`; commits `d66ce563..761c7209` plus this
-  close commit.
+- Branch `feat/split-all-tracks`; commits `d66ce563..761c7209`, close
+  `1105fbe8`, and review-fix `b52d5af1` plus this docs note.
 - `edit::split_all` (beside `split_on` in `edit/clip/split.rs`) splits every
   clip strictly under the snapped playhead across all tracks in one batch
   with one `IdCursor` for right-side ids, skipping gaps/transitions/text/
@@ -65,5 +65,8 @@ be a catalog action so the CLI, `:cmd`, the protocol and the TUI share it.
   `nile split-all --at`, parity snapshots, `reanchors`, croc `Snap`, TUI `C`
   key, hints reflow (`c split · C all` / `s seq`), README and `docs/cli.md`
   updated. No model/history version bump.
+- Review findings F01.1-F01.4 folded in `b52d5af1`: transition/text/empty/
+  sub-frame skip coverage, croc/playhead/undo tests, `NoFps` propagation, and
+  `:split-all` in `:help`/Command hints with recaptured `cmd-help.txt`.
 - Verified `CHECK_SKIP_INSTALL=1 scripts/check.sh` green (all test binaries,
   clippy, rustdoc, budgets, tickets, demo).
