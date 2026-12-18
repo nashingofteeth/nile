@@ -38,7 +38,7 @@ Read before touching `crates/nle-protocol`, `crates/nle-cli/src/serve/`, `mcp/`,
 
 ## Jobs
 
-Job calls manage server-owned durable records (`job.submit` validates/clamps snapshot, CAS submit, one render at a time, no overwrite/resume of running, terminal-only remove/prune, hidden-temp sweep); events stream to subscribers; MCP exposes read-only `job_list`/`job_get` opening the store without recovery/dispatcher so agent sessions cannot start renders. Guards: `crates/nle-cli/src/jobs/tests/**`, `crates/nle-cli/tests/serve_jobs.rs`.
+Job calls manage server-owned durable records (`JobRecord` v2 adds an optional validated `BatchId`; `job.submit` validates/clamps the snapshot and records `batch` when grouped, `job.prune` can restrict its retention plan to one batch, one render at a time, no overwrite/resume of running, terminal-only remove/prune, hidden-temp sweep); `nile job batch` stamps one generated or explicit id on every submit, while `job ls/cancel/prune --batch` list/cancel/prune that group and name it in partial failures/output; events stream to subscribers; MCP exposes read-only `job_list`/`job_get` opening the store without recovery/dispatcher so agent sessions cannot start renders. Guards: `crates/nle-core/src/jobs/tests/`, `crates/nle-cli/src/jobs/tests/**`, `crates/nle-cli/tests/serve_jobs.rs`, `crates/nle-protocol/tests/wire_call.rs`.
 
 ## Time
 

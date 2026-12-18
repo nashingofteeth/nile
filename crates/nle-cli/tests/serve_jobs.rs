@@ -31,6 +31,7 @@ fn job_submit_renders_the_snapshot_and_retains_the_report() {
                     crf: Some(30),
                     encoder_preset: None,
                 },
+                None,
             )
             .expect("submit")
     };
@@ -228,6 +229,8 @@ fn job_cli_submits_and_lists_through_the_socket() {
             "balanced",
             "--crf",
             "30",
+            "--batch",
+            "solo-1",
         ])
         .output()
         .expect("job submit");
@@ -243,6 +246,7 @@ fn job_cli_submits_and_lists_through_the_socket() {
     assert!(list.status.success(), "{list:?}");
     let stdout = String::from_utf8_lossy(&list.stdout);
     assert!(stdout.contains("#1"), "{stdout}");
+    assert!(stdout.contains("batch solo-1"), "{stdout}");
 
     let show = Command::new(env!("CARGO_BIN_EXE_nile"))
         .current_dir(sandbox.path())
@@ -545,6 +549,21 @@ fn job_batch_queues_one_export_per_sequence_through_the_cli() {
         "a selection refusal creates no directory"
     );
 
+    // A malformed batch id is refused by the shared parser before any wire
+    // call or directory creation.
+    let bad_batch_dir = sandbox.file("batch-bad-id");
+    let bad_batch_arg = bad_batch_dir.display().to_string();
+    let bad_batch = run_batch(
+        &sandbox,
+        &["--output-dir", &bad_batch_arg, "--batch", "bad id"],
+    );
+    assert!(!bad_batch.status.success(), "{bad_batch:?}");
+    assert!(
+        String::from_utf8_lossy(&bad_batch.stderr).contains("batch id must be"),
+        "{bad_batch:?}"
+    );
+    assert!(!bad_batch_dir.exists(), "a bad batch id creates nothing");
+
     // Duplicate ids are refused too, before any directory or job.
     let duplicate_dir = sandbox.file("batch-duplicate");
     let duplicate_arg = duplicate_dir.display().to_string();
@@ -623,13 +642,60 @@ fn job_batch_queues_one_export_per_sequence_through_the_cli() {
     let mut client = connect();
     let queued = client.jobs().expect("job.list");
     assert_eq!(queued.jobs.len(), 2, "{queued:?}");
+    let batch_id = queued.jobs[0]
+        .batch
+        .clone()
+        .expect("a job batch records its id");
+    assert!(
+        stdout.contains(&format!("(batch {batch_id})")),
+        "each queued line names the batch: {stdout}"
+    );
+    assert!(
+        stdout.contains(&format!("batch {batch_id}: queued 2 job(s)")),
+        "the batch summary names the batch: {stdout}"
+    );
     for (job, sequence) in queued.jobs.iter().zip([1u32, 2]) {
         assert_eq!(job.sequence, sequence);
+        assert_eq!(job.batch.as_ref(), Some(&batch_id));
         assert_eq!(job.output, dir.join(format!("sequence-{sequence}.mp4")));
     }
-    assert!(dir.exists(), "the output directory was created");
 
-    // Stop the renders instead of waiting for two full exports.
+    // `job ls --batch ID` filters to the group and prints its batch id.
+    let filtered = Command::new(env!("CARGO_BIN_EXE_nile"))
+        .current_dir(sandbox.path())
+        .args(["--project", P, "job", "ls", "--batch", batch_id.as_str()])
+        .output()
+        .expect("job ls filtered");
+    assert!(filtered.status.success(), "{filtered:?}");
+    let filtered = String::from_utf8_lossy(&filtered.stdout);
+    assert!(filtered.contains("#1"), "{filtered}");
+    assert!(filtered.contains("#2"), "{filtered}");
+    assert!(
+        filtered.contains(&format!("batch {batch_id}")),
+        "{filtered}"
+    );
+
+    // `job cancel --batch ID` cancels the group's non-terminal jobs instead
+    // of waiting for two full exports.
+    let cancelled = Command::new(env!("CARGO_BIN_EXE_nile"))
+        .current_dir(sandbox.path())
+        .args([
+            "--project",
+            P,
+            "job",
+            "cancel",
+            "--batch",
+            batch_id.as_str(),
+        ])
+        .output()
+        .expect("job cancel batch");
+    assert!(cancelled.status.success(), "{cancelled:?}");
+    let cancel_text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&cancelled.stdout),
+        String::from_utf8_lossy(&cancelled.stderr)
+    );
+    assert!(cancel_text.contains(batch_id.as_str()), "{cancel_text}");
     cancel_live(&mut client);
 
     // A relative `--output-dir` resolves against the client's cwd.
@@ -651,9 +717,15 @@ fn job_batch_queues_one_export_per_sequence_through_the_cli() {
         .expect("the relative render directory exists");
     let relative_jobs = client.jobs().expect("job.list").jobs;
     assert_eq!(relative_jobs.len(), 4, "{relative_jobs:?}");
+    let relative_batch = relative_jobs[2]
+        .batch
+        .clone()
+        .expect("the second batch records its own id");
+    assert_ne!(relative_batch, batch_id);
     for (job, (id, sequence)) in relative_jobs[2..].iter().zip([(3u64, 1u32), (4, 2)]) {
         assert_eq!(job.id, id);
         assert_eq!(job.sequence, sequence);
+        assert_eq!(job.batch.as_ref(), Some(&relative_batch));
         assert_eq!(
             job.output,
             resolved_dir.join(format!("sequence-{sequence}.mp4"))
@@ -661,7 +733,8 @@ fn job_batch_queues_one_export_per_sequence_through_the_cli() {
     }
     cancel_live(&mut client);
 
-    // Explicit ids keep the command-line order, not the listing order.
+    // Explicit ids keep the command-line order, not the listing order, and
+    // `--batch` sets one caller-chosen group id for every job.
     let ordered_dir = sandbox.file("batch-ordered");
     let ordered_arg = ordered_dir.display().to_string();
     let ordered = run_batch(
@@ -669,6 +742,8 @@ fn job_batch_queues_one_export_per_sequence_through_the_cli() {
         &[
             "--output-dir",
             &ordered_arg,
+            "--batch",
+            "ordered-7",
             "--preset",
             "preview",
             "--sequence",
@@ -682,7 +757,7 @@ fn job_batch_queues_one_export_per_sequence_through_the_cli() {
     for (id, sequence) in [(5, 2), (6, 1)] {
         let output = ordered_dir.join(format!("sequence-{sequence}.mp4"));
         let line = format!(
-            "queued job #{id} for sequence #{sequence} → {}",
+            "queued job #{id} for sequence #{sequence} → {} (batch ordered-7)",
             output.display()
         );
         assert!(stdout.contains(&line), "missing {line:?} in {stdout}");
@@ -690,6 +765,10 @@ fn job_batch_queues_one_export_per_sequence_through_the_cli() {
     assert!(
         stdout.find("queued job #5").expect("#5") < stdout.find("queued job #6").expect("#6"),
         "sequence 2 was queued before sequence 1: {stdout}"
+    );
+    assert!(
+        stdout.contains("batch ordered-7: queued 2 job(s)"),
+        "{stdout}"
     );
     let ordered_jobs = client.jobs().expect("job.list").jobs;
     assert_eq!(ordered_jobs.len(), 6, "{ordered_jobs:?}");
@@ -705,6 +784,9 @@ fn job_batch_queues_one_export_per_sequence_through_the_cli() {
     );
     assert_eq!(ordered_jobs[4].output, ordered_dir.join("sequence-2.mp4"));
     assert_eq!(ordered_jobs[5].output, ordered_dir.join("sequence-1.mp4"));
+    let ordered_batch = nle_core::jobs::BatchId::parse("ordered-7").expect("batch");
+    assert_eq!(ordered_jobs[4].batch.as_ref(), Some(&ordered_batch));
+    assert_eq!(ordered_jobs[5].batch.as_ref(), Some(&ordered_batch));
     cancel_live(&mut client);
 
     // Let the cancellations land before the read-only probe: a terminal update
@@ -736,11 +818,19 @@ fn job_batch_queues_one_export_per_sequence_through_the_cli() {
         let nowrite_arg = nowrite.display().to_string();
         let failed = run_batch(
             &sandbox,
-            &["--output-dir", &nowrite_arg, "--preset", "preview"],
+            &[
+                "--output-dir",
+                &nowrite_arg,
+                "--batch",
+                "blocked-1",
+                "--preset",
+                "preview",
+            ],
         );
         assert!(!failed.status.success(), "{failed:?}");
+        let stderr = String::from_utf8_lossy(&failed.stderr);
         assert!(
-            String::from_utf8_lossy(&failed.stderr).contains("submit sequence #1"),
+            stderr.contains("submit sequence #1 in batch blocked-1"),
             "{failed:?}"
         );
         assert!(
@@ -758,6 +848,47 @@ fn job_batch_queues_one_export_per_sequence_through_the_cli() {
     assert_eq!(
         hello.revision, before,
         "a batch submit is not a model write"
+    );
+
+    // Pruning with `--batch` removes only that group's terminal jobs and
+    // names the batch; the other four jobs stay in the queue.
+    let pruned = Command::new(env!("CARGO_BIN_EXE_nile"))
+        .current_dir(sandbox.path())
+        .args([
+            "--project",
+            P,
+            "job",
+            "prune",
+            "--batch",
+            batch_id.as_str(),
+            "--keep",
+            "0",
+        ])
+        .output()
+        .expect("job prune batch");
+    assert!(pruned.status.success(), "{pruned:?}");
+    let stdout = String::from_utf8_lossy(&pruned.stdout);
+    assert!(
+        stdout.contains(&format!("pruned 2 job(s) in batch {batch_id}: #1 #2")),
+        "{stdout}"
+    );
+    let remaining = client.jobs().expect("job.list").jobs;
+    assert_eq!(remaining.len(), 4, "{remaining:?}");
+    assert!(
+        remaining
+            .iter()
+            .all(|job| job.batch.as_ref() != Some(&batch_id))
+    );
+
+    let empty = Command::new(env!("CARGO_BIN_EXE_nile"))
+        .current_dir(sandbox.path())
+        .args(["--project", P, "job", "ls", "--batch", batch_id.as_str()])
+        .output()
+        .expect("job ls pruned batch");
+    assert!(empty.status.success(), "{empty:?}");
+    assert!(
+        String::from_utf8_lossy(&empty.stdout).contains(&format!("no jobs in batch {batch_id}")),
+        "{empty:?}"
     );
     drop(server);
 }

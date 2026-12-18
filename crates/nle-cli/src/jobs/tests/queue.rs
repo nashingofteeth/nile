@@ -425,3 +425,72 @@ fn startup_sweeps_a_crashed_temp_and_spares_live_work() {
         "a queued record's staged copy is kept"
     );
 }
+
+#[test]
+fn batch_submit_records_and_prune_is_scoped_to_that_batch() {
+    let (dir, path) = seeded();
+    let store = JobStore::at(&path);
+    let project = Project::load(&path).unwrap();
+    let alpha = BatchId::parse("alpha").expect("alpha");
+    let beta = BatchId::parse("beta").expect("beta");
+    let queue = JobQueue::start_with(&path, quick_runner()).expect("queue");
+
+    let first = queue
+        .submit_in_batch(
+            &project,
+            1,
+            dir.path().join("alpha-1.mp4"),
+            JobExport::default(),
+            Some(alpha.clone()),
+        )
+        .expect("first batch job");
+    let second = queue
+        .submit_in_batch(
+            &project,
+            1,
+            dir.path().join("alpha-2.mp4"),
+            JobExport::default(),
+            Some(alpha.clone()),
+        )
+        .expect("second batch job");
+    let other = queue
+        .submit_in_batch(
+            &project,
+            1,
+            dir.path().join("beta-1.mp4"),
+            JobExport::default(),
+            Some(beta),
+        )
+        .expect("other batch job");
+    let plain = queue
+        .submit_in_batch(
+            &project,
+            1,
+            dir.path().join("plain.mp4"),
+            JobExport::default(),
+            None,
+        )
+        .expect("ungrouped job");
+
+    assert_eq!(first.batch, Some(alpha.clone()));
+    assert_eq!(second.batch, Some(alpha.clone()));
+    assert!(other.batch.is_some());
+    assert_eq!(plain.batch, None);
+    for id in [first.id, second.id, other.id, plain.id] {
+        let _ = wait_done(&queue, id);
+    }
+
+    let report = queue
+        .prune_in_batch(1, None, Some(alpha.clone()))
+        .expect("batch prune");
+    assert_eq!(
+        report.removed,
+        vec![first.id],
+        "keep counts within only alpha; beta and ungrouped jobs stay"
+    );
+    assert!(report.failed.is_empty());
+    assert!(!store.job_dir(first.id).exists());
+    for kept in [second.id, other.id, plain.id] {
+        assert!(store.job_dir(kept).exists(), "job #{kept} survives");
+    }
+}

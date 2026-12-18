@@ -834,14 +834,14 @@ Commands:
   rm      Delete a terminal job's record and snapshot
   prune   Delete old terminal job records (queued and running jobs are kept)
   submit  Snapshot the project and queue an export
-  batch   Queue one export per sequence into a directory
+  batch   Queue one export per sequence into a directory as one batch
   help    Print this message or the help of the given subcommand(s)
 
 Options:
   -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
   -h, --help            Print help
 ########## nile job batch ##########
-Queue one export per sequence into a directory
+Queue one export per sequence into a directory as one batch
 
 Usage: nile job batch [OPTIONS] --output-dir <DIR>
 
@@ -851,6 +851,9 @@ Options:
 
   -p, --project <FILE>
           Project file (default: .nile/config.json, else nile.json)
+
+      --batch <ID>
+          Batch id/group (default: generated for this invocation)
 
       --sequence <ID>
           Render only these sequences, in this order (default: every sequence)
@@ -874,12 +877,13 @@ Options:
 ########## nile job cancel ##########
 Drop a queued job, or kill the running export
 
-Usage: nile job cancel [OPTIONS] <ID>
+Usage: nile job cancel [OPTIONS] [ID]
 
 Arguments:
-  <ID>  Job id (from `nile job ls`)
+  [ID]  Job id (from `nile job ls`)
 
 Options:
+      --batch <ID>      Cancel every non-terminal job in this batch
   -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
   -h, --help            Print help
 ########## nile job ls ##########
@@ -888,6 +892,7 @@ List jobs, oldest first
 Usage: nile job ls [OPTIONS]
 
 Options:
+      --batch <ID>      List only jobs in this batch
   -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
   -h, --help            Print help
 ########## nile job prune ##########
@@ -899,6 +904,7 @@ Options:
       --keep <N>           Keep this many of the newest terminal jobs
   -p, --project <FILE>     Project file (default: .nile/config.json, else nile.json)
       --older-than <DAYS>  Also require a job to be at least this many days old
+      --batch <ID>         Apply retention only to jobs in this batch
   -h, --help               Print help
 ########## nile job rm ##########
 Delete a terminal job's record and snapshot
@@ -950,6 +956,9 @@ Options:
 
       --encoder-preset <ENCODER_PRESET>
           Override the encoder's own preset (x264 names or SVT-AV1 number)
+
+      --batch <ID>
+          Optional batch id/group to record on the job
 
   -h, --help
           Print help (see a summary with '-h')

@@ -313,16 +313,16 @@ nile bench [--runs N] [--preset preview|balanced|max] [--parallel N]
 ## Durable jobs (needs `nile serve`)
 
 ```sh
-nile job submit -o final.mp4 [--sequence N] [--preset TIER] [--crf 22]
-nile job batch --output-dir renders/ [--sequence 2 --sequence 1] [--preset TIER]
+nile job submit -o final.mp4 [--sequence N] [--preset TIER] [--crf 22] [--batch ID]
+nile job batch --output-dir renders/ [--batch ID] [--sequence 2 --sequence 1] [--preset TIER]
 # No --preset: submit uses the target sequence's stored tier; batch gives
 # every sequence its own. An explicit flag applies to the whole batch.
-nile job ls                                # id, state, progress, output
+nile job ls [--batch ID]                    # id, state, progress, output, batch
 nile job show 1                            # the full record as JSON
 nile job watch 1                           # follow live progress to terminal
-nile job cancel 1                          # drop queued or kill the render
+nile job cancel 1 | nile job cancel --batch ID  # drop queued or kill render(s)
 nile job rm 1                              # delete a terminal record + snapshot
-nile job prune --keep 5 [--older-than 30]  # keep the newest terminal jobs
+nile job prune --keep 5 [--older-than 30] [--batch ID]  # keep newest terminal jobs
 ```
 
 `nile export` stays synchronous and file-based. `nile job submit` instead
@@ -338,18 +338,18 @@ State lives under `.nile/<project-id>/jobs/<id>/` as `job.json` (the record)
 plus `project.json` (the submit-time snapshot); `nile job rm` removes both for
 a terminal job, and queued or running jobs must be cancelled first.
 
-`nile job prune --keep N` deletes **terminal** jobs beyond the newest N;
-`--older-than DAYS` additionally requires a job's finish (or creation, if it
-never started) to be older than that window. Queued and running jobs are never
-pruned, and ids are never recycled (`jobs/.next-id` is the high-water mark).
+`nile job prune --keep N [--batch ID]` deletes **terminal** jobs beyond the
+newest N (within `ID` when given); `--older-than DAYS` additionally requires
+a finish/creation older than that window. Queued/running jobs are never pruned,
+and ids are never recycled (`jobs/.next-id` is the high-water mark).
 
-`nile job batch --output-dir DIR [--sequence ID]...` queues one job per
-sequence into `DIR`, named `sequence-<id>.mp4`: with no `--sequence` it takes
-every sequence, otherwise the given ids in order. Duplicate ids, unknown ids
-and an existing file refuse the batch before any job is submitted. A submit
-also refuses an output that already exists or that another **non-terminal** job
-owns, so two overlapping batches cannot claim one deliverable. A mid-batch
-failure names the jobs already queued and exits nonzero.
+`nile job batch --output-dir DIR [--batch ID] [--sequence ID]...` queues one
+job per sequence into `DIR`, named `sequence-<id>.mp4`, all sharing a batch
+id (generated per invocation or `--batch ID`; `job submit --batch ID` joins a
+group). Duplicate/unknown ids and existing files refuse before any job.
+`job ls [--batch ID]` lists/filters it; `job cancel --batch ID` cancels its
+live jobs and `job prune --batch ID --keep N` retains within it. A submit
+refuses a live/on-disk output; mid-batch failure names the batch and queued jobs.
 
 Publish, CAS, cancel-race and retention edge cases are specified in
 `docs/pitfalls/protocol.md`.

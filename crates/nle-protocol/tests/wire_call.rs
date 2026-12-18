@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 use common::{Fake, all_calls, exchange, responses, summary};
 use nle_core::analysis::Word;
-use nle_core::jobs::{ExportPreset, JobExport, JobState};
+use nle_core::jobs::{BatchId, ExportPreset, JobExport, JobState};
 use nle_core::{Action, CanvasPreset, Fit, Seconds};
 use nle_protocol::{
     Call, Client, INVALID_PARAMS, Id, JobPruneFailure, JobPruneReply, METHOD_NOT_FOUND, Reply,
@@ -135,6 +135,7 @@ fn golden_job_submit_request_and_round_trip() {
             crf: Some(20),
             encoder_preset: None,
         },
+        batch: None,
     };
     let request = Request::new(
         Id::from(1u64),
@@ -144,6 +145,38 @@ fn golden_job_submit_request_and_round_trip() {
     assert_eq!(
         serde_json::to_string(&request).expect("serialize"),
         r#"{"jsonrpc":"2.0","id":1,"method":"job.submit","params":{"base_revision":7,"export":{"crf":20,"preset":"max"},"output":"/media/out.mp4","sequence":2}}"#
+    );
+
+    // A batch id rides on the same submit; absent keeps the old wire form.
+    let batch = BatchId::parse("review-7").expect("batch");
+    let grouped = Call::JobSubmit {
+        base_revision: 7,
+        output: PathBuf::from("/media/out.mp4"),
+        sequence: 2,
+        export: JobExport {
+            preset: ExportPreset::Max,
+            crf: Some(20),
+            encoder_preset: None,
+        },
+        batch: Some(batch.clone()),
+    };
+    let params = grouped.params().expect("params");
+    assert_eq!(params["batch"], "review-7");
+    assert_eq!(
+        Call::decode(grouped.method(), params).expect("decode batch"),
+        grouped
+    );
+    let bad = serde_json::json!({
+        "base_revision": 7,
+        "output": "/media/out.mp4",
+        "sequence": 2,
+        "batch": "bad id"
+    });
+    assert_eq!(
+        Call::decode("job.submit", bad)
+            .expect_err("invalid batch id")
+            .code,
+        INVALID_PARAMS
     );
 
     let (reply, _) = exchange(&mut Fake::new(7), call.clone());
@@ -198,6 +231,7 @@ fn golden_job_prune_request_and_typed_helper() {
     let call = Call::JobPrune {
         keep: 2,
         older_than_days: Some(7),
+        batch: None,
     };
     let request = Request::new(
         Id::from(1u64),
@@ -208,11 +242,23 @@ fn golden_job_prune_request_and_typed_helper() {
         serde_json::to_string(&request).expect("serialize"),
         r#"{"jsonrpc":"2.0","id":1,"method":"job.prune","params":{"keep":2,"older_than_days":7}}"#
     );
+    let grouped = Call::JobPrune {
+        keep: 2,
+        older_than_days: None,
+        batch: Some(BatchId::parse("review-7").expect("batch")),
+    };
+    let params = grouped.params().expect("params");
+    assert_eq!(params["batch"], "review-7");
+    assert_eq!(
+        Call::decode(grouped.method(), params).expect("decode batch prune"),
+        grouped
+    );
 
     // The window is optional: omitting it asks for a pure count prune.
     let call = Call::JobPrune {
         keep: 0,
         older_than_days: None,
+        batch: None,
     };
     let request = Request::new(
         Id::from(1u64),
@@ -224,18 +270,33 @@ fn golden_job_prune_request_and_typed_helper() {
         r#"{"jsonrpc":"2.0","id":1,"method":"job.prune","params":{"keep":0}}"#
     );
 
-    // The typed helper decodes the removed ids.
+    // The typed helper decodes the removed ids, optionally within a batch.
     let (_, output) = exchange(
         &mut Fake::new(7),
         Call::JobPrune {
             keep: 3,
             older_than_days: Some(1),
+            batch: None,
         },
     );
     let mut client = Client::new(Cursor::new(output), Vec::new());
-    let pruned = client.prune_jobs(3, Some(1)).expect("job prune");
+    let pruned = client.prune_jobs(3, Some(1), None).expect("job prune");
     assert_eq!(pruned.removed, vec![3, 4]);
     assert!(pruned.failed.is_empty());
+    let batch = BatchId::parse("review-7").expect("batch");
+    let (_, output) = exchange(
+        &mut Fake::new(7),
+        Call::JobPrune {
+            keep: 0,
+            older_than_days: None,
+            batch: Some(batch.clone()),
+        },
+    );
+    let mut client = Client::new(Cursor::new(output), Vec::new());
+    let pruned = client
+        .prune_jobs(0, None, Some(batch))
+        .expect("batched job prune");
+    assert_eq!(pruned.removed, vec![0, 1]);
 
     // A partial pass keeps its removed ids and names the failure; an empty
     // failure list is omitted from the wire form.

@@ -27,18 +27,20 @@
 //! terminal record names, never a glob, so a live export's temp and an
 //! unexplained file are both left alone.
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use std::fmt;
 use std::path::PathBuf;
 
 mod retention;
 mod store;
 
-pub use retention::{DAY_SECS, prune_plan};
+pub use retention::{DAY_SECS, prune_plan, prune_plan_in_batch};
 pub use store::{JobStore, TempSweep, copy_path, now_secs, partial_path};
 
 /// The on-disk job schema. Local state, no migrations: a different version is
 /// rejected with a clear error and the fix is to delete the job directory.
-pub const JOB_VERSION: u32 = 1;
+/// v2 adds the optional batch id/group to the record.
+pub const JOB_VERSION: u32 = 2;
 /// File name of a job's record inside its directory.
 pub const JOB_FILE: &str = "job.json";
 /// File name of the project snapshot a job renders.
@@ -234,6 +236,9 @@ pub struct JobRecord {
     pub version: u32,
     /// Job id, never reused.
     pub id: u64,
+    /// Client-chosen batch id/group, when submitted as part of a batch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub batch: Option<BatchId>,
     /// Current lifecycle state.
     pub state: JobState,
     /// The project revision the snapshot was taken at: what the render report
@@ -277,6 +282,62 @@ impl JobRecord {
             JobState::Queued => format!("#{} queued", self.id),
             state => format!("#{} {}", self.id, state.label()),
         }
+    }
+}
+
+/// A client-chosen batch id/group: 1–64 ASCII letters, digits, `.`, `_` or
+/// `-`. A newtype keeps malformed ids off records and the wire; serde and
+/// `FromStr` share the same validation.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct BatchId(String);
+
+impl BatchId {
+    /// Longest accepted batch id.
+    pub const MAX_LEN: usize = 64;
+
+    /// Parse and validate a batch id.
+    pub fn parse(raw: &str) -> Result<Self, &'static str> {
+        let valid = !raw.is_empty()
+            && raw.len() <= Self::MAX_LEN
+            && raw
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'));
+        if !valid {
+            return Err("batch id must be 1-64 ASCII letters, digits, '.', '_' or '-'");
+        }
+        Ok(Self(raw.to_string()))
+    }
+
+    /// The validated id.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for BatchId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::str::FromStr for BatchId {
+    type Err = &'static str;
+
+    fn from_str(raw: &str) -> Result<Self, Self::Err> {
+        Self::parse(raw)
+    }
+}
+
+impl Serialize for BatchId {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.0)
+    }
+}
+
+impl<'de> Deserialize<'de> for BatchId {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = String::deserialize(deserializer)?;
+        Self::parse(&raw).map_err(serde::de::Error::custom)
     }
 }
 

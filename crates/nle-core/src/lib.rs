@@ -73,8 +73,8 @@ pub use intent::{
     IntentScope, IntentSequence, IntentState, IntentStore, IntentWork,
 };
 pub use jobs::{
-    ExportPreset, JOB_VERSION, JobError, JobExport, JobProgress, JobRecord, JobState, JobStore,
-    Recovery,
+    BatchId, ExportPreset, JOB_VERSION, JobError, JobExport, JobProgress, JobRecord, JobState,
+    JobStore, Recovery,
 };
 pub use media::{RawFormat, RawProbe, RawStream};
 pub use project::{

@@ -389,7 +389,8 @@ fn job_prune_removes_terminal_jobs_and_spares_live_ones() {
     assert!(matches!(
         handler.handle(&Call::JobPrune {
             keep: 1,
-            older_than_days: None
+            older_than_days: None,
+            batch: None,
         }),
         Ok(Reply::Pruned(_))
     ));

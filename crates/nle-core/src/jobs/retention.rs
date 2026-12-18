@@ -1,6 +1,6 @@
 //! Retention: which terminal job records a prune pass removes.
 
-use super::JobRecord;
+use super::{BatchId, JobRecord};
 
 /// Seconds in a retention day (`--older-than`). A day is a calendar day of
 /// 86 400 seconds; job timestamps are epoch seconds, so age is wall-clock.
@@ -21,7 +21,24 @@ pub fn prune_plan(
     older_than_days: Option<u64>,
     now: u64,
 ) -> Vec<u64> {
-    let mut terminal: Vec<&JobRecord> = jobs.iter().filter(|job| job.state.is_terminal()).collect();
+    prune_plan_in_batch(jobs, keep, older_than_days, now, None)
+}
+
+/// [`prune_plan`] restricted to one batch: only jobs whose batch matches are
+/// eligible, and `keep` counts within that group.
+pub fn prune_plan_in_batch(
+    jobs: &[JobRecord],
+    keep: usize,
+    older_than_days: Option<u64>,
+    now: u64,
+    batch: Option<&BatchId>,
+) -> Vec<u64> {
+    let mut terminal: Vec<&JobRecord> = jobs
+        .iter()
+        .filter(|job| {
+            job.state.is_terminal() && batch.is_none_or(|id| job.batch.as_ref() == Some(id))
+        })
+        .collect();
     terminal.sort_by_key(|job| {
         (
             std::cmp::Reverse(retention_time(job)),

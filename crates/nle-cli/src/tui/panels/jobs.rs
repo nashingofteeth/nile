@@ -65,6 +65,9 @@ pub(crate) fn render_jobs(f: &mut Frame, area: Rect, app: &App) {
                 job.sequence,
                 short(&job.output.display().to_string(), 40)
             );
+            if let Some(batch) = &job.batch {
+                text.push_str(&format!(" [batch {batch}]"));
+            }
             if let Some(error) = &job.error
                 && job.state != JobState::Running
             {

@@ -9,7 +9,7 @@ use super::publish::{
     COPY_CHUNK, PublishError, copy_no_replace, publish_job_output, publish_no_replace,
 };
 use super::queue::output_identity;
-use nle_core::jobs::{JobExport, JobRecord, JobState, JobStore, copy_path, partial_path};
+use nle_core::jobs::{BatchId, JobExport, JobRecord, JobState, JobStore, copy_path, partial_path};
 use nle_core::{Project, Seconds};
 use nle_protocol::Event;
 use std::path::{Path, PathBuf};

@@ -175,6 +175,7 @@ fn a_panicked_handler_leaves_reads_available() {
             output: dir.path().join("out.mp4"),
             sequence: shown.active_id(),
             export: nle_core::jobs::JobExport::default(),
+            batch: None,
         })
         .expect_err("a job submit after a panic is refused");
     assert_eq!(refused.code, nle_protocol::INTERNAL_ERROR);

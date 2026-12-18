@@ -4,7 +4,9 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 
 use nle_core::Project;
-use nle_core::jobs::{JobError, JobExport, JobProgress, JobRecord, JobState, JobStore, now_secs};
+use nle_core::jobs::{
+    BatchId, JobError, JobExport, JobProgress, JobRecord, JobState, JobStore, now_secs,
+};
 use nle_protocol::Event;
 
 use crate::serve::EventBus;
@@ -85,12 +87,26 @@ impl JobQueue {
     /// finished job's deliverable or any unrelated file). Both compare
     /// [`output_identity`], not the literal `PathBuf`, so a `..` or symlinked
     /// spelling cannot claim the same file twice.
+    #[cfg(test)]
     pub(crate) fn submit(
         &self,
         project: &Project,
         sequence: u32,
         output: PathBuf,
         export: JobExport,
+    ) -> Result<JobRecord, QueueError> {
+        self.submit_in_batch(project, sequence, output, export, None)
+    }
+
+    /// Submit with an optional batch id/group recorded on the job and
+    /// snapshot.
+    pub(crate) fn submit_in_batch(
+        &self,
+        project: &Project,
+        sequence: u32,
+        output: PathBuf,
+        export: JobExport,
+        batch: Option<BatchId>,
     ) -> Result<JobRecord, QueueError> {
         let state = self.lock();
         let identity = output_identity(&output);
@@ -118,7 +134,9 @@ impl JobQueue {
                 output.display()
             )));
         }
-        let job = self.store.create(project, sequence, output, export)?;
+        let job = self
+            .store
+            .create_in_batch(project, sequence, output, export, batch)?;
         drop(state);
         let _ = self.wake.send(());
         Ok(job)
@@ -240,17 +258,34 @@ impl JobQueue {
     ///
     /// A failure does not abort the pass: the report names the ids that were
     /// removed and the ones that were not, so a caller can report both.
+    #[cfg(test)]
     pub(crate) fn prune(
         &self,
         keep: u64,
         older_than_days: Option<u64>,
+    ) -> Result<PruneReport, QueueError> {
+        self.prune_in_batch(keep, older_than_days, None)
+    }
+
+    /// Prune retention restricted to one batch id/group.
+    pub(crate) fn prune_in_batch(
+        &self,
+        keep: u64,
+        older_than_days: Option<u64>,
+        batch: Option<BatchId>,
     ) -> Result<PruneReport, QueueError> {
         // Hold the queue lock so `begin_next` cannot promote a queued job
         // between the plan and the deletions.
         let _guard = self.lock();
         let jobs = self.store.list()?;
         let keep = usize::try_from(keep).unwrap_or(usize::MAX);
-        let planned = nle_core::jobs::prune_plan(&jobs, keep, older_than_days, now_secs());
+        let planned = nle_core::jobs::prune_plan_in_batch(
+            &jobs,
+            keep,
+            older_than_days,
+            now_secs(),
+            batch.as_ref(),
+        );
         let mut report = PruneReport::default();
         for id in planned {
             match self.store.remove(id) {

@@ -18,7 +18,7 @@ use std::path::PathBuf;
 use nle_core::analysis::{
     AnalysisProduct, AnalyzerInfo, ProductKind, ProductSummary, Transcript, TranscriptSummary, Word,
 };
-use nle_core::jobs::{ExportPreset, JobExport, JobRecord};
+use nle_core::jobs::{BatchId, ExportPreset, JobExport, JobRecord};
 use nle_core::{
     Action, Actor, Annotation, ArtifactRef, AudioSettings, AudioSource, CanvasPreset, CheckReport,
     Fit, HistoryEntry, Intent, IntentExpectation, IntentScope, IntentSequence, IntentWork, Project,
@@ -476,6 +476,9 @@ wire_catalog! {
             /// Export preset and settings; absent uses the default.
             #[serde(default)]
             export: JobExport,
+            /// Optional batch id/group; omitted for a standalone job.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            batch: Option<BatchId>,
         } = "job.submit";
         /// Every durable job, oldest first, plus the live project revision.
         JobList = "job.list";
@@ -509,6 +512,9 @@ wire_catalog! {
             /// this many 86 400-second days.
             #[serde(default, skip_serializing_if = "Option::is_none")]
             older_than_days: Option<u64>,
+            /// Restrict retention to jobs in this batch; omitted means all.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            batch: Option<BatchId>,
         } = "job.prune";
         /// Proposed expert edits, newest id last. A read that changes
         /// nothing; `sequence` filters to one target.

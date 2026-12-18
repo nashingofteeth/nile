@@ -11,11 +11,11 @@
 use std::io::BufReader;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
 
-use nle_core::jobs::{ExportPreset, JobExport, JobRecord};
+use nle_core::jobs::{BatchId, ExportPreset, JobExport, JobRecord};
 use nle_protocol::{Client, ClientError, Event, SequenceSummary};
 
 use crate::session::{CLIENT_READ_TIMEOUT, client_from_stream};
@@ -55,194 +55,345 @@ pub(crate) fn cmd_job(project: &Path, action: &JobCmd) -> Result<()> {
         control,
     } = connect(project)?;
     match action {
-        JobCmd::Ls => {
-            let list = client.jobs().map_err(anyhow::Error::msg)?;
-            if list.jobs.is_empty() {
-                say!("no jobs (revision {})", list.revision);
-                return Ok(());
-            }
-            for job in list.jobs {
-                say!("{}", job_line(&job));
-            }
+        JobCmd::Ls { batch } => list_jobs(&mut client, batch)?,
+        JobCmd::Show { id } => show_job(&mut client, *id)?,
+        JobCmd::Watch { id } => watch_job(&mut client, &control, *id)?,
+        JobCmd::Cancel { id, batch } => {
+            cancel_jobs(&mut client, *id, batch.as_ref())?;
         }
-        JobCmd::Show { id } => {
-            let job = client.job(*id).map_err(anyhow::Error::msg)?;
-            say!("{}", serde_json::to_string_pretty(&job)?);
+        JobCmd::Rm { id } => remove_job(&mut client, *id)?,
+        JobCmd::Prune {
+            keep,
+            older_than,
+            batch,
+        } => prune_jobs(&mut client, *keep, *older_than, batch.as_ref())?,
+        JobCmd::Submit { .. } => submit_job(&mut client, action)?,
+        JobCmd::Batch { .. } => submit_batch(&mut client, action)?,
+    }
+    Ok(())
+}
+
+fn list_jobs(client: &mut Rpc, batch: &Option<BatchId>) -> Result<()> {
+    let list = client.jobs().map_err(anyhow::Error::msg)?;
+    let jobs: Vec<JobRecord> = list
+        .jobs
+        .into_iter()
+        .filter(|job| {
+            batch
+                .as_ref()
+                .is_none_or(|id| job.batch.as_ref() == Some(id))
+        })
+        .collect();
+    if jobs.is_empty() {
+        match batch {
+            Some(id) => say!("no jobs in batch {id} (revision {})", list.revision),
+            None => say!("no jobs (revision {})", list.revision),
         }
-        JobCmd::Watch { id } => {
-            let job = client.job(*id).map_err(anyhow::Error::msg)?;
-            if job.state.is_terminal() {
-                say!("{}", job_line(&job));
-                return Ok(());
+        return Ok(());
+    }
+    for job in jobs {
+        say!("{}", job_line(&job));
+    }
+    Ok(())
+}
+
+fn show_job(client: &mut Rpc, id: u64) -> Result<()> {
+    let job = client.job(id).map_err(anyhow::Error::msg)?;
+    say!("{}", serde_json::to_string_pretty(&job)?);
+    Ok(())
+}
+
+fn watch_job(client: &mut Rpc, control: &UnixStream, id: u64) -> Result<()> {
+    let job = client.job(id).map_err(anyhow::Error::msg)?;
+    if job.state.is_terminal() {
+        say!("{}", job_line(&job));
+        return Ok(());
+    }
+    // Requests above use the normal call budget; the event loop may
+    // legitimately idle between progress events, so it gets a longer
+    // bound before the server is declared stalled.
+    control
+        .set_read_timeout(Some(JOB_WATCH_IDLE_TIMEOUT))
+        .context("set the job watch timeout")?;
+    say!("watching {}", job.summary());
+    loop {
+        let event = client
+            .next_event()
+            .map_err(|error| watch_error(id, error))?;
+        match event {
+            Some(Event::JobProgress {
+                id: event_id,
+                state,
+                progress,
+            }) if event_id == id => {
+                let pct = (progress.fraction() * 100.0).round() as u32;
+                say!(
+                    "#{id} {} {}/{} {pct}%",
+                    state.label(),
+                    progress.done,
+                    progress.total
+                );
             }
-            // Requests above use the normal call budget; the event loop may
-            // legitimately idle between progress events, so it gets a longer
-            // bound before the server is declared stalled.
-            control
-                .set_read_timeout(Some(JOB_WATCH_IDLE_TIMEOUT))
-                .context("set the job watch timeout")?;
-            say!("watching {}", job.summary());
-            loop {
-                let event = client
-                    .next_event()
-                    .map_err(|error| watch_error(*id, error))?;
-                match event {
-                    Some(Event::JobProgress {
-                        id: event_id,
-                        state,
-                        progress,
-                    }) if event_id == *id => {
-                        let pct = (progress.fraction() * 100.0).round() as u32;
-                        say!(
-                            "#{id} {} {}/{} {pct}%",
-                            state.label(),
-                            progress.done,
-                            progress.total
-                        );
-                    }
-                    Some(Event::JobChanged {
-                        id: event_id,
-                        state,
-                        report,
-                    }) if event_id == *id => {
-                        match report {
-                            Some(report) => {
-                                say!("#{id} {} report {}", state.label(), report.display())
-                            }
-                            None => say!("#{id} {}", state.label()),
-                        }
-                        if state.is_terminal() {
-                            return Ok(());
-                        }
-                    }
-                    // Another job's event is not ours: a server serves more
-                    // than one watcher, and all events share the connection.
-                    Some(_) => {}
-                    None => bail!("server closed while watching job #{id}"),
+            Some(Event::JobChanged {
+                id: event_id,
+                state,
+                report,
+            }) if event_id == id => {
+                match report {
+                    Some(report) => say!("#{id} {} report {}", state.label(), report.display()),
+                    None => say!("#{id} {}", state.label()),
+                }
+                if state.is_terminal() {
+                    return Ok(());
                 }
             }
+            // Another job's event is not ours: a server serves more
+            // than one watcher, and all events share the connection.
+            Some(_) => {}
+            None => bail!("server closed while watching job #{id}"),
         }
-        JobCmd::Cancel { id } => {
-            let job = client.cancel_job(*id).map_err(anyhow::Error::msg)?;
+    }
+}
+
+fn cancel_jobs(client: &mut Rpc, id: Option<u64>, batch: Option<&BatchId>) -> Result<()> {
+    match (id, batch) {
+        (Some(id), None) => {
+            let job = client.cancel_job(id).map_err(anyhow::Error::msg)?;
             say!("cancelling {}", job.summary());
         }
-        JobCmd::Rm { id } => {
-            let job = client.remove_job(*id).map_err(anyhow::Error::msg)?;
-            say!("removed {}", job.summary());
-        }
-        JobCmd::Prune { keep, older_than } => {
-            let pruned = client
-                .prune_jobs(*keep, *older_than)
-                .map_err(anyhow::Error::msg)?;
-            if pruned.removed.is_empty() && pruned.failed.is_empty() {
-                say!("nothing to prune");
-            } else if !pruned.removed.is_empty() {
-                let ids: Vec<String> = pruned.removed.iter().map(|id| format!("#{id}")).collect();
-                say!("pruned {} job(s): {}", pruned.removed.len(), ids.join(" "));
+        (None, Some(batch)) => {
+            let targets: Vec<JobRecord> = client
+                .jobs()
+                .map_err(anyhow::Error::msg)?
+                .jobs
+                .into_iter()
+                .filter(|job| job.batch.as_ref() == Some(batch) && !job.state.is_terminal())
+                .collect();
+            if targets.is_empty() {
+                say!("batch {batch}: nothing to cancel");
+                return Ok(());
             }
-            if !pruned.failed.is_empty() {
-                for failure in &pruned.failed {
-                    say!("could not prune #{}: {}", failure.id, failure.error);
-                }
-                anyhow::bail!("{} job(s) could not be pruned", pruned.failed.len());
-            }
-        }
-        JobCmd::Submit {
-            output,
-            sequence,
-            preset,
-            crf,
-            encoder_preset,
-        } => {
-            let hello = client.hello().map_err(anyhow::Error::msg)?;
-            let sequence = sequence.unwrap_or(hello.active);
-            let output = absolute_path(output)?;
-            // No `--preset`: follow the sequence's stored default. Read the
-            // listing only when needed, so an explicit tier costs no call.
-            let export_preset = match preset {
-                Some(preset) => (*preset).into(),
-                None => {
-                    let listed = client.sequences().map_err(anyhow::Error::msg)?;
-                    sequence_preset(&listed.sequences, sequence)?
-                }
-            };
-            let export = JobExport {
-                preset: export_preset,
-                crf: *crf,
-                encoder_preset: encoder_preset.clone(),
-            };
-            let job = client
-                .submit_job(hello.revision, output.clone(), sequence, export)
-                .map_err(anyhow::Error::msg)?;
-            say!(
-                "queued job #{} for sequence #{} → {}",
-                job.id,
-                job.sequence,
-                job.output.display()
-            );
-        }
-        JobCmd::Batch {
-            output_dir,
-            sequence,
-            preset,
-            crf,
-            encoder_preset,
-        } => {
-            // Read the revision once: `job.submit` is not a model write, so
-            // every submit in the batch uses the same CAS token. A concurrent
-            // edit makes a later submit refuse instead of mixing revisions.
-            let hello = client.hello().map_err(anyhow::Error::msg)?;
-            let listed = client.sequences().map_err(anyhow::Error::msg)?;
-            let available: Vec<u32> = listed.sequences.iter().map(|item| item.id).collect();
-            let picked = select_sequences(&available, sequence)?;
-            if picked.is_empty() {
-                bail!("no sequences to render");
-            }
-            let dir = absolute_path(output_dir)?;
-            // Refuse before creating anything: a bad selection or an existing
-            // file must not leave a directory (or half a batch) behind.
-            let plan = plan_outputs(&dir, &picked)?;
-            let created = create_output_dir(&dir)?;
-            let explicit: Option<ExportPreset> = preset.map(Into::into);
-            let mut queued: Vec<u64> = Vec::new();
-            for (sequence, output) in plan {
-                // Without a flag every sequence renders at its own tier.
-                let export = JobExport {
-                    preset: match explicit {
-                        Some(preset) => preset,
-                        None => sequence_preset(&listed.sequences, sequence)?,
-                    },
-                    crf: *crf,
-                    encoder_preset: encoder_preset.clone(),
-                };
-                match client.submit_job(hello.revision, output, sequence, export) {
-                    Ok(job) => {
-                        say!(
-                            "queued job #{} for sequence #{} → {}",
-                            job.id,
-                            job.sequence,
-                            job.output.display()
-                        );
-                        queued.push(job.id);
+            let mut cancelled = 0usize;
+            let mut failed: Vec<(u64, String)> = Vec::new();
+            for job in targets {
+                match cancel_job_or_terminal(client, job.id) {
+                    Ok(Some(job)) => {
+                        say!("cancelling {} (batch {batch})", job.summary());
+                        cancelled += 1;
                     }
-                    Err(error) => {
-                        // The server may refuse a path a live job owns even
-                        // though our `symlink_metadata` plan passed. If nothing
-                        // was queued, do not leave the components this batch
-                        // made.
-                        if queued.is_empty() {
-                            discard_created_dirs(&created);
-                        }
-                        return Err(batch_submit_error(
-                            anyhow::Error::msg(error),
-                            sequence,
-                            &queued,
-                        ));
-                    }
+                    // A job that reached a terminal state (or vanished after a
+                    // concurrent prune) before its cancel landed is not a
+                    // failure of the batch.
+                    Ok(None) => {}
+                    Err(error) => failed.push(error),
                 }
+            }
+            if !failed.is_empty() {
+                for (id, error) in &failed {
+                    say!("could not cancel #{id} in batch {batch}: {error}");
+                }
+                bail!(
+                    "batch {batch}: {} job(s) could not be cancelled",
+                    failed.len()
+                );
+            }
+            if cancelled == 0 {
+                say!("batch {batch}: nothing to cancel");
+            }
+        }
+        (None, None) => bail!("job cancel needs a job id or --batch ID"),
+        (Some(_), Some(_)) => bail!("job cancel takes either a job id or --batch ID"),
+    }
+    Ok(())
+}
+
+fn cancel_job_or_terminal(
+    client: &mut Rpc,
+    id: u64,
+) -> std::result::Result<Option<JobRecord>, (u64, String)> {
+    const ATTEMPTS: usize = 40;
+    let mut last = String::new();
+    for attempt in 0..ATTEMPTS {
+        match client.cancel_job(id) {
+            Ok(job) => return Ok(Some(job)),
+            Err(error) => {
+                let message = error.to_string();
+                if message.contains(" is already ") || message.contains(" not found") {
+                    return Ok(None);
+                }
+                if message.contains(" is finishing") && attempt + 1 < ATTEMPTS {
+                    last = message;
+                    std::thread::sleep(Duration::from_millis(50));
+                    continue;
+                }
+                return Err((id, message));
             }
         }
     }
+    Err((id, last))
+}
+
+fn remove_job(client: &mut Rpc, id: u64) -> Result<()> {
+    let job = client.remove_job(id).map_err(anyhow::Error::msg)?;
+    say!("removed {}", job.summary());
+    Ok(())
+}
+
+fn prune_jobs(
+    client: &mut Rpc,
+    keep: u64,
+    older_than: Option<u64>,
+    batch: Option<&BatchId>,
+) -> Result<()> {
+    let pruned = client
+        .prune_jobs(keep, older_than, batch.cloned())
+        .map_err(anyhow::Error::msg)?;
+    if pruned.removed.is_empty() && pruned.failed.is_empty() {
+        match batch {
+            Some(id) => say!("batch {id}: nothing to prune"),
+            None => say!("nothing to prune"),
+        }
+    } else if !pruned.removed.is_empty() {
+        let ids: Vec<String> = pruned.removed.iter().map(|id| format!("#{id}")).collect();
+        match batch {
+            Some(id) => say!(
+                "pruned {} job(s) in batch {id}: {}",
+                pruned.removed.len(),
+                ids.join(" ")
+            ),
+            None => say!("pruned {} job(s): {}", pruned.removed.len(), ids.join(" ")),
+        }
+    }
+    if !pruned.failed.is_empty() {
+        for failure in &pruned.failed {
+            match batch {
+                Some(id) => say!(
+                    "could not prune #{} in batch {id}: {}",
+                    failure.id,
+                    failure.error
+                ),
+                None => say!("could not prune #{}: {}", failure.id, failure.error),
+            }
+        }
+        match batch {
+            Some(id) => bail!(
+                "batch {id}: {} job(s) could not be pruned",
+                pruned.failed.len()
+            ),
+            None => bail!("{} job(s) could not be pruned", pruned.failed.len()),
+        }
+    }
+    Ok(())
+}
+
+fn submit_job(client: &mut Rpc, action: &JobCmd) -> Result<()> {
+    let JobCmd::Submit {
+        output,
+        sequence,
+        preset,
+        crf,
+        encoder_preset,
+        batch,
+    } = action
+    else {
+        unreachable!("submit_job handles JobCmd::Submit")
+    };
+    let hello = client.hello().map_err(anyhow::Error::msg)?;
+    let sequence = sequence.unwrap_or(hello.active);
+    let output = absolute_path(output)?;
+    // No `--preset`: follow the sequence's stored default. Read the
+    // listing only when needed, so an explicit tier costs no call.
+    let export_preset = match preset {
+        Some(preset) => (*preset).into(),
+        None => {
+            let listed = client.sequences().map_err(anyhow::Error::msg)?;
+            sequence_preset(&listed.sequences, sequence)?
+        }
+    };
+    let export = JobExport {
+        preset: export_preset,
+        crf: *crf,
+        encoder_preset: encoder_preset.clone(),
+    };
+    let job = client
+        .submit_job(hello.revision, output, sequence, export, batch.clone())
+        .map_err(anyhow::Error::msg)?;
+    say!("{}", queued_line(&job));
+    Ok(())
+}
+
+fn submit_batch(client: &mut Rpc, action: &JobCmd) -> Result<()> {
+    let JobCmd::Batch {
+        output_dir,
+        batch,
+        sequence,
+        preset,
+        crf,
+        encoder_preset,
+    } = action
+    else {
+        unreachable!("submit_batch handles JobCmd::Batch")
+    };
+    // Read the revision once: `job.submit` is not a model write, so
+    // every submit in the batch uses the same CAS token. A concurrent
+    // edit makes a later submit refuse instead of mixing revisions.
+    let hello = client.hello().map_err(anyhow::Error::msg)?;
+    let listed = client.sequences().map_err(anyhow::Error::msg)?;
+    let available: Vec<u32> = listed.sequences.iter().map(|item| item.id).collect();
+    let picked = select_sequences(&available, sequence)?;
+    if picked.is_empty() {
+        bail!("no sequences to render");
+    }
+    let dir = absolute_path(output_dir)?;
+    // Refuse before creating anything: a bad selection or an existing
+    // file must not leave a directory (or half a batch) behind.
+    let plan = plan_outputs(&dir, &picked)?;
+    let created = create_output_dir(&dir)?;
+    let explicit: Option<ExportPreset> = preset.map(Into::into);
+    let batch = match batch {
+        Some(batch) => batch.clone(),
+        None => default_batch_id()?,
+    };
+    let mut queued: Vec<u64> = Vec::new();
+    for (sequence, output) in plan {
+        // Without a flag every sequence renders at its own tier.
+        let export = JobExport {
+            preset: match explicit {
+                Some(preset) => preset,
+                None => sequence_preset(&listed.sequences, sequence)?,
+            },
+            crf: *crf,
+            encoder_preset: encoder_preset.clone(),
+        };
+        match client.submit_job(
+            hello.revision,
+            output,
+            sequence,
+            export,
+            Some(batch.clone()),
+        ) {
+            Ok(job) => {
+                say!("{}", queued_line(&job));
+                queued.push(job.id);
+            }
+            Err(error) => {
+                // The server may refuse a path a live job owns even
+                // though our `symlink_metadata` plan passed. If nothing
+                // was queued, do not leave the components this batch
+                // made.
+                if queued.is_empty() {
+                    discard_created_dirs(&created);
+                }
+                return Err(batch_submit_error(
+                    anyhow::Error::msg(error),
+                    sequence,
+                    &queued,
+                    &batch,
+                ));
+            }
+        }
+    }
+    say!("batch {batch}: queued {} job(s)", queued.len());
     Ok(())
 }
 
@@ -360,15 +511,44 @@ fn discard_created_dirs(created: &[PathBuf]) {
     }
 }
 
-/// A failed batch submit: always names the sequence, and names the jobs
-/// already queued so a partial batch is actionable.
-fn batch_submit_error(error: anyhow::Error, sequence: u32, queued: &[u64]) -> anyhow::Error {
-    let error = error.context(format!("submit sequence #{sequence}"));
+/// A generated batch id for a `job batch` invocation without `--batch`.
+fn default_batch_id() -> Result<BatchId> {
+    let millis = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let raw = format!("batch-{millis}-{}", std::process::id());
+    BatchId::parse(&raw).map_err(anyhow::Error::msg)
+}
+
+/// One queued-job confirmation line, naming its batch when grouped.
+fn queued_line(job: &JobRecord) -> String {
+    let mut line = format!(
+        "queued job #{} for sequence #{} → {}",
+        job.id,
+        job.sequence,
+        job.output.display()
+    );
+    if let Some(batch) = &job.batch {
+        line.push_str(&format!(" (batch {batch})"));
+    }
+    line
+}
+
+/// A failed batch submit: always names the sequence and batch, and names the
+/// jobs already queued so a partial batch is actionable.
+fn batch_submit_error(
+    error: anyhow::Error,
+    sequence: u32,
+    queued: &[u64],
+    batch: &BatchId,
+) -> anyhow::Error {
+    let error = error.context(format!("submit sequence #{sequence} in batch {batch}"));
     if queued.is_empty() {
         error
     } else {
         error.context(format!(
-            "queued {} job(s) before the batch failed: {}",
+            "queued {} job(s) in batch {batch} before the batch failed: {}",
             queued.len(),
             id_list(queued)
         ))
@@ -447,6 +627,9 @@ fn job_line(job: &JobRecord) -> String {
         (job.progress.fraction() * 100.0).round() as u32,
         job.output.display()
     );
+    if let Some(batch) = &job.batch {
+        line.push_str(&format!("  batch {batch}"));
+    }
     if let Some(report) = &job.report {
         line.push_str(&format!("  report {}", report.display()));
     }
@@ -459,6 +642,26 @@ fn job_line(job: &JobRecord) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn job_record() -> JobRecord {
+        JobRecord {
+            version: nle_core::jobs::JOB_VERSION,
+            id: 3,
+            batch: None,
+            state: nle_core::jobs::JobState::Queued,
+            revision: 7,
+            sequence: 1,
+            output: PathBuf::from("/media/out.mp4"),
+            export: JobExport::default(),
+            created_at: 1,
+            started_at: None,
+            finished_at: None,
+            progress: Default::default(),
+            report: None,
+            error: None,
+            snapshot: PathBuf::from("project.json"),
+        }
+    }
 
     fn listed_sequences() -> Vec<SequenceSummary> {
         serde_json::from_value(serde_json::json!([
@@ -643,19 +846,36 @@ mod tests {
     }
 
     #[test]
-    fn a_partial_batch_names_the_sequence_and_the_jobs_already_queued() {
-        let error = batch_submit_error(anyhow::anyhow!("job #7 is rendering to x"), 1, &[8]);
+    fn a_partial_batch_names_the_batch_and_jobs_already_queued() {
+        let batch = BatchId::parse("nightly-1").expect("batch");
+        let error =
+            batch_submit_error(anyhow::anyhow!("job #7 is rendering to x"), 1, &[8], &batch);
         let text = format!("{error:#}");
-        assert!(text.contains("submit sequence #1"), "{text}");
         assert!(
-            text.contains("queued 1 job(s) before the batch failed: #8"),
+            text.contains("submit sequence #1 in batch nightly-1"),
+            "{text}"
+        );
+        assert!(
+            text.contains("queued 1 job(s) in batch nightly-1 before the batch failed: #8"),
             "{text}"
         );
         assert!(text.contains("job #7"), "{text}");
 
-        let first = batch_submit_error(anyhow::anyhow!("boom"), 2, &[]);
+        let first = batch_submit_error(anyhow::anyhow!("boom"), 2, &[], &batch);
         let text = format!("{first:#}");
-        assert!(text.contains("submit sequence #2"), "{text}");
+        assert!(
+            text.contains("submit sequence #2 in batch nightly-1"),
+            "{text}"
+        );
         assert!(!text.contains("before the batch failed"), "{text}");
+    }
+
+    #[test]
+    fn a_listed_job_names_its_batch_when_grouped() {
+        let mut job = job_record();
+        assert!(!job_line(&job).contains("batch"), "{}", job_line(&job));
+        job.batch = Some(BatchId::parse("review-7").expect("batch"));
+        let line = job_line(&job);
+        assert!(line.contains("batch review-7"), "{line}");
     }
 }

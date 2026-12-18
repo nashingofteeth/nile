@@ -341,20 +341,12 @@ impl Handler for ServeHandler {
                 Some(job) => job.run(),
                 None => unreachable!("only a transcribe call prepares a transcribe job"),
             },
-            Call::JobSubmit {
-                base_revision,
-                output,
-                sequence,
-                export,
-            } => self.job_submit(*base_revision, output, *sequence, export.clone()),
-            Call::JobList => self.job_list(),
-            Call::JobGet { id } => self.job_get(*id),
-            Call::JobCancel { id } => self.job_cancel(*id),
-            Call::JobRemove { id } => self.job_remove(*id),
-            Call::JobPrune {
-                keep,
-                older_than_days,
-            } => self.job_prune(*keep, *older_than_days),
+            Call::JobSubmit { .. }
+            | Call::JobList
+            | Call::JobGet { .. }
+            | Call::JobCancel { .. }
+            | Call::JobRemove { .. }
+            | Call::JobPrune { .. } => self.job_call(call),
             Call::IntentList { sequence } => self.intent_list(*sequence),
             Call::IntentGet { id } => self.intent_get(*id),
             Call::IntentPropose {

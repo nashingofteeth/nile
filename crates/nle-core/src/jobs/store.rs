@@ -8,8 +8,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::Serialize;
 
 use super::{
-    JOB_FILE, JOB_VERSION, JobError, JobExport, JobProgress, JobRecord, JobState, NEXT_ID_FILE,
-    Recovery, SNAPSHOT_FILE,
+    BatchId, JOB_FILE, JOB_VERSION, JobError, JobExport, JobProgress, JobRecord, JobState,
+    NEXT_ID_FILE, Recovery, SNAPSHOT_FILE,
 };
 use crate::project::Project;
 use crate::state;
@@ -109,6 +109,19 @@ impl JobStore {
         output: PathBuf,
         export: JobExport,
     ) -> Result<JobRecord, JobError> {
+        self.create_in_batch(project, sequence, output, export, None)
+    }
+
+    /// [`JobStore::create`] with an optional batch id/group recorded on the
+    /// job.
+    pub fn create_in_batch(
+        &self,
+        project: &Project,
+        sequence: u32,
+        output: PathBuf,
+        export: JobExport,
+        batch: Option<BatchId>,
+    ) -> Result<JobRecord, JobError> {
         if project.sequence(sequence).is_none() {
             return Err(JobError::Sequence(sequence));
         }
@@ -129,6 +142,7 @@ impl JobStore {
         let record = JobRecord {
             version: JOB_VERSION,
             id,
+            batch,
             state: JobState::Queued,
             revision: project.revision,
             sequence,
