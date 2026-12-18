@@ -90,6 +90,7 @@ struct SideCheck<'a> {
     neighbour: Option<&'a Segment>,
     direction: Side,
     other_black: bool,
+    other_side_has_clip: bool,
     segments: &'a [Segment],
 }
 
@@ -107,6 +108,7 @@ fn check_transition(
         neighbour: si.checked_sub(1).and_then(|i| segments.get(i)),
         direction: Side::Outgoing,
         other_black: matches!(tr.b, TransitionSource::Black),
+        other_side_has_clip: matches!(segments.get(si + 1), Some(Segment::Clip(_))),
         segments,
     }
     .check()?;
@@ -118,6 +120,10 @@ fn check_transition(
         neighbour: segments.get(si + 1),
         direction: Side::Incoming,
         other_black: matches!(tr.a, TransitionSource::Black),
+        other_side_has_clip: si
+            .checked_sub(1)
+            .and_then(|i| segments.get(i))
+            .is_some_and(|s| matches!(s, Segment::Clip(_))),
         segments,
     }
     .check()
@@ -133,6 +139,7 @@ impl SideCheck<'_> {
             neighbour,
             direction,
             other_black,
+            other_side_has_clip,
             segments,
         } = self;
         let side_rate = match side {
@@ -168,16 +175,26 @@ impl SideCheck<'_> {
             if other_black {
                 return Ok(());
             }
-            let matched = segments.iter().any(|segment| match segment {
-                Segment::Clip(candidate) => {
-                    let contiguous = match direction {
-                        Side::Outgoing => candidate.asset_out == *src_in,
-                        Side::Incoming => candidate.asset_in == *src_out,
-                    };
-                    candidate.asset == *asset && contiguous && Some(candidate.speed) == side_rate
-                }
-                Segment::Gap(_) | Segment::Transition(_) | Segment::Text(_) => false,
-            });
+            // A clip↔clip blend may cross a gap toward the clip it moved
+            // away from only when the other side still touches its clip and
+            // the clip is the first non-gap segment in this direction.
+            let matched = other_side_has_clip
+                && match direction {
+                    Side::Outgoing => neighbour_index_in(segments, neighbour)
+                        .and_then(|i| first_clip_before(segments, i))
+                        .is_some_and(|candidate| {
+                            candidate.asset == *asset
+                                && candidate.asset_out == *src_in
+                                && Some(candidate.speed) == side_rate
+                        }),
+                    Side::Incoming => neighbour_index_in(segments, neighbour)
+                        .and_then(|i| first_clip_after(segments, i))
+                        .is_some_and(|candidate| {
+                            candidate.asset == *asset
+                                && candidate.asset_in == *src_out
+                                && Some(candidate.speed) == side_rate
+                        }),
+                };
             if matched {
                 return Ok(());
             }
@@ -187,9 +204,13 @@ impl SideCheck<'_> {
         };
         // Keyed effects are refused adjacent to blends by `sync_effect_sides`;
         // skip only that synthetic state, catch every stale static effect list.
-        let keyed =
-            clip.effects.iter().any(Effect::is_keyed) || effects.iter().any(Effect::is_keyed);
-        if clip.asset != *asset || (!keyed && clip.effects != *effects) {
+        let static_effects = |list: &[Effect]| -> Vec<Effect> {
+            list.iter()
+                .filter(|effect| !effect.is_keyed())
+                .cloned()
+                .collect()
+        };
+        if clip.asset != *asset || static_effects(&clip.effects) != static_effects(effects) {
             return Err(InvariantError(format!(
                 "{where_}: transition side {name} does not match clip #{}",
                 clip.id
@@ -214,4 +235,33 @@ impl SideCheck<'_> {
         }
         Ok(())
     }
+}
+
+fn neighbour_index_in(segments: &[Segment], neighbour: Option<&Segment>) -> Option<usize> {
+    let neighbour = neighbour?;
+    segments
+        .iter()
+        .position(|segment| std::ptr::eq(segment, neighbour))
+}
+
+fn first_clip_before(segments: &[Segment], from: usize) -> Option<&crate::timeline::Clip> {
+    for segment in segments[..from].iter().rev() {
+        match segment {
+            Segment::Gap(_) => continue,
+            Segment::Clip(clip) => return Some(clip),
+            Segment::Transition(_) | Segment::Text(_) => return None,
+        }
+    }
+    None
+}
+
+fn first_clip_after(segments: &[Segment], from: usize) -> Option<&crate::timeline::Clip> {
+    for segment in segments.iter().skip(from + 1) {
+        match segment {
+            Segment::Gap(_) => continue,
+            Segment::Clip(clip) => return Some(clip),
+            Segment::Transition(_) | Segment::Text(_) => return None,
+        }
+    }
+    None
 }

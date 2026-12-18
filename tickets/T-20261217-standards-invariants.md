@@ -52,8 +52,8 @@ adjacent gaps, transition-side continuity/rates/asset matching/effects
 each sequence's playhead within `0..=last_frame`. `History::apply` debug-asserts
 the edit-time subset unconditionally (using `validate_without_annotations`
 when annotations are deferred; playhead excluded while a stale cursor waits
-for the front-end clamp), `Document::save` and `Document::edit_actions`
-debug-assert the full verifier. Chosen entry point: public verifier +
+for the front-end clamp), `Document::save` debug-asserts the full verifier,
+and `Document::edit_actions` debug-asserts the edit-time subset. Chosen entry point: public verifier +
 tests/debug assertions; no new CLI/serve command in this slice.
 
 Added `crates/nle-core/src/document/tests/invariants.rs` with a hand-rolled
@@ -75,8 +75,11 @@ require matching clips unless black-sided (or moved contiguously across a gap)
 and compare static effects; clip↔clip/retime/deferred/sync-off cases added;
 gap ripple and lift assertions tightened; citations corrected; transition
 side checks distinguish each failure; `Document::invariants()` inherent method
-added.
+added. Follow-up: serve extreme-rate fixture made invariant-valid so
+`History::apply` stays unconditional; cross-gap clip matching only accepts the
+nearest clip across gaps when the other side touches its clip; keyed effects
+skip only keyed comparisons (static drift still fails).
 
-Verification: `cargo test -p nle-core --lib` (985 passed), ownership tests,
+Verification: `cargo test -p nle-core --lib` (987 passed), ownership tests,
 `scripts/standards.sh` (50 enforced), and full `scripts/check.sh` (totals in
 final commit).

@@ -512,6 +512,84 @@ fn verifier_rejects_seeded_violations() {
 }
 
 #[test]
+fn transition_clip_side_between_gaps_is_not_satisfied_by_distant_clip() {
+    let p = project_with_base_segments(vec![
+        Segment::Clip(Clip::new(
+            1,
+            1,
+            Seconds::from_integer(0),
+            Seconds::from_integer(2),
+        )),
+        Segment::Gap(Gap {
+            duration: Seconds::from_integer(1),
+        }),
+        transition_segment(
+            2,
+            1,
+            clip_side(1, 2, 3, Vec::new()),
+            clip_side(1, 3, 4, Vec::new()),
+        ),
+        Segment::Gap(Gap {
+            duration: Seconds::from_integer(1),
+        }),
+        Segment::Clip(Clip::new(
+            3,
+            1,
+            Seconds::from_integer(0),
+            Seconds::from_integer(2),
+        )),
+        Segment::Gap(Gap {
+            duration: Seconds::from_integer(1),
+        }),
+        Segment::Clip(Clip::new(
+            4,
+            1,
+            Seconds::from_integer(4),
+            Seconds::from_integer(5),
+        )),
+    ]);
+    let err = p
+        .invariants()
+        .expect_err("both sides between gaps must fail");
+    assert!(err.to_string().contains("no matching clip"), "{err}");
+}
+
+#[test]
+fn transition_side_with_keyed_effect_still_checks_static_effects() {
+    use crate::timeline::{CropKey, Ease};
+    let keyed = || Effect::Crop {
+        x: 0.0,
+        y: 0.0,
+        w: 50.0,
+        h: 50.0,
+        keys: vec![CropKey::of(
+            Seconds::from_integer(1),
+            0.0,
+            0.0,
+            50.0,
+            50.0,
+            Ease::Linear,
+        )],
+        origin: Seconds::from_integer(0),
+    };
+    let clip = Clip {
+        effects: vec![keyed(), Effect::eq(0.1, 1.0, 1.0)],
+        ..Clip::new(1, 1, Seconds::from_integer(0), Seconds::from_integer(2))
+    };
+    let p = project_with_base_segments(vec![
+        Segment::Clip(clip),
+        transition_segment(
+            2,
+            1,
+            clip_side(1, 2, 3, vec![keyed(), Effect::eq(0.2, 1.0, 1.0)]),
+            TransitionSource::Black,
+        ),
+    ]);
+    let err = p.invariants().expect_err("static effect drift must fail");
+    assert!(err.to_string().contains("does not match clip"), "{err}");
+}
+
+#[test]
 #[should_panic(expected = "model invariants after apply")]
 fn deferred_annotations_do_not_skip_edit_invariants() {
     let doc = seeded_document();
