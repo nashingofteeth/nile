@@ -14,6 +14,9 @@ use serde_json::Value;
 use crate::Seconds;
 use crate::time::{nominal_fps, parse_rate, parse_timecode, timecode_to_frames};
 
+mod dve;
+pub use dve::{DveOverlay, DveSample, DveTransform};
+
 /// One record of the switcher log.
 #[derive(Debug, Deserialize)]
 struct Record {
@@ -51,6 +54,8 @@ struct MixEffect {
     source: Option<u32>,
     #[serde(rename = "onAir")]
     on_air: Option<bool>,
+    #[serde(default, rename = "upstreamKeys")]
+    upstream_keys: Option<Vec<dve::KeyUpdate>>,
 }
 
 /// One program cut, in frames from the log's session clock.
@@ -63,7 +68,7 @@ pub struct Cut {
 }
 
 /// One recording part: a session between two media headers.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Session {
     /// The part's start timecode in frames.
     pub start: i64,
@@ -77,6 +82,8 @@ pub struct Session {
     /// global table merges every header, so it would name the last part's
     /// file; each session keeps its own.
     pub files: BTreeMap<u32, String>,
+    /// On-air upstream-key DVE spans with their transform samples.
+    pub dve_overlays: Vec<DveOverlay>,
 }
 
 struct Header {
@@ -444,12 +451,14 @@ pub fn parse_log(text: &str, fps: Seconds) -> Result<Log, AtemError> {
                 },
             );
         }
+        let dve_overlays = dve::parse(&records[at..stop], start, end, fps);
         sessions.push(Session {
             start,
             part,
             end,
             cuts,
             files: header.files.clone(),
+            dve_overlays,
         });
     }
     if sessions.is_empty() {
