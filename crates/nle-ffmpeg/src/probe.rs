@@ -8,6 +8,7 @@ use std::path::Path;
 use std::process::Command;
 
 use nle_core::media::RawProbe;
+use nle_core::time::{Seconds, frames_to_seconds, parse_rate, parse_timecode, timecode_to_frames};
 use thiserror::Error;
 
 use crate::paths::local_path_arg_os;
@@ -203,8 +204,8 @@ fn finite_time(text: &str) -> Option<f64> {
         .filter(|t| t.is_finite() && *t >= 0.0)
 }
 
-/// Run ffprobe on `path` and return the parsed report.
-pub fn probe(path: &Path) -> Result<RawProbe, ProbeError> {
+/// Run ffprobe on `path` and return the raw format/streams JSON.
+fn probe_json(path: &Path) -> Result<Vec<u8>, ProbeError> {
     if !path.is_file() {
         return Err(ProbeError::MissingFile(path.display().to_string()));
     }
@@ -226,7 +227,101 @@ pub fn probe(path: &Path) -> Result<RawProbe, ProbeError> {
             message: String::from_utf8_lossy(&out.stderr).trim().to_string(),
         });
     }
-    Ok(serde_json::from_slice(&out.stdout)?)
+    Ok(out.stdout)
+}
+
+/// Run ffprobe on `path` and return the parsed report.
+pub fn probe(path: &Path) -> Result<RawProbe, ProbeError> {
+    let bytes = probe_json(path)?;
+    Ok(serde_json::from_slice(&bytes)?)
+}
+
+/// The file's embedded start timecode as exact seconds from 00:00:00:00.
+///
+/// A video `timecode` tag is parsed at the video frame rate (drop-frame when
+/// the tag uses `;`); a BWF/WAV `time_reference` tag is sample count at the
+/// audio sample rate. `Ok(None)` when the media carries neither.
+pub fn start_timecode(path: &Path) -> Result<Option<Seconds>, ProbeError> {
+    let bytes = probe_json(path)?;
+    let value: serde_json::Value = serde_json::from_slice(&bytes)?;
+    Ok(parse_start_timecode(&value))
+}
+
+fn i64_field(value: Option<&serde_json::Value>) -> Option<i64> {
+    let value = value?;
+    value
+        .as_i64()
+        .or_else(|| value.as_str()?.trim().parse::<i64>().ok())
+}
+
+fn tag<'a>(tags: Option<&'a serde_json::Value>, key: &str) -> Option<&'a str> {
+    tags?
+        .get(key)?
+        .as_str()
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+}
+
+fn parse_timecode_seconds(text: &str, fps: Seconds) -> Option<Seconds> {
+    if fps <= Seconds::from_integer(0) {
+        return None;
+    }
+    let tc = parse_timecode(text).ok()?;
+    let drop_frame = text.contains(';');
+    let frames = timecode_to_frames(tc, fps, drop_frame)?;
+    frames_to_seconds(frames, fps)
+}
+
+fn parse_start_timecode(value: &serde_json::Value) -> Option<Seconds> {
+    let streams = value.get("streams").and_then(serde_json::Value::as_array);
+    let format_tags = value.pointer("/format/tags");
+    let video = streams.and_then(|list| {
+        list.iter()
+            .find(|s| s.get("codec_type").and_then(serde_json::Value::as_str) == Some("video"))
+    });
+    let fps = video
+        .and_then(|s| {
+            s.get("r_frame_rate")
+                .or_else(|| s.get("avg_frame_rate"))
+                .and_then(serde_json::Value::as_str)
+                .and_then(parse_rate)
+                .filter(|fps| *fps > Seconds::from_integer(0))
+        })
+        .or_else(|| {
+            streams.and_then(|list| {
+                list.iter().find_map(|s| {
+                    s.get("r_frame_rate")
+                        .or_else(|| s.get("avg_frame_rate"))
+                        .and_then(serde_json::Value::as_str)
+                        .and_then(parse_rate)
+                        .filter(|fps| *fps > Seconds::from_integer(0))
+                })
+            })
+        });
+    let timecode = streams
+        .and_then(|list| list.iter().find_map(|s| tag(s.get("tags"), "timecode")))
+        .or_else(|| tag(format_tags, "timecode"));
+    if let (Some(text), Some(fps)) = (timecode, fps)
+        && let Some(seconds) = parse_timecode_seconds(text, fps)
+    {
+        return Some(seconds);
+    }
+    let samples = tag(format_tags, "time_reference").and_then(|s| s.parse::<i64>().ok())?;
+    if samples < 0 {
+        return None;
+    }
+    let sample_rate = streams.and_then(|list| {
+        list.iter()
+            .find(|s| {
+                s.get("codec_type").and_then(serde_json::Value::as_str) == Some("audio")
+                    && s.get("sample_rate").is_some()
+            })
+            .and_then(|s| i64_field(s.get("sample_rate")))
+    })?;
+    if sample_rate <= 0 {
+        return None;
+    }
+    Some(Seconds::new(samples, sample_rate))
 }
 
 #[cfg(test)]
@@ -278,5 +373,75 @@ mod tests {
         assert!(times.windows(2).all(|w| w[0] <= w[1]), "{times:?}");
         assert!(times[0] >= 0.0);
         assert!(times.last().is_some_and(|t| *t < 2.1), "{times:?}");
+    }
+
+    #[test]
+    fn parses_video_and_bwf_start_timecodes() {
+        let cam: serde_json::Value = serde_json::from_str(
+            r#"{"streams":[
+                {"codec_type":"video","r_frame_rate":"24/1","tags":{"timecode":"11:26:19:20"}},
+                {"codec_type":"data","r_frame_rate":"0/0","tags":{"timecode":"11:26:19:20"}}
+            ],"format":{"tags":{}}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            parse_start_timecode(&cam),
+            Some(Seconds::new(988_316, 24)),
+            "11:26:19:20 at 24 fps is frame 988316"
+        );
+        let df: serde_json::Value = serde_json::from_str(
+            r#"{"streams":[{"codec_type":"video","r_frame_rate":"30000/1001",
+                "tags":{"timecode":"00:10:00;00"}}]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            parse_start_timecode(&df),
+            Some(Seconds::new(17_982 * 1001, 30_000)),
+            "drop-frame skips frame labels"
+        );
+        let wav: serde_json::Value = serde_json::from_str(
+            r#"{"streams":[{"codec_type":"audio","sample_rate":"48000"}],
+                "format":{"tags":{"time_reference":"1976632000"}}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            parse_start_timecode(&wav),
+            Some(Seconds::new(1_976_632_000, 48_000)),
+            "WAV time_reference is samples at the audio sample rate"
+        );
+        let plain: serde_json::Value =
+            serde_json::from_str(r#"{"streams":[{"codec_type":"video"}]}"#).unwrap();
+        assert_eq!(parse_start_timecode(&plain), None);
+    }
+
+    #[test]
+    fn reads_an_embedded_video_start_timecode() {
+        let dir = tempfile::tempdir().unwrap();
+        let media = dir.path().join("tc.mp4");
+        let out = Command::new("ffmpeg")
+            .args([
+                "-nostdin",
+                "-v",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc=size=160x120:rate=24:duration=1",
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+                "-timecode",
+                "11:26:19:20",
+            ])
+            .arg(&media)
+            .status()
+            .unwrap();
+        assert!(out.success(), "generate video");
+        assert_eq!(
+            start_timecode(&media).unwrap(),
+            Some(Seconds::new(988_316, 24))
+        );
     }
 }

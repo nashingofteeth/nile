@@ -6,8 +6,9 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use nle_core::Project;
-use nle_core::{OtioExportError, OtioExportOptions, export_otio};
+use nle_core::{
+    MediaOrigins, OtioExportError, OtioExportOptions, Project, export_otio_with_origins,
+};
 
 use crate::{say, say_err};
 
@@ -25,11 +26,13 @@ pub(crate) fn cmd_export_otio(
         .or_else(|_| std::path::absolute(project_path))
         .unwrap_or_else(|_| project_path.to_path_buf());
     let base = real.parent().unwrap_or_else(|| Path::new("."));
-    let export = export_otio(
+    let origins = media_origins(&project, sequence, base);
+    let export = export_otio_with_origins(
         &project,
         sequence,
         base,
         &OtioExportOptions { strict },
+        &origins,
     )
     .map_err(|error| match error {
         OtioExportError::Lossy(features) => {
@@ -59,6 +62,34 @@ pub(crate) fn cmd_export_otio(
         );
     }
     Ok(())
+}
+
+/// Read each referenced asset's embedded start timecode so Resolve's
+/// timecode-absolute OTIO ranges overlap the file's timecode. Missing or
+/// unreadable media (or media with no timecode) keeps the zero origin.
+fn media_origins(project: &Project, sequence: u32, base: &Path) -> MediaOrigins {
+    let Some(seq) = project.sequence(sequence) else {
+        return MediaOrigins::new();
+    };
+    let mut origins = MediaOrigins::new();
+    for asset in &project.media {
+        if !project
+            .asset_usage_scoped(asset.id)
+            .iter()
+            .any(|(seq_id, _)| *seq_id == seq.id)
+        {
+            continue;
+        }
+        let path = if asset.path.is_absolute() {
+            asset.path.clone()
+        } else {
+            base.join(&asset.path)
+        };
+        if let Ok(Some(origin)) = nle_ffmpeg::start_timecode(&path) {
+            origins.insert(asset.id, origin);
+        }
+    }
+    origins
 }
 
 /// Resolve a symlink chain (including a dangling final target) to the path

@@ -2,6 +2,8 @@
 
 mod common;
 
+use std::process::Command;
+
 use common::{P, Sandbox};
 use nle_core::{Project, Seconds};
 use serde_json::{Value, json};
@@ -144,6 +146,45 @@ fn export_otio_round_trips_through_import_otio() {
         normalized_tracks(&before),
         "cuts, gaps, track order/kinds and mute state round-trip through export-otio -> import-otio"
     );
+}
+
+#[test]
+fn export_otio_offsets_ranges_by_the_media_start_timecode() {
+    let s = Sandbox::new();
+    s.ok(&["init", "--force"]);
+    let media = s.file("tc.mp4");
+    let status = Command::new("ffmpeg")
+        .args([
+            "-nostdin",
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=160x120:rate=24:duration=2",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-timecode",
+            "11:26:19:20",
+        ])
+        .arg(&media)
+        .status()
+        .expect("spawn ffmpeg");
+    assert!(status.success(), "generate timecoded media");
+    s.ok(&["import", "tc.mp4"]);
+    s.ok(&["add", "tc.mp4", "--in", "1", "--out", "2"]);
+    s.ok(&["export-otio", "out.otio"]);
+    let doc: Value = serde_json::from_str(&s.read("out.otio")).expect("exported OTIO is JSON");
+    // 11:26:19:20 at 24 fps is frame 988316; the clip starts 1 s (24 frames)
+    // into the media and is 1 s long.
+    let clip = &doc["tracks"]["children"][0]["children"][0];
+    assert_eq!(clip["source_range"]["start_time"]["value"], 988_340);
+    assert_eq!(clip["source_range"]["duration"]["value"], 24);
+    let available = &clip["media_references"]["DEFAULT_MEDIA"]["available_range"];
+    assert_eq!(available["start_time"]["value"], 988_316);
 }
 
 #[cfg(unix)]
