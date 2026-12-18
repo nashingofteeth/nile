@@ -1,5 +1,5 @@
 kind: ticket
-status: active
+status: done
 area: tooling
 branch: feat/standards-types
 parent: T-20261217-standards-as-checks
@@ -67,5 +67,7 @@ convention (AGENTS.15) remains for Slice 4 prose collapse because `TrackNo`
 covers the user boundary while model ops keep 0-based track indices.
 
 Verification: `cargo test -p nle-core --lib` (990 passed), `cargo test -p nile
---bin nile` (856 passed), `scripts/standards.sh` (423 rules, 51 enforced),
-budget guards, and full `scripts/check.sh` (totals in final commit).
+--bin nile` (856 passed), `scripts/standards.sh` (424 rules, 52 enforced on
+the rebased main tree), budget guards, and full `scripts/check.sh` (`4119
+passed, 0 failed, 0 ignored`: 3305 default + 814 headless; demo passed;
+project v30/history v33). Review findings F03.1–F03.6 closed on the branch.
