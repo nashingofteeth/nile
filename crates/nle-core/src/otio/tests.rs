@@ -209,6 +209,31 @@ fn build_normalizes_available_origin() {
 }
 
 #[test]
+fn refuses_a_source_range_before_the_available_origin() {
+    let bad = parse(
+        r#"{ "OTIO_SCHEMA": "Timeline.1", "tracks": { "OTIO_SCHEMA": "Stack.1", "children": [
+          { "OTIO_SCHEMA": "Track.1", "kind": "Video", "children": [
+            { "OTIO_SCHEMA": "Clip.2", "name": "before.mp4",
+              "source_range": { "OTIO_SCHEMA": "TimeRange.1",
+                "start_time": { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 0.0 },
+                "duration":   { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 24.0 } },
+              "media_references": { "DEFAULT_MEDIA": { "OTIO_SCHEMA": "ExternalReference.1",
+                "target_url": "/m/before.mp4",
+                "available_range": { "OTIO_SCHEMA": "TimeRange.1",
+                  "start_time": { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 86400.0 },
+                  "duration":   { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 240.0 } } } } }
+          ] }
+        ] } }"#,
+    );
+    assert_eq!(
+        bad,
+        Err(OtioError::SourceBeforeAvailable {
+            name: "before.mp4".into()
+        })
+    );
+}
+
+#[test]
 fn versioned_schema_names_are_accepted() {
     // Clip.2 with the media_references map must parse like Clip.1.
     let doc = parse(&CUTS.replace("\"Clip.1\"", "\"Clip.2\"")).unwrap();

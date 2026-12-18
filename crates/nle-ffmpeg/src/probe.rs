@@ -272,6 +272,21 @@ fn parse_timecode_seconds(text: &str, fps: Seconds) -> Option<Seconds> {
     frames_to_seconds(frames, fps)
 }
 
+/// The stream's real frame rate: prefer `avg_frame_rate` (raw H.264 can report
+/// a doubled `r_frame_rate`, and either field may be `"0/0"`), falling back to
+/// `r_frame_rate` when the average is missing or zero.
+fn stream_frame_rate(stream: &serde_json::Value) -> Option<Seconds> {
+    ["avg_frame_rate", "r_frame_rate"]
+        .into_iter()
+        .find_map(|key| {
+            stream
+                .get(key)
+                .and_then(serde_json::Value::as_str)
+                .and_then(parse_rate)
+                .filter(|fps| *fps > Seconds::from_integer(0))
+        })
+}
+
 fn parse_start_timecode(value: &serde_json::Value) -> Option<Seconds> {
     let streams = value.get("streams").and_then(serde_json::Value::as_array);
     let format_tags = value.pointer("/format/tags");
@@ -280,24 +295,8 @@ fn parse_start_timecode(value: &serde_json::Value) -> Option<Seconds> {
             .find(|s| s.get("codec_type").and_then(serde_json::Value::as_str) == Some("video"))
     });
     let fps = video
-        .and_then(|s| {
-            s.get("r_frame_rate")
-                .or_else(|| s.get("avg_frame_rate"))
-                .and_then(serde_json::Value::as_str)
-                .and_then(parse_rate)
-                .filter(|fps| *fps > Seconds::from_integer(0))
-        })
-        .or_else(|| {
-            streams.and_then(|list| {
-                list.iter().find_map(|s| {
-                    s.get("r_frame_rate")
-                        .or_else(|| s.get("avg_frame_rate"))
-                        .and_then(serde_json::Value::as_str)
-                        .and_then(parse_rate)
-                        .filter(|fps| *fps > Seconds::from_integer(0))
-                })
-            })
-        });
+        .and_then(stream_frame_rate)
+        .or_else(|| streams.and_then(|list| list.iter().find_map(stream_frame_rate)));
     let timecode = streams
         .and_then(|list| list.iter().find_map(|s| tag(s.get("tags"), "timecode")))
         .or_else(|| tag(format_tags, "timecode"));
@@ -398,6 +397,26 @@ mod tests {
             parse_start_timecode(&df),
             Some(Seconds::new(17_982 * 1001, 30_000)),
             "drop-frame skips frame labels"
+        );
+        let avg_only: serde_json::Value = serde_json::from_str(
+            r#"{"streams":[{"codec_type":"video","r_frame_rate":"0/0",
+                "avg_frame_rate":"24/1","tags":{"timecode":"11:26:19:20"}}]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            parse_start_timecode(&avg_only),
+            Some(Seconds::new(988_316, 24)),
+            "a zero r_frame_rate falls back to avg_frame_rate"
+        );
+        let raw_h264: serde_json::Value = serde_json::from_str(
+            r#"{"streams":[{"codec_type":"video","r_frame_rate":"48/1",
+                "avg_frame_rate":"25/1","tags":{"timecode":"00:00:01:00"}}]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            parse_start_timecode(&raw_h264),
+            Some(Seconds::from_integer(1)),
+            "timecode follows avg_frame_rate, not a doubled r_frame_rate"
         );
         let wav: serde_json::Value = serde_json::from_str(
             r#"{"streams":[{"codec_type":"audio","sample_rate":"48000"}],

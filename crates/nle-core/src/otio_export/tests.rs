@@ -705,6 +705,42 @@ fn media_start_timecode_offsets_source_and_available_ranges_and_round_trips() {
     })
     .expect("build 30 fps timecode");
     assert_eq!(built, p.timeline);
+
+    // A 25 fps sequence does not divide the 24 fps timecode into whole
+    // sequence frames: the start stays an exact fractional RationalTime and
+    // still round-trips.
+    p.fps = Some(seconds(25));
+    let out = export_with_origins(
+        &p,
+        1,
+        Path::new("/"),
+        &OtioExportOptions::default(),
+        &origins,
+    )
+    .expect("export 25 fps");
+    let doc: Value = serde_json::from_str(&out.json).unwrap();
+    let clip = &doc["tracks"]["children"][0]["children"][0];
+    let source_start = clip["source_range"]["start_time"]["value"]
+        .as_f64()
+        .unwrap();
+    assert!(
+        (source_start - 1_029_520.833_333_333_4).abs() < 1e-6,
+        "fractional source start: {source_start}"
+    );
+    assert_eq!(clip["source_range"]["duration"]["value"], 75);
+    let available = &clip["media_references"]["DEFAULT_MEDIA"]["available_range"];
+    let available_start = available["start_time"]["value"].as_f64().unwrap();
+    assert!(
+        (available_start - 1_029_495.833_333_333_4).abs() < 1e-6,
+        "fractional available start: {available_start}"
+    );
+    assert_eq!(available["duration"]["value"], 250);
+    let parsed = crate::otio::parse(&out.json).expect("parse 25 fps timecode");
+    let built = crate::otio::build(&parsed, &|path| {
+        (path == Path::new("/media/cam.mp4")).then_some(asset)
+    })
+    .expect("build 25 fps timecode");
+    assert_eq!(built, p.timeline);
 }
 
 #[test]

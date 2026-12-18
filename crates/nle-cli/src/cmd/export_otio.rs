@@ -85,8 +85,16 @@ fn media_origins(project: &Project, sequence: u32, base: &Path) -> MediaOrigins 
         } else {
             base.join(&asset.path)
         };
-        if let Ok(Some(origin)) = nle_ffmpeg::start_timecode(&path) {
-            origins.insert(asset.id, origin);
+        match nle_ffmpeg::start_timecode(&path) {
+            Ok(Some(origin)) => {
+                origins.insert(asset.id, origin);
+            }
+            Ok(None) => {}
+            Err(error) => say_err!(
+                "warning: media #{} {}: start timecode unavailable ({error}); exported with zero origin",
+                asset.id,
+                path.display()
+            ),
         }
     }
     origins

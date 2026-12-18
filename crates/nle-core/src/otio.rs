@@ -74,6 +74,13 @@ pub enum OtioError {
         /// The clip's name.
         name: String,
     },
+    /// A clip's source range starts before the media reference's available
+    /// range, so it has no media-relative start in nile.
+    #[error("clip {name:?}: source_range starts before available_range")]
+    SourceBeforeAvailable {
+        /// The clip's name.
+        name: String,
+    },
 }
 
 /// One track of the imported document.
@@ -531,7 +538,10 @@ fn parse_clip(ch: &Value) -> Result<OtioClip, OtioError> {
     // shares that origin. nile's clip ranges are media-relative, so subtract
     // the origin (and normalize the available range to zero) before building.
     let origin = available.map_or(zero, |(start, _)| start);
-    let asset_in = if raw_in >= origin {
+    let asset_in = if available.is_some() {
+        if raw_in < origin {
+            return Err(OtioError::SourceBeforeAvailable { name });
+        }
         checked_sub(&raw_in, &origin).ok_or_else(bad)?
     } else {
         raw_in
