@@ -66,6 +66,7 @@ fn decode_args(asset: &Asset) -> Vec<OsString> {
         SAMPLE_RATE.to_string().into(),
         "-f".into(),
         "s16le".into(),
+        "--".into(),
         "-".into(),
     ]);
     args

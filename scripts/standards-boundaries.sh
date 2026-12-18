@@ -19,8 +19,8 @@ if [ "${1:-}" = "--self-test" ]; then
   trap 'rm -rf "$tmp" "$tmp.keep"' EXIT
   mkdir -p "$tmp/scripts" "$tmp/crates/nle-core/src" "$tmp/crates/nle-protocol/src" \
     "$tmp/crates/nle-expert-kit/src" "$tmp/crates/nle-ffmpeg/src/graph" \
-    "$tmp/crates/nle-ffmpeg/src/sampling" "$tmp/crates/nle-cli/src" \
-    "$tmp/experts/clip/src"
+    "$tmp/crates/nle-ffmpeg/src/sampling" "$tmp/crates/nle-cli/src/cmd" \
+    "$tmp/crates/nle-cli/src/preview" "$tmp/experts/clip/src"
   cp "$0" "$tmp/scripts/standards-boundaries.sh"
   cat > "$tmp/Cargo.toml" <<'EOF'
 [workspace]
@@ -28,6 +28,8 @@ members = []
 
 [workspace.dependencies]
 serde = "1"
+ratatui = "0.30.2"
+crossterm = "0.29.0"
 EOF
   for crate in nle-core nle-protocol nle-expert-kit nle-ffmpeg nle-cli; do
     printf '[package]\nname = "%s"\n\n[dependencies]\nserde.workspace = true\n' "$crate" \
@@ -41,7 +43,7 @@ name = "nle-ffmpeg"
 [dependencies]
 serde.workspace = true
 EOF
-  for f in trim.rs detect.rs probe.rs sampling/ffmpeg.rs graph/export.rs; do
+  for f in trim.rs detect.rs probe.rs graph/export.rs; do
     cat > "$tmp/crates/nle-ffmpeg/src/$f" <<'EOF'
 fn args() {
     let _ = local_path_arg(output);
@@ -49,6 +51,35 @@ fn args() {
 }
 EOF
   done
+  cat > "$tmp/crates/nle-ffmpeg/src/graph/normalize.rs" <<'EOF'
+fn measure() {
+    let mut args: Vec<String> = vec![];
+    input_args(&mut args, plan);
+    args.push("--".into());
+    let out = Command::new("ffmpeg").args(&args).output();
+}
+EOF
+  cat > "$tmp/crates/nle-ffmpeg/src/sampling/ffmpeg.rs" <<'EOF'
+fn sampling() {
+    let _ = local_path_arg(out);
+    let _ = "--";
+    let _ = "rawvideo";
+    let _ = "s16le";
+    let _ = "select=";
+    let _ = "eq(n";
+    let _ = half_frame(rate);
+    let _ = Command::new("ffmpeg");
+}
+EOF
+  cat > "$tmp/crates/nle-cli/src/waveform.rs" <<'EOF'
+fn decode() {
+    let _ = local_path_arg(out);
+    let _ = "--";
+}
+fn load() {
+    let _ = Command::new("ffmpeg");
+}
+EOF
   cat > "$tmp/crates/nle-cli/src/mpv.rs" <<'EOF'
 fn spawn() {
     let _ = "--no-config";
@@ -58,21 +89,36 @@ fn spawn() {
 EOF
   cat > "$tmp/experts/clip/Cargo.toml" <<'EOF'
 [package]
-name = "clip"
+name = "clip-expert"
+
+[[bin]]
+name = "clipgen"
+path = "src/main.rs"
 
 [dependencies]
 nle-core = { path = "../../crates/nle-core" }
 EOF
-  printf 'pub fn expert_ok() {}\n' > "$tmp/experts/clip/src/lib.rs"
+  cat > "$tmp/experts/clip/src/lib.rs" <<'EOF'
+pub fn expert_ok() {}
+pub fn missing_ffmpeg() -> String { "ffmpeg is not installed".to_string() }
+EOF
 
   run() { BOUNDARY_ROOT="$tmp" "$self"; }
   run >/dev/null || {
     echo "standards-boundaries: self-test: valid fixture failed" >&2
+    BOUNDARY_ROOT="$tmp" "$self"
     exit 1
   }
   expect_fail() {
     if run >/dev/null 2>&1; then
       echo "standards-boundaries: self-test missed: $1" >&2
+      exit 1
+    fi
+  }
+  expect_pass() {
+    if ! run >/dev/null 2>&1; then
+      echo "standards-boundaries: self-test false positive: $1" >&2
+      BOUNDARY_ROOT="$tmp" "$self"
       exit 1
     fi
   }
@@ -84,8 +130,17 @@ EOF
   expect_fail "nle-core process spawn"
   restore
 
+  printf 'use std::net::TcpStream;\n' > "$tmp/crates/nle-core/src/bad.rs"
+  expect_fail "nle-core network"
+  restore
+
   printf 'use std::fs;\n' > "$tmp/crates/nle-protocol/src/bad.rs"
   expect_fail "nle-protocol file I/O"
+  restore
+
+  printf 'fn bad() { let _ = std::os::unix::net::UnixStream::pair(); }\n' \
+    > "$tmp/crates/nle-protocol/src/bad.rs"
+  expect_fail "nle-protocol socket"
   restore
 
   printf 'fn bad() { let _ = Command::new("ffmpeg"); }\n' \
@@ -103,9 +158,28 @@ EOF
   expect_fail "expert ffmpeg spawn"
   restore
 
+  printf 'fn bad() -> String { "ffmpeg is not installed".to_string() }\n' \
+    > "$tmp/experts/clip/src/message.rs"
+  expect_pass "expert error message naming ffmpeg"
+  restore
+
   printf 'fn bad() { std::fs::write(".nile/x", b"x"); }\n' \
     > "$tmp/experts/clip/src/bad.rs"
   expect_fail "expert .nile write"
+  restore
+
+  cat > "$tmp/experts/clip/src/bad.rs" <<'EOF'
+fn bad() {
+    let target = project.join("nile.json");
+    std::fs::write(&target, b"x");
+}
+EOF
+  expect_fail "expert multi-line nile.json write"
+  restore
+
+  printf 'fn bad() { let _ = std::fs::File::open("nile.json"); }\n' \
+    > "$tmp/experts/clip/src/bad.rs"
+  expect_fail "expert File::open nile.json"
   restore
 
   printf 'fn bad() { let _ = std::fs::read_to_string("expert.json"); }\n' \
@@ -113,9 +187,54 @@ EOF
   expect_fail "nile reads expert.json"
   restore
 
+  printf 'fn bad() { let _ = std::fs::read_to_string("experts/clip/expert.json"); }\n' \
+    > "$tmp/crates/nle-cli/src/bad.rs"
+  expect_fail "nile reads path-qualified expert.json"
+  restore
+
+  printf 'fn bad() { let _ = Command::new("clipgen"); }\n' \
+    > "$tmp/crates/nle-cli/src/bad.rs"
+  expect_fail "nile runs an expert binary"
+  restore
+
+  mkdir -p "$tmp/experts/new/src"
+  cat > "$tmp/experts/new/Cargo.toml" <<'EOF'
+[package]
+name = "new-expert"
+
+[[bin]]
+name = "new-expert"
+path = "src/main.rs"
+EOF
+  printf 'fn bad() { let _ = Command::new("new-expert"); }\n' \
+    > "$tmp/crates/nle-cli/src/bad.rs"
+  expect_fail "nile runs a newly added expert binary"
+  restore
+
   printf '[package]\nname = "nle-core"\n\n[dependencies]\nserde.workspace = true\nnewdep = "1"\n' \
     > "$tmp/crates/nle-core/Cargo.toml"
   expect_fail "runtime dependency allowlist"
+  restore
+
+  printf "[package]\nname = \"nle-core\"\n\n[dependencies]\nserde.workspace = true\n\n[target.'cfg(unix)'.dependencies]\ntokio = \"1\"\n" \
+    > "$tmp/crates/nle-core/Cargo.toml"
+  expect_fail "target-specific dependency allowlist"
+  restore
+
+  printf '[package]\nname = "nle-core"\n\n[dependencies]\nserde.workspace = true\n\n[build-dependencies]\ntokio = "1"\n' \
+    > "$tmp/crates/nle-core/Cargo.toml"
+  expect_fail "build-dependency allowlist"
+  restore
+
+  cat > "$tmp/Cargo.toml" <<'EOF'
+[workspace]
+members = []
+
+[workspace.dependencies]
+serde = "1"
+tokio = "1"
+EOF
+  expect_fail "workspace dependency allowlist"
   restore
 
   cat > "$tmp/crates/nle-ffmpeg/src/trim.rs" <<'EOF'
@@ -124,6 +243,31 @@ fn args() {
 }
 EOF
   expect_fail "missing -- terminator"
+  restore
+
+  cat > "$tmp/crates/nle-ffmpeg/src/graph/normalize.rs" <<'EOF'
+fn bad() {
+    let _ = Command::new("ffmpeg").args(["-i", "x"]);
+}
+EOF
+  expect_fail "unlisted spawn in argv builder"
+  restore
+
+  printf 'fn bad() { let _ = Command::new("ffmpeg").args(["-i", "x"]); }\n' \
+    > "$tmp/crates/nle-cli/src/new_spawn.rs"
+  expect_fail "new production spawn site"
+  restore
+
+  sed 's/"rawvideo"/"other"/' "$tmp/crates/nle-ffmpeg/src/sampling/ffmpeg.rs" \
+    > "$tmp/crates/nle-ffmpeg/src/sampling/ffmpeg.rs.tmp"
+  mv "$tmp/crates/nle-ffmpeg/src/sampling/ffmpeg.rs.tmp" \
+    "$tmp/crates/nle-ffmpeg/src/sampling/ffmpeg.rs"
+  expect_fail "sampling rawvideo flag"
+  restore
+
+  printf 'fn bad() { let _ = Command::new("sh").arg("-c").arg("x"); }\n' \
+    > "$tmp/crates/nle-cli/src/bad_shell.rs"
+  expect_fail "shell spawn"
   restore
 
   cat > "$tmp/crates/nle-cli/src/mpv.rs" <<'EOF'
@@ -135,6 +279,15 @@ EOF
   expect_fail "missing mpv --no-config"
   restore
 
+  cat > "$tmp/crates/nle-cli/src/mpv.rs" <<'EOF'
+fn spawn() {
+    let _ = "--no-config";
+    let _ = Command::new("mpv");
+}
+EOF
+  expect_fail "missing mpv IPC socket"
+  restore
+
   echo "standards-boundaries: self-test ok"
   exit 0
 fi
@@ -144,8 +297,9 @@ if [ "${1:-}" != "" ]; then
   exit 2
 fi
 
-if ! command -v python3 >/dev/null 2>&1; then
-  echo "standards-boundaries: python3 is required for the source guards" >&2
+if ! command -v python3 >/dev/null 2>&1 \
+  || ! python3 -c 'import sys, tomllib; sys.exit(0 if sys.version_info >= (3, 11) else 1)' >/dev/null 2>&1; then
+  echo "standards-boundaries: python3 >= 3.11 (stdlib tomllib) is required" >&2
   exit 1
 fi
 BOUNDARY_ROOT="$root" python3 - <<'PY'
@@ -163,6 +317,10 @@ errors: list[str] = []
 
 def add(path: str, line: int, why: str) -> None:
     errors.append(f"{path}:{line}: {why}")
+
+
+def blank(text: str) -> str:
+    return "".join("\n" if ch == "\n" else " " for ch in text)
 
 
 def strip_comments(text: str) -> str:
@@ -201,7 +359,6 @@ def strip_comments(text: str) -> str:
                 out.append(c)
                 i += 1
         elif c in {'"', "'"}:
-            # Copy ordinary strings/chars verbatim (quote can be a lifetime).
             if c == "'" and not (
                 i + 2 < n
                 and (
@@ -233,6 +390,144 @@ def strip_comments(text: str) -> str:
     return "".join(out)
 
 
+def skip_literal(text: str, i: int) -> int | None:
+    """If a Rust literal starts at `i`, return the index just past it."""
+    n = len(text)
+    if i >= n:
+        return None
+    c = text[i]
+    if c == "r" and i + 1 < n and text[i + 1] in '#"':
+        j = i + 1
+        hashes = 0
+        while j < n and text[j] == "#":
+            hashes += 1
+            j += 1
+        if j < n and text[j] == '"':
+            end = text.find('"' + "#" * hashes, j + 1)
+            return n if end == -1 else end + 1 + hashes
+        return None
+    if c == '"':
+        j = i + 1
+        while j < n:
+            if text[j] == "\\":
+                j += 2
+                continue
+            if text[j] == '"':
+                return j + 1
+            j += 1
+        return n
+    if c == "'":
+        if i + 2 < n and text[i + 1] != "\\" and text[i + 2] == "'":
+            return i + 3
+        if i + 3 < n and text[i + 1] == "\\" and text[i + 3] == "'":
+            return i + 4
+    return None
+
+
+def strip_cfg_test(text: str) -> str:
+    """Blank `#[cfg(test)]` items so tests do not count as production code."""
+    pattern = re.compile(r"#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]")
+    while True:
+        m = pattern.search(text)
+        if not m:
+            return text
+        i = m.end()
+        while i < len(text) and text[i] not in "{;":
+            literal = skip_literal(text, i)
+            if literal is not None:
+                i = literal
+            else:
+                i += 1
+        if i >= len(text):
+            return text[: m.start()] + blank(text[m.start() :])
+        if text[i] == ";":
+            end = i + 1
+        else:
+            depth = 0
+            end = i
+            while end < len(text):
+                literal = skip_literal(text, end)
+                if literal is not None:
+                    end = literal
+                    continue
+                if text[end] == "{":
+                    depth += 1
+                elif text[end] == "}":
+                    depth -= 1
+                    if depth == 0:
+                        end += 1
+                        break
+                end += 1
+        text = text[: m.start()] + blank(text[m.start() : end]) + text[end:]
+
+
+def is_test_path(path: Path) -> bool:
+    return (
+        any(part == "tests" for part in path.parts)
+        or path.name == "tests.rs"
+        or path.name.endswith("_tests.rs")
+    )
+
+
+def production_text(path: Path) -> str:
+    text = strip_comments(path.read_text())
+    if is_test_path(path):
+        return ""
+    return strip_cfg_test(text)
+
+
+def balanced_call_args(text: str, open_idx: int) -> str:
+    depth = 0
+    i = open_idx
+    while i < len(text):
+        literal = skip_literal(text, i)
+        if literal is not None:
+            i = literal
+            continue
+        if text[i] == "(":
+            depth += 1
+        elif text[i] == ")":
+            depth -= 1
+            if depth == 0:
+                return text[open_idx + 1 : i]
+        i += 1
+    return text[open_idx + 1 :]
+
+
+def string_literals(text: str) -> list[str]:
+    return re.findall(r'"(?:[^"\\]|\\.)*"', text)
+
+
+def has_nile_literal(text: str) -> bool:
+    for literal in string_literals(text):
+        if "nile.json" in literal:
+            return True
+        if re.search(r"(?:^|[^A-Za-z0-9_])\.nile(?:[^A-Za-z0-9_]|$)", literal):
+            return True
+    return False
+
+
+def tainted_vars(text: str, predicate) -> set[str]:
+    tainted: set[str] = set()
+    assignment = re.compile(
+        r"\b(?:let\s+(?:mut\s+)?)?([A-Za-z_]\w*)\s*(?::[^=;]+)?=(?!=)\s*([^;]+);"
+    )
+    for _ in range(3):
+        changed = False
+        for m in assignment.finditer(text):
+            var, rhs = m.group(1), m.group(2)
+            if var in tainted:
+                continue
+            if predicate(rhs) or any(
+                re.search(rf"\b{re.escape(v)}\b", rhs) for v in tainted
+            ):
+                tainted.add(var)
+                changed = True
+        if not changed:
+            break
+    return tainted
+
+
 def scan_file(path: Path, patterns: list[tuple[str, str]]) -> None:
     if not path.is_file():
         return
@@ -254,16 +549,36 @@ def files_under(*dirs: str) -> list[Path]:
     return out
 
 
-def read_lines(path: Path) -> list[str]:
-    text = strip_comments(path.read_text())
-    return text.splitlines()
+NILE_CRATES = ("nle-core", "nle-ffmpeg", "nle-protocol", "nle-expert-kit", "nle-cli")
+nile_sources = {
+    crate: [p for p in sorted((root / "crates" / crate / "src").rglob("*.rs"))]
+    if (root / "crates" / crate / "src").is_dir()
+    else []
+    for crate in NILE_CRATES
+}
 
+# Expert program names come from the manifests so a new expert is covered.
+expert_programs: set[str] = set()
+expert_dirs: set[str] = set()
+for expert_dir in sorted((root / "experts").iterdir()) if (root / "experts").is_dir() else []:
+    if expert_dir.is_dir() and not expert_dir.name.startswith("_"):
+        expert_dirs.add(expert_dir.name)
+for cargo in sorted((root / "experts").glob("*/Cargo.toml")) if (root / "experts").is_dir() else []:
+    try:
+        data = tomllib.loads(cargo.read_text())
+    except tomllib.TOMLDecodeError as exc:
+        add(cargo.relative_to(root).as_posix(), 1, f"invalid TOML: {exc}")
+        continue
+    pkg = data.get("package", {}).get("name")
+    if isinstance(pkg, str):
+        expert_programs.add(pkg)
+    for bin in data.get("bin", []) if isinstance(data.get("bin"), list) else []:
+        if isinstance(bin, dict) and isinstance(bin.get("name"), str):
+            expert_programs.add(bin["name"])
 
 # 1. Crate purity and client/expert boundaries.
-for crate in ("nle-core", "nle-protocol", "nle-expert-kit", "nle-ffmpeg", "nile-cli"):
-    dir_name = "nle-cli" if crate == "nile-cli" else crate
-    base = root / "crates" / dir_name / "src"
-    for path in sorted(base.rglob("*.rs")) if base.is_dir() else []:
+for crate in NILE_CRATES:
+    for path in nile_sources[crate]:
         if crate == "nle-core":
             scan_file(
                 path,
@@ -303,54 +618,79 @@ for crate in ("nle-core", "nle-protocol", "nle-expert-kit", "nle-ffmpeg", "nile-
             scan_file(
                 path,
                 [
-                    (r'"expert\.json"', "nile must not read expert.json"),
-                    (r'Command::new\s*\(\s*"(?:clipgen|course)"',
-                     "nile must not run expert binaries"),
+                    (r'"[^"]*expert\.json[^"]*"', "nile must not read expert.json"),
                 ],
             )
-    for cargo in sorted((root / "crates").glob("*/Cargo.toml")) if (root / "crates").is_dir() else []:
-        try:
-            data = tomllib.loads(cargo.read_text())
-        except tomllib.TOMLDecodeError as exc:
-            add(cargo.relative_to(root).as_posix(), 1, f"invalid TOML: {exc}")
-            continue
-        deps = data.get("dependencies", {})
-        if isinstance(deps, dict):
-            for key in deps:
-                if key in {"nle-expert-kit", "clip", "course"} and cargo.parent.name in {
-                    "nle-core", "nle-ffmpeg", "nle-protocol", "nle-cli"
-                }:
-                    add(cargo.relative_to(root).as_posix(), 1,
-                        f"nile crate must not depend on experts: {key}")
+            text = production_text(path)
+            rel = path.relative_to(root).as_posix()
+            def runs_expert(rhs: str) -> bool:
+                return any(
+                    lit.strip('"') in expert_programs
+                    or "experts/" in lit
+                    for lit in string_literals(rhs)
+                )
 
-# 2. Expert sources: no ffmpeg spawn or direct nile-owned writes.
-expert_files = files_under(*(
-    str(p.relative_to(root)) for p in sorted((root / "experts").glob("*/src"))
-)) if (root / "experts").is_dir() else []
+            tainted = tainted_vars(text, runs_expert)
+            for m in re.finditer(r"Command::new\s*\(", text):
+                args = balanced_call_args(text, m.end() - 1)
+                line = text.count("\n", 0, m.start()) + 1
+                literals = {lit.strip('"') for lit in string_literals(args)}
+                if literals & expert_programs:
+                    add(rel, line, "nile must not run expert binaries")
+                elif any(re.search(rf"\b{re.escape(v)}\b", args) for v in tainted):
+                    add(rel, line, "nile must not run expert binaries")
+
+# 2. Expert sources: no ffmpeg spawn or direct nile-owned reads/writes.
+expert_files = (
+    [p for p in sorted((root / "experts").glob("*/src/**/*.rs"))]
+    if (root / "experts").is_dir()
+    else []
+)
 for path in expert_files:
-    scan_file(
-        path,
-        [
-            (r'Command::new\s*\(\s*"(?:ffmpeg|ffprobe|mpv)"',
-             "experts must not spawn ffmpeg/mpv"),
-            (r'"(?:[^"]*)(?:ffmpeg|ffprobe)[^"]*"',
-             "experts must not name ffmpeg/ffprobe commands"),
-        ],
-    )
     rel = path.relative_to(root).as_posix()
-    for lineno, line in enumerate(read_lines(path), 1):
-        if not re.search(r"\b(?:fs|File|OpenOptions)::?(?:write|create|create_dir|create_dir_all|remove_file|remove_dir_all|rename|copy|read|read_to_string)?", line):
-            continue
-        if re.search(r"nile\.json|(?:^|[^A-Za-z0-9_])\.nile\b", line):
-            if re.search(r"\b(?:fs::(?:write|create|create_dir|create_dir_all|remove_file|remove_dir_all|rename|copy|read|read_to_string)|OpenOptions|File::create)\b", line):
-                add(rel, lineno, "experts must not read/write nile.json or .nile directly")
+    raw = strip_comments(path.read_text())
+    tainted = tainted_vars(raw, has_nile_literal)
+    for m in re.finditer(r"Command::new\s*\(", raw):
+        args = balanced_call_args(raw, m.end() - 1)
+        if re.search(r'"[^"]*(?:ffmpeg|ffprobe|mpv)[^"]*"', args):
+            line = raw.count("\n", 0, m.start()) + 1
+            add(rel, line, "experts must not spawn ffmpeg/mpv")
+    fs_call = re.compile(
+        r"(?:\b(?:std::)?fs::[A-Za-z_]\w*|\b(?:File|OpenOptions)::[A-Za-z_]\w*|\.open)\s*\("
+    )
+    for m in fs_call.finditer(raw):
+        args = balanced_call_args(raw, m.end() - 1)
+        line = raw.count("\n", 0, m.start()) + 1
+        if has_nile_literal(args) or any(
+            re.search(rf"\b{re.escape(v)}\b", args) for v in tainted
+        ):
+            add(rel, line, "experts must not read/write nile.json or .nile directly")
 
 # 3. Frozen runtime dependency allowlist.
-ALLOWED_WORKSPACE = {
+ALLOWED_EXTERNAL = {
     "clap", "anyhow", "thiserror", "serde", "serde_json", "num-rational", "tempfile",
+    "ratatui", "crossterm",
 }
-ALLOWED_EXTERNAL = ALLOWED_WORKSPACE | {"ratatui", "crossterm"}
 ALLOWED_INTERNAL = {"nle-core", "nle-ffmpeg", "nle-protocol", "nle-expert-kit"}
+ALLOWED_WORKSPACE = ALLOWED_EXTERNAL
+
+
+def dependency_tables(data: dict):
+    for table in ("dependencies", "dev-dependencies", "build-dependencies"):
+        deps = data.get(table)
+        if isinstance(deps, dict):
+            yield table, deps
+    targets = data.get("target")
+    if isinstance(targets, dict):
+        for cfg, target in targets.items():
+            if not isinstance(target, dict):
+                continue
+            for table in ("dependencies", "dev-dependencies", "build-dependencies"):
+                deps = target.get(table)
+                if isinstance(deps, dict):
+                    yield f"target.'{cfg}'.{table}", deps
+
+
 workspace = root / "Cargo.toml"
 if workspace.is_file():
     try:
@@ -360,8 +700,11 @@ if workspace.is_file():
     else:
         for key in data.get("workspace", {}).get("dependencies", {}):
             if key not in ALLOWED_WORKSPACE:
-                add("Cargo.toml", 1,
-                    f"workspace dependency {key!r} is not on the frozen allowlist")
+                add(
+                    "Cargo.toml",
+                    1,
+                    f"workspace dependency {key!r} is not on the frozen allowlist",
+                )
     for cargo in sorted(root.glob("**/Cargo.toml")):
         if any(part in {"target", ".git", ".worktrees", ".review"} for part in cargo.parts):
             continue
@@ -373,13 +716,20 @@ if workspace.is_file():
         except tomllib.TOMLDecodeError as exc:
             add(rel, 1, f"invalid TOML: {exc}")
             continue
-        deps = data.get("dependencies", {})
-        if not isinstance(deps, dict):
-            continue
-        for key in deps:
-            if key in ALLOWED_INTERNAL or key in ALLOWED_EXTERNAL:
-                continue
-            add(rel, 1, f"runtime dependency {key!r} is not on the frozen allowlist")
+        for table, deps in dependency_tables(data):
+            for key in deps:
+                if key in expert_programs | expert_dirs | {"nle-expert-kit"} and cargo.parent.name in {
+                    "nle-core", "nle-ffmpeg", "nle-protocol", "nle-cli"
+                }:
+                    add(rel, 1, f"nile crate must not depend on experts: {key}")
+                if key in ALLOWED_INTERNAL or key in ALLOWED_EXTERNAL:
+                    continue
+                add(
+                    rel,
+                    1,
+                    f"{table} dependency {key!r} is not on the frozen allowlist"
+                    " (add it to the script and record the justification)",
+                )
 
 # 4. ffmpeg/mpv invocation hygiene.
 for path in files_under("crates/nle-ffmpeg/src", "crates/nle-cli/src"):
@@ -392,23 +742,83 @@ for path in files_under("crates/nle-ffmpeg/src", "crates/nle-cli/src"):
         ],
     )
 
-FFMPEG_ARGV = [
+# Every argv builder that feeds a spawn must keep the -- terminator and route
+# paths through the local-path helper.
+ARGV_BUILDERS = [
     "crates/nle-ffmpeg/src/trim.rs",
     "crates/nle-ffmpeg/src/detect.rs",
     "crates/nle-ffmpeg/src/probe.rs",
     "crates/nle-ffmpeg/src/sampling/ffmpeg.rs",
     "crates/nle-ffmpeg/src/graph/export.rs",
+    "crates/nle-ffmpeg/src/graph/normalize.rs",
 ]
-for rel in FFMPEG_ARGV:
+MARKER = re.compile(r"local_path_arg|input_args")
+for rel in ARGV_BUILDERS:
     path = root / rel
     if not path.is_file():
         add(rel, 1, "expected ffmpeg argv builder is missing")
         continue
-    text = strip_comments(path.read_text())
+    text = production_text(path)
     if '"--"' not in text:
         add(rel, 1, "ffmpeg argv builder must place positional paths after --")
-    if "local_path_arg" not in text:
+    if not MARKER.search(text):
         add(rel, 1, "ffmpeg argv builder must route paths through local_path_arg")
+
+sampling_rel = "crates/nle-ffmpeg/src/sampling/ffmpeg.rs"
+sampling_path = root / sampling_rel
+if sampling_path.is_file():
+    sampling_text = production_text(sampling_path)
+    for token, why in [
+        ("rawvideo", "sampling argv must keep the rawvideo frame output flag"),
+        ("s16le", "sampling argv must keep the s16le audio output flag"),
+        ("select=", "sampling index argv must keep the select= filter"),
+        ("eq(n", "sampling index argv must keep eq(n\\,...) selection"),
+        ("half_frame", "sampling index window must seek half a frame early"),
+    ]:
+        if token not in sampling_text:
+            add(sampling_rel, 1, why)
+
+# Every production ffmpeg/ffprobe spawn site is scanned; the map is a ratchet
+# of known sites, so a new or duplicate spawn fails until its argv is reviewed.
+EXPECTED_SPAWNS = {
+    "crates/nle-ffmpeg/src/detect.rs": 1,
+    "crates/nle-ffmpeg/src/graph/normalize.rs": 1,
+    "crates/nle-ffmpeg/src/probe.rs": 4,
+    "crates/nle-ffmpeg/src/sampling/ffmpeg.rs": 1,
+    "crates/nle-ffmpeg/src/trim.rs": 1,
+    "crates/nle-cli/src/cmd/sheet.rs": 2,
+    "crates/nle-cli/src/filmstrip.rs": 1,
+    "crates/nle-cli/src/preview/black.rs": 1,
+    "crates/nle-cli/src/thumbnails.rs": 1,
+    "crates/nle-cli/src/waveform.rs": 1,
+}
+spawn_re = re.compile(r'Command::new\s*\(\s*"(?:ffmpeg|ffprobe)"')
+for path in files_under("crates"):
+    if is_test_path(path):
+        continue
+    text = production_text(path)
+    matches = list(spawn_re.finditer(text))
+    if not matches:
+        continue
+    rel = path.relative_to(root).as_posix()
+    line = text.count("\n", 0, matches[0].start()) + 1
+    if '"--"' not in text:
+        add(rel, line, "ffmpeg/ffprobe spawn must place positional paths after --")
+    if not MARKER.search(text):
+        add(rel, line, "ffmpeg/ffprobe spawn must route paths through local_path_arg")
+    if rel not in EXPECTED_SPAWNS:
+        add(
+            rel,
+            line,
+            "new production ffmpeg/ffprobe spawn site is not in the checked invocation allowlist",
+        )
+    elif len(matches) > EXPECTED_SPAWNS[rel]:
+        add(
+            rel,
+            line,
+            f"unexpected ffmpeg/ffprobe spawn site(s) in {rel}"
+            f" (found {len(matches)}, allowlist max {EXPECTED_SPAWNS[rel]})",
+        )
 
 mpv = root / "crates/nle-cli/src/mpv.rs"
 if not mpv.is_file():

@@ -363,6 +363,7 @@ fn sample_cell(row: &SheetRow, time: f64, width: u32, height: u32) -> Result<Vec
             "rawvideo",
             "-pix_fmt",
             "rgb24",
+            "--",
             "-",
         ])
         .output()
