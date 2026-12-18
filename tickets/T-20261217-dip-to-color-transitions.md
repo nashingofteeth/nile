@@ -1,0 +1,98 @@
+kind: ticket
+status: proposed
+area: transitions
+branch:
+parent:
+blocked-by:
+
+# Colored dip transition (white/black/#rrggbb) and a data-carrying kind
+
+## Context
+
+`Transition::kind` is `TransitionKind { Dissolve, FadeBlack }`
+(`crates/nle-core/src/timeline/model.rs`): a `Copy + Eq` unit enum. The export
+graph maps it 1:1 to `xfade=transition=fade|fadeblack`
+(`crates/nle-ffmpeg/src/graph/track.rs`), `:transition` parses only
+`dissolve | fade` (`crates/nle-core/src/action/parse/transition.rs`), and the
+edit description, preview audio key, OTIO export and graph all match it
+exhaustively. We want a family of video transition types; the first is a dip
+through white, black, or any `#rrggbb` color (dip-through-black already exists
+as `fade`, which stays distinct). ffmpeg's `xfade` has `fadewhite` but no
+arbitrary-color dip, so this is also the slice that makes `TransitionKind`
+payload-bearing and forces every match to decide what a non-dissolve kind
+means.
+
+Audio transitions are a separate task: this ticket changes video only. A dip
+keeps the current transition audio path (`acrossfade` over `dur`); no
+dip-to-silence or audio-transition shape is added here.
+
+## Acceptance
+
+- [ ] `TransitionKind` gains a color variant carrying `timeline::text::Rgb`
+      (the existing validated sRGB triple and `ffmpeg_hex` spelling);
+      `Rgb` is `Copy + Eq`, so the enum keeps both. `Dissolve` and `FadeBlack`
+      keep their current serialized names and export bytes.
+- [ ] `:transition dip [--color white|black|#rrggbb] [--at T] [--track N]
+      [--frames N | --dur T | --percent P]` adds a video dip; bare `dip`
+      defaults to white, `--color black` is equivalent to a black dip but not
+      rewritten to `FadeBlack`. An unknown color or malformed hex is refused
+      at parse time; a hand-edited malformed project field refuses on load and
+      never reaches a filter string. `:transition dissolve|fade` is unchanged.
+- [ ] Action catalog (`action_table!` row + wire sample), `SPECS`,
+      `COMMAND_HELP`, CLI/TUI grammar tests and both parity tests carry the
+      new kind and color; the wire JSON round-trips kind and color.
+- [ ] Project and history versions bump together (`PROJECT_VERSION` 29→30,
+      `HISTORY_VERSION` 32→33): `Transition` is persisted in `nile.json` and as
+      `Atom::Transition` in the undo sidecar, so an old file/sidecar refuses
+      and undo restores kind + color. The version-refusal pins in `hostile_*`
+      tests move with the bump.
+- [ ] Export compiles a dip on the single-track concat path and the multi-track
+      path: the outgoing side fades to the chosen color over the first half,
+      the incoming side fades from it over the second half, split on whole
+      frames with exact rationals (an odd frame count decides which half gets
+      the extra frame). `Dissolve`/`FadeBlack` export graphs are unchanged.
+- [ ] On an upper track over lower picture, a dip covers the lower picture with
+      the color (it is real generated picture, unlike the black-side alpha
+      fade); with no lower picture it is opaque color. Audio keeps the existing
+      `acrossfade` over `dur`.
+- [ ] Proxy/preview cache key changes with kind + color; the monitor shows the
+      color mid-dip. OTIO export refuses the color kind cleanly, like
+      `FadeBlack`.
+- [ ] Edit ops that only carry a blend (`add_transition`, retime, trim,
+      extend, speed, delete/restore, range ops, paste) preserve kind and color;
+      `add_transition`'s batch description names the color.
+- [ ] Tests: `edit/tests/` add clip↔clip and clip↔black/gap dips, retime and
+      undo; a `hostile_*` test pins bad serialized kind/color; a
+      `behaviour_*` export test renders a dip and asserts a mid-transition
+      frame matches the chosen color; graph tests pin the half split on an odd
+      frame count and unchanged dissolve/fadeblack output.
+- [ ] `docs/pitfalls/transitions.md` (model kind + graph shape), `README.md`
+      and `COMMAND_HELP` move with the code.
+
+## Plan
+
+- Model: add a `Dip { color: Rgb }` variant to `TransitionKind`. Keeping the
+  color inside the variant makes "dip has a color" a type-level fact — no
+  parallel `color: Option<Rgb>` on `Transition`, so "dissolve with a color"
+  is unrepresentable. Leave `FadeBlack` distinct: its export is
+  `xfade=fadeblack`, and folding it into `Dip(black)` would change existing
+  export bytes and tests for no user gain. Other video kinds (native `xfade`
+  wipes/slides/circles, etc.) are follow-up tickets under the same family.
+- Teach (Rust concepts): a data-carrying enum variant plus exhaustive `match`
+  turns the new kind into a compiler-produced checklist of every consumer
+  (edit desc, export single/multi-track, preview audio key, OTIO refusal,
+  parse); reuse `Rgb` and the `text.rs` rule that user values are typed data,
+  never ffmpeg filter expressions.
+- Graph: keep decide from apply — a pure helper computes the split in frames
+  (first half out, second half in) and returns the filter fragments; the
+  compiler only emits them. Use `fade=t=out:color=0x…` + `fade=t=in:color=0x…`
+  and concatenate the halves (or an equivalent single overlay with `enable`)
+  rather than `xfade`, which cannot express an arbitrary color. Verify the
+  pinned ffmpeg's `fade` `color` option under `format=yuva420p` and in the
+  multi-track overlay path.
+- Parse: `white`, `black` and `#rrggbb` only; map the names to `Rgb::WHITE` /
+  `Rgb { 0, 0, 0 }` and hex through `Rgb::parse`.
+- Bump `PROJECT_VERSION` and `HISTORY_VERSION` in the model commit; no silent
+  migration, old files refuse per the compatibility rule.
+
+## Outcome
