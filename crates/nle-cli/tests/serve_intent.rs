@@ -39,6 +39,7 @@ fn propose(serve: &mut common::Serve, id: u64, revision: u64) -> u64 {
     );
     assert_eq!(reply["result"]["state"], "proposed", "{reply}");
     assert_eq!(reply["result"]["expert"], "clip");
+    assert_eq!(reply["result"]["actor"], json!({"Agent": "clip/0.1"}));
     assert_eq!(reply["result"]["base_revision"], revision);
     reply["result"]["id"].as_u64().expect("intent id")
 }
@@ -51,7 +52,15 @@ fn an_intent_is_proposed_previewed_approved_and_applied_once() {
     let revision = hello_revision(&mut serve);
     let id = propose(&mut serve, 2, revision);
 
-    // Store writes do not move the project revision.
+    // Store writes (including human review) do not move the project revision.
+    let approved = call(
+        &mut serve,
+        18,
+        "intent.approve",
+        Some(json!({"id": id, "by": "Human"})),
+    );
+    assert_eq!(approved["result"]["state"], "approved");
+    assert_eq!(hello_revision(&mut serve), revision);
     let list = call(&mut serve, 3, "intent.list", None);
     assert_eq!(list["result"]["intents"].as_array().unwrap().len(), 1);
     assert_eq!(list["result"]["intents"][0]["id"], id);

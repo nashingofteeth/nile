@@ -572,6 +572,12 @@ mod tests {
         // seek before input, duration after → fast + accurate
         assert!(line.contains("-ss 12.5 -i in.mp4 -t 7.5"), "{line}");
         assert!(line.contains("-c:v libx264"), "{line}");
+        assert!(
+            !args
+                .iter()
+                .any(|a| a == "-threads" || a.starts_with("-threads=")),
+            "do not pin x264 threads: {line}"
+        );
         // `--` guards the positional output against option-injection
         assert_eq!(args.last().map(String::as_str), Some("out.mp4"));
         assert_eq!(args[args.len() - 2], "--");

@@ -166,6 +166,26 @@ fn extreme_slowdown_chains_atempo() {
 }
 
 #[test]
+fn extreme_speedup_chains_atempo() {
+    let mut p = TestProject::new().with_fps("24").with_canvas(1920, 1080);
+    let a = p.add_media("a.mp4", probe_report("10", 1920, 1080, "30000/1001", true));
+    p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(Clip {
+        id: 1,
+        asset: a,
+        asset_in: Seconds::from_integer(0),
+        asset_out: Seconds::from_integer(5),
+        speed: Seconds::from_integer(5),
+        effects: Vec::new(),
+    })];
+    let plan = compile_export(&p).unwrap();
+    assert!(
+        plan.graph.contains("atempo=2,atempo=2,atempo=1.25"),
+        "{}",
+        plan.graph
+    );
+}
+
+#[test]
 fn one_x_graph_has_no_retime() {
     let p = project_with_two_clips();
     let plan = compile_export(&p).unwrap();
@@ -694,4 +714,28 @@ fn a_dip_on_an_upper_track_over_picture_stays_opaque() {
         g.contains("color=0xffffff") && !g.contains("alpha=1"),
         "a dip covers the lower picture with its color:\n{g}"
     );
+}
+
+#[test]
+fn annotations_are_notes_not_rendered_titles() {
+    let mut p = project_with_two_clips();
+    let plain = compile_export(&p).unwrap().graph;
+    let seq = p.active_id();
+    p.add_annotation(
+        seq,
+        nle_core::AnnotationKind::Note {
+            text: "not a title".into(),
+        },
+        nle_core::Anchor::Sequence {
+            time: Seconds::from_integer(1),
+        },
+        nle_core::Provenance {
+            actor: nle_core::Actor::Human,
+            at: 0,
+        },
+    )
+    .unwrap();
+    let graph = compile_export(&p).unwrap().graph;
+    assert_eq!(graph, plain);
+    assert!(!graph.contains("drawtext"), "{graph}");
 }

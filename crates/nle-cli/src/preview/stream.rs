@@ -253,6 +253,40 @@ mod tests {
     }
 
     #[test]
+    fn a_stream_slice_caps_canvas_and_starts_at_the_playhead() {
+        let secs = Seconds::from_integer;
+        let mut p = Project::new();
+        p.fps = Some(secs(30));
+        p.video = Some(VideoSettings {
+            width: 1920,
+            height: 1080,
+        });
+        let (asset, _) = p
+            .add_asset(
+                "/media/red.mp4".into(),
+                nle_core::testing::Probe::new().audio().build(),
+            )
+            .unwrap();
+        p.timeline.video_track_mut().unwrap().segments =
+            vec![Segment::Clip(Clip::new(1, asset, secs(0), secs(4)))];
+        let (w, h) = super::proxy::proxy_canvas((1920, 1080), 4.0);
+        assert_eq!((w, h), (1280, 720));
+        let slice = stream_slice(&p, secs(1), secs(3), (w, h));
+        assert_eq!(
+            slice.video,
+            Some(VideoSettings {
+                width: 1280,
+                height: 720
+            })
+        );
+        let Segment::Clip(clip) = &slice.timeline.tracks[0].segments[0] else {
+            panic!("a sliced clip");
+        };
+        assert_eq!(clip.asset_in, secs(1));
+        assert_eq!(clip.asset_out, secs(3));
+    }
+
+    #[test]
     fn a_started_stream_accepts_and_emits_mpegts() {
         let dir = tempfile::tempdir().unwrap();
         let media = dir.path().join("clip.mp4");

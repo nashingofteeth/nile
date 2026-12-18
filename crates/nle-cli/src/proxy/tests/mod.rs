@@ -1,6 +1,6 @@
 use super::cache::is_entry_name;
 use super::graph::slice_tracks;
-use super::key::{proxy_hash, span_hash, still_hash};
+use super::key::{proxy_hash, proxy_hash_for, span_hash, span_hash_for, still_hash};
 use super::render::proxy_canvas;
 use super::*;
 use nle_core::timeline::{
@@ -9,6 +9,7 @@ use nle_core::timeline::{
 use std::time::{Duration, SystemTime};
 
 mod dip;
+mod hash;
 mod probe;
 
 fn clip() -> Segment {

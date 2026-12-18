@@ -307,3 +307,63 @@ fn a_hit_requires_complete_matching_metadata() {
         assert_eq!(repaired, valid, "{field} mismatch must rewrite metadata");
     }
 }
+
+#[test]
+fn malformed_or_orphan_metadata_is_a_miss_and_rewrites() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = video(dir.path(), "red");
+    let cache = SampleCache::new(dir.path().join("cache"));
+    let spec = frame_spec(&source);
+    let first = cache.frames(&spec).unwrap();
+    let meta_path = cache_file(&cache, "json");
+    std::fs::write(&meta_path, b"{ not json").unwrap();
+    assert_eq!(
+        cache.frames(&spec).unwrap(),
+        first,
+        "corrupt metadata misses"
+    );
+    let repaired: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&meta_path).unwrap()).unwrap();
+    assert_eq!(repaired["bytes"], first.rgb().len());
+    std::fs::remove_file(&meta_path).unwrap();
+    assert_eq!(cache.frames(&spec).unwrap(), first, "orphan raw misses");
+    assert!(
+        meta_path.is_file(),
+        "the metadata commit marker is rewritten"
+    );
+    assert_eq!(entries(&cache), 2);
+}
+
+#[cfg(unix)]
+#[test]
+fn symlinked_source_keeps_both_spellings_and_resolves_offline() {
+    let dir = tempfile::tempdir().unwrap();
+    let target = video(dir.path(), "red");
+    let link = dir.path().join("alias.mp4");
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    let cache = SampleCache::new(dir.path().join("cache"));
+    let spec = frame_spec(&link);
+    let first = cache.frames(&spec).unwrap();
+    let meta_path = cache_file(&cache, "json");
+    let meta: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&meta_path).unwrap()).unwrap();
+    assert_eq!(
+        meta["source"],
+        std::fs::canonicalize(&target)
+            .unwrap()
+            .display()
+            .to_string()
+    );
+    assert_eq!(
+        meta["source_arg"],
+        std::path::absolute(&link).unwrap().display().to_string()
+    );
+    std::fs::remove_file(&target).unwrap();
+    assert_eq!(
+        cache.frames(&spec).unwrap(),
+        first,
+        "offline through symlink spelling"
+    );
+    std::fs::remove_file(&link).unwrap();
+    assert_eq!(cache.frames(&spec).unwrap(), first, "offline after removal");
+}

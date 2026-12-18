@@ -62,7 +62,7 @@ name = "nle-ffmpeg"
 [dependencies]
 serde.workspace = true
 EOF
-  for f in trim.rs detect.rs probe.rs graph/export.rs; do
+  for f in trim.rs detect.rs graph/export.rs; do
     cat > "$tmp/crates/nle-ffmpeg/src/$f" <<'EOF'
 fn args() {
     let _ = local_path_arg(output);
@@ -70,6 +70,12 @@ fn args() {
 }
 EOF
   done
+  cat > "$tmp/crates/nle-ffmpeg/src/probe.rs" <<'EOF'
+fn args() {
+    let _ = local_path_arg_os(output);
+    let _ = "--";
+}
+EOF
   cat > "$tmp/crates/nle-ffmpeg/src/graph/normalize.rs" <<'EOF'
 fn measure() {
     let mut args: Vec<String> = vec![];
@@ -80,24 +86,37 @@ fn measure() {
 EOF
   cat > "$tmp/crates/nle-ffmpeg/src/sampling/ffmpeg.rs" <<'EOF'
 fn sampling() {
-    let _ = local_path_arg(out);
+    let _ = local_path_arg_os(out);
     let _ = "--";
     let _ = "rawvideo";
     let _ = "s16le";
     let _ = "select=";
     let _ = "eq(n";
     let _ = half_frame(rate);
-    let _ = Command::new("ffmpeg").arg("--").arg(local_path_arg(out));
+    let _ = Command::new("ffmpeg").arg("--").arg(local_path_arg_os(out));
 }
 EOF
   cat > "$tmp/crates/nle-cli/src/waveform.rs" <<'EOF'
+use nle_ffmpeg::local_path_arg_os;
 fn decode() {
-    let _ = local_path_arg(out);
+    let _ = local_path_arg_os(out);
     let _ = "--";
 }
 fn load() {
-    let _ = Command::new("ffmpeg").arg("--").arg(local_path_arg(out));
+    let _ = Command::new("ffmpeg").arg("--").arg(local_path_arg_os(out));
 }
+EOF
+  cat > "$tmp/crates/nle-cli/src/thumbnails.rs" <<'EOF'
+fn f() { let _ = local_path_arg_os(&path); }
+EOF
+  cat > "$tmp/crates/nle-cli/src/filmstrip.rs" <<'EOF'
+fn f() { let _ = local_path_arg_os(&path); }
+EOF
+  cat > "$tmp/crates/nle-cli/src/cmd/sheet.rs" <<'EOF'
+fn f() { let _ = local_path_arg_os(&path); }
+EOF
+  cat > "$tmp/crates/nle-cli/src/preview/black.rs" <<'EOF'
+fn f() { let _ = local_path_arg_os(&path); }
 EOF
   cat > "$tmp/crates/nle-cli/src/mpv.rs" <<'EOF'
 fn spawn() {
@@ -112,6 +131,11 @@ fn cleanup_failed(pane: &mut Pane) {
 }
 fn drop_pane(pane: &mut Pane) {
     let _ = pane.client.kill();
+}
+impl Drop for MpvPlayer {
+    fn drop(&mut self) {
+        let _ = rex::close(&self.block_id);
+    }
 }
 EOF
   cat > "$tmp/experts/clip/Cargo.toml" <<'EOF'
@@ -170,6 +194,7 @@ fn edit() {
     let lock = tui::lock_live_tui(&session)?;
     let mode = crate::rex::resolve(monitor_pane)?;
     let player = mpv::MpvPlayer::spawn(&title, &media_title)?;
+    tui::run(session, player, lock, !no_stream)?;
 }
 EOF
   cat > "$tmp/crates/nle-cli/src/serve/transport.rs" <<'EOF'
@@ -584,6 +609,48 @@ linker = "clang"
 rustflags = ["-C", "target-cpu=native"]
 EOF
   expect_fail "partial cargo lld flags"
+  restore
+
+  printf 'fn bad() { let _ = Segment; }\n' \
+    >> "$tmp/crates/nle-ffmpeg/src/sampling/ffmpeg.rs"
+  expect_fail "sampling module knowing timeline types"
+  restore
+
+  cat > "$tmp/crates/nle-cli/src/mpv.rs" <<'EOF'
+fn spawn() {
+    let _ = "--no-config";
+    let _ = "--input-ipc-server=/tmp/x.sock";
+    let _ = Command::new("mpv");
+}
+fn cleanup_failed(pane: &mut Pane) {
+    let tail = rex::screen_tail(&pane.block_id, 20).or_else(|| None);
+    let _ = rex::close(&pane.block_id);
+    let _ = pane.client.kill();
+}
+impl Drop for MpvPlayer {
+    fn drop(&mut self) {
+        let _ = 0;
+    }
+}
+EOF
+  expect_fail "normal monitor exit leaves the Rex pane open"
+  restore
+
+  sed 's/!no_stream/true/' "$tmp/crates/nle-cli/src/cmd/project/launcher.rs" \
+    > "$tmp/crates/nle-cli/src/cmd/project/launcher.rs.tmp"
+  mv "$tmp/crates/nle-cli/src/cmd/project/launcher.rs.tmp" \
+    "$tmp/crates/nle-cli/src/cmd/project/launcher.rs"
+  expect_fail "launcher ignores --no-stream"
+  restore
+
+  printf 'use nle_ffmpeg::local_path_arg_os;\nfn decode() { let _ = local_path_arg(out); }\n' \
+    > "$tmp/crates/nle-cli/src/waveform.rs"
+  expect_fail "OsString argv call uses lossy helper even with import present"
+  restore
+
+  printf 'fn f() { let _ = Command::new("ffmpeg").arg(local_path_arg(path)); }\n' \
+    > "$tmp/crates/nle-cli/src/cmd/sheet.rs"
+  expect_fail "Command::arg uses lossy path helper"
   restore
 
   if command -v git >/dev/null 2>&1; then
@@ -1306,8 +1373,11 @@ for path in sorted((root / "crates" / "nle-ffmpeg" / "src" / "sampling").rglob("
         continue
     text = production_text(path)
     rel = path.relative_to(root).as_posix()
-    if re.search(r"nile\.json|\.[\"']?nile|\b(?:Project|Document)\b", text):
-        add(rel, 1, "sampling must stay free of .nile paths and project state")
+    if re.search(
+        r"nile\.json|\.[\"']?nile|\b(?:Project|Document|timeline|Clip|Track|Segment)\b",
+        text,
+    ):
+        add(rel, 1, "sampling must stay free of .nile paths, timelines and project state")
 
 cargo_config = root / ".cargo" / "config.toml"
 if not cargo_config.is_file():
@@ -1424,6 +1494,8 @@ else:
         add(launcher_rel, 1, "launcher must take the session lock and spawn the monitor")
     elif spawn_at < lock_at:
         add(launcher_rel, 1, "the session lock must be taken before the monitor pane is split")
+    if not re.search(r"tui::run\([^;]*!no_stream", text):
+        add(launcher_rel, 1, "the launcher must pass !no_stream to the TUI")
 
 for path in sorted((root / "crates" / "nle-protocol" / "src").rglob("*.rs")):
     if is_test_path(path):
@@ -1465,7 +1537,11 @@ mpv_rel = "crates/nle-cli/src/mpv.rs"
 if not mpv.is_file():
     add(mpv_rel, 1, "mpv wrapper is missing")
 else:
-    cleanup = find_fn_body(production_text(mpv), "cleanup_failed")
+    mpv_text = production_text(mpv)
+    drop_body = find_fn_body(mpv_text, "drop")
+    if drop_body is None or "rex::close" not in drop_body:
+        add(mpv_rel, 1, "normal monitor exit must close its Rex pane")
+    cleanup = find_fn_body(mpv_text, "cleanup_failed")
     if cleanup is None:
         add(mpv_rel, 1, "failed pane cleanup_failed is missing")
     else:
@@ -1477,6 +1553,30 @@ else:
             add(mpv_rel, 1, "a failed pane launch must inspect the pane, close it and kill the client")
         elif not (tail_at < fallback_at < close_at < kill_at):
             add(mpv_rel, 1, "failed pane cleanup must read the tail/fallback, close and kill the client")
+
+for rel in [
+    "crates/nle-ffmpeg/src/probe.rs",
+    "crates/nle-ffmpeg/src/sampling/ffmpeg.rs",
+    "crates/nle-cli/src/waveform.rs",
+    "crates/nle-cli/src/thumbnails.rs",
+    "crates/nle-cli/src/filmstrip.rs",
+    "crates/nle-cli/src/cmd/sheet.rs",
+    "crates/nle-cli/src/preview/black.rs",
+]:
+    path = root / rel
+    if not path.is_file() or not re.search(r"local_path_arg_os\s*\(", production_text(path)):
+        add(rel, 1, "OsString ffmpeg argv must call local_path_arg_os for paths")
+
+for path in files_under("crates"):
+    if is_test_path(path):
+        continue
+    text = production_text(path)
+    if re.search(r"\.arg\s*\(\s*(?:&\s*)?(?:[A-Za-z_]\w*::)*local_path_arg\s*\(", text):
+        add(
+            path.relative_to(root).as_posix(),
+            1,
+            "Command::arg needs OsString paths; use local_path_arg_os",
+        )
 
 if errors:
     for err in errors:

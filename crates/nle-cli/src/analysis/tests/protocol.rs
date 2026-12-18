@@ -1,5 +1,6 @@
 //! Control-line parsing and the wire request/task shapes.
 
+use super::wire::{expect_ok, read_response};
 use super::*;
 
 #[test]
@@ -345,5 +346,99 @@ fn an_external_task_names_the_advertised_capability_and_opaque_params() {
     ] {
         let error = task.parse().unwrap_err();
         assert!(matches!(error, SidecarError::BadRequest(_)), "{error:?}");
+    }
+}
+
+#[test]
+fn sidecar_responses_must_match_ids_and_carry_one_ok_or_error() {
+    let mut bad = Cursor::new(b"not json\n".to_vec());
+    assert!(matches!(
+        read_response(&mut bad),
+        Err(SidecarError::Protocol(_))
+    ));
+
+    let mut wrong_id = Cursor::new(br#"{"id":9,"ok":{"shutdown":true}}"#.to_vec());
+    let response = read_response(&mut wrong_id).unwrap();
+    let error = expect_ok::<super::wire::ShutdownOk>(response, 1).unwrap_err();
+    assert!(error.to_string().contains("expected 1"), "{error}");
+
+    let mut both = Cursor::new(br#"{"id":1,"ok":{},"error":{"code":"io","message":"x"}}"#.to_vec());
+    let response = read_response(&mut both).unwrap();
+    assert!(matches!(
+        expect_ok::<super::wire::ShutdownOk>(response, 1),
+        Err(SidecarError::Protocol(_))
+    ));
+
+    let mut neither = Cursor::new(br#"{"id":1}"#.to_vec());
+    let response = read_response(&mut neither).unwrap();
+    assert!(matches!(
+        expect_ok::<super::wire::ShutdownOk>(response, 1),
+        Err(SidecarError::Protocol(_))
+    ));
+
+    let mut unknown = Cursor::new(br#"{"id":1,"error":{"code":"wibble","message":"x"}}"#.to_vec());
+    let response = read_response(&mut unknown).unwrap();
+    assert!(matches!(
+        expect_ok::<super::wire::ShutdownOk>(response, 1),
+        Err(SidecarError::Protocol(_))
+    ));
+
+    let mut analyzer =
+        Cursor::new(br#"{"id":1,"error":{"code":"bad_request","message":"bad field"}}"#.to_vec());
+    let response = read_response(&mut analyzer).unwrap();
+    match expect_ok::<super::wire::ShutdownOk>(response, 1) {
+        Err(SidecarError::Analyzer { code, message }) => {
+            assert_eq!(code, ErrorCode::BadRequest);
+            assert_eq!(message, "bad field");
+        }
+        other => panic!("expected a typed analyzer error, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_request_kind_must_agree_with_its_mode() {
+    let request = |kind: &str, mode: &str| AnalyzeRequest {
+        _id: 1,
+        _method: "analyze".to_string(),
+        input: InputRefOwned {
+            kind: kind.to_string(),
+            sample: "0123456789abcdef".to_string(),
+            data: "/abs/data.raw".to_string(),
+            meta: "/abs/meta.json".to_string(),
+        },
+        request: RequestIn {
+            mode: mode.to_string(),
+            start: Some("0/1".to_string()),
+            duration: Some("1/1".to_string()),
+            fps: Some("1/1".to_string()),
+            rate: None,
+            indices: None,
+            width: Some(1),
+            height: Some(1),
+            sample_rate: None,
+            channels: None,
+        },
+        task: TaskIn {
+            kind: "mean_luma".to_string(),
+            labels: None,
+            floor_milli: None,
+            window_samples: None,
+            task: None,
+            params: None,
+        },
+        stage: "/abs/stage".to_string(),
+        limits: LimitsIn {
+            max_product_bytes: DEFAULT_MAX_PRODUCT_BYTES,
+        },
+    };
+    for (kind, mode) in [("frames", "audio"), ("audio", "grid"), ("wav", "grid")] {
+        let error = analyze_request(&request(kind, mode)).unwrap_err();
+        assert!(
+            matches!(
+                error,
+                SidecarError::BadRequest(_) | SidecarError::Unsupported(_)
+            ),
+            "{kind}/{mode}: {error:?}"
+        );
     }
 }

@@ -193,3 +193,54 @@ fn audio_hash_tracks_a_dip_color() {
         "the dip color is part of the audio master key"
     );
 }
+
+#[test]
+fn audio_hash_tracks_settings_and_ignores_clip_ids_and_splits() {
+    let secs = Seconds::from_integer;
+    let mut p = Project::new();
+    p.fps = Some(secs(30));
+    let base = audio_hash(&p);
+    let mut normalize = p.clone();
+    normalize.audio.normalize = true;
+    assert_ne!(audio_hash(&normalize), base, "normalize changes the key");
+    let mut fades = p.clone();
+    fades.audio.fade_in = secs(1);
+    assert_ne!(audio_hash(&fades), base, "fades change the key");
+
+    let (asset, _) = p
+        .add_asset("/media/red.mp4".into(), probe_report("4"))
+        .expect("asset");
+    p.timeline.tracks[0].segments = vec![TimelineSegment::Clip(TimelineClip {
+        id: 1,
+        asset,
+        asset_in: secs(0),
+        asset_out: secs(2),
+        speed: secs(1),
+        effects: Vec::new(),
+    })];
+    let whole = audio_hash(&p);
+    let mut split = p.clone();
+    split.timeline.tracks[0].segments = vec![
+        TimelineSegment::Clip(TimelineClip {
+            id: 7,
+            asset,
+            asset_in: secs(0),
+            asset_out: secs(1),
+            speed: secs(1),
+            effects: Vec::new(),
+        }),
+        TimelineSegment::Clip(TimelineClip {
+            id: 8,
+            asset,
+            asset_in: secs(1),
+            asset_out: secs(2),
+            speed: secs(1),
+            effects: Vec::new(),
+        }),
+    ];
+    assert_eq!(
+        audio_hash(&split),
+        whole,
+        "clip ids and an adjacent 1x split do not change the master"
+    );
+}

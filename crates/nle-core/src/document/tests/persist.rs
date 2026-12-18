@@ -446,3 +446,46 @@ fn a_base_sync_repair_is_a_model_write_and_bumps_the_revision() {
             .sync
     );
 }
+
+#[test]
+fn save_refuses_an_invalid_annotation_and_writes_nothing() {
+    let mut doc = document();
+    let seq = doc.project.active_id();
+    doc.project.annotations.push(crate::annotation::Annotation {
+        id: 1,
+        sequence: seq,
+        kind: crate::annotation::AnnotationKind::Note {
+            text: String::new(),
+        },
+        anchor: crate::annotation::Anchor::Sequence {
+            time: Seconds::from_integer(0),
+        },
+        provenance: crate::provenance::Provenance {
+            actor: crate::provenance::Actor::Human,
+            at: 0,
+        },
+        status: crate::annotation::AnnotationStatus::Open,
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nile.json");
+    let err = doc.save(&path).unwrap_err();
+    assert!(matches!(err, ProjectError::Annotation(1, _)), "{err}");
+    assert!(!path.exists(), "a refused save writes nothing");
+}
+
+#[test]
+fn reset_history_drops_persisted_stacks_and_sidecar() {
+    let mut doc = document();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nile.json");
+    doc.save(&path).unwrap();
+    doc.edit(&Action::Split { track: 0, at: 1.0 }, 0.0, &mut None)
+        .unwrap();
+    assert_eq!(doc.depth(), 1);
+    doc.save_history(&path).unwrap();
+    let sidecar = crate::edit::Histories::sidecar_path(&path);
+    assert!(sidecar.is_file());
+    doc.reset_history(&path);
+    assert!(!sidecar.exists(), "reset_history removes the sidecar");
+    assert_eq!(doc.depth(), 0, "re-baselined to an empty stack");
+}

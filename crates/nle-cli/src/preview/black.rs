@@ -71,7 +71,7 @@ pub fn ensure_black_file(
             "32k",
         ])
         .arg("--")
-        .arg(nle_ffmpeg::local_path_arg(&tmp))
+        .arg(nle_ffmpeg::local_path_arg_os(&tmp))
         .output()?;
     if !out.status.success() {
         let _ = fs::remove_file(&tmp);

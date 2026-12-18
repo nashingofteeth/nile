@@ -792,6 +792,14 @@ fn annotation_expectations_mirror_the_cli_flags() {
             hold_size: false,
         }
     );
+    // `:cmd` also accepts the model spelling for crop-stable.
+    assert_eq!(
+        expect("annotation add --expect crop_stable --timeline --at 1"),
+        Expectation::CropStable {
+            max_move_pct_per_sec: 25.0,
+            hold_size: true,
+        }
+    );
     assert_eq!(
         expect("annotation add --expect work-in-frame --timeline --at 1"),
         Expectation::WorkInFrame { margin_pct: 5.0 }

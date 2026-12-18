@@ -532,6 +532,10 @@ mod tests {
         assert_eq!(log.sessions[1].start, 120);
         assert_eq!(log.sessions[1].cuts[0].frames, 120);
         assert_eq!(log.sessions[1].end, Some(210));
+        assert_eq!(log.sessions[0].files[&0], "CAM 1 01.mp4");
+        assert_eq!(log.sessions[0].files[&1], "CAM 2 01.mp4");
+        assert_eq!(log.sessions[1].files[&0], "CAM 1 02.mp4");
+        assert_eq!(log.sessions[1].files[&1], "CAM 2 02.mp4");
     }
 
     #[test]

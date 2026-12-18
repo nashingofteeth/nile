@@ -210,6 +210,24 @@ fn paste_carries_an_explicit_segment() {
     assert_eq!(value["action"], "paste");
     assert!(value["segment"].is_object(), "the clip is inline");
     assert_eq!(value["segment"]["Clip"]["asset_out"], "3/1");
+
+    let transition = Segment::Transition(crate::timeline::Transition {
+        id: 9,
+        dur: Seconds::from_integer(1),
+        kind: TransitionKind::Dissolve,
+        a: crate::timeline::TransitionSource::Black,
+        b: crate::timeline::TransitionSource::Black,
+    });
+    let value = round_trip(Action::Paste {
+        track: 0,
+        at: 6.0,
+        ripple: false,
+        segment: Some(transition),
+    });
+    assert!(
+        value["segment"]["Transition"].is_object(),
+        "a transition is inline too: {value}"
+    );
 }
 
 #[test]
@@ -221,6 +239,22 @@ fn gap_and_transition_lengths_keep_their_units() {
     });
     assert_eq!(gap["len"], serde_json::json!({"frames": 12}));
 
+    let gap_seconds = round_trip(Action::InsertGap {
+        track: 0,
+        at: 1.0,
+        len: GapLen::Seconds(1.5),
+    });
+    assert_eq!(gap_seconds["len"], serde_json::json!({"seconds": 1.5}));
+
+    let edge_in = round_trip(Action::Extend {
+        track: 0,
+        target: Target::Segment(3),
+        edge: Edge::In,
+        to: 2.0,
+        ripple: false,
+    });
+    assert_eq!(edge_in["edge"], "in");
+
     let transition = round_trip(Action::Transition {
         track: 0,
         at: 2.0,
@@ -229,6 +263,17 @@ fn gap_and_transition_lengths_keep_their_units() {
     });
     assert_eq!(transition["kind"], "FadeBlack");
     assert_eq!(transition["len"], serde_json::json!({"percent": 50.0}));
+
+    let transition_seconds = round_trip(Action::Transition {
+        track: 0,
+        at: 2.0,
+        kind: TransitionKind::Dissolve,
+        len: TransitionLen::Seconds(1.5),
+    });
+    assert_eq!(
+        transition_seconds["len"],
+        serde_json::json!({"seconds": 1.5})
+    );
 
     let dip = round_trip(Action::Transition {
         track: 0,
@@ -260,6 +305,32 @@ fn effects_round_trip_through_the_catalog() {
         index: None,
     });
     assert_eq!(value["effect"]["Crop"]["x"], 10.0);
+
+    let offset = round_trip(Action::AddEffect {
+        track: 0,
+        clip: 1,
+        effect: Effect::Offset {
+            x: 5.0,
+            y: -10.0,
+            keys: Vec::new(),
+            origin: Seconds::from_integer(0),
+        },
+        index: None,
+    });
+    assert_eq!(offset["effect"]["Offset"]["x"], 5.0);
+    assert_eq!(offset["effect"]["Offset"]["y"], -10.0);
+
+    let lut = round_trip(Action::AddEffect {
+        track: 0,
+        clip: 1,
+        effect: Effect::Lut {
+            path: "/luts/a.cube".into(),
+            keys: Vec::new(),
+            origin: Seconds::from_integer(0),
+        },
+        index: None,
+    });
+    assert_eq!(lut["effect"]["Lut"]["path"], "/luts/a.cube");
 
     round_trip(Action::RemoveEffect {
         track: 0,

@@ -75,6 +75,19 @@ fn adopting_a_staged_product_validates_its_address_and_bytes() {
     std::fs::write(&staged, serde_json::to_vec_pretty(&product).unwrap()).unwrap();
     let error = store.adopt(&product, &staged, &hash).unwrap_err();
     assert!(matches!(error, ProductError::Corrupt(..)), "{error}");
+
+    // A staged symlink or directory is not a regular product file.
+    let real = stage.join("real.json");
+    std::fs::write(&real, &bytes).unwrap();
+    #[cfg(unix)]
+    {
+        let link = stage.join("link.json");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let error = store.adopt(&product, &link, &hash).unwrap_err();
+        assert!(matches!(error, ProductError::Invalid(_)), "{error}");
+        let error = store.adopt(&product, &stage, &hash).unwrap_err();
+        assert!(matches!(error, ProductError::Invalid(_)), "{error}");
+    }
 }
 
 #[test]
@@ -313,4 +326,25 @@ fn a_version_1_product_is_rejected_by_the_v2_schema() {
     assert!(error.contains("unsupported product version 1"), "{error}");
     assert!(error.contains("expected 2"), "{error}");
     assert!(!product.is_compatible(SAMPLE_VERSION));
+}
+
+#[test]
+fn listing_skips_foreign_and_corrupt_products_and_get_refuses_corrupt() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("nile.json");
+    let store = ProductStore::at(&project);
+    let hash = store.import(&product_in(dir.path())).unwrap();
+    let root = store.dir().unwrap().to_path_buf();
+    std::fs::write(root.join("notes.txt"), b"foreign").unwrap();
+    let corrupt = "a1-0000000000000000";
+    std::fs::write(root.join(corrupt), b"{ not json").unwrap();
+    let valid = product_in(dir.path());
+    let moved = "a1-1111111111111111";
+    std::fs::write(root.join(moved), valid.canonical_bytes()).unwrap();
+
+    let listed = store.list().unwrap();
+    assert_eq!(listed.len(), 1, "{listed:?}");
+    assert_eq!(listed[0].hash, hash);
+    assert!(matches!(store.get(corrupt), Err(ProductError::Json(_))));
+    assert!(matches!(store.get(moved), Err(ProductError::Corrupt(..))));
 }

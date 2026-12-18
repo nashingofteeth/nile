@@ -75,6 +75,9 @@ fn the_panel_lists_a_brief_and_approves_skips_or_rejects() {
     let second = add_intent(&app, "Pick the opener");
     let third = add_intent(&app, "Cut the ending");
     let store = IntentStore::at(app.project.path());
+    let revision = app.project.revision();
+    let depth = app.project.depth();
+    let playhead = app.project.playhead;
 
     let notice = cmd(&mut app, "intent");
     assert!(matches!(app.mode, Mode::Intents(_)), "{notice}");
@@ -121,6 +124,13 @@ fn the_panel_lists_a_brief_and_approves_skips_or_rejects() {
     let text = grid(&app, 100, 10);
     assert!(text.contains("approved"), "{text}");
     assert!(text.contains("rejected"), "{text}");
+    assert_eq!(
+        app.project.revision(),
+        revision,
+        "review leaves the project revision"
+    );
+    assert_eq!(app.project.depth(), depth, "review leaves undo history");
+    assert_eq!(app.project.playhead, playhead, "review leaves the playhead");
 }
 
 #[test]

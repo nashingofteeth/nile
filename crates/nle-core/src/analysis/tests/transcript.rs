@@ -302,3 +302,23 @@ fn listing_returns_summaries_and_skips_foreign_or_corrupt_entries() {
     assert!(store.dir().unwrap().join(&first_hash).is_file());
     assert!(store.dir().unwrap().join(&second_hash).is_file());
 }
+
+#[test]
+fn transcripts_and_products_are_separate_stores() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("nile.json");
+    let transcripts = TranscriptStore::at(&project);
+    let products = ProductStore::at(&project);
+    assert!(transcripts.load("a1-0000000000000000").is_err());
+    assert!(products.load("t1-0000000000000000").is_err());
+    std::fs::create_dir_all(transcripts.dir().unwrap()).unwrap();
+    std::fs::write(
+        transcripts.dir().unwrap().join("t1-0000000000000000"),
+        br#"{"frames":1,"width":1}"#,
+    )
+    .unwrap();
+    assert!(
+        transcripts.load("t1-0000000000000000").is_err(),
+        "a sample-shaped payload is not a transcript"
+    );
+}

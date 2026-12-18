@@ -426,6 +426,18 @@ mod tests {
     }
 
     #[test]
+    fn a_report_write_failure_is_a_warning_not_a_lost_export() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("out.mp4");
+        std::fs::write(&out, b"video").unwrap();
+        let report_path = nle_core::RenderReport::sidecar_path(&out);
+        std::fs::create_dir(&report_path).unwrap();
+        let note = write_report(&nle_core::Project::new(), &out, 1, Encoder::Cpu, None);
+        assert_eq!(note, " · report failed");
+        assert!(out.is_file(), "the video survives a report write failure");
+    }
+
+    #[test]
     fn explicit_overrides_win_without_mixing_codec_presets() {
         let out = Path::new("out.mp4");
         let options = ExportOptions {

@@ -114,3 +114,20 @@ fn ragged_or_empty_audio_payloads_are_refused() {
         "{empty:?}"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn audio_args_preserve_non_utf8_source_bytes() {
+    use std::os::unix::ffi::{OsStrExt, OsStringExt};
+    let raw = std::ffi::OsString::from_vec(b"a\xff:b.wav".to_vec());
+    let spec = AudioSpec {
+        source: PathBuf::from(raw),
+        start: Seconds::from_integer(0),
+        duration: Seconds::from_integer(1),
+        sample_rate: 48_000,
+        channels: 2,
+    };
+    let args = audio_args(&spec);
+    let i = args.iter().position(|a| a == "-i").expect("-i");
+    assert_eq!(args[i + 1].as_os_str().as_bytes(), b"./a\xff:b.wav");
+}

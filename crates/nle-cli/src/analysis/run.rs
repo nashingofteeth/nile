@@ -437,6 +437,67 @@ mod tests {
     }
 
     #[test]
+    fn sample_errors_split_request_from_host_failures() {
+        for error in [
+            SampleError::MissingFile("x".into()),
+            SampleError::InvalidSpec("x".into()),
+            SampleError::TooLarge {
+                what: "x".into(),
+                bytes: 1,
+                limit: 0,
+            },
+            SampleError::TooManyFrames {
+                frames: 1,
+                limit: 0,
+            },
+            SampleError::TooManyIndices {
+                frames: 1,
+                limit: 0,
+            },
+            SampleError::ShortIndex {
+                requested: 1,
+                packed: 0,
+                path: "x".into(),
+            },
+            SampleError::Empty {
+                what: "frames",
+                path: "x".into(),
+            },
+        ] {
+            assert!(
+                matches!(sample_error(error), SidecarError::BadRequest(_)),
+                "a request-side sample error maps to bad_request"
+            );
+        }
+        let status = std::process::Command::new("false").status().unwrap();
+        assert!(matches!(
+            sample_error(SampleError::Ffmpeg {
+                status,
+                message: "x".into()
+            }),
+            SidecarError::Io(_)
+        ));
+        assert!(matches!(
+            sample_error(SampleError::Ragged { bytes: 1, unit: 2 }),
+            SidecarError::Io(_)
+        ));
+        assert!(is_request_error(&SidecarError::BadRequest("x".into())));
+        assert!(is_request_error(&SidecarError::Unsupported("x".into())));
+        assert!(is_request_error(&SidecarError::RequestTooLarge("x".into())));
+        assert!(is_request_error(&SidecarError::Analyzer {
+            code: ErrorCode::BadRequest,
+            message: "x".into()
+        }));
+        assert!(!is_request_error(&SidecarError::Io(std::io::Error::other(
+            "x"
+        ))));
+        assert!(!is_request_error(&SidecarError::Analyzer {
+            code: ErrorCode::Internal,
+            message: "x".into()
+        }));
+    }
+
+    #[test]
     fn audio_window_count_rounds_up_and_the_cap_names_the_shape() {
         assert_eq!(audio_window_count(0, 10), 0);
         assert_eq!(

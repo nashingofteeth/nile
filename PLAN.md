@@ -198,7 +198,7 @@ editing (`i/o`, `I/O`, `s`, `_`, `dd/D`, `yy/p/P`, `u`), and extend
   current tree before it is trusted.
 - Old fixture-cache keys are never pruned (only `*.tmp-*` debris); `cargo
   clean` is the escape hatch.
-- `AGENTS.md` is capped at 131 lines by `scripts/line-budget.txt`; `docs/standards.toml` + `scripts/standards.sh`/`doc-budget.sh` guard rules and docs ceilings; standards Slices 0–4 + agent feedback + boundary follow-ups landed, remaining enforceable rules are on `T-20261217-standards-invariants-followups`, and rationale maintenance on `T-20261217-standards-rationale-maintenance`.
+- `AGENTS.md` is capped at 131 lines by `scripts/line-budget.txt`; `docs/standards.toml` + `scripts/standards.sh`/`doc-budget.sh` guard rules and docs ceilings; standards Slices 0–4 + agent feedback + boundary/invariant follow-ups landed (395 enforced, 0 enforceable), manual/process rationale on `T-20261217-standards-manual-rationale`, and rationale maintenance on `T-20261217-standards-rationale-maintenance`.
 
 ## Open decisions (non-blocking)
 

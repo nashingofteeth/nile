@@ -8,8 +8,8 @@ use std::io::Cursor;
 use common::{Fake, responses};
 use nle_core::Seconds;
 use nle_protocol::{
-    Call, Client, ClientError, INVALID_PARAMS, INVALID_REQUEST, Id, METHOD_NOT_FOUND, Outcome,
-    PARSE_ERROR, Request, Response, RpcError, Server,
+    Call, Client, ClientError, INVALID_PARAMS, INVALID_REQUEST, Id, MAX_LINE, METHOD_NOT_FOUND,
+    Outcome, PARSE_ERROR, Request, Response, RpcError, Server, ServerError,
 };
 use serde_json::json;
 
@@ -271,4 +271,17 @@ fn the_client_writes_one_request_per_call_and_numbers_them() {
     assert_eq!(first.method, "timeline.edl");
     assert_eq!(second.method, "timeline.edl");
     assert_eq!(output.last(), Some(&b'\n'), "the request ends in a newline");
+}
+
+#[test]
+fn an_over_cap_line_ends_serving_with_line_too_long() {
+    assert_eq!(MAX_LINE, 64 * 1024 * 1024, "the cap is 64 MiB of payload");
+    let mut fake = Fake::new(0);
+    let mut input = vec![b'a'; MAX_LINE + 1];
+    input.push(b'\n');
+    let mut server = Server::new(Cursor::new(input), Vec::new(), &mut fake);
+    let error = server.serve().unwrap_err();
+    assert!(matches!(error, ServerError::LineTooLong), "{error:?}");
+    let (_, output, _) = server.into_inner();
+    assert!(output.is_empty(), "an over-cap line gets no response");
 }

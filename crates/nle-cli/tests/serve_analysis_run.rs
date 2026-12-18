@@ -220,6 +220,53 @@ fn a_sidecar_speaking_protocol_3_is_refused_by_the_v4_host() {
 
 #[cfg(unix)]
 #[test]
+fn a_failing_analyzer_leaves_the_project_and_product_store_untouched() {
+    let sandbox = Sandbox::new();
+    sandbox.base();
+    let script = shell_script(&sandbox, "failing.sh", "#!/bin/sh\nexit 3\n");
+    let allow = json!({"bad": script}).to_string();
+    let mut serve = sandbox.serve_with_env(&[("NILE_ANALYZER_ALLOW", &allow)]);
+    let revision = call(&mut serve, 1, "hello", None)["result"]["revision"]
+        .as_u64()
+        .expect("revision");
+    let refused = call(
+        &mut serve,
+        2,
+        "analysis.run",
+        Some(json!({
+            "asset": 1,
+            "input": "frames",
+            "duration": "1/1",
+            "fps": "5/1",
+            "width": 8,
+            "height": 6,
+            "task": "clip.frame_stats",
+            "analyzer": "bad"
+        })),
+    );
+    assert_eq!(refused["error"]["code"], -32603, "{refused}");
+    assert_eq!(
+        call(&mut serve, 3, "hello", None)["result"]["revision"],
+        revision,
+        "a failed analyzer does not touch the project"
+    );
+    let listed = call(
+        &mut serve,
+        4,
+        "analysis.list",
+        Some(json!({"kind": "product"})),
+    );
+    assert_eq!(
+        listed["result"]["items"].as_array().unwrap().len(),
+        0,
+        "no product landed"
+    );
+    let status = serve.finish();
+    assert!(status.success(), "nile serve exited: {status:?}");
+}
+
+#[cfg(unix)]
+#[test]
 fn a_slow_external_analyzer_does_not_block_a_second_connection() {
     use std::process::Child;
     use std::time::{Duration, Instant};
