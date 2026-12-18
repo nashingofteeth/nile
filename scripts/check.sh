@@ -42,6 +42,8 @@ cargo fmt --all --check                      # formatting is enforced
 ./scripts/doc-budget.sh
 ./scripts/standards.sh --self-test           # guard the standards registry + bullet coverage
 ./scripts/standards.sh
+./scripts/standards-boundaries.sh --self-test # crate/expert/dependency/ffmpeg/mpv guards
+./scripts/standards-boundaries.sh
 ./scripts/complexity-budget.sh --self-test    # guard the function/pub/allow refusals
 ./scripts/complexity-budget.sh                # fns/pub/allow ratchet (only shrinks)
 ./scripts/docs-paths.sh --self-test           # guard the doc-path guard

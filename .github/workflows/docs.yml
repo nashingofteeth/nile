@@ -30,6 +30,8 @@ jobs:
           ./scripts/doc-budget.sh
           ./scripts/standards.sh --self-test
           ./scripts/standards.sh
+          ./scripts/standards-boundaries.sh --self-test
+          ./scripts/standards-boundaries.sh
           ./scripts/version-check.sh --self-test
           ./scripts/version-check.sh
           ./scripts/tickets.sh --self-test

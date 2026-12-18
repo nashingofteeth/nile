@@ -9,6 +9,7 @@ printf '%s\n' \
   scripts/line-budget.sh \
   scripts/doc-budget.sh \
   scripts/standards.sh \
+  scripts/standards-boundaries.sh \
   scripts/complexity-budget.sh \
   scripts/measure-code.sh \
   scripts/parity.sh \

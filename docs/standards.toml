@@ -59,9 +59,9 @@ ticket = "T-20261217-standards-prose-collapse"
 [[rule]]
 id = "AGENTS.09"
 statement = "Experts are protocol clients: write only experts/<name>/, never nile.json/.nile/ directly, never spawn ffmpeg; nile never reads expert.json or runs experts."
-kind = "enforceable"
+kind = "enforced"
 doc = "AGENTS.md#9"
-ticket = "T-20261217-standards-boundary-guards"
+enforced_by = ["script:scripts/standards-boundaries.sh"]
 
 [[rule]]
 id = "AGENTS.10"
@@ -395,9 +395,9 @@ ticket = "T-20261217-standards-prose-collapse"
 [[rule]]
 id = "AGENTS.rule.low-dependency"
 statement = "The runtime dependency set is frozen; no runtime dep without explicit justification."
-kind = "enforceable"
+kind = "enforced"
 doc = "AGENTS.md#layout-and-where-to-read-first"
-ticket = "T-20261217-standards-boundary-guards"
+enforced_by = ["script:scripts/standards-boundaries.sh"]
 
 [[rule]]
 id = "AGENTS.rule.no-network"
@@ -416,9 +416,9 @@ enforced_by = ["script:scripts/check.sh"]
 [[rule]]
 id = "AGENTS.rule.ffmpeg-surface"
 statement = "ffmpeg/ffprobe/mpv are the attack surface: no shell, -- before positional paths, isolated mpv config/IPC socket."
-kind = "enforceable"
+kind = "enforced"
 doc = "AGENTS.md#layout-and-where-to-read-first"
-ticket = "T-20261217-standards-boundary-guards"
+enforced_by = ["script:scripts/standards-boundaries.sh"]
 
 [[rule]]
 id = "AGENTS.rule.cargo-ownership"
@@ -437,16 +437,16 @@ ticket = "T-20261217-standards-prose-collapse"
 [[rule]]
 id = "AGENTS.rule.nle-core-pure"
 statement = "nle-core is pure timeline logic with no processes."
-kind = "enforceable"
+kind = "enforced"
 doc = "AGENTS.md#layout-and-where-to-read-first"
-ticket = "T-20261217-standards-boundary-guards"
+enforced_by = ["script:scripts/standards-boundaries.sh"]
 
 [[rule]]
 id = "AGENTS.rule.nle-protocol-pure"
 statement = "nle-protocol is envelopes and typed calls only; no project I/O, process or socket."
-kind = "enforceable"
+kind = "enforced"
 doc = "AGENTS.md#layout-and-where-to-read-first"
-ticket = "T-20261217-standards-boundary-guards"
+enforced_by = ["script:scripts/standards-boundaries.sh"]
 
 [[rule]]
 id = "AGENTS.rule.working-loop"
@@ -605,9 +605,9 @@ ticket = "T-20261217-standards-invariants"
 [[rule]]
 id = "PITFALLS.analysis.022"
 statement = "Spawn without a shell."
-kind = "enforceable"
+kind = "enforced"
 doc = "docs/pitfalls/analysis.md#22"
-ticket = "T-20261217-standards-boundary-guards"
+enforced_by = ["script:scripts/standards-boundaries.sh"]
 
 [[rule]]
 id = "PITFALLS.analysis.023"
@@ -934,9 +934,9 @@ ticket = "T-20261217-standards-invariants"
 [[rule]]
 id = "PITFALLS.analysis.069"
 statement = "argv guard: no shell, -- before the positional output, the rawvideo/s16le flags, and select=eq(n\\,\u2026) + a half-frame-early seek for index requests."
-kind = "enforceable"
+kind = "enforced"
 doc = "docs/pitfalls/analysis.md#69"
-ticket = "T-20261217-standards-boundary-guards"
+enforced_by = ["script:scripts/standards-boundaries.sh"]
 
 [[rule]]
 id = "PITFALLS.analysis.070"
@@ -1697,16 +1697,16 @@ ticket = "T-20261217-standards-invariants"
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.001"
 statement = "mpv is spawned with --no-config and a per-PID unix socket (--input-ipc-server)."
-kind = "enforceable"
+kind = "enforced"
 doc = "docs/pitfalls/mpv-ffmpeg.md#1"
-ticket = "T-20261217-standards-boundary-guards"
+enforced_by = ["script:scripts/standards-boundaries.sh"]
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.002"
 statement = "--no-config stops the user's mpv.conf, scripts and input bindings from changing the monitor."
-kind = "enforceable"
+kind = "enforced"
 doc = "docs/pitfalls/mpv-ffmpeg.md#2"
-ticket = "T-20261217-standards-boundary-guards"
+enforced_by = ["script:scripts/standards-boundaries.sh"]
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.003"
