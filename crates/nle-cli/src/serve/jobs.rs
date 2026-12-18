@@ -1,12 +1,56 @@
 use std::path::Path;
 
-use nle_protocol::{JobList, Reply, RpcError};
+use nle_core::jobs::BatchId;
+use nle_protocol::{Call, JobList, Reply, RpcError};
 
 use crate::jobs::QueueError;
 
 use super::ServeHandler;
 
 impl ServeHandler {
+    /// Dispatch the durable job methods; the handler delegates them here so
+    /// its call match stays focused on the model surface.
+    pub(super) fn job_call(&mut self, call: &Call) -> Result<Reply, RpcError> {
+        match call {
+            Call::JobSubmit {
+                base_revision,
+                output,
+                sequence,
+                export,
+                batch,
+            } => self.job_submit_in_batch(
+                *base_revision,
+                output,
+                *sequence,
+                export.clone(),
+                batch.clone(),
+            ),
+            Call::JobList => self.job_list(),
+            Call::JobGet { id } => self.job_get(*id),
+            Call::JobCancel { id } => self.job_cancel(*id),
+            Call::JobRemove { id } => self.job_remove(*id),
+            Call::JobPrune {
+                keep,
+                older_than_days,
+                batch,
+            } => self.job_prune_in_batch(*keep, *older_than_days, batch.clone()),
+            _ => unreachable!("job_call only receives job methods"),
+        }
+    }
+
+    /// Test-only wrapper for [`ServeHandler::job_submit_in_batch`] without a
+    /// batch id.
+    #[cfg(test)]
+    pub(super) fn job_submit(
+        &mut self,
+        base_revision: u64,
+        output: &Path,
+        sequence: u32,
+        export: nle_core::jobs::JobExport,
+    ) -> Result<Reply, RpcError> {
+        self.job_submit_in_batch(base_revision, output, sequence, export, None)
+    }
+
     /// Queue an export of the project **as it is now**. CAS guards that the
     /// client named the revision it saw; the snapshot is written before the
     /// record, so an edit after submit cannot change this render.
@@ -14,12 +58,14 @@ impl ServeHandler {
     /// The snapshot is project data written from memory, so a failed save or
     /// a panicked handler must gate it like a model write: rendering a
     /// half-applied, unsaved state would make the read-only latch a lie.
-    pub(super) fn job_submit(
+    /// Record an optional batch id/group on the job.
+    pub(super) fn job_submit_in_batch(
         &mut self,
         base_revision: u64,
         output: &Path,
         sequence: u32,
         export: nle_core::jobs::JobExport,
+        batch: Option<BatchId>,
     ) -> Result<Reply, RpcError> {
         self.ensure_writable()?;
         self.check_revision(base_revision)?;
@@ -44,7 +90,7 @@ impl ServeHandler {
         }
         let job = self
             .jobs
-            .submit(self.session.project(), sequence, output, export)
+            .submit_in_batch(self.session.project(), sequence, output, export, batch)
             .map_err(queue_rpc)?;
         Ok(Reply::Job(job))
     }
@@ -71,12 +117,26 @@ impl ServeHandler {
     /// Retention across jobs: the queue owns the plan (terminal only), so a
     /// stale client cannot name a running job here. A failed directory is
     /// reported alongside the ids that were removed, not as a lost result.
+    #[cfg(test)]
     pub(super) fn job_prune(
         &self,
         keep: u64,
         older_than_days: Option<u64>,
     ) -> Result<Reply, RpcError> {
-        let report = self.jobs.prune(keep, older_than_days).map_err(queue_rpc)?;
+        self.job_prune_in_batch(keep, older_than_days, None)
+    }
+
+    /// Prune terminal jobs restricted to one batch id/group.
+    pub(super) fn job_prune_in_batch(
+        &self,
+        keep: u64,
+        older_than_days: Option<u64>,
+        batch: Option<BatchId>,
+    ) -> Result<Reply, RpcError> {
+        let report = self
+            .jobs
+            .prune_in_batch(keep, older_than_days, batch)
+            .map_err(queue_rpc)?;
         Ok(Reply::Pruned(nle_protocol::JobPruneReply {
             removed: report.removed,
             failed: report

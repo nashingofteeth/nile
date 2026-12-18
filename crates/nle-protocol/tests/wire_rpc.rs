@@ -377,6 +377,7 @@ fn a_stale_job_submit_is_a_revision_conflict() {
             output: PathBuf::from("/media/out.mp4"),
             sequence: 1,
             export: JobExport::default(),
+            batch: None,
         },
     );
     let error = reply.expect_err("stale");

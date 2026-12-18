@@ -705,7 +705,7 @@
         "sequence": 1,
         "snapshot": "project.json",
         "state": "cancelled",
-        "version": 1
+        "version": 2
       }
     },
     {
@@ -728,7 +728,7 @@
         "sequence": 1,
         "snapshot": "project.json",
         "state": "queued",
-        "version": 1
+        "version": 2
       }
     },
     {
@@ -751,7 +751,7 @@
             "sequence": 1,
             "snapshot": "project.json",
             "state": "running",
-            "version": 1
+            "version": 2
           }
         ],
         "revision": 7
@@ -760,6 +760,7 @@
     {
       "method": "job.prune",
       "params": {
+        "batch": "nightly",
         "keep": 2,
         "older_than_days": 7
       },
@@ -790,13 +791,14 @@
         "sequence": 1,
         "snapshot": "project.json",
         "state": "done",
-        "version": 1
+        "version": 2
       }
     },
     {
       "method": "job.submit",
       "params": {
         "base_revision": 7,
+        "batch": "nightly",
         "export": {
           "crf": 20,
           "preset": "max"
@@ -805,6 +807,7 @@
         "sequence": 1
       },
       "result": {
+        "batch": "nightly",
         "created_at": 1,
         "export": {
           "preset": "balanced"
@@ -819,7 +822,7 @@
         "sequence": 1,
         "snapshot": "project.json",
         "state": "queued",
-        "version": 1
+        "version": 2
       }
     },
     {

@@ -209,6 +209,19 @@ fn a_newer_job_schema_is_rejected_not_misread() {
     assert!(recovery.jobs.is_empty());
     assert_eq!(recovery.skipped.len(), 1);
     assert!(store.job_dir(job.id).exists(), "the directory is kept");
+
+    // The previous schema version is refused too (no silent old-record read).
+    text["version"] = serde_json::json!(JOB_VERSION - 1);
+    std::fs::write(&path, text.to_string()).unwrap();
+    let old = store.get(job.id).expect_err("old version differs");
+    assert!(
+        matches!(
+            old,
+            JobError::Version { found, supported: JOB_VERSION, .. } if found == JOB_VERSION - 1
+        ),
+        "{old:?}"
+    );
+    assert!(old.to_string().contains("delete the job directory"));
 }
 
 #[test]
@@ -383,6 +396,149 @@ fn equal_retention_times_break_the_tie_by_id() {
     let jobs = vec![first.clone(), second.clone()];
     assert_eq!(prune_plan(&jobs, 1, None, now), vec![first.id]);
     assert_eq!(prune_plan(&jobs, 0, None, now), vec![first.id, second.id]);
+}
+
+#[test]
+fn batch_ids_are_validated_newtypes() {
+    for valid in [
+        "a",
+        "review-7",
+        "nightly_2026.1",
+        &"x".repeat(BatchId::MAX_LEN),
+    ] {
+        let id = BatchId::parse(valid).expect(valid);
+        assert_eq!(id.as_str(), valid);
+        assert_eq!(
+            serde_json::from_str::<BatchId>(&serde_json::to_string(&id).unwrap()).unwrap(),
+            id
+        );
+    }
+    for invalid in [
+        "",
+        "with space",
+        "slash/path",
+        "colon:lane",
+        "line\nbreak",
+        &"x".repeat(BatchId::MAX_LEN + 1),
+    ] {
+        assert!(BatchId::parse(invalid).is_err(), "{invalid:?}");
+        assert!(
+            serde_json::from_str::<BatchId>(&serde_json::to_string(invalid).unwrap()).is_err(),
+            "wire decode refused {invalid:?}"
+        );
+    }
+    assert!("review-7".parse::<BatchId>().is_ok());
+}
+
+#[test]
+fn create_in_batch_records_the_batch_and_omits_it_when_absent() {
+    let (_dir, store) = store();
+    let project = project();
+    let batch = BatchId::parse("review-7").expect("batch");
+    let plain = store
+        .create(
+            &project,
+            1,
+            PathBuf::from("/tmp/plain.mp4"),
+            JobExport::default(),
+        )
+        .expect("plain");
+    let grouped = store
+        .create_in_batch(
+            &project,
+            1,
+            PathBuf::from("/tmp/grouped.mp4"),
+            JobExport::default(),
+            Some(batch.clone()),
+        )
+        .expect("grouped");
+    assert_eq!(plain.batch, None);
+    assert_eq!(grouped.batch.as_ref(), Some(&batch));
+    assert_eq!(store.get(grouped.id).unwrap().unwrap().batch, Some(batch));
+
+    let plain_json: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(store.job_dir(plain.id).join(JOB_FILE)).unwrap(),
+    )
+    .unwrap();
+    assert!(plain_json.get("batch").is_none(), "{plain_json}");
+    let grouped_json: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(store.job_dir(grouped.id).join(JOB_FILE)).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(grouped_json["batch"], "review-7");
+    assert_eq!(grouped_json["version"], JOB_VERSION);
+}
+
+fn aged_in_batch(
+    store: &JobStore,
+    project: &Project,
+    state: JobState,
+    created_at: u64,
+    finished_at: Option<u64>,
+    batch: Option<BatchId>,
+) -> JobRecord {
+    let mut job = store
+        .create_in_batch(
+            project,
+            1,
+            PathBuf::from(format!("/tmp/batch-{created_at}.mp4")),
+            JobExport::default(),
+            batch,
+        )
+        .expect("create");
+    job.state = state;
+    job.created_at = created_at;
+    job.finished_at = finished_at;
+    store.update(&job).expect("update");
+    job
+}
+
+#[test]
+fn retention_in_batch_counts_and_prunes_only_that_batch() {
+    let now = 1_000;
+    let (_dir, store) = store();
+    let project = project();
+    let alpha = BatchId::parse("alpha").expect("alpha");
+    let beta = BatchId::parse("beta").expect("beta");
+    let a1 = aged_in_batch(
+        &store,
+        &project,
+        JobState::Done,
+        100,
+        Some(200),
+        Some(alpha.clone()),
+    );
+    let a2 = aged_in_batch(
+        &store,
+        &project,
+        JobState::Done,
+        300,
+        Some(400),
+        Some(alpha.clone()),
+    );
+    let b1 = aged_in_batch(
+        &store,
+        &project,
+        JobState::Done,
+        500,
+        Some(600),
+        Some(beta.clone()),
+    );
+    let plain = aged_in_batch(&store, &project, JobState::Done, 700, Some(800), None);
+    let jobs = vec![a1.clone(), a2.clone(), b1.clone(), plain.clone()];
+
+    let keep_one = prune_plan_in_batch(&jobs, 1, None, now, Some(&alpha));
+    assert_eq!(keep_one, vec![a1.id], "keep counts within the batch");
+    assert_eq!(
+        prune_plan_in_batch(&jobs, 0, None, now, Some(&beta)),
+        vec![b1.id],
+        "other batches and ungrouped jobs are untouched"
+    );
+    assert_eq!(
+        prune_plan_in_batch(&jobs, 0, None, now, None),
+        vec![a1.id, a2.id, b1.id, plain.id],
+        "no batch filter keeps the old whole-queue plan"
+    );
 }
 
 #[test]

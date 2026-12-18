@@ -125,7 +125,7 @@ checked-in QA fixtures record `clipgen@212d1c6`. Check
 | Analysis sidecar (NDJSON, host↔analyzer) | **4** |
 | Packed sample format | **2** |
 | Analyzer product (`a1-…`) | **2** |
-| Job record | **1** |
+| Job record | **2** |
 | Render report | **2** |
 
 The project file is `nile.json` (or the directory default in
@@ -181,7 +181,7 @@ Reads do not need CAS.
 | Annotations/checks | `annotation.list`, `annotation.check` |
 | History | `history.list` (per-sequence undo/redo, actor + timestamp) |
 | Analysis | `analysis.add`, `analysis.detect`, `analysis.audio`, `analysis.run`, `analysis.list`, `analysis.get` |
-| Jobs | `job.submit|list|get|cancel|remove|prune` (no batch wire call; `nile job batch` loops submits) |
+| Jobs | `job.submit|list|get|cancel|remove|prune` (optional batch on submit/prune; `nile job batch` loops submits) |
 
 `action.apply` takes a list of catalog actions and is one undo step. The
 `Action` enum (`crates/nle-core/src/action/mod.rs`) is the edit API and the
@@ -203,13 +203,13 @@ watch` follows the push stream; a client that needs an event after a non-job
 call should still drain with `Client::next_event`/`drain_buffered_events`
 rather than block on an unsolicited notification.
 
-A job submit takes `{base_revision, output, sequence, export}`, snapshots the
-project, and returns a durable record. Output must be absolute. Rendering is
-one job at a time, FIFO; a queued job can be cancelled, a running one kills
-its child, terminal jobs can be removed/pruned. `JobExport` is deliberately
-narrow (`preset`, optional `crf`, optional encoder preset); engine choice,
-chunk workers and chunk cache are not in the job DTO. The report path is
-returned on the terminal event / record.
+A job submit takes `{base_revision, output, sequence, export, batch?}`, snapshots the
+project, and returns a durable record; an optional validated batch id groups jobs,
+survives in `job.json`, and is listed/filtered by `job ls`. Output must be absolute.
+Rendering is one job at a time, FIFO; queued cancels, running kills its child,
+terminal jobs can be removed/pruned, and `job prune` accepts the same batch filter.
+`JobExport` is narrow (`preset`, optional `crf`, optional encoder preset); engine,
+chunk workers and chunk cache are not job fields; the report path is on the record.
 
 ## 5. Port map
 
@@ -226,7 +226,7 @@ returned on the terminal event / record.
 | Cases/expectations | Catalog actions `AnnotationAddAt` with an `AnnotationKind::Expectation`; `annotation.check` | Ready. `subject-in-frame` is source-product based; `words-complete` uses a transcript. |
 | Verification | `annotation.check` returns `CheckReport` (pass/fail/unverifiable); `nile report` | Ready. Check does not write. |
 | Review/provenance | History actors/labels, annotation status/resolve; nile's `m` marker mode | History/provenance is in the model; marker mode supplies the interactive review and writes annotations. |
-| Batch rendering | `nile job batch --output-dir DIR`; loop `job.submit` | CLI batch exists (one submit per sequence, one revision); no batch wire call. The queue is one-at-a-time. |
+| Batch rendering | `nile job batch --output-dir DIR [--batch ID]`; loop `job.submit` | CLI batch records one generated/explicit batch id on every job; `job ls/cancel/prune --batch` address or name the group and partial failures include it. No separate batch wire call; queue is one-at-a-time. |
 
 ## 6. Remaining gaps after the port
 

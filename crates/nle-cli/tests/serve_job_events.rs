@@ -101,6 +101,7 @@ fn job_events_reach_an_idle_connection_without_another_call() {
                 crf: Some(30),
                 encoder_preset: None,
             },
+            None,
         )
         .expect("submit");
 
@@ -194,6 +195,7 @@ fn watching_a_job_cancelled_while_queued_exits() {
                 crf: None,
                 encoder_preset: None,
             },
+            None,
         )
         .expect("first job");
     let second = client
@@ -206,6 +208,7 @@ fn watching_a_job_cancelled_while_queued_exits() {
                 crf: Some(30),
                 encoder_preset: None,
             },
+            None,
         )
         .expect("second job");
 
@@ -293,6 +296,7 @@ fn job_watch_follows_a_live_job_and_prints_a_terminal_one() {
                     crf: Some(30),
                     encoder_preset: None,
                 },
+                None,
             )
             .expect("submit")
     };

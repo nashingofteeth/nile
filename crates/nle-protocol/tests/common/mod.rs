@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use nle_core::analysis::{AnalyzerInfo, ProductKind, Transcript, Word};
 use nle_core::expect::{CheckOutcome, CheckReport, CheckSummary, ReportRef};
-use nle_core::jobs::{ExportPreset, JobExport, JobProgress, JobRecord, JobState};
+use nle_core::jobs::{BatchId, ExportPreset, JobExport, JobProgress, JobRecord, JobState};
 use nle_core::{
     Action, Actor, AnnotationStatus, ArtifactRef, AudioSettings, CheckResult, Intent,
     IntentExpectation, IntentScope, IntentSequence, Project, ProjectDiff, Seconds,
@@ -334,9 +334,12 @@ impl Handler for Fake {
                 output,
                 sequence,
                 export: _,
+                batch,
             } => {
                 self.check(*base_revision)?;
-                Ok(Reply::Job(record(1, JobState::Queued, output, *sequence)))
+                let mut job = record(1, JobState::Queued, output, *sequence);
+                job.batch = batch.clone();
+                Ok(Reply::Job(job))
             }
             Call::JobList => Ok(Reply::Jobs(JobList::new(
                 self.revision,
@@ -496,6 +499,7 @@ pub fn record(id: u64, state: JobState, output: &Path, sequence: u32) -> JobReco
     JobRecord {
         version: nle_core::jobs::JOB_VERSION,
         id,
+        batch: None,
         state,
         revision: 7,
         sequence,
@@ -754,6 +758,7 @@ pub fn all_calls() -> Vec<Call> {
                 crf: Some(20),
                 encoder_preset: None,
             },
+            batch: Some(BatchId::parse("nightly").expect("batch")),
         },
         Call::JobList,
         Call::JobGet { id: 3 },
@@ -762,6 +767,7 @@ pub fn all_calls() -> Vec<Call> {
         Call::JobPrune {
             keep: 2,
             older_than_days: Some(7),
+            batch: Some(BatchId::parse("nightly").expect("batch")),
         },
         Call::IntentList { sequence: Some(1) },
         Call::IntentGet { id: 2 },

@@ -3,7 +3,7 @@ use std::io::{BufRead, Write};
 use std::path::PathBuf;
 
 use nle_core::analysis::Word;
-use nle_core::jobs::{ExportPreset, JobExport, JobRecord};
+use nle_core::jobs::{BatchId, ExportPreset, JobExport, JobRecord};
 use nle_core::{
     Action, AudioSettings, AudioSource, CanvasPreset, CheckReport, Fit, PresetChoice, Project,
     Seconds, VideoSettings,
@@ -654,12 +654,14 @@ impl<R: BufRead, W: Write> Client<R, W> {
         output: PathBuf,
         sequence: u32,
         export: JobExport,
+        batch: Option<BatchId>,
     ) -> Result<JobRecord, ClientError> {
         match self.call(Call::JobSubmit {
             base_revision,
             output,
             sequence,
             export,
+            batch,
         })? {
             Reply::Job(job) => Ok(job),
             other => Err(ClientError::UnexpectedReply(other.kind())),
@@ -708,10 +710,12 @@ impl<R: BufRead, W: Write> Client<R, W> {
         &mut self,
         keep: u64,
         older_than_days: Option<u64>,
+        batch: Option<BatchId>,
     ) -> Result<JobPruneReply, ClientError> {
         match self.call(Call::JobPrune {
             keep,
             older_than_days,
+            batch,
         })? {
             Reply::Pruned(reply) => Ok(reply),
             other => Err(ClientError::UnexpectedReply(other.kind())),

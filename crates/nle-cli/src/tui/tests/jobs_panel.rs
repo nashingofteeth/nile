@@ -9,7 +9,7 @@ use std::os::unix::net::UnixListener;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use nle_core::jobs::{JOB_VERSION, JobExport, JobProgress, JobRecord, JobState};
+use nle_core::jobs::{BatchId, JOB_VERSION, JobExport, JobProgress, JobRecord, JobState};
 use nle_protocol::{Call, Event, Handler, JobList, Reply, RpcError, Server};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
@@ -23,6 +23,7 @@ fn job(id: u64, state: JobState, done: u64, total: u64, report: Option<&str>) ->
     JobRecord {
         version: JOB_VERSION,
         id,
+        batch: None,
         state,
         revision: 7,
         sequence: 1,
@@ -70,6 +71,27 @@ fn the_panel_lists_ids_states_progress_and_reports() {
         "the retained report is visible:\n{text}"
     );
     assert!(text.contains("out-1.mp4"), "{text}");
+}
+
+#[test]
+fn the_panel_names_a_grouped_jobs_batch() {
+    let mut app = App::new(asset_project(), temp_project_path("jobs-batch"));
+    app.mode = Mode::Jobs(JobsState { sel: 0 });
+    let mut grouped = job(1, JobState::Running, 43, 100, None);
+    grouped.batch = Some(BatchId::parse("review-7").expect("batch"));
+    app.jobs = vec![grouped];
+    let mut term = Terminal::new(TestBackend::new(110, 5)).unwrap();
+    term.draw(|f| render_jobs(f, f.area(), &app)).unwrap();
+    let buf = term.backend().buffer();
+    let text: String = (0..5u16)
+        .map(|y| {
+            (0..110u16)
+                .map(|x| buf[(x, y)].symbol())
+                .collect::<String>()
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(text.contains("[batch review-7]"), "{text}");
 }
 
 /// A server that only knows the job methods the panel uses.
