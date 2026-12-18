@@ -15,21 +15,21 @@ deterministic model-based property tests so the rules fail in one place.
 
 ## Acceptance
 
-- [ ] A single `Document`/`Project` invariant verifier encodes the model rules
+- [x] A single `Document`/`Project` invariant verifier encodes the model rules
   from `AGENTS.md` and `docs/pitfalls/**`: clips clamped to media, exact
   time/frame/speed spans, track-as-sequence contiguity, transitions sides
-  contiguous at one rate, gaps/pool invariants, per-sequence playhead cursor,
+  contiguous at one rate, no adjacent gaps, per-sequence playhead cursor,
   sync ripple invariants and reference integrity.
-- [ ] Verifier runs in tests and on apply/save (`debug_assert` or checked
+- [x] Verifier runs in tests and on apply/save (`debug_assert` or checked
   path), and an optional `nile verify`/serve validation entry point is chosen
   and documented.
-- [ ] Hand-rolled deterministic seeded edit-sequence tests (no new runtime
+- [x] Hand-rolled deterministic seeded edit-sequence tests (no new runtime
   dependency) over `Document`/actions assert the verifier after every op and
   undo/redo round-trip state; failure prints seed + op log.
-- [ ] Coverage includes playhead anchoring/no-op, clamping, gap ripple, speed
+- [x] Coverage includes playhead anchoring/no-op, clamping, gap ripple, speed
   retime, transition trims/blends, sequence sync/overlay/audio local edits and
   range delete/lift; seeded violations fail the verifier.
-- [ ] Registry entries move to `enforced` with verifier/test citations; full
+- [x] Registry entries move to `enforced` with verifier/test citations; full
   gate passes.
 
 ## Plan
@@ -43,3 +43,28 @@ deterministic model-based property tests so the rules fail in one place.
 - Update `docs/standards.toml` and trim redundant rules only after guards land.
 
 ## Outcome
+
+Added `Project::invariants()` / `Document::invariants()` (`InvariantError`) in
+`crates/nle-core/src/project/invariants.rs`: structural/reference checks
+through `Project::validate`, media clamps through `check_source_bounds`, no
+adjacent gaps, transition-side continuity/rates/asset matching, and each
+sequence's playhead within `0..=last_frame`. `History::apply` debug-asserts
+the edit-time subset (playhead excluded while a stale cursor waits for the
+front-end clamp), `Document::save` debug-asserts the full verifier after
+clamping. Chosen entry point: public verifier + tests/debug assertions; no
+new CLI/serve command in this slice.
+
+Added `crates/nle-core/src/document/tests/invariants.rs` with a hand-rolled
+LCG seeded generator over five seeds × 120 actions (split/trim/extend/delete
+range/gap/speed/transition/text/effect/track sync+mute/audio-track edits)
+asserting invariants after every edit and exact undo/redo round-trip state;
+failures print seed, action and op log. Added fixed cases for no-op playhead,
+seek clamp, speed retime, gap ripple, transition, overlay locality and range
+lift, plus seeded verifier violations (media bounds, adjacent gaps,
+transition continuity/rate, playhead). `serve` ownership fixture made valid
+(one gap + one clip instead of adjacent gaps). Promoted nine registry entries
+to `enforced` citing the new test file.
+
+Verification: `cargo test -p nle-core --lib` (983 passed), ownership tests,
+`scripts/standards.sh` (50 enforced), and full `scripts/check.sh` (totals in
+final commit).

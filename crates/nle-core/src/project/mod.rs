@@ -25,6 +25,7 @@ mod diff;
 mod fit;
 mod group;
 mod id;
+mod invariants;
 mod io;
 mod sequence;
 mod validate;
@@ -33,6 +34,7 @@ pub use audio_source::AudioSource;
 pub use canvas::CanvasPreset;
 pub use diff::{ProjectDiff, SequenceDiff, TrackDiff};
 pub use fit::Fit;
+pub use invariants::InvariantError;
 pub use sequence::PresetChoice;
 
 /// Project file format version. No migration path is kept (see

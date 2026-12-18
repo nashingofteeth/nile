@@ -24,6 +24,11 @@ impl Document {
             project.bump_revision();
         }
         project.validate()?;
+        debug_assert!(
+            project.invariants().is_ok(),
+            "model invariants after save clamp: {:?}",
+            project.invariants()
+        );
         project.save(path)?;
         self.project = project;
         Ok(())

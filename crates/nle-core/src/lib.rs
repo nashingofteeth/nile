@@ -78,8 +78,8 @@ pub use jobs::{
 };
 pub use media::{RawFormat, RawProbe, RawStream};
 pub use project::{
-    Asset, AudioSettings, AudioSource, CanvasPreset, Fit, PresetChoice, Project, ProjectDiff,
-    ProjectError, Sequence, SequenceOrigin, VideoSettings,
+    Asset, AudioSettings, AudioSource, CanvasPreset, Fit, InvariantError, PresetChoice, Project,
+    ProjectDiff, ProjectError, Sequence, SequenceOrigin, VideoSettings,
 };
 pub use provenance::{Actor, Provenance};
 pub use report::{FrameLocation, RenderReport, RenderWindow};

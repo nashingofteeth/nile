@@ -108,37 +108,37 @@ ticket = "T-20261217-standards-types"
 [[rule]]
 id = "AGENTS.16"
 statement = "A track is a sequence: shortening trims/gap trims/inward gap moves ripple; append at end is one gap; slivers floored and zero-width skipped."
-kind = "enforceable"
+kind = "enforced"
 doc = "AGENTS.md#16"
-ticket = "T-20261217-standards-invariants"
+enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs"]
 
 [[rule]]
 id = "AGENTS.17"
 statement = "The base video track is master: length-changing edits shift/remove the same span on every synced track; non-base sync off opts out; overlays/audio stay local."
-kind = "enforceable"
+kind = "enforced"
 doc = "AGENTS.md#17"
-ticket = "T-20261217-standards-invariants"
+enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs"]
 
 [[rule]]
 id = "AGENTS.18"
 statement = "Speed is a rational rate with timeline duration = source/speed; cross via source_time/offset_of_source checked defs; speed change ripples/proxies; CLI/TUI percentages."
-kind = "enforceable"
+kind = "enforced"
 doc = "AGENTS.md#18"
-ticket = "T-20261217-standards-invariants"
+enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs"]
 
 [[rule]]
 id = "AGENTS.19"
 statement = "Transitions: trims beside/through a blend move it; retime scales side spans not rate; blends are opaque video-only contiguous at one rate."
-kind = "enforceable"
+kind = "enforced"
 doc = "AGENTS.md#19"
-ticket = "T-20261217-standards-invariants"
+enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs"]
 
 [[rule]]
 id = "AGENTS.20"
 statement = "An edge trim addresses the side segment (i/I ending, o/O starting at playhead) and never deletes a clip; opposite edge clamps to one frame."
-kind = "enforceable"
+kind = "enforced"
 doc = "AGENTS.md#20"
-ticket = "T-20261217-standards-invariants"
+enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs"]
 
 [[rule]]
 id = "AGENTS.21"
@@ -304,16 +304,16 @@ enforced_by = ["test:crates/nle-cli/src/tui/tests/render/timeline.rs"]
 [[rule]]
 id = "AGENTS.44"
 statement = "Normal edits follow the media frame (clip id+source); extend lands on edge; undo/redo restore pre-edit; deletes keep offset (seam/gap)."
-kind = "enforceable"
+kind = "enforced"
 doc = "AGENTS.md#44"
-ticket = "T-20261217-standards-invariants"
+enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs"]
 
 [[rule]]
 id = "AGENTS.45"
 statement = "No-op edits never move playhead; anchor survives while segment does; each sequence keeps its cursor; writes clamp to last_frame, never end; track/pool changes leave it."
-kind = "enforceable"
+kind = "enforced"
 doc = "AGENTS.md#45"
-ticket = "T-20261217-standards-invariants"
+enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs"]
 
 [[rule]]
 id = "AGENTS.46"
@@ -2264,9 +2264,9 @@ ticket = "T-20261217-standards-invariants"
 [[rule]]
 id = "PITFALLS.playhead.007"
 statement = "Every playhead write clamps to last_frame (dur - 1/fps), never end: an edit that shortens the timeline \u2014 or a redo restoring a pre-edit position..."
-kind = "enforceable"
+kind = "enforced"
 doc = "docs/pitfalls/playhead.md#7"
-ticket = "T-20261217-standards-invariants"
+enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs"]
 
 [[rule]]
 id = "PITFALLS.playhead.008"
@@ -2600,9 +2600,9 @@ ticket = "T-20261217-standards-invariants"
 [[rule]]
 id = "PITFALLS.sequences.012"
 statement = "History::apply clamps the edited sequence."
-kind = "enforceable"
+kind = "enforced"
 doc = "docs/pitfalls/sequences.md#12"
-ticket = "T-20261217-standards-invariants"
+enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs"]
 
 [[rule]]
 id = "PITFALLS.sequences.013"

@@ -12,13 +12,20 @@ fn owned() -> (tempfile::TempDir, ServeHandler) {
     let path = dir.path().join("p.json");
     let mut project = Project::new();
     project.fps = Some(Seconds::from_integer(30));
+    let asset = project
+        .add_asset("/media/a.mp4".into(), nle_core::testing::probe_video("10"))
+        .expect("asset")
+        .0;
     project.timeline.tracks[0].segments = vec![
         Segment::Gap(Gap {
             duration: Seconds::from_integer(1),
         }),
-        Segment::Gap(Gap {
-            duration: Seconds::from_integer(1),
-        }),
+        Segment::Clip(nle_core::timeline::Clip::new(
+            1,
+            asset,
+            Seconds::from_integer(0),
+            Seconds::from_integer(1),
+        )),
     ];
     project.save(&path).expect("save");
     let session = Session::load(&path).expect("load");
