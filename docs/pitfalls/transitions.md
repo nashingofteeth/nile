@@ -2,7 +2,7 @@
 
 Read before touching `add_transition`, `trim_blend_on`,
 `trim_beside_blend_on`, the transition parts of `set_speed_on` / extend, or
-the export's `xfade` chain.
+the export's `xfade`/dip chains.
 
 - **A blend is part of both neighbours.** `add_transition` gives each side
   `dur × that neighbour's rate` and trims the same span off the clip, so the
@@ -63,22 +63,15 @@ the export's `xfade` chain.
   before a blend grows at its old end; an insert at a blend's far edge grows at
   the blend start).
 - **Removing a transition gives its trimmed frames back.** `dd`/`D` re-extend
-  the neighbours, but only where they still line up exactly (same asset,
-  contiguous source); one edited since is left alone and that material is
-  really gone. Never merge them (before `x` they were two segments). The
-  playhead anchor is the transition's **end**.
+  neighbours only where they still line up exactly (same asset, contiguous
+  source); never merge them, and the playhead anchor is the transition's end.
 - **Range delete looks only at the range boundary.** The first blend restores
-  the surviving left clip's tail; the last restores the surviving right clip's
-  head; blends wholly inside the range disappear with it. If no clip handle is
-  restored beside a gap, the removed span joins that gap, and the two seam gaps
-  fold, so the `two adjacent gaps` invariant still holds.
+  the surviving left clip's tail, the last restores the right clip's head;
+  interior blends vanish, removed span joins a gap, and the two seam gaps fold.
 - **A range Lift leaves a gap, not a ripple.** `DeleteRange` carries `ripple`
-  (default `true`, so old requests keep Extract); `--lift` (visual `D`) sets it
-  false. A lift replaces the range's exact span with one gap, folds boundary
-  gaps, and does not shift the other tracks. A blend inside the range is
-  dropped with the span it owned and its outside neighbour keeps the handle it
-  already had: no outside segment is rewritten, so every whole-segment lift is
-  coherent and needs no refusal. Extract still restores boundary handles.
+  (default true = Extract); `--lift` (visual `D`) replaces the span with one
+  gap, folds boundary gaps and leaves other tracks; blends inside go with the
+  span, outside neighbours keep their handles.
 - **A blend is opaque in the edit model and video-only.** The export can still
   reveal lower picture through a black side: on an upper track with picture
   below the span, the surviving side fades its alpha (and audio) and the
@@ -128,3 +121,10 @@ the export's `xfade` chain.
   clip side with a missing/stale neighbour still refuses (`NoClipSide`).
 - **The row draws the boundary as a bare colour change**; a dotted box glyph
   sits mid-cell and reads misaligned against the left-aligned `▏`.
+- **A dip carries its typed color.** `TransitionKind::Dip { color: Rgb }` from
+  `:transition dip [--color white|black|#rrggbb]` (bare `dip` is white);
+  dissolve/fade keep their bytes. Export compiles two frame-exact `fade`
+  halves through the color joined by `concat` (not `xfade`; odd counts give the
+  extra frame to the incoming half); audio stays `acrossfade`; it is opaque on
+  an upper track and OTIO refuses it like `FadeBlack`
+  (`crates/nle-ffmpeg/src/graph/dip.rs`).

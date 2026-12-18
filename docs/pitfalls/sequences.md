@@ -2,17 +2,17 @@
 
 `Project { media, sequences, active }` holds one or more editable timelines.
 The media pool is shared; `fps`, `video`, `timeline`, `playhead` and `audio`
-belong to a `Sequence`. Project files are v29 (v11 added sequences, v12 media
+belong to a `Sequence`. Project files are v30 (v11 added sequences, v12 media
 groups, v13 annotations, v14 clip-relative timeline anchors, v15 crop windows,
 v16 crop keyframes, v17 render expectations, v18 audio post, v19 subject-box
 checks, v20 per-sequence export presets, v21 chapter marker titles, v22
 sequence fit modes, v23 crop origins, v24 optional crop-keyframe easing, v25
 the sequence audio source, v26 sequence-level point markers, v27 the per-track
-sync opt-out, v28 text segments, v29 generalized effect keyframes); older files
-are rejected, never silently migrated.
+sync opt-out, v28 text segments, v29 generalized effect keyframes, v30 colored
+dip transitions); older files are rejected, never silently migrated.
 `nile project migrate` is the explicit one-way rewrite for v25 point markers,
-the v26→v27 sync default and v28 effect keys to v29 (and backs up/resets a
-pre-v32 history sidecar); v27 files are refused (rebuild), as are later bumps.
+the v26→v27 sync default, v28 effect keys and v29 files to v30 (backing up a
+pre-v33 history sidecar); v27 files are refused (rebuild), as are later bumps.
 
 ## One active sequence, one undo stack
 
@@ -23,7 +23,7 @@ pre-v32 history sidecar); v27 files are refused (rebuild), as are later bumps.
 - `Document` owns `Histories` keyed by sequence id and routes every edit,
   asset change, undo and redo through `project.active_id()`. Switching
   sequences switches undo; never share one stack across timelines.
-- History sidecars are v32 (`stacks` keyed by id, plus grouped changes,
+- History sidecars are v33 (`stacks` keyed by id, plus grouped changes,
   media groups, annotations, timeline anchors, per-effect keyed stacks and
   origins/easing, sequence audio settings, subject-box checks and chapter
   marker titles).

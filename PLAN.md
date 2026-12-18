@@ -3,9 +3,9 @@
 Project and command: **nile**. Status: **M6 shipped; the expert foundation,
 the clipgen port and the keyed-crop renderer are merged.** The landed
 milestone history is in `docs/history.md`; this file is the forward roadmap.
-**Model versions:** Project v29/history v32. Project files are v29 (v29, or
-the build refuses); sidecar v32 (history v32). The schema pair
-(project v29 / history v32) is recorded in `docs/history.md`.
+**Model versions:** Project v30/history v33. Project files are v30 (v30, or
+the build refuses); sidecar v33 (history v33). The schema pair
+(project v30 / history v33) is recorded in `docs/history.md`.
 
 **Next up:** batch `assemble` is unblocked: the intent CAS conflict names the
 stale intent so a driver can re-propose it
@@ -100,12 +100,12 @@ nile (process)                       mpv window (child) or Rex pane (kitty VO)
 | Piece | Decision |
 |---|---|
 | Crates | `nle-core` (pure model) · `nle-ffmpeg` (wrappers + graph compiler) · `nle-protocol` (JSON-RPC wire types + blocking client/server, serde only) · `nle-expert-kit` (expert manifest/capability check, intent drafts, stores) · `nile` package (binary `nile` + an `nle` symlink alias + TUI + mpv IPC) |
-| Project file | `nile.json` (v29, or `.nile/config.json` default) — media pool (embedded ffprobe reports), **media groups**, **annotations**, and **one or more sequences**, each with segment tracks. Exact rational times, atomic saves, validated on load; vim is a legitimate UI for it |
+| Project file | `nile.json` (v30, or `.nile/config.json` default) — media pool (embedded ffprobe reports), **media groups**, **annotations**, and **one or more sequences**, each with segment tracks. Exact rational times, atomic saves, validated on load; vim is a legitimate UI for it |
 | Preview | mpv `edl://` — instant cuts, EDL time = timeline time. Gaps → cached 10 s black file. Effects, speed changes and transitions → cached proxy renders |
 | Export | filter-graph compiler: `trim`/`atrim` + normalization + `concat`; gaps → `color`/`anullsrc`; frame-grid snapping; hw tail; `-/filter_complex` script files |
 | Encoders | `cpu` (libx264), `vaapi` (Linux/UHD 630), `qsv` (Quick Sync), `videotoolbox` (macOS), `x265` (HEVC, `max` tier), `svt-av1` |
 | Time | `Rational64` everywhere; floats only at ffmpeg/IPC boundaries |
-| Undo | per-sequence frame-topology history (segment before/after), provenance, sidecar v32 (grouped batches, media groups, annotations, timeline anchors, effect keyframes/origins, sequence audio post, subject checks) |
+| Undo | per-sequence frame-topology history (segment before/after), provenance, sidecar v33 (grouped batches, media groups, annotations, timeline anchors, effect keyframes/origins, sequence audio post, subject checks) |
 
 **Lessons banked in comments:** `-filter_complex_script` removed in ffmpeg
 9 → `-/filter_complex`; filter options use `:` not `,`;
@@ -117,9 +117,9 @@ mpv blocks `lavfi://` inside EDL (hence black-file cache).
   clip start is a prefix sum; overlaps unrepresentable; trailing gap ordinary.
 - **No silent compatibility** (detail in AGENTS.md): a format bump rejects
   old files and nothing migrates automatically. `nile project migrate` is the
-  explicit one-way rewrite for v25/v26/v28 files to v29 (and backs up/resets a
-  pre-v32 history sidecar); rebuilding via `./demo.sh` remains the fallback for
-  other bumps.
+  explicit one-way rewrite for v25/v26/v28/v29 files to v30 (and backs
+  up/resets a pre-v33 history sidecar); rebuilding via `./demo.sh` remains the
+  fallback for other bumps.
 - **Media pool** shared by id: `add_asset` / `asset_usage` / guarded `remove_asset`.
 - **Id allocation** is checked: allocators issue ids from 1, never assign
   `u32::MAX`, and their last assignable id is `u32::MAX - 1`.
@@ -165,7 +165,7 @@ editing (`i/o`, `I/O`, `s`, `_`, `dd/D`, `yy/p/P`, `u`), and extend
   `volume` plus `alimiter=limit=0.7:level=false`) and warns above ~18 dB.
 - **Migration (landed):** `nile project migrate` converts v25 point markers
   from `Anchor::Timeline` to `Anchor::Sequence` (v26 adds the sync default)
-  and backs up/resets a pre-v32 history sidecar; the version error names the
+  and backs up/resets a pre-v33 history sidecar; the version error names the
   command and backup path. There is still no silent migration, by design.
 - **Audit remediation:** batches one through nine from the durable ledger
   (`~/.local/state/nile/review/`) are merged: batch one — F02.1 state key,

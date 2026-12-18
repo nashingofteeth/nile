@@ -19,8 +19,8 @@ independent of the product version.
 `T-20261215-keyed-effect-stack` generalized keyframes to every effect kind,
 made crop a canvas-space stack effect, and replaced the keyed-crop reframe
 renderer with one frame-aligned stack compiler. The schema pair is
-project v29 / history v32; `nile project migrate` converts v28→v29 and resets
-pre-v32 history.
+project v30 / history v33; `nile project migrate` converts v25/v26/v28/v29→v30
+and resets pre-v33 history.
 
 ### Clip-expert canvas-space reframe (2026-12-15)
 

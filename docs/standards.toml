@@ -2974,3 +2974,10 @@ statement = "The row draws the boundary as a bare colour change; a dotted box gl
 kind = "enforceable"
 doc = "docs/pitfalls/transitions.md#17"
 ticket = "T-20261217-standards-invariants"
+
+[[rule]]
+id = "PITFALLS.transitions.018"
+statement = "A dip carries its typed color and compiles as two frame-exact halves through it."
+kind = "enforced"
+doc = "docs/pitfalls/transitions.md#18"
+enforced_by = ["test:crates/nle-ffmpeg/src/graph/tests/compile.rs"]
