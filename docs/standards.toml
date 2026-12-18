@@ -2850,7 +2850,7 @@ id = "PITFALLS.text.008"
 statement = "Local ffmpeg needs freetype/drawtext."
 kind = "enforced"
 doc = "docs/pitfalls/text.md#text-titles"
-enforced_by = ["test:crates/nle-cli/tests/behaviour_text.rs"]
+enforced_by = ["test:crates/nle-cli/tests/behaviour_text.rs", "test:crates/nle-cli/tests/hostile_text.rs"]
 
 [[rule]]
 id = "PITFALLS.transitions.001"
