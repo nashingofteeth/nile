@@ -77,10 +77,15 @@ pub fn split_all(project: &Project, playhead: f64) -> Result<Batch, EditError> {
         }
         let right_len =
             checked_sub(&clip_dur, &left_len).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
-        if at_least_a_frame(project, &left_len).is_err()
-            || at_least_a_frame(project, &right_len).is_err()
-        {
-            continue;
+        match (
+            at_least_a_frame(project, &left_len),
+            at_least_a_frame(project, &right_len),
+        ) {
+            (Err(EditError::NoFps), _) | (_, Err(EditError::NoFps)) => {
+                return Err(EditError::NoFps);
+            }
+            (Ok(()), Ok(())) => {}
+            _ => continue,
         }
         let left = c.split_left_at(left_len);
         let mut right = c.split_right_at(left_len);

@@ -229,6 +229,10 @@ fn the_action_vocabulary_maps_to_reactions() {
         Some(Snap)
     );
     assert_eq!(
+        reaction_for(&Action::SplitAll { at: 1.0 }, false, None),
+        Some(Snap)
+    );
+    assert_eq!(
         reaction_for(
             &Action::TrimIn {
                 track: 0,

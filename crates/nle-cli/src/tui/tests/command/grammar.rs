@@ -36,6 +36,10 @@ fn the_command_line_runs_catalog_actions() {
         Action::Split { track: 0, at: 1.0 }
     );
     assert_eq!(
+        action::parse("split-all", &d).unwrap(),
+        Action::SplitAll { at: 1.0 }
+    );
+    assert_eq!(
         action::parse("speed 50", &d).unwrap(),
         Action::SetSpeed {
             track: 0,

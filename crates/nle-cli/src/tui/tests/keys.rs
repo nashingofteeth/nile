@@ -548,4 +548,10 @@ fn shift_c_cuts_every_track_at_the_playhead() {
     assert_eq!(app.project.timeline.tracks[ti].segments.len(), 2);
     assert!(app.message.contains("split 2 clips at"), "{}", app.message);
     assert_eq!(app.playhead, 1.0, "a cut leaves the playhead on the cut");
+    assert_eq!(app.croc.act(), CrocAct::Snap, "{}", app.message);
+    let depth = app.project.depth();
+    handle_key(&mut app, &fake, key('u'));
+    assert_eq!(app.project.depth(), depth - 1, "one undo entry");
+    assert_eq!(app.project.timeline.tracks[0].segments.len(), 3);
+    assert_eq!(app.project.timeline.tracks[ti].segments.len(), 1);
 }

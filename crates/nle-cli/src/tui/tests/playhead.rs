@@ -27,6 +27,7 @@ fn playhead_placement_after_each_action() {
             "a ripple delete inside a clip lands on the seam, not the offset",
         ),
         ("ll", "s", 2.0, "split leaves it"),
+        ("ll", "C", 2.0, "split-all leaves it"),
         ("ll", "_", 2.0, "insert gap leaves it"),
         ("ll", "i", 2.0, "a gap-left head trim leaves it"),
         (

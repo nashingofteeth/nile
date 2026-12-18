@@ -190,3 +190,80 @@ fn error_messages_name_the_actual_problem() {
     let msg = split(&p, 99.0).unwrap_err().to_string();
     assert!(msg.contains("outside it"), "{msg}");
 }
+
+#[test]
+fn split_all_skips_transitions_text_empty_and_sub_frame_tracks() {
+    use crate::timeline::TextStyle;
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (a, _) = p
+        .add_asset("/media/red.mp4".into(), crate::testing::probe_report("10"))
+        .expect("asset");
+    // Base: a clip pair with a 1 s dissolve at the 2.0 cut; playhead 1.5 is
+    // inside the transition segment.
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        crate::testing::clip(1, a, 0, 2),
+        crate::testing::clip(2, a, 0, 2),
+    ];
+    let batch = add_transition(
+        &p,
+        0,
+        2.0,
+        TransitionKind::Dissolve,
+        Seconds::from_integer(1),
+    )
+    .expect("a dissolve");
+    History::default().apply(&mut p, batch, 0).unwrap();
+    // Text over the playhead.
+    let ti = p.timeline.add_track(TrackKind::Video);
+    p.timeline.track_mut(ti).unwrap().segments =
+        vec![Segment::Text(crate::timeline::TextSegment {
+            id: 5,
+            duration: Seconds::from_integer(3),
+            text: "title".into(),
+            style: TextStyle::default(),
+        })];
+    // Empty track.
+    p.timeline.add_track(TrackKind::Video);
+    // Sub-frame side: 0.05 s is 1.5 frames at 30 fps, so splitting at one
+    // frame leaves a half-frame tail that must be skipped.
+    let sub = p.timeline.add_track(TrackKind::Video);
+    p.timeline.track_mut(sub).unwrap().segments = vec![crate::testing::clip_at(
+        6,
+        a,
+        Seconds::from_integer(0),
+        Seconds::new(1, 20),
+    )];
+    // One splittable audio clip.
+    let ai = p.timeline.add_track(TrackKind::Audio);
+    p.timeline.track_mut(ai).unwrap().segments = vec![crate::testing::clip(10, a, 0, 3)];
+    let transition_before = p.timeline.tracks[0].segments.clone();
+    let text_before = p.timeline.tracks[ti].segments.clone();
+    let sub_before = p.timeline.tracks[sub].segments.clone();
+    let batch = split_all(&p, 1.5).expect("the audio clip splits");
+    // With only the sub-frame clip under the playhead, the cut is skipped
+    // and nothing else is left to split.
+    let mut q = p.clone();
+    q.timeline.tracks[0].segments.clear();
+    q.timeline.tracks[ti].segments.clear();
+    q.timeline.tracks[ai].segments.clear();
+    assert!(matches!(split_all(&q, 1.0 / 30.0), Err(EditError::NoClip)));
+    let mut probe = p.clone();
+    for op in &batch.ops {
+        op.apply(&mut probe).unwrap();
+    }
+    assert_eq!(probe.timeline.tracks[0].segments, transition_before);
+    assert_eq!(probe.timeline.tracks[ti].segments, text_before);
+    assert_eq!(probe.timeline.tracks[sub].segments, sub_before);
+    assert_eq!(probe.timeline.tracks[ai].segments.len(), 2);
+}
+
+#[test]
+fn split_all_on_a_rate_less_sequence_refuses_no_fps() {
+    let mut p = Project::new();
+    let (a, _) = p
+        .add_asset("/media/red.mp4".into(), crate::testing::probe_report("10"))
+        .expect("asset");
+    p.timeline.video_track_mut().unwrap().segments = vec![crate::testing::clip(1, a, 0, 2)];
+    assert!(matches!(split_all(&p, 1.0), Err(EditError::NoFps)));
+}
