@@ -1,7 +1,7 @@
 kind: ticket
-status: proposed
+status: active
 area: tooling
-branch:
+branch: feat/standards-prose-collapse
 parent: T-20261217-standards-as-checks
 blocked-by: T-20261217-standards-boundary-guards, T-20261217-standards-invariants, T-20261217-standards-types
 
