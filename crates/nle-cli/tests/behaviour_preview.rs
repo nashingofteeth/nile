@@ -799,6 +799,18 @@ fn a_dip_on_an_upper_track_covers_the_lower_picture() {
         "--track",
         "2",
     ]);
+    // The overlay clip ends at 2.0, so the dip's incoming side is Black.
+    let doc: serde_json::Value = serde_json::from_str(&s.read(P)).expect("project json");
+    let tr = doc["sequences"][0]["timeline"]["tracks"][1]["segments"]
+        .as_array()
+        .expect("overlay segments")
+        .iter()
+        .find_map(|seg| seg.get("Transition"))
+        .expect("the overlay dip");
+    assert_eq!(
+        tr["b"], "Black",
+        "the dip's black side is the one that stays opaque"
+    );
     s.export("upper-dip.mp4");
     // The overlay dip occupies [1.5, 2): frame 52 is its first incoming-half
     // frame (solid color) over the base track's red picture.

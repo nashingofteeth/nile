@@ -1,6 +1,8 @@
 use std::path::Path;
 
-use nle_core::timeline::{Effect, Segment as TimelineSegment, Track, TransitionSource};
+use nle_core::timeline::{
+    Effect, Segment as TimelineSegment, Track, TransitionKind, TransitionSource,
+};
 use nle_core::{Project, Seconds};
 
 use super::{PreviewError, Segment};
@@ -170,10 +172,11 @@ fn masks_edges(project: &Project, seg: &TimelineSegment) -> bool {
         // rendered material, so ask the same question of both sides. One
         // black side on an upper track is an alpha fade to the lower
         // composite when picture is below (the export does the same), so it
-        // is masked even without an effect.
+        // is masked even without an effect; a dip stays opaque instead.
         TimelineSegment::Transition(t) => {
-            let one_black =
-                matches!(t.a, TransitionSource::Black) ^ matches!(t.b, TransitionSource::Black);
+            let one_black = !matches!(t.kind, TransitionKind::Dip { .. })
+                && (matches!(t.a, TransitionSource::Black)
+                    ^ matches!(t.b, TransitionSource::Black));
             one_black
                 || [&t.a, &t.b].into_iter().any(|side| match side {
                     TransitionSource::Clip { asset, effects, .. } => {

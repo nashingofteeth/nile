@@ -2060,7 +2060,7 @@ ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.053"
-statement = "A transition Black side on an upper track is also a mask when a lower unmuted video track has picture across the span: the surviving side gets..."
+statement = "A transition Black side on an upper track is a mask when lower picture spans it: surviving side fades alpha=1; a Dip stays opaque color; composite mirrors it."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#53"
 ticket = "T-20261217-standards-invariants"
@@ -2326,7 +2326,7 @@ ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.protocol.001"
-statement = "kind: \"Dissolve\" | \"FadeBlack\"; TrackKind: \"Video\" | \"Audio\"."
+statement = "kind: \"Dissolve\" | \"FadeBlack\" | {\"Dip\":{\"color\":{\"r\":..,\"g\":..,\"b\":..}}}; TrackKind: \"Video\" | \"Audio\"."
 kind = "enforceable"
 doc = "docs/pitfalls/protocol.md#1"
 ticket = "T-20261217-standards-invariants"

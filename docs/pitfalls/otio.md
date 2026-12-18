@@ -83,7 +83,7 @@ Read before touching `crates/nle-core/src/otio_export.rs` or `export-otio`.
   with those `in_offset`/`out_offset`. The track length and transition span
   stay identical and Resolve reads each full side through the clip's
   pre/post-roll handles (duration-less stills get an `available_range` out to
-  the outgoing side's end so the handle exists). `FadeBlack`, black-sided/
+  the outgoing side's end so the handle exists). `FadeBlack`, `Dip`, black-sided/
   edge/transition-only blends and mismatched or non-contiguous sides stay
   typed-lossy same-length gaps.
 - **Sequence point markers map to Stack markers.** An `AnnotationKind::Marker`

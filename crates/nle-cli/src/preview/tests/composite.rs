@@ -654,3 +654,45 @@ fn transparent_text_over_picture_is_a_mix_window() {
         at_one.kind
     );
 }
+
+#[test]
+fn a_dip_black_side_over_a_lower_clip_stays_a_segment_proxy() {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::new(30, 1));
+    let (low, _) = p
+        .add_asset("/media/low.mp4".into(), probe_report("10"))
+        .expect("asset");
+    p.timeline.tracks[0].segments = vec![seg_clip(1, 0, 4)];
+    let ti = p.timeline.add_track(nle_core::timeline::TrackKind::Video);
+    p.timeline.tracks[ti].segments = vec![TimelineSegment::Transition(Transition {
+        id: 9,
+        dur: Seconds::from_integer(1),
+        kind: TransitionKind::Dip {
+            color: nle_core::timeline::Rgb::WHITE,
+        },
+        a: TransitionSource::Clip {
+            asset: low,
+            src_in: Seconds::from_integer(0),
+            src_out: Seconds::from_integer(1),
+            effects: Vec::new(),
+        },
+        b: TransitionSource::Black,
+    })];
+
+    let windows = composite_windows(&p).unwrap();
+    match &windows[0] {
+        Window {
+            kind: WindowKind::Segment(TimelineSegment::Transition(t), offset),
+            ..
+        } => {
+            assert_eq!(
+                t.kind,
+                TransitionKind::Dip {
+                    color: nle_core::timeline::Rgb::WHITE,
+                }
+            );
+            assert_eq!(*offset, Seconds::from_integer(0));
+        }
+        other => panic!("an opaque dip must play as its own segment proxy, got {other:?}"),
+    }
+}

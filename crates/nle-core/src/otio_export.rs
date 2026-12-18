@@ -60,7 +60,7 @@ pub enum LossyKind {
     },
     /// A text segment, exported as a same-length gap placeholder.
     Text,
-    /// A transition that cannot map faithfully (FadeBlack, a black side, an
+    /// A transition that cannot map faithfully (FadeBlack, Dip, a black side, an
     /// edge/transition-only blend, or mismatched/non-contiguous neighbours),
     /// exported as a same-length gap placeholder.
     Transition,

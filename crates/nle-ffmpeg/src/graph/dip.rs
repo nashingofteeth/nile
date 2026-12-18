@@ -13,8 +13,8 @@ use nle_core::timeline::Rgb;
 use super::CompileError;
 
 /// The two halves of a dip, on whole frames. The outgoing half gets the
-/// floor and the incoming half the ceil, so a dip is never longer than its
-/// duration and `in_frames >= 1` for any positive frame count.
+/// floor and the incoming half the ceil, so `out + in` is the rounded frame
+/// count and `in_frames >= 1` for any positive frame count.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct DipSplit {
     pub(super) out_frames: i64,

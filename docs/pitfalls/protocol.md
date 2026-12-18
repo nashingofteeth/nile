@@ -545,7 +545,7 @@ exact.
 
 The nested values reuse the model's serde forms, not a separate wire spelling:
 
-- `kind`: `"Dissolve"` | `"FadeBlack"`; `TrackKind`: `"Video"` | `"Audio"`.
+- `kind`: `"Dissolve"` | `"FadeBlack"` | `{"Dip":{"color":{"r":…,"g":…,"b":…}}}`; `TrackKind`: `"Video"` | `"Audio"`.
 - `effect`: `{"Crop":…}`, `{"Scale":…}`, `{"Offset":…}`, `{"Eq":…}`,
   `{"Lut":…}`.
 - `segment`: `{"Clip":…}`, `{"Gap":…}`, `{"Transition":…}`.
