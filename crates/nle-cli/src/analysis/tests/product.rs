@@ -81,6 +81,22 @@ fn a_subject_product_must_match_the_sample_grid() {
         require_result_shape(&wrong, &data, SampleRequest::Frames(&spec), &task).unwrap_err();
     assert!(matches!(error, SidecarError::Product(_)), "{error:?}");
 
+    let mut wrong_labels = product.clone();
+    if let ProductResult::SubjectBoxes { labels, .. } = &mut wrong_labels.result {
+        labels[0] = "blue".to_string();
+    }
+    let error = require_result_shape(&wrong_labels, &data, SampleRequest::Frames(&spec), &task)
+        .unwrap_err();
+    assert!(error.to_string().contains("labels"), "{error}");
+
+    let mut wrong_floor = product.clone();
+    if let ProductResult::SubjectBoxes { floor_milli, .. } = &mut wrong_floor.result {
+        *floor_milli = 200;
+    }
+    let error =
+        require_result_shape(&wrong_floor, &data, SampleRequest::Frames(&spec), &task).unwrap_err();
+    assert!(error.to_string().contains("confidence"), "{error}");
+
     let mut extra = product.clone();
     if let ProductResult::SubjectBoxes { frames, .. } = &mut extra.result {
         frames.push(FrameBoxes {
@@ -234,6 +250,20 @@ fn an_audio_product_must_cover_the_packed_payload() {
     }
     let error = require_audio_result(&wrong_rate, &data, &spec, &task).unwrap_err();
     assert!(matches!(error, SidecarError::Product(_)), "{error:?}");
+
+    let mut wrong_channels = product.clone();
+    if let ProductResult::AudioLevels { channels, .. } = &mut wrong_channels.result {
+        *channels = 2;
+    }
+    let error = require_audio_result(&wrong_channels, &data, &spec, &task).unwrap_err();
+    assert!(matches!(error, SidecarError::Product(_)), "{error:?}");
+
+    let mut wrong_start = product.clone();
+    if let ProductResult::AudioLevels { start, .. } = &mut wrong_start.result {
+        *start = Seconds::from_integer(1);
+    }
+    let error = require_audio_result(&wrong_start, &data, &spec, &task).unwrap_err();
+    assert!(error.to_string().contains("starts"), "{error}");
 
     let error = require_audio_result(
         &product,

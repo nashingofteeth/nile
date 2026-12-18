@@ -155,3 +155,73 @@ fn artifact_paths_cannot_escape() {
     }];
     assert!(intent.validate().is_err());
 }
+
+#[test]
+fn store_paths_and_ids_never_recycle() {
+    let dir = project();
+    let path = dir.path().join("nile.json");
+    let store = IntentStore::at(&path);
+    let first = store.create(proposed()).unwrap();
+    assert_eq!(store.dir(), crate::state::state_dir(&path).join("intents"));
+    assert!(store.dir().join(format!("{}.json", first.id)).is_file());
+    std::fs::remove_file(store.dir().join("1.json")).unwrap();
+    let second = store.create(proposed()).unwrap();
+    assert_eq!(second.id, 2, "deleted ids are not recycled");
+    assert_eq!(
+        std::fs::read_to_string(store.dir().join(".next-id")).unwrap(),
+        "3"
+    );
+    let reopened = IntentStore::at(&path);
+    let third = reopened.create(proposed()).unwrap();
+    assert_eq!(third.id, 3, "reopening reads the .next-id high-water");
+}
+
+#[test]
+fn alternate_work_caps_and_absolute_artifacts_are_refused() {
+    let mut intent = proposed();
+    intent.alternate = Some(IntentWork {
+        sequence_plan: None,
+        sequence: 1,
+        actions: vec![Action::Undo; MAX_ACTIONS + 1],
+        expectations: Vec::new(),
+        scope: IntentScope::default(),
+        payload: serde_json::Value::Null,
+    });
+    assert!(intent.validate().is_err(), "alternate action cap");
+
+    let mut intent = proposed();
+    intent.alternate = Some(IntentWork {
+        sequence_plan: None,
+        sequence: 1,
+        actions: Vec::new(),
+        expectations: Vec::new(),
+        scope: IntentScope::default(),
+        payload: Value::String("x".repeat(MAX_PAYLOAD_BYTES + 1)),
+    });
+    assert!(intent.validate().is_err(), "alternate payload cap");
+
+    let mut intent = proposed();
+    intent.artifacts = vec![ArtifactRef {
+        name: "report".into(),
+        path: "/etc/passwd".into(),
+        bytes: 1,
+        hash: "0".into(),
+    }];
+    assert!(intent.validate().is_err(), "absolute artifact path");
+}
+
+#[test]
+fn get_refuses_a_hand_edited_invalid_intent() {
+    let dir = project();
+    let path = dir.path().join("nile.json");
+    let store = IntentStore::at(&path);
+    let created = store.create(proposed()).unwrap();
+    let file = store.dir().join(format!("{}.json", created.id));
+    let mut value: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    value["version"] = Value::from(99);
+    std::fs::write(&file, serde_json::to_vec(&value).unwrap()).unwrap();
+    assert!(
+        store.get(created.id).is_err(),
+        "a future-version intent is refused on load"
+    );
+}

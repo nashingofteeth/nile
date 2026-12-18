@@ -385,8 +385,99 @@ fn validation_checks_every_kind_key_and_origin() {
         assert!(effect.is_valid());
     }
 
-    // Out-of-range key parameters refuse by kind.
+    // Out-of-range key parameters refuse by kind, including crop keys and
+    // an invalid key after a valid first one.
     let bad = [
+        Effect::Crop {
+            x: 0.0,
+            y: 0.0,
+            w: 100.0,
+            h: 100.0,
+            keys: vec![key(
+                1,
+                Ease::Linear,
+                CropWindow {
+                    x: 90.0,
+                    y: 0.0,
+                    w: 20.0,
+                    h: 100.0,
+                },
+            )],
+            origin: Seconds::from_integer(0),
+        },
+        Effect::Crop {
+            x: 0.0,
+            y: 0.0,
+            w: 100.0,
+            h: 100.0,
+            keys: vec![
+                key(
+                    1,
+                    Ease::Linear,
+                    CropWindow {
+                        x: 10.0,
+                        y: 10.0,
+                        w: 50.0,
+                        h: 50.0,
+                    },
+                ),
+                key(
+                    2,
+                    Ease::Linear,
+                    CropWindow {
+                        x: 10.0,
+                        y: 10.0,
+                        w: 0.0,
+                        h: 50.0,
+                    },
+                ),
+            ],
+            origin: Seconds::from_integer(0),
+        },
+        Effect::Scale {
+            w: 100.0,
+            h: 100.0,
+            keys: vec![
+                key(1, Ease::Linear, ScaleParams { w: 50.0, h: 50.0 }),
+                key(2, Ease::Linear, ScaleParams { w: 50.0, h: 0.5 }),
+            ],
+            origin: Seconds::from_integer(0),
+        },
+        Effect::Offset {
+            x: 0.0,
+            y: 0.0,
+            keys: vec![
+                key(1, Ease::Linear, OffsetParams { x: 0.0, y: 0.0 }),
+                key(2, Ease::Linear, OffsetParams { x: 0.0, y: 101.0 }),
+            ],
+            origin: Seconds::from_integer(0),
+        },
+        Effect::Eq {
+            brightness: 0.0,
+            contrast: 1.0,
+            saturation: 1.0,
+            keys: vec![
+                key(
+                    1,
+                    Ease::Linear,
+                    EqParams {
+                        brightness: 0.0,
+                        contrast: 1.0,
+                        saturation: 1.0,
+                    },
+                ),
+                key(
+                    2,
+                    Ease::Linear,
+                    EqParams {
+                        brightness: 0.0,
+                        contrast: 1.0,
+                        saturation: 4.0,
+                    },
+                ),
+            ],
+            origin: Seconds::from_integer(0),
+        },
         Effect::Scale {
             w: 100.0,
             h: 100.0,

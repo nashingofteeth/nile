@@ -124,3 +124,8 @@ fn an_explicit_gain_uses_a_static_volume_and_limiter() {
     assert!(!filtered.contains("loudnorm"), "{filtered}");
     assert!(filtered.contains("aeval=exprs="), "{filtered}");
 }
+
+#[test]
+fn loudnorm_pins_the_ebu_r128_speech_target() {
+    assert_eq!(LOUDNORM_FILTER, "loudnorm=I=-16:TP=-1.5:LRA=11:linear=true");
+}

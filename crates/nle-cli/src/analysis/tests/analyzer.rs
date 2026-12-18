@@ -101,6 +101,35 @@ fn the_analyzer_cross_checks_times_and_indices() {
     assert!(matches!(error, SidecarError::CorruptInput(_)), "{error:?}");
     assert!(error.to_string().contains("bytes"), "{error}");
 
+    // The analyzer request must agree with metadata shape and bytes.
+    let mut meta_value: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&meta_path).unwrap()).unwrap();
+    meta_value["width"] = serde_json::Value::from(2);
+    std::fs::write(&meta_path, serde_json::to_vec(&meta_value).unwrap()).unwrap();
+    assert!(matches!(
+        analyze_request(&request(None)).unwrap_err(),
+        SidecarError::CorruptInput(_)
+    ));
+    let mut meta_value: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&meta_path).unwrap()).unwrap();
+    meta_value["width"] = serde_json::Value::from(1);
+    meta_value["frames"] = serde_json::Value::from(3);
+    meta_value["times"] = serde_json::json!(["0/1", "1/1", "2/1"]);
+    std::fs::write(&meta_path, serde_json::to_vec(&meta_value).unwrap()).unwrap();
+    assert!(matches!(
+        analyze_request(&request(None)).unwrap_err(),
+        SidecarError::CorruptInput(_)
+    ));
+    write_meta(
+        vec![Seconds::from_integer(0), Seconds::from_integer(1)],
+        None,
+    );
+    let mut tiny = request(None);
+    tiny.limits.max_product_bytes = 1;
+    let error = analyze_request(&tiny).unwrap_err();
+    assert!(matches!(error, SidecarError::Product(_)), "{error:?}");
+    assert!(error.to_string().contains("limit"), "{error}");
+
     // A recorded time that the request does not derive is corrupt input.
     write_meta(
         vec![Seconds::from_integer(0), Seconds::from_integer(2)],
@@ -223,6 +252,27 @@ fn the_analyzer_computes_audio_levels_from_packed_pcm() {
             (4, 1, 250_000, 250_000),
         ]
     );
+
+    // The metadata rate/channels and packed count must agree with the request.
+    let valid_meta: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&meta_path).unwrap()).unwrap();
+    for (field, value) in [
+        ("sample_rate", serde_json::Value::from(6)),
+        ("channels", serde_json::Value::from(2)),
+        ("samples", serde_json::Value::from(6)),
+    ] {
+        let mut wrong = valid_meta.clone();
+        wrong[field] = value;
+        std::fs::write(&meta_path, serde_json::to_vec(&wrong).unwrap()).unwrap();
+        assert!(
+            matches!(
+                analyze_request(&request).unwrap_err(),
+                SidecarError::CorruptInput(_)
+            ),
+            "{field} mismatch"
+        );
+    }
+    std::fs::write(&meta_path, serde_json::to_vec(&valid_meta).unwrap()).unwrap();
 
     // A payload that does not match its metadata is corrupt input.
     std::fs::write(&data, &pcm[..pcm.len() - 2]).unwrap();

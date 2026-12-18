@@ -204,12 +204,20 @@ fn pool_eof_keeps_the_timeline_playhead() {
         paused: true,
         file_loaded: true,
         eof: true,
+        time_pos: Some(9.9),
         ..Default::default()
     };
 
     app.sync(&eof);
     assert_eq!(app.playhead, before, "the timeline cursor stays put");
     assert_eq!(pool_resume(&app), before, "and so does its resume");
+    let duration = app.project.media[0].duration().unwrap();
+    let last = pool_last_frame(&app, secs(&duration));
+    assert!(
+        (pool_pos(&app) - last).abs() < 1e-9,
+        "pool EOF snaps to dur - 1/fps: {} != {last}",
+        pool_pos(&app)
+    );
     assert!(
         pool_strip_active(&app),
         "the asset stays in the timeline panel at EOF"

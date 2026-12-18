@@ -5,6 +5,7 @@
 
 use super::*;
 
+mod annotation;
 mod clip;
 mod effect;
 mod extend;

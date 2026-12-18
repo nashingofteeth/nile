@@ -132,4 +132,36 @@ fn audio_levels_validation_refuses_non_tiling_windows_and_bad_levels() {
         *start = s(-1);
     });
     assert!(error.contains("before zero"), "{error}");
+
+    let error = mutate(&|result| {
+        let ProductResult::AudioLevels { sample_rate, .. } = result else {
+            panic!("audio")
+        };
+        *sample_rate = 0;
+    });
+    assert!(error.contains("zero sample rate"), "{error}");
+
+    let error = mutate(&|result| {
+        let ProductResult::AudioLevels { channels, .. } = result else {
+            panic!("audio")
+        };
+        *channels = 0;
+    });
+    assert!(error.contains("zero channels"), "{error}");
+
+    let error = mutate(&|result| {
+        let ProductResult::AudioLevels { windows, .. } = result else {
+            panic!("audio")
+        };
+        windows[0].samples = 0;
+    });
+    assert!(error.contains("empty"), "{error}");
+
+    let error = mutate(&|result| {
+        let ProductResult::AudioLevels { windows, .. } = result else {
+            panic!("audio")
+        };
+        windows[0].samples = 3;
+    });
+    assert!(error.contains("window length"), "{error}");
 }

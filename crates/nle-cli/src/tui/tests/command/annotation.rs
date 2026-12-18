@@ -471,3 +471,42 @@ fn a_marker_at_the_timeline_end_is_not_stepped_to() {
     assert!(notice.contains("no next marker"), "{notice}");
     assert_eq!(app.playhead, 0.0, "a boundary marker is not a frame");
 }
+
+#[test]
+fn note_follows_the_active_video_track() {
+    let path = temp_project_path("note-active-track");
+    let mut p = asset_project();
+    let (top_asset, _) = p
+        .add_asset(
+            "/media/blue.mp4".into(),
+            nle_core::testing::probe_video("10"),
+        )
+        .unwrap();
+    let top = p.timeline.add_track(TrackKind::Video);
+    p.timeline.tracks[top].segments = vec![TimelineSegment::Clip(nle_core::Clip {
+        id: 3,
+        asset: top_asset,
+        asset_in: Seconds::from_integer(2),
+        asset_out: Seconds::from_integer(5),
+        speed: Seconds::from_integer(1),
+        effects: Vec::new(),
+    })];
+    p.save(&path).unwrap();
+    let mut app = App::new(p, path.clone());
+    app.playhead = 1.0;
+    app.active_track = top;
+    let notice = cmd(&mut app, "note on the active track");
+    assert!(notice.contains("added annotation #1"), "{notice}");
+    match &app.project.annotations[0].anchor {
+        nle_core::Anchor::Source {
+            source: nle_core::SourceRef::Asset { id },
+            time,
+        } => {
+            assert_eq!(*id, top_asset);
+            assert_eq!(*time, Seconds::from_integer(3));
+        }
+        other => panic!("unexpected anchor {other:?}"),
+    }
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
+}

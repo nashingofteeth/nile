@@ -620,6 +620,21 @@ FCM: NON-DROP FRAME
     }
 
     #[test]
+    fn timeline_origin_is_the_earliest_record_event() {
+        let edl = "001 AX V C 00:00:00:00 00:00:02:00 01:00:05:00 01:00:07:00\n";
+        let doc = parse(edl).unwrap();
+        let tl = build(&doc, Seconds::from_integer(30), 0, &some_asset).unwrap();
+        let segs = &tl.tracks[0].segments;
+        assert_eq!(segs.len(), 1, "{segs:?}");
+        assert!(matches!(segs[0], Segment::Clip(_)), "{segs:?}");
+        assert_eq!(
+            tl.end(),
+            Seconds::from_integer(2),
+            "origin is the earliest event, not 01:00:00:00"
+        );
+    }
+
+    #[test]
     fn builds_video_with_record_gaps() {
         // Event 2 starts one second late → a record gap between them.
         let edl = "\

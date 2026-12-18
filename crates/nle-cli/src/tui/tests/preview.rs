@@ -2,7 +2,7 @@
 //! window early (and only that window) while the rest of the timeline renders.
 
 use super::super::croc::CrocAct;
-use super::super::jobs::{PreviewMsg, scope_needs_rebuild, start_preview};
+use super::super::jobs::{PreviewMsg, ensure_preview_scope, scope_needs_rebuild, start_preview};
 use super::*;
 use nle_core::{Armed, Project};
 use std::time::Instant;
@@ -558,4 +558,46 @@ fn a_still_skips_a_blend() {
     app.paused = true;
     app.playhead = 1.0;
     assert_eq!(still_target(&app), None, "the blend is not a still target");
+}
+
+#[test]
+fn ensure_preview_scope_rebuilds_when_playback_leaves_the_warm_scope() {
+    let mut app = App::new(Project::new(), temp_project_path("scope-rebuild"));
+    app.preview_enabled = true;
+    app.preview_scope = Some((0.0, 5.0));
+    app.playhead = 1.0;
+    ensure_preview_scope(&mut app);
+    assert_eq!(
+        app.preview_scope,
+        Some((0.0, 5.0)),
+        "inside the scope no rebuild starts"
+    );
+    app.playhead = 4.0; // inside the 3 s rebuild margin at the edge
+    ensure_preview_scope(&mut app);
+    assert_eq!(
+        app.preview_scope, None,
+        "leaving the scope calls start_preview (empty timeline clears it)"
+    );
+}
+
+#[test]
+fn a_new_preview_cancels_the_stale_build() {
+    let mut app = App::new(Project::new(), temp_project_path("preview-cancel"));
+    app.preview_enabled = true;
+    let (_tx, rx) = std::sync::mpsc::channel();
+    let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    app.preview = Some(PreviewJob {
+        rx,
+        cancel: std::sync::Arc::clone(&cancel),
+        started: Instant::now(),
+    });
+    start_preview(&mut app);
+    assert!(
+        cancel.load(std::sync::atomic::Ordering::Relaxed),
+        "the stale build is cancelled before the new scope starts"
+    );
+    assert!(
+        app.preview.is_none(),
+        "the empty timeline starts no new job"
+    );
 }

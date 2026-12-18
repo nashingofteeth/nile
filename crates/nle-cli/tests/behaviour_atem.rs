@@ -61,7 +61,14 @@ fn import_atem_builds_parts_groups_and_cuts() {
     assert_eq!(groups.len(), 2, "one group per camera");
     let names: Vec<&str> = groups.iter().map(|g| g["name"].as_str().unwrap()).collect();
     assert_eq!(names, vec!["CAM 1", "CAM 2"]);
-    assert_eq!(groups[0]["parts"].as_array().unwrap().len(), 2);
+    let cam1 = groups[0]["parts"].as_array().unwrap();
+    assert_eq!(cam1.len(), 2);
+    assert_eq!(cam1[0]["group_start"], "0/1");
+    assert_eq!(cam1[0]["file_start"], "0/1");
+    assert_eq!(cam1[0]["duration"], "2/1");
+    assert_eq!(cam1[1]["group_start"], "4/1");
+    assert_eq!(cam1[1]["file_start"], "0/1");
+    assert_eq!(cam1[1]["duration"], "2/1");
     assert_eq!(groups[1]["parts"].as_array().unwrap().len(), 2);
 
     s.ok(&["export", "-o", "atem.mp4"]);
@@ -596,4 +603,138 @@ fn import_atem_refuses_binary_resolve_drp_with_otio_hint() {
     assert!(text.contains("binary DaVinci Resolve project"), "{text}");
     assert!(text.contains("nile import-otio"), "{text}");
     assert!(!s.file(P).exists(), "no project was written");
+}
+
+#[test]
+fn import_atem_map_wins_and_missing_media_is_typed() {
+    let s = Sandbox::new();
+    atem_media(&s);
+    fs::copy(s.file("green.mp4"), s.file("mapped.mp4")).unwrap();
+    s.write(
+        "show.jsonl",
+        "{\"version\":1,\"masterTimecode\":\"00:00:00:00\",\"mixEffectBlocks\":[{\"source\":0,\"onAir\":true}],\"sources\":[{\"_index_\":0,\"name\":\"Camera 1\",\"file\":\"cam_a.mp4\",\"startTimecode\":\"00:00:00:00\"}]}\n\
+         {\"masterTimecode\":\"00:00:02:00\",\"mixEffectBlocks\":[{\"source\":0,\"onAir\":false}]}\n",
+    );
+    s.ok(&[
+        "import-atem",
+        "show.jsonl",
+        "--media",
+        ".",
+        "--map",
+        "Camera 1=mapped.mp4",
+        "--fps",
+        "30",
+    ]);
+    let project: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project JSON");
+    assert!(
+        project["media"][0]["path"]
+            .as_str()
+            .unwrap()
+            .ends_with("mapped.mp4"),
+        "explicit --map beats the declared file: {}",
+        project["media"][0]["path"]
+    );
+
+    // The log's own directory beats --media; a missing camera is a typed refusal.
+    let s = Sandbox::new();
+    fs::create_dir_all(s.path().join("logs")).unwrap();
+    fs::create_dir_all(s.path().join("media")).unwrap();
+    fs::copy(s.file("red.mp4"), s.path().join("logs/cam_a.mp4")).unwrap();
+    fs::copy(s.file("green.mp4"), s.path().join("media/cam_a.mp4")).unwrap();
+    s.write(
+        "logs/show.jsonl",
+        "{\"version\":1,\"masterTimecode\":\"00:00:00:00\",\"mixEffectBlocks\":[{\"source\":0,\"onAir\":true}],\"sources\":[{\"_index_\":0,\"name\":\"Camera 1\",\"file\":\"cam_a.mp4\",\"startTimecode\":\"00:00:00:00\"}]}\n\
+         {\"masterTimecode\":\"00:00:02:00\",\"mixEffectBlocks\":[{\"source\":0,\"onAir\":false}]}\n",
+    );
+    s.ok(&[
+        "import-atem",
+        "logs/show.jsonl",
+        "--media",
+        "media",
+        "--fps",
+        "30",
+    ]);
+    let project: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project JSON");
+    assert!(
+        project["media"][0]["path"]
+            .as_str()
+            .unwrap()
+            .ends_with("logs/cam_a.mp4")
+    );
+
+    s.write(
+        "logs/missing.jsonl",
+        "{\"version\":1,\"masterTimecode\":\"00:00:00:00\",\"mixEffectBlocks\":[{\"source\":0,\"onAir\":true}],\"sources\":[{\"_index_\":0,\"name\":\"Camera 1\",\"file\":\"gone.mp4\",\"startTimecode\":\"00:00:00:00\"}]}\n",
+    );
+    let out = s.run(&[
+        "import-atem",
+        "logs/missing.jsonl",
+        "--fps",
+        "30",
+        "--force",
+    ]);
+    let text = merged(&out);
+    assert!(!out.status.success(), "{text}");
+    assert!(text.contains("media for \"Camera 1\""), "{text}");
+    let out = s.run(&[
+        "import-atem",
+        "logs/missing.jsonl",
+        "--force",
+        "--fps",
+        "30",
+        "--map",
+        "nope",
+    ]);
+    let text = merged(&out);
+    assert!(!out.status.success(), "{text}");
+    assert!(text.contains("--map expects NAME=PATH"), "{text}");
+}
+
+#[test]
+fn import_atem_append_keeps_canvas_tracks_and_resets_history() {
+    let s = Sandbox::new();
+    atem_media(&s);
+    fs::copy(s.file("green.mp4"), s.file("audio_only.m4a")).unwrap();
+    s.local_base();
+    s.ok(&["track", "add", "audio"]);
+    s.write("show.jsonl", ATEM_LOG);
+    let history = nle_core::state::history_path(&s.file(P));
+    std::fs::write(&history, b"{}").unwrap();
+    assert!(
+        history.is_file(),
+        "a stale history sidecar exists before append"
+    );
+    s.ok(&[
+        "import-atem",
+        "show.jsonl",
+        "--media",
+        ".",
+        "--append",
+        "--audio",
+        "audio_only.m4a",
+    ]);
+    let project: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project JSON");
+    let seq = &project["sequences"][0];
+    assert_eq!(
+        (&seq["video"]["width"], &seq["video"]["height"]),
+        (&serde_json::json!(320), &serde_json::json!(240))
+    );
+    let tracks = seq["timeline"]["tracks"].as_array().unwrap();
+    assert_eq!(tracks.len(), 2, "existing audio track was reused");
+    assert_eq!(tracks[1]["kind"], "Audio");
+    assert!(
+        tracks[1]["segments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|seg| seg.get("Clip").is_some()),
+        "appended audio landed on the existing audio track"
+    );
+    assert!(
+        !history.exists(),
+        "whole-project import re-baselined history and removed the sidecar"
+    );
 }

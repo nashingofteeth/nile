@@ -1,0 +1,126 @@
+//! Behaviour: `nile detect-edits` warns about ignored streams and snaps
+//! appended cuts to the project's grid.
+
+mod common;
+
+use std::process::Command;
+
+use common::*;
+
+fn ffmpeg(s: &Sandbox, args: &[&str]) {
+    let out = Command::new("ffmpeg")
+        .current_dir(s.path())
+        .arg("-y")
+        .arg("-v")
+        .arg("error")
+        .args(args)
+        .output()
+        .expect("spawn ffmpeg");
+    assert!(
+        out.status.success(),
+        "ffmpeg {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn detect_edits_warns_about_extra_video_streams() {
+    let s = Sandbox::new();
+    ffmpeg(
+        &s,
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=red:s=160x120:r=30:d=1",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=green:s=160x120:r=30:d=1",
+            "-map",
+            "0:v",
+            "-map",
+            "1:v",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-pix_fmt",
+            "yuv420p",
+            "two.mov",
+        ],
+    );
+    let out = s.run(&["detect-edits", "two.mov", "--min-shot", "0.1"]);
+    let text = merged(&out);
+    assert!(out.status.success(), "{text}");
+    assert!(
+        text.contains("1 extra video stream(s) ignored"),
+        "the extra stream must be warned, not silent: {text}"
+    );
+    let project: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project JSON");
+    let clips = project["sequences"][0]["timeline"]["tracks"][0]["segments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|s| s.get("Clip").is_some())
+        .count();
+    assert!(clips >= 1, "the first stream was reconstructed: {project}");
+}
+
+#[test]
+fn detect_edits_append_snaps_to_the_project_grid() {
+    let s = Sandbox::new();
+    s.local_base();
+    // 31 frames red then 30 frames green at 60000/1001: the cut at 31/59.94 s
+    // is not on the project's 30 fps grid.
+    ffmpeg(
+        &s,
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=red:s=160x120:r=60000/1001",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=green:s=160x120:r=60000/1001",
+            "-filter_complex",
+            "[0:v]trim=end_frame=31,setpts=PTS-STARTPTS[a];\
+             [1:v]trim=end_frame=30,setpts=PTS-STARTPTS[b];\
+             [a][b]concat=n=2:v=1:a=0[out]",
+            "-map",
+            "[out]",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-pix_fmt",
+            "yuv420p",
+            "cut.mp4",
+        ],
+    );
+    let out = s.run(&[
+        "detect-edits",
+        "cut.mp4",
+        "--append",
+        "--min-shot",
+        "0.1",
+        "--no-gaps",
+    ]);
+    let text = merged(&out);
+    assert!(out.status.success(), "{text}");
+    assert!(
+        text.contains("snapping cuts to the project grid 30/1 fps"),
+        "append must snap to the project grid: {text}"
+    );
+    let project: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project JSON");
+    let clips = project["sequences"][0]["timeline"]["tracks"][0]["segments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|s| s.get("Clip").is_some())
+        .count();
+    assert!(clips >= 4, "base clips plus detected shots: {project}");
+}

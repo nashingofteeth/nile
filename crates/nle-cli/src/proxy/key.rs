@@ -13,8 +13,19 @@ use super::RENDER_VERSION;
 /// cleared audio post (callers pass `without_post`), and the media it reads
 /// (path + mtime, so replacing a file invalidates).
 pub(super) fn proxy_hash(project: &Project, seg: &Segment, w: u32, h: u32) -> u64 {
+    proxy_hash_for(project, seg, w, h, RENDER_VERSION)
+}
+
+/// The version is a parameter only so tests can prove bumping it moves the key.
+pub(super) fn proxy_hash_for(
+    project: &Project,
+    seg: &Segment,
+    w: u32,
+    h: u32,
+    version: u64,
+) -> u64 {
     let mut hasher = DefaultHasher::new();
-    RENDER_VERSION.hash(&mut hasher);
+    version.hash(&mut hasher);
     if let Ok(s) = serde_json::to_string(seg) {
         s.hash(&mut hasher);
     }
@@ -117,8 +128,19 @@ fn hash_text_font(seg: &Segment, hasher: &mut DefaultHasher) {
 /// and sound source, and each asset the slice reads (path + mtime, so
 /// replacing a file invalidates).
 pub(super) fn span_hash(project: &Project, tracks: &[Track], w: u32, h: u32) -> u64 {
+    span_hash_for(project, tracks, w, h, RENDER_VERSION)
+}
+
+/// The version is a parameter only so tests can prove bumping it moves the key.
+pub(super) fn span_hash_for(
+    project: &Project,
+    tracks: &[Track],
+    w: u32,
+    h: u32,
+    version: u64,
+) -> u64 {
     let mut hasher = DefaultHasher::new();
-    RENDER_VERSION.hash(&mut hasher);
+    version.hash(&mut hasher);
     for track in tracks {
         if let Ok(json) = serde_json::to_string(track) {
             json.hash(&mut hasher);

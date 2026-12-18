@@ -126,6 +126,75 @@ fn subject_boxes_validate_their_grid_order_and_bounds() {
     );
     invalid(
         &|product| {
+            let ProductResult::SubjectBoxes { grid, .. } = &mut product.result else {
+                panic!("subject fixture")
+            };
+            grid.start = s(-1);
+        },
+        "negative grid start",
+    );
+    invalid(
+        &|product| {
+            let ProductResult::SubjectBoxes { grid, .. } = &mut product.result else {
+                panic!("subject fixture")
+            };
+            grid.width = 0;
+        },
+        "zero grid width",
+    );
+    invalid(
+        &|product| {
+            let ProductResult::SubjectBoxes { labels, .. } = &mut product.result else {
+                panic!("subject fixture")
+            };
+            labels.push("face".to_string());
+        },
+        "duplicate labels",
+    );
+    invalid(
+        &|product| {
+            let ProductResult::SubjectBoxes { floor_milli, .. } = &mut product.result else {
+                panic!("subject fixture")
+            };
+            *floor_milli = 1001;
+        },
+        "floor above 1000",
+    );
+    invalid(
+        &|product| {
+            let ProductResult::SubjectBoxes { frames, .. } = &mut product.result else {
+                panic!("subject fixture")
+            };
+            frames[0].boxes[0].subject.label = "person".to_string();
+        },
+        "undeclared subject label",
+    );
+    invalid(
+        &|product| {
+            let ProductResult::SubjectBoxes { frames, .. } = &mut product.result else {
+                panic!("subject fixture")
+            };
+            frames[0].boxes[0].subject.id = Some(String::new());
+        },
+        "empty subject id",
+    );
+    invalid(
+        &|product| {
+            let ProductResult::SubjectBoxes {
+                frames,
+                floor_milli,
+                ..
+            } = &mut product.result
+            else {
+                panic!("subject fixture")
+            };
+            *floor_milli = 1000;
+            frames[0].boxes[0].confidence_milli = 999;
+        },
+        "confidence below floor",
+    );
+    invalid(
+        &|product| {
             let ProductResult::SubjectBoxes { frames, .. } = &mut product.result else {
                 panic!("subject fixture")
             };

@@ -110,3 +110,42 @@ fn prune_removes_old_samples_and_staging_but_never_products() {
     assert!(staging.join("notes").is_dir(), "not a staging directory");
     assert!(product.exists(), "analysis/products is never pruned");
 }
+
+#[cfg(unix)]
+#[test]
+fn prune_never_follows_symlinks() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("nile.json");
+    std::fs::write(&project, b"{}").unwrap();
+    let cache = sample_cache_dir(&project);
+    let staging = cache.join("staging");
+    std::fs::create_dir_all(&staging).unwrap();
+    let outside_dir = dir.path().join("outside");
+    std::fs::create_dir(&outside_dir).unwrap();
+    let outside_file = outside_dir.join("keep.bin");
+    std::fs::write(&outside_file, b"keep").unwrap();
+    let old = SystemTime::now() - Duration::from_secs(31 * 24 * 3600);
+    std::fs::File::options()
+        .write(true)
+        .open(&outside_file)
+        .unwrap()
+        .set_times(std::fs::FileTimes::new().set_modified(old))
+        .unwrap();
+    std::fs::File::open(&outside_dir)
+        .unwrap()
+        .set_times(std::fs::FileTimes::new().set_modified(old))
+        .unwrap();
+    std::os::unix::fs::symlink(&outside_dir, staging.join("1234-0")).unwrap();
+    std::os::unix::fs::symlink(&outside_file, cache.join("0123456789abcdef.raw")).unwrap();
+
+    let report = prune(&project, Duration::from_secs(30 * 24 * 3600), false).unwrap();
+    assert_eq!(report.removed, 0, "{report:?}");
+    assert!(outside_file.is_file(), "the symlink target is untouched");
+    assert!(outside_dir.is_dir(), "the staging target dir is untouched");
+    assert!(
+        std::fs::symlink_metadata(staging.join("1234-0"))
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+}
