@@ -229,6 +229,19 @@ fn gap_and_transition_lengths_keep_their_units() {
     });
     assert_eq!(transition["kind"], "FadeBlack");
     assert_eq!(transition["len"], serde_json::json!({"percent": 50.0}));
+
+    let dip = round_trip(Action::Transition {
+        track: 0,
+        at: 2.0,
+        kind: TransitionKind::Dip {
+            color: crate::timeline::Rgb::WHITE,
+        },
+        len: TransitionLen::Frames(12),
+    });
+    assert_eq!(
+        dip["kind"],
+        serde_json::json!({"Dip": {"color": {"r": 255, "g": 255, "b": 255}}})
+    );
 }
 
 #[test]

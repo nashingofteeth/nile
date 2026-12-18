@@ -33,6 +33,56 @@ fn transitions() {
 }
 
 #[test]
+fn a_dip_exports_its_color_at_the_midpoint() {
+    let s = Sandbox::new();
+    s.base(); // red 0..2, green 2..4, blue 4..6 at 30 fps
+    s.ok(&["transition", "dip", "--at", "2", "--frames", "30"]);
+    s.export("dip.mp4");
+    s.assert_dur(
+        "dip.mp4",
+        5.0,
+        "a 1 s clip|clip dip shortens the timeline by its duration",
+    );
+    // The dip occupies frames 30..59: frame 30 is still the outgoing red
+    // picture, frame 45 (the first incoming half frame) is the solid color,
+    // and frame 59 is the full incoming green picture.
+    let start = pixel_at(&s, "dip.mp4", 30, 0, 0);
+    let mid = pixel_at(&s, "dip.mp4", 45, 0, 0);
+    let end = pixel_at(&s, "dip.mp4", 59, 0, 0);
+    assert!(
+        start[0] > 180 && start[1] < 80,
+        "frame 30 is the outgoing red: {start:?}"
+    );
+    assert!(
+        mid[0] > 230 && mid[1] > 230 && mid[2] > 230,
+        "bare dip defaults to white at the midpoint: {mid:?}"
+    );
+    assert!(
+        end[1] > 80 && end[0] < 80,
+        "frame 59 is the incoming green: {end:?}"
+    );
+
+    // An explicit color: magenta at the same midpoint.
+    s.base();
+    s.ok(&[
+        "transition",
+        "dip",
+        "--color",
+        "#ff00ff",
+        "--at",
+        "2",
+        "--frames",
+        "30",
+    ]);
+    s.export("dip-magenta.mp4");
+    let px = pixel_at(&s, "dip-magenta.mp4", 45, 0, 0);
+    assert!(
+        px[0] > 180 && px[1] < 80 && px[2] > 180,
+        "the chosen #ff00ff fills the midpoint: {px:?}"
+    );
+}
+
+#[test]
 fn transition_defaults_to_twelve_frames() {
     let s = Sandbox::new();
     s.base();
@@ -683,4 +733,90 @@ fn an_upper_clip_fades_into_the_lower_track_not_black() {
         "the lower segment must show through the upper fade: {mid:?}"
     );
     s.assert_px("upper-fade.mp4", 3.7, GREEN, "the lower track owns the gap");
+}
+
+#[test]
+fn a_one_frame_dip_renders_the_solid_color_frame() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&["transition", "dip", "--at", "2", "--frames", "1"]);
+    s.export("dip-one.mp4");
+    // The 1-frame dip occupies frame 59; frame 58 is still the red clip.
+    let before = pixel_at(&s, "dip-one.mp4", 58, 0, 0);
+    let mid = pixel_at(&s, "dip-one.mp4", 59, 0, 0);
+    assert!(
+        before[0] > 180 && before[1] < 80,
+        "frame 58 is red: {before:?}"
+    );
+    assert!(
+        mid[0] > 230 && mid[1] > 230 && mid[2] > 230,
+        "a one-frame dip is the solid white frame: {mid:?}"
+    );
+}
+
+#[test]
+fn an_odd_three_frame_dip_hits_red_white_green() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&["transition", "dip", "--at", "2", "--frames", "3"]);
+    s.export("dip-three.mp4");
+    // 3 frames at 30 fps = 0.1 s: frames 57, 58, 59. Outgoing gets 1 frame
+    // (red), incoming gets 2 (solid color, then full green).
+    let a = pixel_at(&s, "dip-three.mp4", 57, 0, 0);
+    let c = pixel_at(&s, "dip-three.mp4", 58, 0, 0);
+    let b = pixel_at(&s, "dip-three.mp4", 59, 0, 0);
+    assert!(
+        a[0] > 180 && a[1] < 80,
+        "frame 57 is the outgoing red: {a:?}"
+    );
+    assert!(
+        c[0] > 230 && c[1] > 230 && c[2] > 230,
+        "frame 58 is solid white: {c:?}"
+    );
+    assert!(
+        b[1] > 80 && b[0] < 80,
+        "frame 59 is the incoming green: {b:?}"
+    );
+}
+
+#[test]
+fn a_dip_on_an_upper_track_covers_the_lower_picture() {
+    let s = Sandbox::new();
+    s.local_base();
+    s.ok(&["track", "add", "video"]);
+    s.ok(&[
+        "add", "red.mp4", "--at", "0", "--in", "0", "--out", "2", "--track", "2",
+    ]);
+    s.ok(&[
+        "transition",
+        "dip",
+        "--color",
+        "#ff00ff",
+        "--at",
+        "2",
+        "--frames",
+        "15",
+        "--track",
+        "2",
+    ]);
+    // The overlay clip ends at 2.0, so the dip's incoming side is Black.
+    let doc: serde_json::Value = serde_json::from_str(&s.read(P)).expect("project json");
+    let tr = doc["sequences"][0]["timeline"]["tracks"][1]["segments"]
+        .as_array()
+        .expect("overlay segments")
+        .iter()
+        .find_map(|seg| seg.get("Transition"))
+        .expect("the overlay dip");
+    assert_eq!(
+        tr["b"], "Black",
+        "the dip's black side is the one that stays opaque"
+    );
+    s.export("upper-dip.mp4");
+    // The overlay dip occupies [1.5, 2): frame 52 is its first incoming-half
+    // frame (solid color) over the base track's red picture.
+    let px = pixel_at(&s, "upper-dip.mp4", 52, 0, 0);
+    assert!(
+        px[0] > 180 && px[1] < 80 && px[2] > 180,
+        "the upper dip paints opaque magenta over the lower red: {px:?}"
+    );
 }

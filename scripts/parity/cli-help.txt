@@ -21,7 +21,7 @@ Commands:
   yank           Yank a segment or a whole-segment range into the shared register (TUI `yy`/`y`)
   paste          Paste the register at a position (TUI `p`; `--ripple` = `P`)
   extend         Move one edge of a clip or gap to a position (the extend commit)
-  transition     Add a crossfade at a boundary (TUI `X`; the default kind is a dissolve)
+  transition     Add a transition at a boundary (TUI `X`; the default kind is a dissolve)
   effect         Add, remove, or clear a visual effect on a clip (TUI `x`)
   undo           Undo the last edit (TUI `u`; works on TUI-made edits too)
   redo           Redo the last undone edit (TUI `Ctrl-r`)
@@ -1047,14 +1047,14 @@ Project-file maintenance (migrate old anchors/history)
 Usage: nile project [OPTIONS] <COMMAND>
 
 Commands:
-  migrate  Convert a v25/v26/v28 project to v29 (anchors, sync default, effect keys)
+  migrate  Convert a v25/v26/v28/v29 project to v30 (anchors, sync default, effect keys)
   help     Print this message or the help of the given subcommand(s)
 
 Options:
   -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
   -h, --help            Print help
 ########## nile project migrate ##########
-Convert a v25/v26/v28 project to v29 (anchors, sync default, effect keys)
+Convert a v25/v26/v28/v29 project to v30 (anchors, sync default, effect keys)
 
 Usage: nile project migrate [OPTIONS]
 
@@ -1582,16 +1582,17 @@ Options:
       --force                   Re-run the sidecars even when a cached transcript/turns exist
   -h, --help                    Print help
 ########## nile transition ##########
-Add a crossfade at a boundary (TUI `X`; the default kind is a dissolve)
+Add a transition at a boundary (TUI `X`; the default kind is a dissolve)
 
 Usage: nile transition [OPTIONS] --at <TIME> [KIND]
 
 Arguments:
-  [KIND]  Which shape: dissolve (default) or fade (through black)
+  [KIND]  Which shape: dissolve (default), fade (through black), or dip (through a color)
 
 Options:
-      --at <TIME>        Where the cut is (seconds or timecode)
+      --color <COLOR>    Dip color: white (default), black, or #rrggbb (dip only)
   -p, --project <FILE>   Project file (default: .nile/config.json, else nile.json)
+      --at <TIME>        Where the cut is (seconds or timecode)
       --frames <FRAMES>  Length in frames (default: 12)
       --dur <TIME>       Length as a time (alternative to --frames)
       --percent <P>      Retime an existing transition: rate percent (50 = twice as long)

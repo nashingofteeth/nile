@@ -1,12 +1,13 @@
-//! `nile project migrate`: the explicit v25/v26/v28→v29 conversion.
+//! `nile project migrate`: the explicit v25/v26/v28/v29→v30 conversion.
 //!
 //! There is no silent compatibility: a v25 project is read as raw JSON, point
 //! markers are resolved through its tracks and rewritten as `Anchor::Sequence`
-//! (`{on:"sequence", time}`), and the file is written as v29 after a backup.
+//! (`{on:"sequence", time}`), and the file is written as v30 after a backup.
 //! A v26 project gains the defaulted track `sync` flag; a v28 project's
 //! flat `Crop.keys` already are the generic flat keyframe shape, so its effect
-//! keys carry over and static effects gain no keys.
-//! A pre-v32 undo sidecar cannot be replayed by v32; it is backed up and reset,
+//! keys carry over and static effects gain no keys; a v29 project gains only
+//! the version because its transition kinds are unchanged.
+//! A pre-v33 undo sidecar cannot be replayed by v33; it is backed up and reset,
 //! which is the same manual recovery the version error used to require.
 
 use std::path::{Path, PathBuf};
@@ -52,13 +53,13 @@ fn migrate(project_path: &Path) -> Result<()> {
     }
     if version == 27 {
         bail!(
-            "project v27 is not migrated (only v25/v26/v28 are) — \
+            "project v27 is not migrated (only v25/v26/v28/v29 are) — \
              rebuild with ./demo.sh or `nile init` (v{PROJECT_VERSION})"
         );
     }
-    if version != 25 && version != 26 && version != 28 {
+    if version != 25 && version != 26 && version != 28 && version != 29 {
         bail!(
-            "only v25/v26/v28→v{PROJECT_VERSION} migration is supported; this file is v{version}"
+            "only v25/v26/v28/v29→v{PROJECT_VERSION} migration is supported; this file is v{version}"
         );
     }
 
@@ -129,7 +130,7 @@ fn migrate(project_path: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Back up and remove a pre-v32 history sidecar, in the current keyed
+/// Back up and remove a pre-v33 history sidecar, in the current keyed
 /// directory and in the old `.nile/<stem>/` layout. A current sidecar is left
 /// alone; a missing one is not an error.
 fn reset_history(project_path: &Path) -> Result<()> {
@@ -275,7 +276,7 @@ mod tests {
         std::fs::write(&path, serde_json::to_string_pretty(&value).unwrap()).unwrap();
         cmd_project(&path, &ProjectCmd::Migrate).unwrap();
         let value: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        assert_eq!(value["version"], json!(29));
+        assert_eq!(value["version"], json!(30));
         for track in value["sequences"][0]["timeline"]["tracks"]
             .as_array()
             .expect("tracks")
@@ -378,7 +379,7 @@ mod tests {
                 .is_symlink(),
             "the alias stays a symlink"
         );
-        assert_eq!(version(&real), 29, "the real file is migrated");
+        assert_eq!(version(&real), 30, "the real file is migrated");
     }
 
     #[cfg(unix)]
@@ -406,7 +407,7 @@ mod tests {
         assert!(err.contains("rebuild"), "{err}");
     }
     #[test]
-    fn a_v28_project_migrates_to_v29_with_generic_effect_keys() {
+    fn a_v28_project_migrates_to_v30_with_generic_effect_keys() {
         let dir = tempfile::tempdir().unwrap();
         let mut p = Project::new();
         p.fps = Some(Seconds::from_integer(30));
@@ -448,7 +449,7 @@ mod tests {
 
         cmd_project(&path, &ProjectCmd::Migrate).unwrap();
         let value: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        assert_eq!(value["version"], json!(29));
+        assert_eq!(value["version"], json!(30));
         assert!(path.with_extension("json.v28.bak").exists());
         let effects =
             &value["sequences"][0]["timeline"]["tracks"][0]["segments"][0]["Clip"]["effects"];
@@ -469,5 +470,24 @@ mod tests {
         // The old history sidecar is backed up and reset, not replayed.
         assert!(!sidecar.exists());
         assert!(sidecar.with_extension("json.v31.bak").exists());
+    }
+
+    #[test]
+    fn a_v29_project_migrates_to_v30_and_resets_a_v32_history_sidecar() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("nile.json");
+        let mut value = serde_json::to_value(Project::new()).unwrap();
+        value["version"] = json!(29);
+        let sidecar = Histories::sidecar_path(&path);
+        std::fs::create_dir_all(sidecar.parent().unwrap()).unwrap();
+        std::fs::write(&sidecar, r#"{"version":32,"stacks":{}}"#).unwrap();
+        std::fs::write(&path, serde_json::to_string_pretty(&value).unwrap()).unwrap();
+
+        cmd_project(&path, &ProjectCmd::Migrate).unwrap();
+        let value: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(value["version"], json!(30));
+        assert!(path.with_extension("json.v29.bak").exists());
+        assert!(!sidecar.exists(), "the v32 sidecar is reset");
+        assert!(sidecar.with_extension("json.v32.bak").exists());
     }
 }

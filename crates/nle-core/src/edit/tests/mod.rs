@@ -10,6 +10,7 @@ use crate::timeline::{
     Clip, Gap, Segment, TrackKind, Transition, TransitionKind, TransitionSource,
 };
 
+mod blend_dip;
 mod blend_speed;
 mod blend_trim;
 mod clamp;

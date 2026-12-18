@@ -1,4 +1,16 @@
 #[test]
+fn dip_clap_spelling_keeps_its_color() {
+    use super::*;
+    match clap_action(&["transition", "dip", "--at", "3", "--color", "#12abff"]) {
+        Action::Transition {
+            kind: nle_core::TransitionKind::Dip { color },
+            ..
+        } => assert_eq!((color.r, color.g, color.b), (0x12, 0xab, 0xff)),
+        other => panic!("expected a dip, got {other:?}"),
+    }
+}
+
+#[test]
 fn the_long_version_names_every_schema() {
     let text = crate::cli::long_version();
     for want in [

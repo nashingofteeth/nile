@@ -1,7 +1,7 @@
 //! The `transition` verb: add a blend at a cut or retime the one already
 //! there.
 
-use crate::timeline::TransitionKind;
+use crate::timeline::{Rgb, TransitionKind};
 
 use super::super::{Action, DEFAULT_TRANSITION_FRAMES, TransitionLen};
 use super::values::{opt_f64, opt_i64, opt_time, parse_at, parse_track};
@@ -10,12 +10,26 @@ use super::{Flags, ParseDefaults, ParseError};
 /// Parse `:transition …` into an [`Action`].
 pub(super) fn parse(f: &mut Flags, d: &ParseDefaults) -> Result<Action, ParseError> {
     let (a, t) = (parse_at(f, d)?, parse_track(f, d)?);
-    let kind = match f.positional().as_deref() {
-        None | Some("dissolve") => TransitionKind::Dissolve,
-        Some("fade") => TransitionKind::FadeBlack,
+    let kind_name = f.positional();
+    let color = f.take("color");
+    let kind = match kind_name.as_deref() {
+        None | Some("dissolve") => {
+            reject_color(color, "dissolve")?;
+            TransitionKind::Dissolve
+        }
+        Some("fade") => {
+            reject_color(color, "fade")?;
+            TransitionKind::FadeBlack
+        }
+        Some("dip") => TransitionKind::Dip {
+            color: match color {
+                Some(value) => parse_dip_color(&value)?,
+                None => Rgb::WHITE,
+            },
+        },
         Some(other) => {
             return Err(ParseError::Invalid(format!(
-                "unknown kind {other:?} — use dissolve or fade"
+                "unknown kind {other:?} — use dissolve, fade, or dip"
             )));
         }
     };
@@ -52,7 +66,8 @@ pub(super) fn parse(f: &mut Flags, d: &ParseDefaults) -> Result<Action, ParseErr
         (None, None, None) => TransitionLen::Frames(DEFAULT_TRANSITION_FRAMES),
     };
     f.finish(
-        ":transition [dissolve|fade] [--at T] [--track N] \
+        ":transition [dissolve|fade|dip] [--color white|black|#rrggbb] \
+             [--at T] [--track N] \
              [--frames N | --dur T | --percent P]",
     )?;
     Ok(Action::Transition {
@@ -61,4 +76,28 @@ pub(super) fn parse(f: &mut Flags, d: &ParseDefaults) -> Result<Action, ParseErr
         kind,
         len,
     })
+}
+
+fn reject_color(color: Option<String>, kind: &str) -> Result<(), ParseError> {
+    if color.is_some() {
+        return Err(ParseError::Invalid(format!(
+            "--color only applies to dip, not {kind}"
+        )));
+    }
+    Ok(())
+}
+
+fn parse_dip_color(value: &str) -> Result<Rgb, ParseError> {
+    match value {
+        "white" => Ok(Rgb::WHITE),
+        "black" => Ok(Rgb::BLACK),
+        hex if hex.starts_with('#') => Rgb::parse(hex).ok_or_else(|| {
+            ParseError::Invalid(format!(
+                "--color expects white, black, or #rrggbb, got {value:?}"
+            ))
+        }),
+        other => Err(ParseError::Invalid(format!(
+            "--color expects white, black, or #rrggbb, got {other:?}"
+        ))),
+    }
 }

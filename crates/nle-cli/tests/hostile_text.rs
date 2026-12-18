@@ -219,12 +219,12 @@ fn old_project_and_history_versions_are_refused() {
     s.base();
     s.ok(&["text", "add", "Hi", "--at", "0", "--dur", "1"]);
     let mut v: serde_json::Value = serde_json::from_str(&s.read(P)).expect("json");
-    assert_eq!(v["version"], 29);
+    assert_eq!(v["version"], 30);
     v["version"] = serde_json::json!(27);
     s.write(P, &serde_json::to_string_pretty(&v).expect("json"));
     let old_project = s.err(&["show"]);
     assert!(
-        old_project.contains("project version 27 is not supported") && old_project.contains("v29"),
+        old_project.contains("project version 27 is not supported") && old_project.contains("v30"),
         "{old_project}"
     );
 

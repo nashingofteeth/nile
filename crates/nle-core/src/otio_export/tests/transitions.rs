@@ -154,7 +154,7 @@ fn dissolve_on_both_ends_extends_both_sides_of_the_middle_clip() {
 }
 
 #[test]
-fn fadeblack_and_mismatched_transitions_stay_typed_lossy_gap_placeholders() {
+fn non_dissolve_and_mismatched_transitions_stay_typed_lossy_gap_placeholders() {
     let mut mismatched = dissolve_project(30, TransitionKind::Dissolve);
     let Segment::Transition(tr) = &mut mismatched.timeline.video_track_mut().unwrap().segments[1]
     else {
@@ -168,7 +168,16 @@ fn fadeblack_and_mismatched_transitions_stay_typed_lossy_gap_placeholders() {
     };
     *src_in = seconds(2) + Seconds::new(1, 30);
     *src_out = *src_in + seconds(1);
-    for p in [dissolve_project(30, TransitionKind::FadeBlack), mismatched] {
+    for p in [
+        dissolve_project(30, TransitionKind::FadeBlack),
+        dissolve_project(
+            30,
+            TransitionKind::Dip {
+                color: crate::timeline::Rgb::WHITE,
+            },
+        ),
+        mismatched,
+    ] {
         let out = export(&p, 1, Path::new("/"), &OtioExportOptions::default()).expect("export");
         assert_eq!(
             out.lossy,

@@ -527,3 +527,39 @@ fn tracks_and_pool() {
         ],
     );
 }
+
+#[test]
+fn a_malformed_dip_color_refuses_load_without_panicking() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&[
+        "transition",
+        "dip",
+        "--color",
+        "#12abff",
+        "--at",
+        "2",
+        "--frames",
+        "15",
+    ]);
+    let mut project: serde_json::Value =
+        serde_json::from_str(&s.read(P)).expect("the base project");
+    let segs = project["sequences"][0]["timeline"]["tracks"][0]["segments"]
+        .as_array_mut()
+        .expect("segments");
+    let dip = segs
+        .iter_mut()
+        .find_map(|seg| seg.get_mut("Transition"))
+        .expect("the dip segment");
+    dip["kind"]["Dip"]["color"] = serde_json::json!("#12abff");
+    s.write(P, &serde_json::to_string_pretty(&project).expect("json"));
+
+    let out = s.run(&["show"]);
+    let text = merged(&out);
+    assert!(
+        !out.status.success(),
+        "a malformed color must refuse: {text}"
+    );
+    assert!(!text.contains("panicked"), "{text}");
+    assert!(text.contains("invalid project file"), "{text}");
+}

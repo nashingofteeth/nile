@@ -442,7 +442,7 @@ pub enum Action {
         /// Ripple the extension instead of absorbing neighbours.
         ripple: bool,
     },
-    /// Add a crossfade at a boundary (`x`, `:transition`). On an existing
+    /// Add a transition at a boundary (`x`, `:transition`). On an existing
     /// blend the same command retimes it (frames/dur, or a `Percent` rate).
     Transition {
         /// 0-based track index.
@@ -648,7 +648,9 @@ action_table! {
     16 => Action::Transition { .. } => Action::Transition {
         track: 0,
         at: 2.0,
-        kind: TransitionKind::Dissolve,
+        kind: TransitionKind::Dip {
+            color: crate::timeline::Rgb::WHITE,
+        },
         len: TransitionLen::Frames(12),
     },
     17 => Action::AddEffect { .. } => Action::AddEffect {

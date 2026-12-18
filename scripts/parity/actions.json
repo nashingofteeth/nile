@@ -96,7 +96,15 @@
     {
       "action": "transition",
       "at": 2.0,
-      "kind": "Dissolve",
+      "kind": {
+        "Dip": {
+          "color": {
+            "b": 255,
+            "g": 255,
+            "r": 255
+          }
+        }
+      },
       "len": {
         "frames": 12
       },

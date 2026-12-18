@@ -1500,7 +1500,7 @@ ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.crop-keyframes.010"
-statement = "Compatibility: v28 \u2192 v29 and history v32."
+statement = "Compatibility: current project v30 / history v33; migrate converts v28/v29 to v30, resets pre-v33 history."
 kind = "enforceable"
 doc = "docs/pitfalls/crop-keyframes.md#10"
 ticket = "T-20261217-standards-invariants"
@@ -2060,7 +2060,7 @@ ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.053"
-statement = "A transition Black side on an upper track is also a mask when a lower unmuted video track has picture across the span: the surviving side gets..."
+statement = "A transition Black side on an upper track is a mask when lower picture spans it: surviving side fades alpha=1; a Dip stays opaque color; composite mirrors it."
 kind = "enforceable"
 doc = "docs/pitfalls/mpv-ffmpeg.md#53"
 ticket = "T-20261217-standards-invariants"
@@ -2326,7 +2326,7 @@ ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.protocol.001"
-statement = "kind: \"Dissolve\" | \"FadeBlack\"; TrackKind: \"Video\" | \"Audio\"."
+statement = "kind: \"Dissolve\" | \"FadeBlack\" | {\"Dip\":{\"color\":{\"r\":..,\"g\":..,\"b\":..}}}; TrackKind: \"Video\" | \"Audio\"."
 kind = "enforceable"
 doc = "docs/pitfalls/protocol.md#1"
 ticket = "T-20261217-standards-invariants"
@@ -2536,7 +2536,7 @@ ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.sequences.003"
-statement = "History sidecars are v32 (stacks keyed by id, plus grouped changes, media groups, annotations, timeline anchors, per-effect keyed stacks and..."
+statement = "History sidecars are v33 (stacks keyed by id, plus grouped changes, media groups, annotations, timeline anchors, per-effect keyed stacks and..."
 kind = "enforceable"
 doc = "docs/pitfalls/sequences.md#3"
 ticket = "T-20261217-standards-invariants"
@@ -2974,3 +2974,10 @@ statement = "The row draws the boundary as a bare colour change; a dotted box gl
 kind = "enforceable"
 doc = "docs/pitfalls/transitions.md#17"
 ticket = "T-20261217-standards-invariants"
+
+[[rule]]
+id = "PITFALLS.transitions.018"
+statement = "A dip carries its typed color and compiles as two frame-exact halves through it."
+kind = "enforced"
+doc = "docs/pitfalls/transitions.md#18"
+enforced_by = ["test:crates/nle-ffmpeg/src/graph/tests/compile.rs"]

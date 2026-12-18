@@ -313,6 +313,32 @@ fn transition_lengths_accept_cli_numbers() {
 }
 
 #[test]
+fn transition_dip_color_is_validated_at_parse_time() {
+    let kind = |args: &[&str]| match act(args) {
+        Action::Transition { kind, .. } => kind,
+        other => panic!("expected a transition, got {other:?}"),
+    };
+    assert_eq!(
+        kind(&["transition", "dip", "--at", "1"]),
+        TransitionKind::Dip {
+            color: nle_core::timeline::Rgb::WHITE
+        }
+    );
+    assert_eq!(
+        kind(&["transition", "dip", "--color", "black", "--at", "1"]),
+        TransitionKind::Dip {
+            color: nle_core::timeline::Rgb::BLACK
+        }
+    );
+    let err = try_act(&["transition", "dip", "--color", "red", "--at", "1"]).unwrap_err();
+    assert!(
+        err.contains("--color expects white, black, or #rrggbb"),
+        "{err}"
+    );
+    assert!(try_act(&["transition", "fade", "--color", "white", "--at", "1"]).is_err());
+}
+
+#[test]
 fn effect_at_keys_every_effect_kind_through_the_cli() {
     use nle_core::action::EffectKeyParams;
     let key = |args: &[&str]| match act(args) {

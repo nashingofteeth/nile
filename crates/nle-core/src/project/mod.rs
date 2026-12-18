@@ -59,8 +59,9 @@ pub use sequence::PresetChoice;
 /// v27 adds the per-track `sync` opt-out (the first video track is clamped on);
 /// v28 adds `Segment::Text` (rendered titles on video tracks, with a typed style);
 /// v29 generalizes effect keyframes (`Keyframe<P>` + per-effect `origin` for
-/// every effect kind, not just `Crop`).
-pub const PROJECT_VERSION: u32 = 29;
+/// every effect kind, not just `Crop`); v30 carries the dip transition's color
+/// in `TransitionKind::Dip`.
+pub const PROJECT_VERSION: u32 = 30;
 
 /// Validate a sequence frame rate: positive and small enough that a
 /// full-length timeline's frame count still fits `i64`.
@@ -97,7 +98,7 @@ pub enum ProjectError {
     #[error(
         "project version {0} is not supported (this build reads v{expected}); \
          back up the file and either rebuild it or run `nile project migrate` \
-         (v25/v26/v28 files become v29; a v27 file is rebuild-only; a pre-v32 \
+         (v25/v26/v28/v29 files become v30; a v27 file is rebuild-only; a pre-v33 \
          history sidecar is backed up and reset)",
         expected = PROJECT_VERSION
     )]

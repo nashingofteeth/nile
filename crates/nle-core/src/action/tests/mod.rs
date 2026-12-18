@@ -11,6 +11,7 @@ use crate::timeline::{Clip, Gap, MAX_TIMELINE_SECONDS, Track};
 
 mod parse;
 mod parse_defaults;
+mod parse_dip;
 mod parse_ease;
 mod parse_flags;
 mod parse_lift;

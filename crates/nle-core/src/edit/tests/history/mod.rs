@@ -8,7 +8,7 @@ use std::path::Path;
 
 use super::*;
 use crate::time::Seconds;
-use crate::timeline::{Clip, Segment};
+use crate::timeline::{Clip, Rgb, Segment, TransitionKind};
 
 /// The fixture project's single sequence.
 const SEQ: u32 = 1;

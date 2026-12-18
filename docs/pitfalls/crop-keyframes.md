@@ -117,15 +117,15 @@ effect stack compiler. Crop keyframes are one case of this general model.
   canvas-space crop, so old proxy/still cache entries are abandoned; proxy
   hashes include every effect's JSON key list and origin. A transition beside
   an animated effect is still refused for this slice.
-- **Compatibility: v28 → v29 and history v32.** Project files are v29 and
-  history sidecars are v32. v29 generalizes keyframes to every effect kind;
-  history v32 carries keyed effects of every kind. `nile project migrate`
-  converts a v28 project to v29: v28's flat `Crop.keys` already use the
-  generic flat keyframe shape, so keys and origin carry over unchanged, and
-  static effects gain no keys or origin. A pre-v32 history sidecar is backed
-  up and reset (it cannot be replayed); project v27 remains rebuild-only and
-  later versions are refused. There is no silent migration, by design:
-  rebuilding with `./demo.sh` remains the fallback for other bumps.
+- **Compatibility: current v30/history v33.** Project files are v30 (v30
+  carries the dip color) and history sidecars are v33. v29 generalized
+  keyframes to every effect kind; history v32 carries keyed effects of every
+  kind. `nile project migrate` converts v28/v29 to v30: v28's flat `Crop.keys`
+  already use the generic flat keyframe shape, so keys and origin carry over
+  unchanged, and static effects gain no keys or origin. A pre-v33 history
+  sidecar is backed up and reset (it cannot be replayed); project v27 remains
+  rebuild-only and later versions are refused. There is no silent migration,
+  by design: rebuilding with `./demo.sh` remains the fallback for other bumps.
 - **Interpolation window vs render window.** A crop pass ramps over its
   authored `start..end` and renders only `render_start..render_end`, clipped
   to the visible clip; key times are never clamped or skipped, so a key at or

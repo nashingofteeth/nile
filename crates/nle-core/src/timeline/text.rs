@@ -25,12 +25,15 @@ pub struct Rgb {
 }
 
 impl Rgb {
-    /// White — the default glyph colour.
+    /// White — the default glyph colour and default dip color.
     pub const WHITE: Self = Self {
         r: 255,
         g: 255,
         b: 255,
     };
+
+    /// Black — a dip through black.
+    pub const BLACK: Self = Self { r: 0, g: 0, b: 0 };
 
     /// Parse `#rrggbb` or `rrggbb` (case-insensitive).
     pub fn parse(input: &str) -> Option<Self> {

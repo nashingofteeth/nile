@@ -56,6 +56,56 @@ fn a_transition_action_retimes_an_existing_blend() {
     assert!(matches!(out, Err(EditError::NoTransition(_))));
 }
 
+#[test]
+fn a_dip_action_adds_and_keeps_its_color_through_a_retime() {
+    let mut p = fixture();
+    let mut reg = None;
+    let kind = TransitionKind::Dip {
+        color: crate::timeline::Rgb {
+            r: 0x10,
+            g: 0x20,
+            b: 0x30,
+        },
+    };
+    let out = run(
+        &mut p,
+        &mut reg,
+        &Action::Transition {
+            track: 0,
+            at: 4.0,
+            kind,
+            len: TransitionLen::Frames(30),
+        },
+    )
+    .unwrap();
+    assert!(out.desc.contains("#102030"), "{}", out.desc);
+    let blend = |p: &Project| {
+        p.timeline
+            .video_track()
+            .unwrap()
+            .segments
+            .iter()
+            .find_map(|s| match s {
+                Segment::Transition(t) => Some(t.kind),
+                _ => None,
+            })
+            .unwrap()
+    };
+    assert_eq!(blend(&p), kind);
+    run(
+        &mut p,
+        &mut reg,
+        &Action::Transition {
+            track: 0,
+            at: 4.0,
+            kind: TransitionKind::Dissolve,
+            len: TransitionLen::Frames(15),
+        },
+    )
+    .unwrap();
+    assert_eq!(blend(&p), kind, "a retime does not rewrite the kind");
+}
+
 // The frame-count form must report the no-op too, not only the percentage
 // form: equal frames build no ops, so a front-end can skip the anchor policy.
 #[test]

@@ -338,3 +338,45 @@ fn a_timeline_annotation_track_change_round_trips_through_the_sidecar() {
     );
     assert_ne!(split_piece, 1, "the split had re-anchored it");
 }
+
+#[test]
+fn a_v32_sidecar_is_refused_after_the_v33_bump() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v32.json");
+    std::fs::write(&path, r#"{"version":32,"stacks":{}}"#).unwrap();
+    let err = Histories::load(&path).unwrap_err().to_string();
+    assert!(err.contains("history version 32"), "{err}");
+    assert!(!err.contains("missing field"), "{err}");
+}
+
+#[test]
+fn a_dip_color_round_trips_through_the_sidecar_and_undo() {
+    let mut p = fixture();
+    let before = p.clone();
+    let kind = TransitionKind::Dip {
+        color: Rgb {
+            r: 0xfe,
+            g: 0x80,
+            b: 0x01,
+        },
+    };
+    let batch = crate::edit::add_transition(&p, 0, 2.0, kind, Seconds::from_integer(1)).unwrap();
+    let mut h = History::default();
+    h.apply(&mut p, batch, 0).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nile.history.json");
+    save(&h, &path);
+    let mut loaded = load(&path);
+    loaded.undo(&mut p).unwrap();
+    assert_eq!(without_revision(&p), without_revision(&before));
+    loaded.redo(&mut p).unwrap();
+    assert!(
+        p.timeline
+            .video_track()
+            .unwrap()
+            .segments
+            .iter()
+            .any(|s| matches!(s, Segment::Transition(t) if t.kind == kind)),
+        "redo restores the dip and its color"
+    );
+}

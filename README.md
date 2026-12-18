@@ -62,7 +62,7 @@ If `nile` is not found after installing, `cargo install` put it in
 a binary can be matched to a project file without opening it:
 
 ```text
-nile 0.2.0 (project v29, history v32, protocol v6, render 15, evidence 2)
+nile 0.2.0 (project v30, history v33, protocol v6, render 15, evidence 2)
 ```
 
 Releases are git tags `vX.Y.Z` on `main`. The product follows SemVer `0.x`:
@@ -169,7 +169,7 @@ Zoom is centred on the playhead; maximum zoom-in is one frame per column, and
 | Key | Action |
 |---|---|
 | `x` | Effects panel for the clip under the playhead |
-| `X` / `xx` | Cross-dissolve at the boundary (count = frames) |
+| `X` / `xx` | Cross-dissolve at the boundary (count = frames); `:transition dip --color …` for a color dip |
 | `x` / `X` on a blend | Open its length form |
 | `r` on a blend | `:transition --percent` (50 = twice as long) |
 | `M` | Open/close the media pool |
@@ -288,8 +288,8 @@ Most verbs are `nile <verb>`; these are not: `:detect` (`nile detect-edits`),
   extended into, not trimmed.
 - A blend is opaque, video-only, and part of both neighbours. Trimming beside
   it moves its near edge; a clip↔clip transition shortens the timeline, a fade
-  to black does not; a retime scales each side's span, never its rate. Details:
-  [docs/pitfalls/transitions.md](docs/pitfalls/transitions.md).
+  to black does not; a retime scales each side's span, never its rate. Kinds:
+  dissolve|fade|dip (`--color white|black|#rrggbb`); details: [docs/pitfalls/transitions.md](docs/pitfalls/transitions.md).
 - Deleting a clip or gap beside a blend removes the blend too: `dd` leaves the
   visible span as a gap, `D` ripples it away, and the surviving side's borrowed
   handle is restored.

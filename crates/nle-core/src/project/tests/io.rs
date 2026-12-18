@@ -343,17 +343,20 @@ fn project_save_refuses_the_reserved_max_without_touching_the_file() {
 
 #[test]
 fn a_newer_project_with_a_new_variant_reports_the_version() {
-    // The version gate must run before the body is read: v30 adds a `fit`
-    // value this build's enum does not know. Parsing the body first reports an
-    // unknown-variant schema error and hides the real "version not supported"
-    // refusal.
+    // The version gate must run before the body is read: the next version adds
+    // a `fit` value this build's enum does not know. Parsing the body first
+    // reports an unknown-variant schema error and hides the real "version not
+    // supported" refusal.
+    let newer = PROJECT_VERSION + 1;
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("newer.json");
-    let text = r#"{"version":30,"sequences":[{"id":1,"name":"S","origin":"Root","timeline":{"tracks":[]},"fit":"zoom"}],"active":1}"#;
+    let text = format!(
+        r#"{{"version":{newer},"sequences":[{{"id":1,"name":"S","origin":"Root","timeline":{{"tracks":[]}},"fit":"zoom"}}],"active":1}}"#
+    );
     std::fs::write(&path, text).unwrap();
     assert!(matches!(
         Project::load(&path),
-        Err(ProjectError::Version(30))
+        Err(ProjectError::Version(v)) if v == newer
     ));
 }
 
@@ -375,4 +378,68 @@ fn a_persisted_base_track_cannot_opt_out_of_sync() {
     let mut p = Project::new();
     p.timeline.track_mut(0).unwrap().sync = false;
     assert!(matches!(p.validate(), Err(ProjectError::BaseTrackSync(1))));
+}
+
+#[test]
+fn a_dip_transition_round_trips_and_a_malformed_color_refuses_load() {
+    let mut p = sample_project();
+    let id = p.next_clip_id().unwrap();
+    p.timeline
+        .video_track_mut()
+        .unwrap()
+        .segments
+        .push(Segment::Transition(Transition {
+            id,
+            dur: Seconds::from_integer(1),
+            kind: TransitionKind::Dip {
+                color: crate::timeline::Rgb {
+                    r: 0x0a,
+                    g: 0xbc,
+                    b: 0xde,
+                },
+            },
+            a: TransitionSource::Clip {
+                asset: 1,
+                src_in: Seconds::from_integer(0),
+                src_out: Seconds::from_integer(1),
+                effects: Vec::new(),
+            },
+            b: TransitionSource::Black,
+        }));
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nile.json");
+    p.save(&path).expect("dip project saves");
+    let loaded = Project::load(&path).expect("dip project loads");
+    assert!(
+        matches!(
+            &loaded.timeline.video_track().unwrap().segments.last(),
+            Some(Segment::Transition(t))
+                if t.kind
+                    == TransitionKind::Dip {
+                        color: crate::timeline::Rgb {
+                            r: 0x0a,
+                            g: 0xbc,
+                            b: 0xde
+                        }
+                    }
+        ),
+        "the color survives the file"
+    );
+
+    let mut value: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let segs = value["sequences"][0]["timeline"]["tracks"][0]["segments"]
+        .as_array_mut()
+        .unwrap();
+    let seg = segs
+        .iter_mut()
+        .find_map(|s| s.get_mut("Transition"))
+        .expect("dip segment in the serialized project");
+    seg["kind"]["Dip"]["color"] = serde_json::json!("not-a-color");
+    let bad = dir.path().join("bad.json");
+    std::fs::write(&bad, serde_json::to_string(&value).unwrap()).unwrap();
+    assert!(
+        matches!(Project::load(&bad), Err(ProjectError::Json(_))),
+        "a malformed hand-edited color refuses on load"
+    );
 }

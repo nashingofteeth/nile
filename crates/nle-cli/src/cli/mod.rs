@@ -318,11 +318,14 @@ pub(crate) enum Cmd {
         #[arg(long)]
         ripple: bool,
     },
-    /// Add a crossfade at a boundary (TUI `X`; the default kind is a dissolve)
+    /// Add a transition at a boundary (TUI `X`; the default kind is a dissolve)
     Transition {
-        /// Which shape: dissolve (default) or fade (through black)
+        /// Which shape: dissolve (default), fade (through black), or dip (through a color)
         #[arg(value_name = "KIND")]
         kind: Option<String>,
+        /// Dip color: white (default), black, or #rrggbb (dip only)
+        #[arg(long, value_name = "COLOR")]
+        color: Option<String>,
         /// Where the cut is (seconds or timecode)
         #[arg(long, value_name = "TIME", allow_negative_numbers = true)]
         at: String,
