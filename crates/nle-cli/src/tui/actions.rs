@@ -155,7 +155,7 @@ pub(crate) fn reaction_for(
     }
     match action {
         Action::TrimIn { .. } | Action::TrimOut { .. } => Some(CrocAct::Nibble),
-        Action::Split { .. } => Some(CrocAct::Snap),
+        Action::Split { .. } | Action::SplitAll { .. } => Some(CrocAct::Snap),
         Action::InsertGap { .. }
         | Action::AddText { .. }
         | Action::Paste { .. }

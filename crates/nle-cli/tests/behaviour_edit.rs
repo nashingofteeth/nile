@@ -679,3 +679,52 @@ fn a_full_clip_fade_exports_and_shows_as_a_transition() {
         "undo brings the whole blue clip back: {segments:?}"
     );
 }
+
+#[test]
+fn split_all_cuts_every_track_in_one_step() {
+    let s = Sandbox::new();
+    s.local_base(); // red 0–2, green 2–4, blue 4–6
+    s.ok(&["track", "add", "audio"]);
+    s.ok(&[
+        "add", "red.mp4", "--track", "2", "--at", "0", "--in", "0", "--out", "2",
+    ]);
+    s.ok(&["split-all", "--at", "1"]);
+    let show = |s: &Sandbox| -> serde_json::Value {
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project json")
+    };
+    let after = show(&s);
+    assert_eq!(
+        after["sequences"][0]["timeline"]["tracks"][0]["segments"]
+            .as_array()
+            .expect("video segments")
+            .len(),
+        4,
+        "red split into two, plus green and blue"
+    );
+    assert_eq!(
+        after["sequences"][0]["timeline"]["tracks"][1]["segments"]
+            .as_array()
+            .expect("audio segments")
+            .len(),
+        2,
+        "the audio clip split too"
+    );
+    s.ok(&["undo"]);
+    let undone = show(&s);
+    assert_eq!(
+        undone["sequences"][0]["timeline"]["tracks"][0]["segments"]
+            .as_array()
+            .expect("video segments")
+            .len(),
+        3,
+        "one undo restores the video track"
+    );
+    assert_eq!(
+        undone["sequences"][0]["timeline"]["tracks"][1]["segments"]
+            .as_array()
+            .expect("audio segments")
+            .len(),
+        1,
+        "and the audio track"
+    );
+}

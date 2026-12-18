@@ -50,10 +50,8 @@ pub fn run_action(
             ripple,
             target,
         } => run_trim(project, history, *track, *at, true, *ripple, *target, from),
-        Action::Split { track, at } => {
-            let batch = edit::split_on(project, *track, *at)?;
-            apply(project, history, batch, from)
-        }
+        Action::Split { track, at } => run_split(project, history, Some(*track), *at, from),
+        Action::SplitAll { at } => run_split(project, history, None, *at, from),
         Action::InsertGap { track, at, len } => {
             let frames = match len {
                 GapLen::Frames(n) => *n,
@@ -382,6 +380,21 @@ fn run_paste(
             Ok((batch, plan.shift))
         },
     )
+}
+
+/// Cut one track (`Some(track)`) or every track's clip (`None`).
+fn run_split(
+    project: &mut Project,
+    history: &mut History,
+    track: Option<usize>,
+    at: f64,
+    from: f64,
+) -> Result<Outcome, EditError> {
+    let batch = match track {
+        Some(track) => edit::split_on(project, track, at)?,
+        None => edit::split_all(project, at)?,
+    };
+    apply(project, history, batch, from)
 }
 
 /// Plan a trim and apply it with the removed span the trim addressed.

@@ -270,6 +270,10 @@
       ],
       "start": 0.0,
       "track": 0
+    },
+    {
+      "action": "split_all",
+      "at": 1.5
     }
   ]
 }

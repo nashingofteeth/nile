@@ -33,7 +33,7 @@ pub use insert::{
 pub use paste::{
     paste, paste_on, paste_on_explicit, paste_ripple, paste_ripple_on, paste_ripple_on_explicit,
 };
-pub use split::{split, split_on};
+pub use split::{split, split_all, split_on};
 
 /// Swap a whole track in one batch. Transition-aware deletes can change both
 /// boundary neighbours, so a full before/after snapshot is simpler and less

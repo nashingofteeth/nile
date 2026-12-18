@@ -186,6 +186,12 @@ pub(crate) enum Cmd {
         #[arg(long, default_value_t = 1)]
         track: usize,
     },
+    /// Cut every track's clip under a position (TUI `C`)
+    SplitAll {
+        /// Where to cut (seconds or timecode)
+        #[arg(long, value_name = "TIME", allow_negative_numbers = true)]
+        at: String,
+    },
     /// Insert a gap at a position (TUI `_`)
     Gap {
         /// Where to insert (seconds or timecode)

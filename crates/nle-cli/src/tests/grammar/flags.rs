@@ -20,6 +20,7 @@ fn every_action_verb_flag_is_pinned_on_its_own_verb() {
         "trim-in",
         "trim-out",
         "split",
+        "split-all",
         "gap",
         "delete",
         "yank",

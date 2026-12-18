@@ -307,10 +307,10 @@ pub(crate) fn hints_for(app: &App) -> Vec<&'static str> {
     if let Mode::Command(_) = app.mode {
         return vec![
             "type a command · enter run · esc cancel · tab completes paths",
-            "edits   :split :trim-in|out :delete :yank :paste :gap :extend :speed",
-            "history :undo :redo · :track add|rm · :sequence|:seq use|preset",
-            "media   :import PATH|DIR · :add FILE · :media ls · :media rm N",
-            "more    :show :seek :purge :detect",
+            "edits   :split :split-all :trim-in|out :delete :yank :paste :gap",
+            "edits   :extend :speed · history :undo :redo · :track add|rm",
+            "more    :sequence|:seq use|preset · :media ls · :media rm N",
+            "media   :import PATH|DIR · :add FILE · :show :seek :purge :detect",
             "more    :edl-import|otio-import :export :jobs :history :intent",
         ];
     }
@@ -415,7 +415,7 @@ pub(crate) fn hints_for(app: &App) -> Vec<&'static str> {
     vec![
         "transport  space · h/l ±1s · H/L ±5s · f/F frame · +=/- zoom · z min/max",
         "motion     j/k cuts · w/b clips · n/N gaps · ]/[ markers · Ctrl-b/f pan",
-        "edit       i/o trim · c split · s sequences · _ gap · dd/D del · yy/p/P",
+        "edit       i/o trim · c split · C all · s seq · _ gap · dd/D del · yy/p/P",
         "           r speed · X transition · e/E extend · {} side · M pool · v visual",
         "effects    x panel · c/s/e/o form · d/D drop · u undo · Ctrl-r redo · q quit",
         "tracks     t/T cycle · <N>t jump · a sync · Ctrl-t strips · R reload · : cmd",

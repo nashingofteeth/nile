@@ -9,6 +9,7 @@ fn every_action_has_a_colon_spelling() {
         "trim-in",
         "trim-out",
         "split",
+        "split-all --at 2",
         "gap",
         "delete",
         "yank",
@@ -73,6 +74,19 @@ fn transition_defaults_to_twelve_frames() {
             len: TransitionLen::Frames(DEFAULT_TRANSITION_FRAMES),
         })
     );
+}
+
+#[test]
+fn split_all_takes_only_the_position() {
+    assert_eq!(
+        parse("split-all --at 2", &defaults()),
+        Ok(Action::SplitAll { at: 2.0 })
+    );
+    assert_eq!(
+        parse("split-all", &defaults()),
+        Ok(Action::SplitAll { at: 7.5 })
+    );
+    assert!(parse("split-all --track 2", &defaults()).is_err());
 }
 
 #[test]

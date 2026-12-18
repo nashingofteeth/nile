@@ -353,6 +353,7 @@ pub fn reanchors(action: &Action) -> bool {
         Action::TrimIn { .. }
         | Action::TrimOut { .. }
         | Action::Split { .. }
+        | Action::SplitAll { .. }
         | Action::InsertGap { .. }
         | Action::Delete { .. }
         | Action::Paste { .. }

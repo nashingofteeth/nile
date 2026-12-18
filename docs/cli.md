@@ -3,9 +3,8 @@
 `nile` (and its `nle` symlink) is the command-line front-end. Every timeline
 edit is also a TUI action; the TUI `:` line takes these flags, with `:speed`
 as its one edit-verb exception (and the CLI's `remove ID` alias), and a few
-process verbs named differently — `README.md` lists both. The TUI tour is
-`README.md`; the wire
-contract is `docs/pitfalls/protocol.md`.
+process verbs named differently — `README.md` has both and the TUI tour;
+the wire contract is `docs/pitfalls/protocol.md`.
 
 Every command has `--help`. Times accept seconds (`12.5`) or timecodes
 (`0:01:23.500`).
@@ -136,6 +135,7 @@ nile seek 12.5                            # shared playhead
 
 ```sh
 nile split --at 3
+nile split-all --at 3
 nile trim-in --at 2 --ripple
 nile trim-out --at 6
 nile gap --at 4 --frames 30

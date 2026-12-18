@@ -502,6 +502,7 @@ fn the_command_sheet_names_only_accepted_commands() {
     let mut app = App::new(asset_project(), temp_project_path("cmd-hints"));
     app.mode = Mode::Command(String::new());
     let sheet = hints_for(&app).join("\n");
+    assert!(sheet.contains(":split-all"), "{sheet}");
     assert!(sheet.contains(":edl-import"), "{sheet}");
     assert!(
         !sheet.contains(":edl|") && !sheet.contains(":edl "),
