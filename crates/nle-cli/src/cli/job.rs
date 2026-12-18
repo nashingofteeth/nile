@@ -30,6 +30,7 @@ pub(crate) enum JobCmd {
     /// Drop a queued job, or kill the running export
     Cancel {
         /// Job id (from `nile job ls`)
+        #[arg(required_unless_present = "batch")]
         id: Option<u64>,
         /// Cancel every non-terminal job in this batch
         #[arg(long, value_name = "ID", value_parser = batch_id, conflicts_with = "id")]

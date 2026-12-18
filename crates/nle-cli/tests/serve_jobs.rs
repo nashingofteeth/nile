@@ -676,29 +676,20 @@ fn job_batch_queues_one_export_per_sequence_through_the_cli() {
     );
 
     // `job cancel --batch ID` cancels the group's non-terminal jobs instead
-    // of waiting for two full exports. Retry only the worker-owned publish
-    // window (`finishing`/already-terminal); once terminal it is a no-op.
-    let mut cancelled = None;
-    for _ in 0..100 {
-        let output = Command::new(env!("CARGO_BIN_EXE_nile"))
-            .current_dir(sandbox.path())
-            .args([
-                "--project",
-                P,
-                "job",
-                "cancel",
-                "--batch",
-                batch_id.as_str(),
-            ])
-            .output()
-            .expect("job cancel batch");
-        if output.status.success() {
-            cancelled = Some(output);
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    let cancelled = cancelled.expect("job cancel batch eventually succeeds");
+    // of waiting for two full exports.
+    let cancelled = Command::new(env!("CARGO_BIN_EXE_nile"))
+        .current_dir(sandbox.path())
+        .args([
+            "--project",
+            P,
+            "job",
+            "cancel",
+            "--batch",
+            batch_id.as_str(),
+        ])
+        .output()
+        .expect("job cancel batch");
+    assert!(cancelled.status.success(), "{cancelled:?}");
     let cancel_text = format!(
         "{}{}",
         String::from_utf8_lossy(&cancelled.stdout),

@@ -23,3 +23,24 @@ fn the_long_version_names_every_schema() {
         assert!(text.contains(&want), "missing {want:?} in {text:?}");
     }
 }
+
+#[test]
+fn job_cancel_requires_an_id_or_batch_at_clap_parse_time() {
+    use super::*;
+
+    let parses = |argv: &[&str]| {
+        let mut full: Vec<std::ffi::OsString> = vec![std::ffi::OsString::from("nile")];
+        full.extend(argv.iter().map(std::ffi::OsString::from));
+        Cli::try_parse_from(full)
+    };
+    assert!(
+        parses(&["job", "cancel"]).is_err(),
+        "bare job cancel must fail before connecting"
+    );
+    assert!(parses(&["job", "cancel", "1"]).is_ok());
+    assert!(parses(&["job", "cancel", "--batch", "review-7"]).is_ok());
+    assert!(
+        parses(&["job", "cancel", "1", "--batch", "review-7"]).is_err(),
+        "id and --batch conflict"
+    );
+}

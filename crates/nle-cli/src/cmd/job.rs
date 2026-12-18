@@ -176,12 +176,16 @@ fn cancel_jobs(client: &mut Rpc, id: Option<u64>, batch: Option<&BatchId>) -> Re
             let mut cancelled = 0usize;
             let mut failed: Vec<(u64, String)> = Vec::new();
             for job in targets {
-                match client.cancel_job(job.id) {
-                    Ok(job) => {
+                match cancel_job_or_terminal(client, job.id) {
+                    Ok(Some(job)) => {
                         say!("cancelling {} (batch {batch})", job.summary());
                         cancelled += 1;
                     }
-                    Err(error) => failed.push((job.id, error.to_string())),
+                    // A job that reached a terminal state (or vanished after a
+                    // concurrent prune) before its cancel landed is not a
+                    // failure of the batch.
+                    Ok(None) => {}
+                    Err(error) => failed.push(error),
                 }
             }
             if !failed.is_empty() {
@@ -201,6 +205,32 @@ fn cancel_jobs(client: &mut Rpc, id: Option<u64>, batch: Option<&BatchId>) -> Re
         (Some(_), Some(_)) => bail!("job cancel takes either a job id or --batch ID"),
     }
     Ok(())
+}
+
+fn cancel_job_or_terminal(
+    client: &mut Rpc,
+    id: u64,
+) -> std::result::Result<Option<JobRecord>, (u64, String)> {
+    const ATTEMPTS: usize = 40;
+    let mut last = String::new();
+    for attempt in 0..ATTEMPTS {
+        match client.cancel_job(id) {
+            Ok(job) => return Ok(Some(job)),
+            Err(error) => {
+                let message = error.to_string();
+                if message.contains(" is already ") || message.contains(" not found") {
+                    return Ok(None);
+                }
+                if message.contains(" is finishing") && attempt + 1 < ATTEMPTS {
+                    last = message;
+                    std::thread::sleep(Duration::from_millis(50));
+                    continue;
+                }
+                return Err((id, message));
+            }
+        }
+    }
+    Err((id, last))
 }
 
 fn remove_job(client: &mut Rpc, id: u64) -> Result<()> {
