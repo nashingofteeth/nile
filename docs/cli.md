@@ -262,7 +262,7 @@ nile export-otio out.otio --strict       # refuse if anything is lossy
 # clip dissolves + sequence markers map; effects/text/other blends warn
 # Timeline.1/Stack.1/Track.1/Clip.2/Gap.1/Transition.1/Marker.2: tracks,
 # mute state, cuts, gaps, clip Dissolve transitions, sequence point markers,
-# media file:// URLs and LinearTimeWarp for non-1× speed. Effects/keyframes,
+# media file:// URLs (with embedded start-timecode offsets) and LinearTimeWarp for non-1× speed. Effects/keyframes,
 # text and unmapped transitions/markers are reported as warnings and keep
 # timeline timing (effects dropped, text/unmapped transitions as same-length
 # gaps); --strict refuses before writing and leaves existing output untouched.

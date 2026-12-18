@@ -2158,65 +2158,72 @@ ticket = "T-20261217-standards-prose-collapse"
 
 [[rule]]
 id = "PITFALLS.otio.008"
-statement = "Speed is standard LinearTimeWarp, sized by timeline duration."
+statement = "Ranges are timecode-absolute."
 kind = "enforceable"
 doc = "docs/pitfalls/otio.md#8"
-ticket = "T-20261217-standards-invariants"
+ticket = "T-20261217-otio-media-timecode"
 
 [[rule]]
 id = "PITFALLS.otio.009"
-statement = "Clip dissolves map to Transition.1."
+statement = "Speed is standard LinearTimeWarp, sized by timeline duration."
 kind = "enforceable"
 doc = "docs/pitfalls/otio.md#9"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.otio.010"
-statement = "Sequence point markers map to Stack markers."
+statement = "Clip dissolves map to Transition.1."
 kind = "enforceable"
 doc = "docs/pitfalls/otio.md#10"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.otio.011"
-statement = "Lossy is typed, never silent."
+statement = "Sequence point markers map to Stack markers."
 kind = "enforceable"
 doc = "docs/pitfalls/otio.md#11"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.otio.012"
-statement = "Read-only and atomic."
+statement = "Lossy is typed, never silent."
 kind = "enforceable"
 doc = "docs/pitfalls/otio.md#12"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.otio.013"
-statement = "1."
+statement = "Read-only and atomic."
 kind = "enforceable"
 doc = "docs/pitfalls/otio.md#13"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.otio.014"
-statement = "2."
+statement = "1."
 kind = "enforceable"
 doc = "docs/pitfalls/otio.md#14"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.otio.015"
-statement = "3."
+statement = "2."
 kind = "enforceable"
 doc = "docs/pitfalls/otio.md#15"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.otio.016"
-statement = "4."
+statement = "3."
 kind = "enforceable"
 doc = "docs/pitfalls/otio.md#16"
+ticket = "T-20261217-standards-invariants"
+
+[[rule]]
+id = "PITFALLS.otio.017"
+statement = "4."
+kind = "enforceable"
+doc = "docs/pitfalls/otio.md#17"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
