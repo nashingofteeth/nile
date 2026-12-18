@@ -1,5 +1,6 @@
 use super::super::actions::{reaction_for, run_action};
 use super::super::croc::CrocAct;
+use super::super::jobs::start_preview;
 use super::super::keys::handle_key;
 use super::*;
 use nle_core::Seconds;
@@ -20,6 +21,28 @@ fn the_status_row_reads_empty_without_a_timeline() {
     let row = status_row(&with_material);
     assert!(row.contains("… loading"), "{row}");
     assert!(!row.contains("empty"), "{row}");
+
+    // A loaded monitor does not hide an emptied timeline: undo/delete of the
+    // last clip leaves the old frame but the timeline itself has no material.
+    let mut loaded = App::new(nle_core::Project::new(), temp_project_path("empty-loaded"));
+    loaded.loaded = true;
+    let row = status_row(&loaded);
+    assert!(row.contains("empty · NORMAL"), "{row}");
+    assert!(!row.contains("|| · NORMAL"), "{row}");
+}
+
+#[test]
+fn removing_the_last_clip_clears_preview_and_reads_empty() {
+    let mut project = asset_project();
+    project.timeline.video_track_mut().unwrap().segments.clear();
+    let mut app = App::new(project, temp_project_path("empty-after-remove"));
+    app.loaded = true;
+    app.preview_enabled = true;
+    app.last_preview = Some("edl://old".into());
+    start_preview(&mut app);
+    assert!(app.last_preview.is_none(), "stale preview state is cleared");
+    let row = status_row(&app);
+    assert!(row.contains("empty · NORMAL"), "{row}");
 }
 
 // The status row carries the preview job's progress: finished/total, the

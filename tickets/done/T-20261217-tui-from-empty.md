@@ -61,7 +61,8 @@ should open an empty in-memory session lazily instead.
 
 - Branch `feat/tui-from-empty` from `main` (`ee5852c7`); commits `ddb19a5f`
   (core first-clip canvas adoption), `c0bd92d0` (TUI/session/preview empty
-  start + tests) and this docs/ticket close commit. Not merged or pushed.
+  start + tests), `3e0362e5` (docs/ticket) and `dc08f5cb` (review fixes + this
+  ticket update); merged to `main` by the following merge commit.
 - `Session::open_or_new` (TUI-only, `cfg(any(test, feature = "tui"))`) loads or
   starts an empty `Project::new()` on `ProjectError::NotFound`; invalid
   projects still fail. `cmd_edit --dump` uses `load_or_new_project` and stays
@@ -79,11 +80,18 @@ should open an empty in-memory session lazily instead.
   writes no view state, `preview::has_material`, fresh-dir `edit --dump`.
   Existing motion/pool tests now seed their project file because view-state
   persistence requires one.
+- Review (`nile-review`): fixed status precedence so an emptied timeline reads
+  `empty` even when mpv still holds the last frame; `has_material` now counts a
+  transition-only track; added tests for existing-fps canvas adoption, canvas
+  rollback on refused paste/range paste, the live empty-timeline import hint,
+  a foreign project created after `open_or_new` refused as stale, and saved
+  session view-state persistence; `Session` module doc names `open_or_new`.
 - Verified: `cargo fmt --all`; `CHECK_SKIP_INSTALL=1 scripts/check.sh` green,
-  **4,051 passed, 0 failed, 0 ignored** (includes headless
+  **4,055 passed, 0 failed, 0 ignored** (includes headless
   `--no-default-features` run, clippy, rustdoc, budgets, tickets, demo).
 - Residual risk: opening an untouched fresh TUI leaves the empty
   `.nile/project-<file>/` directory from the lock, and view state only persists
   after the project exists; zoom/pool marks made before the first edit are
-  dropped on exit by design.
+  dropped on exit by design. Deleting all clips leaves mpv holding the old
+  frame until the next preview loads, while the status row reads `empty`.
 

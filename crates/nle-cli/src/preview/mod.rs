@@ -81,10 +81,14 @@ pub enum PreviewError {
 #[cfg(any(test, feature = "tui"))]
 pub fn has_material(project: &Project) -> bool {
     project.timeline.video_tracks().any(|track| {
-        track
-            .segments
-            .iter()
-            .any(|segment| matches!(segment, TimelineSegment::Clip(_) | TimelineSegment::Text(_)))
+        track.segments.iter().any(|segment| {
+            matches!(
+                segment,
+                TimelineSegment::Clip(_)
+                    | TimelineSegment::Transition(_)
+                    | TimelineSegment::Text(_)
+            )
+        })
     })
 }
 

@@ -558,3 +558,14 @@ fn open_or_new_still_refuses_an_existing_invalid_project() {
         "the invalid file is not replaced"
     );
 }
+
+#[test]
+fn open_or_new_refuses_to_overwrite_a_file_created_after_open() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("nile.json");
+    let mut session = Session::open_or_new(&path).expect("open fresh");
+    Project::new()
+        .save(&path)
+        .expect("another writer created it");
+    assert!(matches!(session.persist(), Err(SessionError::Stale(_))));
+}

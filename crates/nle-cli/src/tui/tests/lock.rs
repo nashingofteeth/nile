@@ -42,3 +42,16 @@ fn an_unsaved_fresh_session_writes_no_view_state() {
         "an untouched fresh session leaves no view sidecar"
     );
 }
+
+#[test]
+fn a_saved_session_writes_view_state() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("nile.json");
+    Project::new().save(&path).expect("save");
+    let app = App::new(Project::new(), path.clone());
+    app.save_session_state();
+    assert!(
+        view_state::path(&path).exists(),
+        "once the project exists, the view sidecar is written"
+    );
+}

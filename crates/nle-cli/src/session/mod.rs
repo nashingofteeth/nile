@@ -2,8 +2,9 @@
 //!
 //! A session is either **direct** — a `Document` plus the sidecars — or
 //! **remote** — a protocol client with a cached project when `nile serve`
-//! owns the project socket. The TUI uses [`Session::open`] to pick; the CLI
-//! and tests use [`Session::load`] for the file-backed path.
+//! owns the project socket. The TUI uses [`Session::open_or_new`] to attach or
+//! start fresh, while [`Session::open`] and [`Session::load`] stay strict for
+//! the CLI and tests.
 //!
 //! The media-frame playhead policy lives in [`playhead`] and is shared by the
 //! TUI and `nile serve`.

@@ -100,6 +100,19 @@ fn has_material_counts_clips_and_text_but_not_gaps() {
             style: Default::default(),
         })];
     assert!(has_material(&p), "a rendered text is picture material");
+    p.timeline.video_track_mut().unwrap().segments = vec![TimelineSegment::Transition(
+        nle_core::timeline::Transition {
+            id: 1,
+            dur: Seconds::from_integer(1),
+            kind: nle_core::timeline::TransitionKind::Dissolve,
+            a: nle_core::timeline::TransitionSource::Black,
+            b: nle_core::timeline::TransitionSource::Black,
+        },
+    )];
+    assert!(
+        has_material(&p),
+        "a transition renders material even alone on the track"
+    );
     p.timeline.video_track_mut().unwrap().segments = vec![seg_clip(1, 0, 1)];
     assert!(has_material(&p), "a clip is picture material");
 }

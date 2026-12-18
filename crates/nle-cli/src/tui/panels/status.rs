@@ -34,7 +34,7 @@ pub(crate) fn render_status(f: &mut Frame, area: Rect, app: &App) {
         && !is_pool(app);
     let icon = if app.dead {
         "monitor closed"
-    } else if !app.loaded && empty {
+    } else if empty {
         "empty"
     } else if !app.loaded {
         "… loading"
