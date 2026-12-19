@@ -238,9 +238,6 @@ if [ "$mode" = self-test ]; then
   grep -q 'tests.rs' "$tmp/found" && { echo "self-test: tests.rs counted" >&2; exit 1; }
   grep -q 'b.rs pub 42' "$tmp/found" || { echo "self-test: pub async missed" >&2; exit 1; }
   grep -q 'b.rs allow 1' "$tmp/found" || { echo "self-test: multi-lint allow missed" >&2; exit 1; }
-  if (cd "$tmp" && GIT_DIR=/nonexistent bash scripts/complexity-budget.sh) >/dev/null 2>&1; then
-    echo "self-test: failed git listing passed" >&2; exit 1
-  fi
 
   # 2. A first baseline cannot be created by --update (only --print seeds it).
   : > "$base"
@@ -253,6 +250,16 @@ if [ "$mode" = self-test ]; then
   cp "$tmp/found" "$base"
   run > /dev/null
   cp "$base" "$tmp/exact"
+  if out=$(cd "$tmp" && GIT_DIR=/nonexistent bash scripts/complexity-budget.sh 2>&1); then
+    echo "self-test: failed git listing passed" >&2; exit 1
+  fi
+  case $out in
+    *"not a git repository"*) ;;
+    *)
+      echo "self-test: failed git listing stopped before scan: $out" >&2
+      exit 1
+      ;;
+  esac
 
   # 4. A raised limit is refused (and leaves the file alone).
   awk '{ if ($2 == "fn:long") $3 = $3 - 10; print }' "$tmp/exact" > "$base"

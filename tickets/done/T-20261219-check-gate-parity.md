@@ -69,8 +69,10 @@ check.sh commands, docs-mode Rust coverage, docs text and the portable scan.
 modes and strict CI shellcheck setting; `scripts/shellcheck-targets` says
 check.sh owns the list locally and in CI.
 
-Review F01.1–F01.2 fixed: failing Git listing now fails complexity-budget and
-the contract test strips YAML comments before asserting workflow env/steps.
+Review F01.1–F01.2 and F02.1.1 fixed: failing Git listing now fails
+complexity-budget, its self-test fixture runs after the baseline exists and
+asserts the Git error (not the missing-baseline error), and the contract
+test strips YAML comments before asserting workflow env/steps.
 
 Verification: `./scripts/check.sh --docs` passed (46 Python tests, 7
 docs_grammar tests, 1 course skill test); `CHECK_SKIP_INSTALL=1
