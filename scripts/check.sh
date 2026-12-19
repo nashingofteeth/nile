@@ -68,12 +68,31 @@ fi
 ./scripts/tickets.sh --self-test               # guard the ticket guard
 ./scripts/tickets.sh check                     # work items are well-formed
 
+run_docs_tests() {
+  local label=$1
+  shift
+  local log status=0 passed
+  log=$(mktemp)
+  "$@" 2>&1 | tee "$log" || status=$?
+  passed=$(awk '/^test result:/ {p += $4} END {print p + 0}' "$log")
+  rm -f "$log"
+  if [ "$status" -ne 0 ]; then
+    return "$status"
+  fi
+  if [ "$passed" -eq 0 ]; then
+    printf 'check.sh: %s matched no tests\n' "$label" >&2
+    return 1
+  fi
+}
+
 if [ "$docs" = 1 ]; then
   # Markdown-only pushes skip check.yml: these tests read the docs, review
   # prompts and skill/README files compiled or parsed by the code.
   python3 -m unittest discover -s scripts/tests -p 'test_*.py'
-  cargo test --locked -p nile --bin nile tests::docs_grammar
-  cargo test --locked -p course-expert --test course help_and_skill_list_the_model_flags
+  run_docs_tests "nile docs grammar" \
+    cargo test --locked -p nile --bin nile tests::docs_grammar
+  run_docs_tests "course skill docs" \
+    cargo test --locked -p course-expert --test course help_and_skill_list_the_model_flags
   echo "check.sh --docs: docs gate complete"
   exit 0
 fi

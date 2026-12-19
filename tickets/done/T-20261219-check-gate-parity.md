@@ -69,15 +69,17 @@ check.sh commands, docs-mode Rust coverage, docs text and the portable scan.
 modes and strict CI shellcheck setting; `scripts/shellcheck-targets` says
 check.sh owns the list locally and in CI.
 
-Review F01.1–F01.2 and F02.1.1 fixed: failing Git listing now fails
-complexity-budget, its self-test fixture runs after the baseline exists and
-asserts the Git error (not the missing-baseline error), and the contract
-test strips YAML comments before asserting workflow env/steps.
+Review F01.1–F01.2, F02.1.1 and F03.1–F03.2 fixed: failing Git listing now
+fails complexity-budget, its self-test fixture runs after the baseline exists
+with `LC_ALL=C` and asserts the Git error (not the missing-baseline error),
+the contract test strips YAML comments before asserting workflow env/steps,
+and the docs cargo filters run through `run_docs_tests`, which fails when no
+tests match; the contract test also pins the filter names in source.
 
-Verification: `./scripts/check.sh --docs` passed (46 Python tests, 7
+Verification: `./scripts/check.sh --docs` passed (47 Python tests, 7
 docs_grammar tests, 1 course skill test); `CHECK_SKIP_INSTALL=1
 ./scripts/check.sh` passed all static checks, the 17 visual sidecar tests,
-46 scripts tests, clippy default+headless, rustdoc, 4,248 tests (3,394
+47 scripts tests, clippy default+headless, rustdoc, 4,248 tests (3,394
 default + 854 headless; 0 failed/ignored), release build and demo. Local
 shellcheck is not installed, so the local gate warned/skipped it; CI sets
 `CHECK_REQUIRE_SHELLCHECK=1` and runs it with shellcheck installed.

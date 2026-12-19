@@ -250,7 +250,7 @@ if [ "$mode" = self-test ]; then
   cp "$tmp/found" "$base"
   run > /dev/null
   cp "$base" "$tmp/exact"
-  if out=$(cd "$tmp" && GIT_DIR=/nonexistent bash scripts/complexity-budget.sh 2>&1); then
+  if out=$(cd "$tmp" && LC_ALL=C GIT_DIR=/nonexistent bash scripts/complexity-budget.sh 2>&1); then
     echo "self-test: failed git listing passed" >&2; exit 1
   fi
   case $out in

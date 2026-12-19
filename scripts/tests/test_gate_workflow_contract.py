@@ -82,10 +82,13 @@ class GateWorkflowContract(unittest.TestCase):
             self.assertLess(text.index(command), docs_exit, command)
         for command in [
             "python3 -m unittest discover -s scripts/tests -p 'test_*.py'",
+            'run_docs_tests "nile docs grammar"',
             "cargo test --locked -p nile --bin nile tests::docs_grammar",
+            'run_docs_tests "course skill docs"',
             "cargo test --locked -p course-expert --test course help_and_skill_list_the_model_flags",
         ]:
             self.assertLess(text.index(command), docs_exit, command)
+        self.assertIn("matched no tests", text)
         guarded = text.split('if [ "$docs" = 0 ]; then\n', 1)[1].split("\nfi\n", 1)[0]
         self.assertIn("./scripts/refuse-live-session demo-sandbox/nile.json", guarded)
         self.assertIn("cargo fmt --all --check", guarded)
@@ -134,6 +137,17 @@ class GateWorkflowContract(unittest.TestCase):
             "python3 -m unittest",
         ]:
             self.assertNotIn(command, check, command)
+
+    def test_docs_mode_rust_filters_match_real_tests(self):
+        self.assertIn("mod docs_grammar;", read("crates/nle-cli/src/tests/mod.rs"))
+        self.assertRegex(
+            read("crates/nle-cli/src/tests/docs_grammar.rs"),
+            r"#\[test\]\s*\nfn ",
+        )
+        self.assertRegex(
+            read("experts/course/tests/course.rs"),
+            r"#\[test\]\s*\nfn help_and_skill_list_the_model_flags\(",
+        )
 
     def test_docs_workflow_uses_the_docs_gate_mode(self):
         docs = code_lines(read(".github/workflows/docs.yml"))
