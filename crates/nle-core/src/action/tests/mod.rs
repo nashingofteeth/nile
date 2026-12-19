@@ -10,6 +10,7 @@ use crate::testing::probe_report;
 use crate::timeline::{Clip, Gap, MAX_TIMELINE_SECONDS, Track};
 
 mod parse;
+mod parse_colour;
 mod parse_defaults;
 mod parse_dip;
 mod parse_ease;

@@ -102,7 +102,10 @@ pub(crate) fn form_hint(kind: &str) -> &'static [&'static str] {
             "percent of the distance to the edge; 0 keeps the position",
             "±100 is fully off-screen",
         ],
-        "eq" => &["neutral values: brightness 0 · contrast 1 · saturation 1"],
+        "eq" => &[
+            "neutral: brightness 0 · contrast 1 · saturation 1",
+            "temperature 6500 K · tint 0 · highlights 0 · shadows 0",
+        ],
         _ => &[],
     }
 }
@@ -139,14 +142,19 @@ pub(crate) fn render_fx_form(f: &mut Frame, area: Rect, form: &FxForm, hints: &[
             let mut spans = Vec::new();
             // The first letter is the jump key; underline it so the mnemonic
             // is visible without a separate key legend.
-            if field.key.is_some() {
-                let mut chars = field.label.chars();
-                if let Some(first) = chars.next() {
-                    spans.push(Span::styled(
-                        first.to_string(),
-                        label_style.add_modifier(Modifier::UNDERLINED),
-                    ));
-                    spans.push(Span::styled(chars.as_str().to_string(), label_style));
+            if let Some(key) = field.key {
+                let mut underlined = false;
+                for ch in field.label.chars() {
+                    let underlined_here = !underlined && ch.eq_ignore_ascii_case(&key);
+                    if underlined_here {
+                        underlined = true;
+                    }
+                    let style = if underlined_here {
+                        label_style.add_modifier(Modifier::UNDERLINED)
+                    } else {
+                        label_style
+                    };
+                    spans.push(Span::styled(ch.to_string(), style));
                 }
             } else {
                 spans.push(Span::styled(field.label.to_string(), label_style));

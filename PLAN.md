@@ -3,21 +3,19 @@
 Project and command: **nile**. Status: **M6 shipped; the expert foundation,
 the clipgen port and the keyed-crop renderer are merged.** The landed
 milestone history is in `docs/history.md`; this file is the forward roadmap.
-**Model versions:** Project v30/history v33. Project files are v30 (v30, or
-the build refuses); sidecar v33 (history v33). The schema pair
-(project v30 / history v33) is recorded in `docs/history.md`.
+**Model versions:** Project v31/history v34. Project files are v31 (v31, or
+the build refuses); sidecar v34 (history v34). The schema pair
+(project v31 / history v34) is recorded in `docs/history.md`.
 
-**Next up:** batch `assemble` is unblocked: the intent CAS conflict names the
-stale intent so a driver can re-propose it
-(`T-20261210-intent-assemble-cas`). The text tool
-(`T-20261210-text-tool`), the keyed-effect stack
-(`T-20261215-keyed-effect-stack`), and the clip-expert canvas-space reframe
-planner (`T-20261215-clip-expert-reframe`) are complete: every effect kind
-carries optional keyframes/origin, crop composes as a canvas-space stack
-effect with fit-aware placement in clip plans, and the checks resolve keyed
-stacks and cover fits per frame. The preview stream (720p MPEG-TS over loopback TCP, seek cancels to the
-cached EDL), static/linear audio normalization, `nile project migrate` and the
-macOS Rex monitor pane have landed. Details under “Open / deferred”.
+**Next up:** `T-20261218-color-controls` is implemented on
+`feat/color-controls`: project v31/history v34 add keyframeable `eq`
+temperature/tint/highlights/shadows with explicit v30 migration. The text
+tool, keyed-effect stack, clip-expert canvas-space reframe, preview stream,
+static/linear audio normalization, `nile project migrate` and the macOS Rex
+monitor pane are complete: every effect kind carries optional keyframes/origin,
+crop composes as a canvas-space stack effect with fit-aware placement in clip
+plans, and the checks resolve keyed stacks and cover fits per frame. Details
+under “Open / deferred”.
 
 The fresh 16-slice audit remediation landed as `T-20261211-audit-remediation-2`
 (merged `504be4c8`), with the sequence-aware visual-cache follow-ups in
@@ -100,12 +98,12 @@ nile (process)                       mpv window (child) or Rex pane (kitty VO)
 | Piece | Decision |
 |---|---|
 | Crates | `nle-core` (pure model) · `nle-ffmpeg` (wrappers + graph compiler) · `nle-protocol` (JSON-RPC wire types + blocking client/server, serde only) · `nle-expert-kit` (expert manifest/capability check, intent drafts, stores) · `nile` package (binary `nile` + an `nle` symlink alias + TUI + mpv IPC) |
-| Project file | `nile.json` (v30, or `.nile/config.json` default) — media pool (embedded ffprobe reports), **media groups**, **annotations**, and **one or more sequences**, each with segment tracks. Exact rational times, atomic saves, validated on load; vim is a legitimate UI for it |
+| Project file | `nile.json` (v31, or `.nile/config.json` default) — media pool (embedded ffprobe reports), **media groups**, **annotations**, and **one or more sequences**, each with segment tracks. Exact rational times, atomic saves, validated on load; vim is a legitimate UI for it |
 | Preview | mpv `edl://` — instant cuts, EDL time = timeline time. Gaps → cached 10 s black file. Effects, speed changes and transitions → cached proxy renders |
 | Export | filter-graph compiler: `trim`/`atrim` + normalization + `concat`; gaps → `color`/`anullsrc`; frame-grid snapping; hw tail; `-/filter_complex` script files |
 | Encoders | `cpu` (libx264), `vaapi` (Linux/UHD 630), `qsv` (Quick Sync), `videotoolbox` (macOS), `x265` (HEVC, `max` tier), `svt-av1` |
 | Time | `Rational64` everywhere; floats only at ffmpeg/IPC boundaries |
-| Undo | per-sequence frame-topology history (segment before/after), provenance, sidecar v33 (grouped batches, media groups, annotations, timeline anchors, effect keyframes/origins, sequence audio post, subject checks) |
+| Undo | per-sequence frame-topology history (segment before/after), provenance, sidecar v34 (grouped batches, media groups, annotations, timeline anchors, effect keyframes/origins, sequence audio post, subject checks) |
 
 **Lessons banked in comments:** `-filter_complex_script` removed in ffmpeg
 9 → `-/filter_complex`; filter options use `:` not `,`;
@@ -117,8 +115,8 @@ mpv blocks `lavfi://` inside EDL (hence black-file cache).
   clip start is a prefix sum; overlaps unrepresentable; trailing gap ordinary.
 - **No silent compatibility** (detail in AGENTS.md): a format bump rejects
   old files and nothing migrates automatically. `nile project migrate` is the
-  explicit one-way rewrite for v25/v26/v28/v29 files to v30 (and backs
-  up/resets a pre-v33 history sidecar); rebuilding via `./demo.sh` remains the
+  explicit one-way rewrite for v25/v26/v28/v29/v30 files to v31 (and backs
+  up/resets a pre-v34 history sidecar); rebuilding via `./demo.sh` remains the
   fallback for other bumps.
 - **Media pool** shared by id: `add_asset` / `asset_usage` / guarded `remove_asset`.
 - **Id allocation** is checked: allocators issue ids from 1, never assign
@@ -165,7 +163,7 @@ editing (`i/o`, `I/O`, `s`, `_`, `dd/D`, `yy/p/P`, `u`), and extend
   `volume` plus `alimiter=limit=0.7:level=false`) and warns above ~18 dB.
 - **Migration (landed):** `nile project migrate` converts v25 point markers
   from `Anchor::Timeline` to `Anchor::Sequence` (v26 adds the sync default)
-  and backs up/resets a pre-v33 history sidecar; the version error names the
+  and backs up/resets a pre-v34 history sidecar; the version error names the
   command and backup path. There is still no silent migration, by design.
 - **Audit remediation:** batches one through nine from the durable ledger
   (`~/.local/state/nile/review/`) are merged: batch one — F02.1 state key,

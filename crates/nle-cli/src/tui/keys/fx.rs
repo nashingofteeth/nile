@@ -179,6 +179,10 @@ pub(crate) fn form_for(kind: &'static str) -> FxForm {
             field("brightness", Some("0"), FieldKind::Float, Some('b')),
             field("contrast", Some("1"), FieldKind::Float, Some('c')),
             field("saturation", Some("1"), FieldKind::Float, Some('s')),
+            field("temperature K", Some("6500"), FieldKind::Float, Some('k')),
+            field("tint", Some("0"), FieldKind::Float, Some('i')),
+            field("highlights", Some("0"), FieldKind::Float, Some('h')),
+            field("shadows", Some("0"), FieldKind::Float, Some('d')),
         ],
         _ => Vec::new(),
     };
@@ -215,11 +219,19 @@ pub(crate) fn form_for_effect(effect: &Effect, index: usize) -> FxForm {
             brightness,
             contrast,
             saturation,
+            temperature,
+            tint,
+            highlights,
+            shadows,
             ..
         } => vec![
             brightness.to_string(),
             contrast.to_string(),
             saturation.to_string(),
+            temperature.to_string(),
+            tint.to_string(),
+            highlights.to_string(),
+            shadows.to_string(),
         ],
         Effect::Lut { path, .. } => vec![path.clone()],
     };
@@ -487,6 +499,10 @@ pub(crate) fn form_effect(form: &FxForm) -> Result<Effect, String> {
             brightness: opt_float(0, "brightness")?,
             contrast: opt_float(1, "contrast")?,
             saturation: opt_float(2, "saturation")?,
+            temperature: opt_float(3, "temperature")?,
+            tint: opt_float(4, "tint")?,
+            highlights: opt_float(5, "highlights")?,
+            shadows: opt_float(6, "shadows")?,
             ..Default::default()
         },
         other => return Err(format!("unknown effect {other:?}")),

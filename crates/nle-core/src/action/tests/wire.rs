@@ -429,6 +429,10 @@ fn effect_key_keeps_its_typed_params_and_omits_linear_ease() {
             brightness: 0.5,
             contrast: 1.0,
             saturation: 0.8,
+            temperature: 6500.0,
+            tint: 0.0,
+            highlights: 0.0,
+            shadows: 0.0,
         },
         ease: Ease::Linear,
     });
@@ -443,7 +447,11 @@ fn effect_key_keeps_its_typed_params_and_omits_linear_ease() {
                 "kind": "eq",
                 "brightness": 0.5,
                 "contrast": 1.0,
-                "saturation": 0.8
+                "saturation": 0.8,
+                "temperature": 6500.0,
+                "tint": 0.0,
+                "highlights": 0.0,
+                "shadows": 0.0
             }
         }),
         "the params kind names the effect row; linear ease is the default"

@@ -55,3 +55,69 @@ fn hashes_cover_render_version_tracks_and_asset_path_mtime() {
         "asset mtime is part of the span key"
     );
 }
+
+#[test]
+fn proxy_hash_tracks_eq_colour_controls() {
+    let p = Project::new();
+    let with_effect = |effect: Effect| {
+        let mut seg = clip();
+        if let Segment::Clip(c) = &mut seg {
+            c.effects = vec![effect];
+        }
+        seg
+    };
+    let base = with_effect(Effect::eq(0.1, 1.0, 1.0));
+    let hash = proxy_hash(&p, &base, 320, 240);
+    for effect in [
+        Effect::Eq {
+            brightness: 0.1,
+            contrast: 1.0,
+            saturation: 1.0,
+            temperature: 4000.0,
+            tint: 0.0,
+            highlights: 0.0,
+            shadows: 0.0,
+            keys: Vec::new(),
+            origin: Seconds::from_integer(0),
+        },
+        Effect::Eq {
+            brightness: 0.1,
+            contrast: 1.0,
+            saturation: 1.0,
+            temperature: 6500.0,
+            tint: 0.4,
+            highlights: 0.0,
+            shadows: 0.0,
+            keys: Vec::new(),
+            origin: Seconds::from_integer(0),
+        },
+        Effect::Eq {
+            brightness: 0.1,
+            contrast: 1.0,
+            saturation: 1.0,
+            temperature: 6500.0,
+            tint: 0.0,
+            highlights: -0.3,
+            shadows: 0.0,
+            keys: Vec::new(),
+            origin: Seconds::from_integer(0),
+        },
+        Effect::Eq {
+            brightness: 0.1,
+            contrast: 1.0,
+            saturation: 1.0,
+            temperature: 6500.0,
+            tint: 0.0,
+            highlights: 0.0,
+            shadows: 0.4,
+            keys: Vec::new(),
+            origin: Seconds::from_integer(0),
+        },
+    ] {
+        assert_ne!(
+            proxy_hash(&p, &with_effect(effect.clone()), 320, 240),
+            hash,
+            "{effect:?} must invalidate the proxy"
+        );
+    }
+}

@@ -404,6 +404,10 @@ fn effect_at_keys_every_effect_kind_through_the_cli() {
                 brightness: 0.5,
                 contrast: 1.0,
                 saturation: 1.0,
+                temperature: 6500.0,
+                tint: 0.0,
+                highlights: 0.0,
+                shadows: 0.0,
             },
             nle_core::timeline::Ease::Linear,
         )

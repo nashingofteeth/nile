@@ -87,7 +87,26 @@ fn key_params_details(params: &EffectKeyParams) -> String {
             brightness,
             contrast,
             saturation,
-        } => format!("b {brightness:.2} c {contrast:.2} s {saturation:.2}"),
+            temperature,
+            tint,
+            highlights,
+            shadows,
+        } => {
+            let mut out = format!("b {brightness:.2} c {contrast:.2} s {saturation:.2}");
+            if *temperature != nle_core::timeline::EQ_TEMPERATURE_NEUTRAL {
+                out.push_str(&format!(" t {temperature:.0}K"));
+            }
+            if *tint != 0.0 {
+                out.push_str(&format!(" tint {tint:.2}"));
+            }
+            if *highlights != 0.0 {
+                out.push_str(&format!(" hi {highlights:.2}"));
+            }
+            if *shadows != 0.0 {
+                out.push_str(&format!(" sh {shadows:.2}"));
+            }
+            out
+        }
         EffectKeyParams::Lut { path } => format!("path {path}"),
     }
 }

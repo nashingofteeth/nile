@@ -105,6 +105,10 @@ pub enum TransitionLen {
     Percent(f64),
 }
 
+fn default_eq_temperature() -> f64 {
+    crate::timeline::EQ_TEMPERATURE_NEUTRAL
+}
+
 /// One keyframe's typed parameter snapshot. The variant is the effect kind,
 /// so an [`Action::EffectKey`] always names the effect row it edits; the
 /// closed enum keeps every per-kind key operation exhaustive.
@@ -137,7 +141,7 @@ pub enum EffectKeyParams {
         /// Vertical move, as a percentage of the distance to the edge.
         y: f64,
     },
-    /// `eq` values in ffmpeg units (neutral 0 / 1 / 1).
+    /// `eq` values: ffmpeg units plus colour controls (neutral 0/1/1, 6500 K, 0).
     Eq {
         /// Brightness fraction, −1..1.
         brightness: f64,
@@ -145,6 +149,18 @@ pub enum EffectKeyParams {
         contrast: f64,
         /// Saturation fraction.
         saturation: f64,
+        /// White balance in Kelvin, 1000..=40000, neutral 6500.
+        #[serde(default = "default_eq_temperature")]
+        temperature: f64,
+        /// Green↔magenta balance, −1..=1 (positive = magenta), neutral 0.
+        #[serde(default)]
+        tint: f64,
+        /// Highlight tonal recovery/boost, −1..=1, neutral 0.
+        #[serde(default)]
+        highlights: f64,
+        /// Shadow tonal lift/crush, −1..=1, neutral 0.
+        #[serde(default)]
+        shadows: f64,
     },
     /// A discrete 3D LUT path.
     Lut {
@@ -181,11 +197,19 @@ impl EffectKeyParams {
                 brightness,
                 contrast,
                 saturation,
+                temperature,
+                tint,
+                highlights,
+                shadows,
                 ..
             } => EffectKeyParams::Eq {
                 brightness: *brightness,
                 contrast: *contrast,
                 saturation: *saturation,
+                temperature: *temperature,
+                tint: *tint,
+                highlights: *highlights,
+                shadows: *shadows,
             },
             Effect::Lut { path, .. } => EffectKeyParams::Lut { path: path.clone() },
         }
@@ -206,6 +230,10 @@ impl EffectKeyParams {
                 brightness: e.brightness,
                 contrast: e.contrast,
                 saturation: e.saturation,
+                temperature: e.temperature,
+                tint: e.tint,
+                highlights: e.highlights,
+                shadows: e.shadows,
             },
             ResolvedEffect::Lut(l) => EffectKeyParams::Lut {
                 path: l.path.clone(),

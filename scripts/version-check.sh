@@ -29,6 +29,8 @@ if [ "${1:-}" = "--self-test" ]; then
   cp crates/nle-protocol/src/call/mod.rs "$tmp/crates/nle-protocol/src/call/"
   cp crates/nle-cli/src/analysis/mod.rs "$tmp/crates/nle-cli/src/analysis/"
   cp PLAN.md "$tmp/PLAN.md"
+  cp AGENTS.md "$tmp/AGENTS.md"
+  cp docs/standards.toml "$tmp/docs/standards.toml"
   cp docs/clipgen-port.md "$tmp/docs/clipgen-port.md"
   cp docs/pitfalls/sequences.md "$tmp/docs/pitfalls/sequences.md"
   cp docs/history.md "$tmp/docs/history.md"
@@ -64,11 +66,30 @@ if [ "${1:-}" = "--self-test" ]; then
     exit 1
   fi
   mv "$tmp/docs/clipgen-port.md.keep" "$tmp/docs/clipgen-port.md"
-  # The headline is a checked phrase, not just the table row.
+  # Each mutation is restored before the next so one stale phrase cannot mask
+  # another guard's self-test.
+  cp "$tmp/PLAN.md" "$tmp/PLAN.md.keep"
   sed 's/project v[0-9][0-9]*/project v0/' "$tmp/PLAN.md" > "$tmp/PLAN.md.new"
   mv "$tmp/PLAN.md.new" "$tmp/PLAN.md"
   if run 2>/dev/null; then
     echo "version-check: self-test: a stale headline passed" >&2
+    exit 1
+  fi
+  mv "$tmp/PLAN.md.keep" "$tmp/PLAN.md"
+  cp "$tmp/AGENTS.md" "$tmp/AGENTS.md.keep"
+  sed 's/v[0-9][0-9]* and history v[0-9][0-9]* reject old files/v0 and history v0 reject old files/' \
+    "$tmp/AGENTS.md" > "$tmp/AGENTS.md.new"
+  mv "$tmp/AGENTS.md.new" "$tmp/AGENTS.md"
+  if run 2>/dev/null; then
+    echo "version-check: self-test: a stale AGENTS compatibility line passed" >&2
+    exit 1
+  fi
+  mv "$tmp/AGENTS.md.keep" "$tmp/AGENTS.md"
+  sed 's/current project v[0-9][0-9]*/current project v0/' \
+    "$tmp/docs/standards.toml" > "$tmp/docs/standards.toml.new"
+  mv "$tmp/docs/standards.toml.new" "$tmp/docs/standards.toml"
+  if run 2>/dev/null; then
+    echo "version-check: self-test: a stale registry rule passed" >&2
     exit 1
   fi
   echo "version-check: self-test ok"
@@ -132,6 +153,9 @@ if [ "$history_comment" != "$history" ]; then
   fail=1
 fi
 
+phrase AGENTS.md "v$project and history v$history reject old files"
+phrase docs/standards.toml "project v$project / history v$history"
+phrase docs/standards.toml "History sidecars are v$history"
 phrase docs/history.md "project v$project / history v$history"
 phrase PLAN.md "(v$project, or"
 phrase PLAN.md "sidecar v$history ("

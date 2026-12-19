@@ -491,6 +491,10 @@ fn enter_opens_a_keyed_eq_list_and_edits_its_key() {
                     brightness: 0.5,
                     contrast: 1.0,
                     saturation: 1.0,
+                    temperature: 6500.0,
+                    tint: 0.0,
+                    highlights: 0.0,
+                    shadows: 0.0,
                 },
             ),
             EqKey::new(
@@ -500,10 +504,18 @@ fn enter_opens_a_keyed_eq_list_and_edits_its_key() {
                     brightness: -0.5,
                     contrast: 1.1,
                     saturation: 0.8,
+                    temperature: 6500.0,
+                    tint: 0.0,
+                    highlights: 0.0,
+                    shadows: 0.0,
                 },
             ),
         ],
         origin: Seconds::from_integer(0),
+        temperature: 6500.0,
+        tint: 0.0,
+        highlights: 0.0,
+        shadows: 0.0,
     });
     let mut app = App::new(p, temp_project_path("eq-keys"));
     app.loaded = true;
@@ -556,6 +568,104 @@ fn enter_opens_a_keyed_eq_list_and_edits_its_key() {
         panic!("eq");
     };
     assert_eq!(keys[0].ease, Ease::Smoothstep);
+}
+
+#[test]
+fn eq_key_form_edits_all_colour_controls() {
+    use nle_core::timeline::{EqKey, EqParams};
+    let mut p = asset_project();
+    let TimelineSegment::Clip(clip) = &mut p.timeline.tracks[0].segments[0] else {
+        panic!("fixture clip");
+    };
+    clip.effects.push(Effect::Eq {
+        brightness: 0.0,
+        contrast: 1.0,
+        saturation: 1.0,
+        keys: vec![
+            EqKey::new(
+                Seconds::from_integer(0),
+                Ease::Linear,
+                EqParams {
+                    brightness: 0.5,
+                    contrast: 1.0,
+                    saturation: 1.0,
+                    temperature: 4000.0,
+                    tint: -0.2,
+                    highlights: 0.1,
+                    shadows: -0.3,
+                },
+            ),
+            EqKey::new(
+                Seconds::from_integer(1),
+                Ease::Linear,
+                EqParams {
+                    brightness: 0.0,
+                    contrast: 1.0,
+                    saturation: 1.0,
+                    temperature: 6500.0,
+                    tint: 0.0,
+                    highlights: 0.0,
+                    shadows: 0.0,
+                },
+            ),
+        ],
+        origin: Seconds::from_integer(0),
+        temperature: 6500.0,
+        tint: 0.0,
+        highlights: 0.0,
+        shadows: 0.0,
+    });
+    let mut app = App::new(p, temp_project_path("eq-key-colour"));
+    app.loaded = true;
+    app.playhead = 0.0;
+    let fake = FakeMpv::new();
+    handle_key(&mut app, &fake, key('x'));
+    handle_key(&mut app, &fake, enter());
+    let text = grid(&app, 120, 8);
+    for want in ["t 4000K", "tint -0.20", "hi 0.10", "sh -0.30"] {
+        assert!(text.contains(want), "missing {want:?}:\n{text}");
+    }
+    handle_key(&mut app, &fake, enter());
+    {
+        let Mode::Fx(st) = &app.mode else {
+            panic!("form expected, got {:?}", app.mode);
+        };
+        let form = st.form.as_ref().expect("form");
+        let labels: Vec<&str> = form.fields.iter().map(|f| f.label).collect();
+        assert_eq!(
+            labels,
+            [
+                "time s",
+                "brightness",
+                "contrast",
+                "saturation",
+                "temperature K",
+                "tint",
+                "highlights",
+                "shadows"
+            ]
+        );
+        assert!(form.fields.iter().all(|f| f.value.is_empty()));
+    }
+    for (jump, value) in [('k', "5000"), ('i', "0.25"), ('h', "-0.2"), ('d', "0.3")] {
+        handle_key(&mut app, &fake, key(jump));
+        for c in value.chars() {
+            handle_key(&mut app, &fake, key(c));
+        }
+    }
+    handle_key(&mut app, &fake, enter());
+    assert!(matches!(app.mode, Mode::EffectKeys(_)));
+    let clip = clip_by_id(&app.project, 1).expect("clip");
+    let Effect::Eq { keys, .. } = &clip.effects[0] else {
+        panic!("eq");
+    };
+    assert_eq!(keys[0].brightness, 0.5);
+    assert_eq!(keys[0].temperature, 5000.0);
+    assert_eq!(keys[0].tint, 0.25);
+    assert_eq!(keys[0].highlights, -0.2);
+    assert_eq!(keys[0].shadows, 0.3);
+    assert_eq!(keys[1].temperature, 6500.0);
+    assert_eq!(keys[1].tint, 0.0);
 }
 
 #[test]

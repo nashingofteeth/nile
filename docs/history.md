@@ -6,22 +6,19 @@ acceptance notes that should not be lost.
 
 ## Releases
 
-Release tags start at `v0.2.0` (2026-12-14), cut from the audit-remediation
-and close-out merge with project v27/history v30/protocol v6. Tags live on
-`main` and are immutable. SemVer `0.x`: minor for schema/protocol/CLI breaks,
-patch for fixes; `nile --version` prints product plus independent schema versions.
+Release tags start at `v0.2.0` (2026-12-14), cut from the audit-remediation and close-out merge with project v27/history v30/protocol v6. Tags live on `main` and are immutable. SemVer `0.x`: minor for schema/protocol/CLI breaks, patch for fixes; `nile --version` prints product plus independent schema versions.
+
+## Eq color controls (2026-12-19)
+
+`T-20261218-color-controls` adds keyframeable `eq` temperature/tint/highlights/shadows (project v31 / history v34).
 
 ## Text titles and the keyed-effect stack (2026-12-15)
 
-`T-20261210-text-tool` added `Segment::Text` (project v28 / history v31) and
-`T-20261215-keyed-effect-stack` generalized keyframes and crop into one
-canvas-space stack compiler. That slice was project v29 / history v32;
-`nile project migrate` converts v25/v26/v28/v29→v30 and resets pre-v33 history.
+`T-20261210-text-tool` added `Segment::Text` (project v28 / history v31) and `T-20261215-keyed-effect-stack` generalized keyframes and crop into one canvas-space stack compiler (project v29 / history v32); `nile project migrate` converts v25/v26/v28/v29/v30→v31 and resets pre-v34 history.
 
 ## Colored dip transitions (2026-12-17)
 
-`T-20261217-dip-to-color-transitions` adds `TransitionKind::Dip { color: Rgb }`
-through white/black/#rrggbb as two frame-exact fade halves (project v30 / history v33).
+`T-20261217-dip-to-color-transitions` adds `TransitionKind::Dip { color: Rgb }` through white/black/#rrggbb as two frame-exact fade halves (project v30 / history v33).
 
 ### Clip-expert canvas-space reframe (2026-12-15)
 

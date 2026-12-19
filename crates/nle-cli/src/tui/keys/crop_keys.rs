@@ -71,6 +71,10 @@ pub(crate) fn effect_key_rows(effect: &Effect) -> Vec<EffectKeyRow> {
                     brightness: k.brightness,
                     contrast: k.contrast,
                     saturation: k.saturation,
+                    temperature: k.temperature,
+                    tint: k.tint,
+                    highlights: k.highlights,
+                    shadows: k.shadows,
                 },
             })
             .collect(),
@@ -147,6 +151,10 @@ fn set_key_rows(effect: &mut Effect, rows: &[EffectKeyRow]) -> Result<(), String
                     brightness,
                     contrast,
                     saturation,
+                    temperature,
+                    tint,
+                    highlights,
+                    shadows,
                 } = &row.params
                 else {
                     return Err(mismatch());
@@ -158,6 +166,10 @@ fn set_key_rows(effect: &mut Effect, rows: &[EffectKeyRow]) -> Result<(), String
                         brightness: *brightness,
                         contrast: *contrast,
                         saturation: *saturation,
+                        temperature: *temperature,
+                        tint: *tint,
+                        highlights: *highlights,
+                        shadows: *shadows,
                     },
                 ));
             }

@@ -119,8 +119,8 @@ checked-in QA fixtures record `clipgen@212d1c6`. Check
 
 | Contract | Version |
 |---|---|
-| `nile.json` / project | **30** |
-| Undo sidecar | **33** |
+| `nile.json` / project | **31** |
+| Undo sidecar | **34** |
 | JSON-RPC protocol (`nle-protocol`) | **6** |
 | Analysis sidecar (NDJSON, host↔analyzer) | **4** |
 | Packed sample format | **2** |
@@ -327,8 +327,8 @@ fixture/CLI patterns.
 - **Every write path clamps clips to media.** `Document::save` and
   `History::apply` enforce it; bypassing `Document` can read past EOF.
 - **Project/history versions do not migrate silently.** `nile project migrate`
-  rewrites v25 point markers and v28 effect keys to v30, plus v29 version-only
-  files, and backs up/resets a pre-v33 history sidecar;
+  rewrites v25 point markers and v28 effect keys to v31, plus v29/v30
+  version-only/eq-colour files, and backs up/resets a pre-v34 history sidecar;
   other old local state is rejected with a clear version error, never partially
   read, and must be rebuilt.
 - **Analysis products are content-addressed and self-describing.** A product

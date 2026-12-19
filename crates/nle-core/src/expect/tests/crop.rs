@@ -479,9 +479,17 @@ fn work_in_frame_composes_a_keyed_crop_with_other_effects() {
                 brightness: 0.3,
                 contrast: 1.1,
                 saturation: 0.9,
+                temperature: 6500.0,
+                tint: 0.0,
+                highlights: 0.0,
+                shadows: 0.0,
             },
         )],
         origin: s(0),
+        temperature: 6500.0,
+        tint: 0.0,
+        highlights: 0.0,
+        shadows: 0.0,
     };
     let project = project_with(vec![track(vec![clip_with(vec![
         crop(vec![key(0, 10.0, 10.0, 80.0, 80.0)]),
@@ -513,9 +521,17 @@ fn work_in_frame_resolves_a_keyed_crop_and_colour_across_frames() {
                 brightness: -0.1,
                 contrast: 1.3,
                 saturation: 0.7,
+                temperature: 6500.0,
+                tint: 0.0,
+                highlights: 0.0,
+                shadows: 0.0,
             },
         )],
         origin: s(0),
+        temperature: 6500.0,
+        tint: 0.0,
+        highlights: 0.0,
+        shadows: 0.0,
     };
     let project = project_with(vec![track(vec![clip_with(vec![
         crop(vec![

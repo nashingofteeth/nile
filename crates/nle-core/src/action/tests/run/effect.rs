@@ -378,7 +378,7 @@ fn effect_key_adds_keys_to_eq_offset_scale_and_lut_via_the_colon_grammar() {
         ];
     }
     let specs = [
-        "effect eq --clip 1 --at 2 --brightness 0.5 --saturation 0.8 --ease smoothstep",
+        "effect eq --clip 1 --at 2 --brightness 0.5 --saturation 0.8 --temperature 4000 --tint 0.2 --highlights -0.3 --shadows 0.4 --ease smoothstep",
         "effect offset --clip 1 --at 2 --x 10 --y -5",
         "effect scale --clip 1 --at 2 --w 50 --h 75",
         "effect lut --clip 1 --at 2 --path /luts/b.cube",
@@ -407,6 +407,15 @@ fn effect_key_adds_keys_to_eq_offset_scale_and_lut_via_the_colon_grammar() {
     assert_eq!(
         (keys[0].brightness, keys[0].contrast, keys[0].saturation),
         (0.5, 1.0, 0.8)
+    );
+    assert_eq!(
+        (
+            keys[0].temperature,
+            keys[0].tint,
+            keys[0].highlights,
+            keys[0].shadows
+        ),
+        (4000.0, 0.2, -0.3, 0.4)
     );
     let Effect::Offset { keys, .. } = &c.effects[1] else {
         panic!("offset")
@@ -482,6 +491,10 @@ fn generic_effect_key_errors_name_the_effect_kind() {
                 brightness: 0.0,
                 contrast: 1.0,
                 saturation: 1.0,
+                temperature: 6500.0,
+                tint: 0.0,
+                highlights: 0.0,
+                shadows: 0.0,
             },
             crate::timeline::Ease::Linear,
         ),

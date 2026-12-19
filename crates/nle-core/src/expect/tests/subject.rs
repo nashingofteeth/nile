@@ -413,9 +413,17 @@ fn subject_in_frame_checks_a_keyed_crop_with_a_keyed_colour_effect() {
                 brightness: 0.2,
                 contrast: 1.2,
                 saturation: 0.8,
+                temperature: 6500.0,
+                tint: 0.0,
+                highlights: 0.0,
+                shadows: 0.0,
             },
         )],
         origin: s(0),
+        temperature: 6500.0,
+        tint: 0.0,
+        highlights: 0.0,
+        shadows: 0.0,
     };
     let project = project_with(vec![track(vec![clip_with(vec![
         crop(vec![

@@ -138,6 +138,10 @@ fn param_fields(params: &EffectKeyParams) -> Vec<FxField> {
             brightness,
             contrast,
             saturation,
+            temperature,
+            tint,
+            highlights,
+            shadows,
         } => {
             fields.push(field(
                 "brightness",
@@ -156,6 +160,30 @@ fn param_fields(params: &EffectKeyParams) -> Vec<FxField> {
                 format!("{saturation}"),
                 FieldKind::Float,
                 Some('s'),
+            ));
+            fields.push(field(
+                "temperature K",
+                format!("{temperature}"),
+                FieldKind::Float,
+                Some('k'),
+            ));
+            fields.push(field(
+                "tint",
+                format!("{tint}"),
+                FieldKind::Float,
+                Some('i'),
+            ));
+            fields.push(field(
+                "highlights",
+                format!("{highlights}"),
+                FieldKind::Float,
+                Some('h'),
+            ));
+            fields.push(field(
+                "shadows",
+                format!("{shadows}"),
+                FieldKind::Float,
+                Some('d'),
             ));
         }
         EffectKeyParams::Lut { path } => {
@@ -209,6 +237,10 @@ fn parse_key_fields(kind: &str, form: &FxForm) -> Result<(f64, EffectKeyParams),
             brightness: Some(parse(1, "eq brightness")?),
             contrast: Some(parse(2, "eq contrast")?),
             saturation: Some(parse(3, "eq saturation")?),
+            temperature: Some(parse(4, "eq temperature")?),
+            tint: Some(parse(5, "eq tint")?),
+            highlights: Some(parse(6, "eq highlights")?),
+            shadows: Some(parse(7, "eq shadows")?),
             ..Default::default()
         },
         "lut" => EffectArgs {

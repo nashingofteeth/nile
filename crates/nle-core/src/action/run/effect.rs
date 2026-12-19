@@ -144,6 +144,10 @@ fn insert_key(
                 brightness,
                 contrast,
                 saturation,
+                temperature,
+                tint,
+                highlights,
+                shadows,
             },
         ) => {
             upsert(
@@ -155,6 +159,10 @@ fn insert_key(
                         brightness: *brightness,
                         contrast: *contrast,
                         saturation: *saturation,
+                        temperature: *temperature,
+                        tint: *tint,
+                        highlights: *highlights,
+                        shadows: *shadows,
                     },
                 ),
             );

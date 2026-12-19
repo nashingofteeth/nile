@@ -62,7 +62,7 @@ If `nile` is not found after installing, `cargo install` put it in
 a binary can be matched to a project file without opening it:
 
 ```text
-nile 0.2.0 (project v30, history v33, protocol v6, render 15, evidence 2)
+nile 0.2.0 (project v31, history v34, protocol v6, render 15, evidence 2)
 ```
 
 Releases are git tags `vX.Y.Z` on `main`. The product follows SemVer `0.x`:

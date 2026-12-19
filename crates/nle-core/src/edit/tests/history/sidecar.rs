@@ -340,6 +340,16 @@ fn a_timeline_annotation_track_change_round_trips_through_the_sidecar() {
 }
 
 #[test]
+fn a_v33_sidecar_is_refused_after_the_v34_bump() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v33.json");
+    std::fs::write(&path, r#"{"version":33,"stacks":{}}"#).unwrap();
+    let err = Histories::load(&path).unwrap_err().to_string();
+    assert!(err.contains("history version 33"), "{err}");
+    assert!(!err.contains("missing field"), "{err}");
+}
+
+#[test]
 fn a_v32_sidecar_is_refused_after_the_v33_bump() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("v32.json");

@@ -193,6 +193,10 @@ fn show_report_shows_keyed_effect_counts_and_parameters() {
                 brightness: 0.5,
                 contrast: 1.0,
                 saturation: 1.0,
+                temperature: 6500.0,
+                tint: 0.0,
+                highlights: 0.0,
+                shadows: 0.0,
             },
         ));
     }
