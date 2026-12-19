@@ -870,12 +870,14 @@ fn job_batch_queues_one_export_per_sequence_through_the_cli() {
         .expect("job prune batch");
     assert!(pruned.status.success(), "{pruned:?}");
     let stdout = String::from_utf8_lossy(&pruned.stdout);
-    assert!(
-        stdout.contains(&format!("pruned 2 job(s) in batch {batch_id}:"))
-            && stdout.contains("#1")
-            && stdout.contains("#2"),
-        "{stdout}"
-    );
+    let line = stdout
+        .lines()
+        .find(|line| line.starts_with(&format!("pruned 2 job(s) in batch {batch_id}:")))
+        .expect("prune line");
+    let (_, ids) = line.rsplit_once(": ").expect("ids");
+    let mut ids: Vec<&str> = ids.split(' ').collect();
+    ids.sort_unstable();
+    assert_eq!(ids, ["#1", "#2"], "{stdout}");
     let remaining = client.jobs().expect("job.list").jobs;
     assert_eq!(remaining.len(), 4, "{remaining:?}");
     assert!(

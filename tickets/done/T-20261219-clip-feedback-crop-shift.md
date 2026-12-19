@@ -26,9 +26,10 @@ directory media; EDL/OTIO pooling does not.
 
 ## Acceptance
 
-- [x] `pool_media_dir` pools candidates in deterministic sorted canonical-path
-      order before validation/probing, guarded by an import test that creates
-      files in reverse alphabetical order and asserts asset order.
+- [x] `pool_media_dir` pools candidates in deterministic sorted media-entry
+      path order (the same key as `expand_import_paths`) before
+      validation/probing, guarded by an entry-order unit test and an import
+      behaviour test creating files in reverse order.
 - [x] `cargo test --locked -p clip-expert --test feedback
       crop_notes_keep_each_shots_source_window` passes on `main`.
 - [x] The left/right crop-note sign mapping stays pinned by the existing
@@ -36,21 +37,30 @@ directory media; EDL/OTIO pooling does not.
 
 ## Plan
 
-- Sort the candidate list by canonical path in `pool_media_dir`, matching
-  `expand_import_paths`.
+- Sort the candidate list by the directory-entry path (not canonical target)
+  in `pool_media_dir`, matching `expand_import_paths`, and unit-test the pure
+  ordering helper over injected unsorted candidates whose canonical targets
+  sort differently.
 - Add a behaviour import test with two media files created out of order and
   assert their pooled asset ids follow sorted paths.
 - Run the failing clip-expert test and then the full gate.
 
 ## Outcome
 
-Implemented on `fix/baseline-tests`: `pool_media_dir` sorts `(original,
-canonical)` candidates by canonical path before validation and probing, so
-EDL/OTIO media scans assign asset ids deterministically across filesystems.
-New `edl_import_pools_media_in_sorted_path_order` covers this in
-`crates/nle-cli/tests/behaviour_import.rs`.
+Implemented on `fix/baseline-tests`: `pool_media_dir` calls
+`sort_pool_candidates` to sort `(original, canonical)` candidates by the
+original directory-entry path before validation and probing, matching
+`expand_import_paths`, so EDL/OTIO media scans assign asset ids deterministically
+across filesystems and symlinked names. Unit test
+`pool_candidates_sort_by_media_name_not_canonical_target` guards the key over
+injected unsorted entries; `edl_import_pools_media_in_sorted_path_order` in
+`crates/nle-cli/tests/behaviour_import.rs` covers the import path.
+
+Review follow-up: extracted `sort_pool_candidates` and unit-tested it over
+unsorted injected entries whose canonical targets sort the other way, so the
+ordering guard does not depend on filesystem `readdir` order.
 
 Verification: the previously failing clip-expert feedback test passes;
-focused import test passes; full `CHECK_SKIP_INSTALL=1 scripts/check.sh`
-passes: **4,229 passed, 0 failed, 0 ignored** (3,380 default + 849 headless),
+focused import/unit tests pass; full `CHECK_SKIP_INSTALL=1 scripts/check.sh`
+passes: **4,231 passed, 0 failed, 0 ignored** (3,381 default + 850 headless),
 release build and demo passed.

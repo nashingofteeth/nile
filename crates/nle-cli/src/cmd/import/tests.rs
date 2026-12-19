@@ -138,6 +138,26 @@ fn resolve_group_part_refuses_a_missing_or_ambiguous_name() {
 }
 
 #[test]
+fn pool_candidates_sort_by_media_name_not_canonical_target() {
+    let mut candidates = vec![
+        (
+            PathBuf::from("/media/z-last.mp4"),
+            PathBuf::from("/reel/a-first.mp4"),
+        ),
+        (
+            PathBuf::from("/media/a-first.mp4"),
+            PathBuf::from("/reel/z-last.mp4"),
+        ),
+    ];
+    super::media::sort_pool_candidates(&mut candidates);
+    let names: Vec<&str> = candidates
+        .iter()
+        .map(|(path, _)| path.file_name().expect("name").to_str().expect("utf-8"))
+        .collect();
+    assert_eq!(names, ["a-first.mp4", "z-last.mp4"]);
+}
+
+#[test]
 fn expand_tilde_uses_home_for_the_quoted_flag_form() {
     let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
         return;

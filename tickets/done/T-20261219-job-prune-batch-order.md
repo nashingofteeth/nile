@@ -24,9 +24,9 @@ hard-coded id order.
 ## Acceptance
 
 - [x] `job_batch_queues_one_export_per_sequence_through_the_cli` stops
-      assuming `#1 #2` submission order, asserts the batch prune line names
-      both `#1` and `#2`, and leaves the core retention-order test as the
-      ordering guard.
+      assuming `#1 #2` submission order, parses the prune line's id list and
+      asserts it is exactly `#1` and `#2` in either order, and leaves the core
+      retention-order test as the ordering guard.
 - [x] The test passes repeatedly in default and headless suites.
 
 ## Plan
@@ -38,12 +38,14 @@ hard-coded id order.
 
 ## Outcome
 
-Implemented on `fix/baseline-tests`: the integration test asserts the batch
-prune line names both `#1` and `#2` without assuming submission-id order,
-while the core retention test continues to pin the oldest-first-by-finish-time
-ordering rule itself.
+Implemented on `fix/baseline-tests`: the integration test parses the batch
+prune line's trailing id tokens, sorts them and asserts exactly `#1` and `#2`
+without assuming submission-id order, while the core retention test continues
+to pin the oldest-first-by-finish-time ordering rule itself.
 
-Verification: the focused `serve_jobs` test passed five default runs and three
-headless runs; full `CHECK_SKIP_INSTALL=1 scripts/check.sh` passes:
-**4,229 passed, 0 failed, 0 ignored** (3,380 default + 849 headless), release
-build and demo passed.
+Review follow-up: the parsed trailing id tokens are sorted and compared as
+exactly `["#1", "#2"]`, rather than independent substring checks.
+
+Verification: the focused `serve_jobs` test passed default and headless runs;
+full `CHECK_SKIP_INSTALL=1 scripts/check.sh` passes: **4,231 passed, 0 failed,
+0 ignored** (3,381 default + 850 headless), release build and demo passed.
