@@ -100,6 +100,6 @@ Implemented on `feat/color-controls`: `Effect::Eq`/`EqParams`/`EffectKeyParams::
 
 Versioning: `PROJECT_VERSION` v31 and `HISTORY_VERSION` v34; `nile project migrate` accepts v30 and adds neutral colour controls to base effects/keys (backing up/resetting pre-v34 history); docs/version-check/parity snapshots updated. Tests cover validation bounds, interpolation/round-trips, filter order/neutral identity, rendered warm/cool/tint/tonal pixels, migration, CLI/TUI forms, proxy invalidation and sidecar refusal.
 
-Review follow-ups fixed on the branch: `AGENTS.md` compatibility line updated to v31/v34 with approval; `scripts/version-check.sh` now guards version prose in `AGENTS.md` and `docs/standards.toml` (with self-test); stale standards-registry version statements updated; pixel test `eq_colour_controls_clip_at_bounds` covers inclusive endpoints and clipping boundaries.
+Review follow-ups fixed on the branch: `AGENTS.md` compatibility line updated to v31/v34 with approval; `scripts/version-check.sh` now guards version prose in `AGENTS.md` and `docs/standards.toml` (with isolated/restored self-test mutations); stale standards-registry version statements updated; pixel test `eq_colour_controls_clip_at_bounds` covers inclusive endpoints and clipping boundaries.
 
 Verification: full `CHECK_SKIP_INSTALL=1 scripts/check.sh` passed **4,246 tests, 0 failed, 0 ignored** (3,392 default + 854 headless), release build and demo passed.
