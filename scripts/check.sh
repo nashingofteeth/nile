@@ -2,7 +2,7 @@
 # The verify-before-every-commit sequence (see AGENTS.md "Verify before every
 # commit"). Run from anywhere: it enters the repo root first.
 #
-# Usage: scripts/check.sh [--quick]
+# Usage: scripts/check.sh [--quick|--docs]
 #
 #   (default)  The merge gate: everything below plus the release build,
 #              `scripts/install.sh` and `demo.sh` (CHECK_SKIP_INSTALL=1 skips
@@ -10,6 +10,13 @@
 #   --quick    The per-slice loop: the same compiler/test gates, minus the
 #              release build, install and demo. Run the full gate on `main`
 #              before a merge.
+#   --docs     The markdown-only CI gate: budgets, standards, docs paths,
+#              version/ticket checks, scripts contract tests and the cargo
+#              tests that read Markdown docs, without shellcheck/clippy/demo.
+#
+# `CHECK_REQUIRE_SHELLCHECK=1` makes a missing shellcheck a failure (CI);
+# local runs warn and skip. CI invokes this script directly so its commands
+# cannot drift from the local gate.
 #
 # Cargo suites print a `passed, failed, ignored` line and the run ends with
 # `test totals`; quote those instead of re-running `cargo test`. The python
@@ -23,46 +30,64 @@ cd "$(dirname "$0")/.."
 unset UPDATE_PARITY PARITY_CAPTURE
 
 quick=0
+docs=0
 for arg in "$@"; do
   case "$arg" in
     --quick) quick=1 ;;
+    --docs) docs=1 ;;
     *)
-      echo "usage: $0 [--quick]" >&2
+      echo "usage: $0 [--quick|--docs]" >&2
       exit 2
       ;;
   esac
 done
-
-# Fail before the long gate: the final demo step rebuilds demo-sandbox/.
-./scripts/refuse-live-session demo-sandbox/nile.json
-
-cargo fmt --all --check                      # formatting is enforced
-./scripts/line-budget.sh                     # new files <=800; grandfathered only shrink
-./scripts/doc-budget.sh --self-test          # guard the doc line ceilings
-./scripts/doc-budget.sh
-./scripts/standards.sh --self-test           # guard the standards registry + bullet coverage
-./scripts/standards.sh
-./scripts/standards-boundaries.sh --self-test # crate/expert/dependency/ffmpeg/mpv guards
-./scripts/standards-boundaries.sh
-./scripts/complexity-budget.sh --self-test    # guard the function/pub/allow refusals
-./scripts/complexity-budget.sh                # fns/pub/allow ratchet (only shrinks)
-./scripts/docs-paths.sh --self-test           # guard the doc-path guard
-./scripts/docs-paths.sh                       # docs name only paths that exist
-./scripts/version-check.sh --self-test
-./scripts/version-check.sh                    # constants and their prose agree
-./scripts/tickets.sh --self-test              # guard the ticket guard
-./scripts/tickets.sh check                    # work items are well-formed
-# Pure sidecar helpers; no OpenCV/model install needed.
-if command -v python3 >/dev/null; then
-  python3 -m unittest discover -s python/ml -p 'test_*.py'
-  if [ -d scripts/tests ]; then
-    python3 -m unittest discover -s scripts/tests -p 'test_*.py'
-  fi
-else
-  echo "python3 not installed — skipping sidecar unit tests" >&2
+if [ "$quick" = 1 ] && [ "$docs" = 1 ]; then
+  echo "usage: $0 [--quick|--docs]" >&2
+  exit 2
 fi
+
+if [ "$docs" = 0 ]; then
+  # Fail before the long gate: the final demo step rebuilds demo-sandbox/.
+  ./scripts/refuse-live-session demo-sandbox/nile.json
+
+  cargo fmt --all --check                      # formatting is enforced
+fi
+./scripts/line-budget.sh                       # new files <=800; grandfathered only shrink
+./scripts/doc-budget.sh --self-test            # guard the doc line ceilings
+./scripts/doc-budget.sh
+./scripts/standards.sh --self-test             # guard the standards registry + bullet coverage
+./scripts/standards.sh
+./scripts/standards-boundaries.sh --self-test  # crate/expert/dependency/ffmpeg/mpv guards
+./scripts/standards-boundaries.sh
+./scripts/complexity-budget.sh --self-test     # guard the function/pub/allow refusals
+./scripts/complexity-budget.sh                 # fns/pub/allow ratchet (only shrinks)
+./scripts/docs-paths.sh --self-test            # guard the doc-path guard
+./scripts/docs-paths.sh                        # docs name only paths that exist
+./scripts/version-check.sh --self-test
+./scripts/version-check.sh                     # constants and their prose agree
+./scripts/tickets.sh --self-test               # guard the ticket guard
+./scripts/tickets.sh check                     # work items are well-formed
+
+if [ "$docs" = 1 ]; then
+  # Markdown-only pushes skip check.yml: these tests read the docs, review
+  # prompts and skill/README files compiled or parsed by the code.
+  python3 -m unittest discover -s scripts/tests -p 'test_*.py'
+  cargo test --locked -p nile --bin nile tests::docs_grammar
+  cargo test --locked -p course-expert --test course help_and_skill_list_the_model_flags
+  echo "check.sh --docs: docs gate complete"
+  exit 0
+fi
+
+# Pure sidecar helpers; no OpenCV/model install needed. `standards.sh` above
+# already requires python3 >= 3.11.
+python3 -m unittest discover -s python/ml -p 'test_*.py'
+python3 -m unittest discover -s scripts/tests -p 'test_*.py'
+
 if command -v shellcheck >/dev/null; then    # CI always has it
   ./scripts/shellcheck-targets | xargs shellcheck
+elif [ "${CHECK_REQUIRE_SHELLCHECK:-0}" = 1 ]; then
+  echo "check.sh: shellcheck is required (CHECK_REQUIRE_SHELLCHECK=1)" >&2
+  exit 1
 else
   echo "shellcheck not installed — skipping (CI runs it)" >&2
 fi

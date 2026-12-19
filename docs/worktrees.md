@@ -88,18 +88,18 @@ command timeout.
   `uptime` before dispatch (wait when load ≥ `nproc`), allow ~4 GB RAM per agent,
   remember a debug target is 6–13 GB; `cargo test -p nile --test fixtures` on a
   warm shared media key is cheap enough for a focused run.
-- `scripts/line-budget.sh` runs in both gates: a new Rust file is capped at
-  800 code lines (blank and `//` comments excluded); entries in
-  `scripts/line-budget.txt` only shrink (`--update` after a split).
+- `scripts/line-budget.sh` and `scripts/complexity-budget.sh` run in both gates:
+  new Rust files <=800 code lines, functions <=120, files <=40 `pub` items,
+  dead-code allowances zero; existing entries plus AGENTS.md only shrink (`--update`).
 - `scripts/standards.sh` validates `docs/standards.toml` rule coverage;
   `scripts/standards-boundaries.sh` guards crate purity, expert/nile
   boundaries, the frozen dependency allowlist (record any addition in the
   script and commit) and ffmpeg/mpv argv. `scripts/version-check.sh`
   cross-checks `PROJECT_VERSION`/`HISTORY_VERSION` with comments and the
   fixed phrases in `PLAN.md`, `docs/pitfalls/sequences.md` and `docs/clipgen-port.md`.
-- Run `scripts/check.sh --quick` while iterating: the compiler/test half of
-  CI (fmt, shellcheck, clippy, rustdoc, `cargo test`, headless tests) without
-  the release build, install and demo.
+- Run `scripts/check.sh --quick` while iterating: the full static/compiler/test
+  half of CI (fmt, shellcheck, clippy/rustdoc, Python suites, `cargo test`,
+  headless tests) without the release build, install and demo.
 - Before pushing for review (and before a merge) run the full
   `CHECK_SKIP_INSTALL=1 scripts/check.sh` in the worktree; `--quick` is the
   iteration gate, not a substitute. For a batch of independent slices, run
@@ -117,10 +117,10 @@ command timeout.
 
 ## CI waits
 
-Block on the local gate, not on both CI runs. A pushed branch runs the same
-Linux commands as `scripts/check.sh`; it adds shellcheck, a clean checkout and
-macOS. If the local full gate and review passed, merge without sitting on
-branch CI.
+Block on the local gate, not on both CI runs. CI calls the same script: Linux
+runs full `scripts/check.sh` (with `CHECK_SKIP_INSTALL=1`) then install/alias,
+macOS runs `--quick` plus the release build, and Markdown-only pushes run
+`--docs`. If the local full gate and review passed, merge without sitting on branch CI.
 
 After a clean `--no-ff` merge where `main` had no code changes since the
 branch base, the merged tree is the branch tree, so rerunning the full gate
@@ -132,9 +132,9 @@ a stop signal, not something to wait for in the loop. Wait before calling a
 slice done for changes to `scripts/`, the workflows, build flags or
 platform-sensitive code.
 
-`shellcheck` is a local prerequisite: the gate only warns when it is missing,
-so CI would be its first run. Install it (for example `pacman -S shellcheck`)
-to keep the local gate equivalent to CI's Linux job.
+`shellcheck` is a local prerequisite: local runs warn when it is missing, CI
+sets `CHECK_REQUIRE_SHELLCHECK=1` and fails instead. Install it (for example
+`pacman -S shellcheck`) to keep the local gate equivalent to CI's Linux job.
 
 ## Cleanup
 

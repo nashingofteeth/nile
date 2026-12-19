@@ -36,9 +36,19 @@ trap 'rm -rf "$work"' EXIT
 # (allow count) records. Braces are counted outside strings, chars, raw
 # strings and comments, so a JSON `"}"` literal cannot skew a function span.
 scan() {
+  # Null-delimited Git listing + bash array: portable to BSD/macOS (no
+  # GNU-only grep/xargs flags) and safe for unusual paths.
+  local files=() file
+  while IFS= read -r -d '' file; do
+    case "$file" in
+      *.rs) files+=("$file") ;;
+    esac
+  done < <(git ls-files -z -- crates)
+  [ "${#files[@]}" -gt 0 ] || return 0
+
   # SC2016: the $s below are awk fields, not shell expansions.
   # shellcheck disable=SC2016
-  git ls-files -z crates | grep -zE '\.rs$' | xargs -0r awk '
+  awk '
     function net(s,   i, n, ch, k, h, j, o, c) {
       o = 0; c = 0; i = 1; n = length(s)
       while (i <= n) {
@@ -156,7 +166,7 @@ scan() {
       }
     }
     END { finish() }
-  '
+  ' "${files[@]}"
 }
 
 findings() { # stdin: scan records; stdout: `path kind value` over a cap
