@@ -851,7 +851,9 @@ fn job_batch_queues_one_export_per_sequence_through_the_cli() {
     );
 
     // Pruning with `--batch` removes only that group's terminal jobs and
-    // names the batch; the other four jobs stay in the queue.
+    // names the batch; the other four jobs stay in the queue. Retention order
+    // is by finish time, not id, so a running cancel finishing after a queued
+    // cancel may print #2 before #1; the core retention test pins the order.
     let pruned = Command::new(env!("CARGO_BIN_EXE_nile"))
         .current_dir(sandbox.path())
         .args([
@@ -869,7 +871,9 @@ fn job_batch_queues_one_export_per_sequence_through_the_cli() {
     assert!(pruned.status.success(), "{pruned:?}");
     let stdout = String::from_utf8_lossy(&pruned.stdout);
     assert!(
-        stdout.contains(&format!("pruned 2 job(s) in batch {batch_id}: #1 #2")),
+        stdout.contains(&format!("pruned 2 job(s) in batch {batch_id}:"))
+            && stdout.contains("#1")
+            && stdout.contains("#2"),
         "{stdout}"
     );
     let remaining = client.jobs().expect("job.list").jobs;
