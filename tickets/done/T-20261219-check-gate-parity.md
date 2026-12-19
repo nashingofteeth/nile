@@ -60,16 +60,22 @@ the focused Rust tests that consume Markdown (`tests::docs_grammar` and the
 course SKILL test), while skipping full tests/clippy/release/install/demo.
 
 `complexity-budget.sh` replaces GNU-only `grep -z`/`xargs -r` with a
-null-delimited Git loop and bash array; its self-test and live check pass.
-`scripts/tests/test_gate_workflow_contract.py` asserts check.sh commands,
-workflow wiring, docs-mode Rust coverage, docs text and the portable scan.
+null-delimited Git listing loop and bash array; the listing writes through a
+temp file so a failed `git ls-files` aborts instead of masquerading as an
+empty scan (self-test fixture included). `scripts/tests/
+test_gate_workflow_contract.py` asserts comment-stripped workflow env/steps,
+check.sh commands, docs-mode Rust coverage, docs text and the portable scan.
 `docs/worktrees.md` stays within its 143-line ceiling and describes the CI
-modes and strict CI shellcheck setting.
+modes and strict CI shellcheck setting; `scripts/shellcheck-targets` says
+check.sh owns the list locally and in CI.
 
-Verification: `./scripts/check.sh --docs` passed (45 Python tests, 7
+Review F01.1–F01.2 fixed: failing Git listing now fails complexity-budget and
+the contract test strips YAML comments before asserting workflow env/steps.
+
+Verification: `./scripts/check.sh --docs` passed (46 Python tests, 7
 docs_grammar tests, 1 course skill test); `CHECK_SKIP_INSTALL=1
 ./scripts/check.sh` passed all static checks, the 17 visual sidecar tests,
-45 scripts tests, clippy default+headless, rustdoc, 4,248 tests (3,394
+46 scripts tests, clippy default+headless, rustdoc, 4,248 tests (3,394
 default + 854 headless; 0 failed/ignored), release build and demo. Local
 shellcheck is not installed, so the local gate warned/skipped it; CI sets
 `CHECK_REQUIRE_SHELLCHECK=1` and runs it with shellcheck installed.

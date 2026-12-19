@@ -14,6 +14,13 @@ def read(rel: str) -> str:
     return (ROOT / rel).read_text()
 
 
+def code_lines(text: str) -> str:
+    """Workflow text without whole-line YAML comments."""
+    return "\n".join(
+        line for line in text.splitlines() if not line.lstrip().startswith("#")
+    )
+
+
 class GateWorkflowContract(unittest.TestCase):
     STATIC_COMMANDS = [
         "./scripts/line-budget.sh",
@@ -79,7 +86,12 @@ class GateWorkflowContract(unittest.TestCase):
             "cargo test --locked -p course-expert --test course help_and_skill_list_the_model_flags",
         ]:
             self.assertLess(text.index(command), docs_exit, command)
+        guarded = text.split('if [ "$docs" = 0 ]; then\n', 1)[1].split("\nfi\n", 1)[0]
+        self.assertIn("./scripts/refuse-live-session demo-sandbox/nile.json", guarded)
+        self.assertIn("cargo fmt --all --check", guarded)
         for command in [
+            "./scripts/shellcheck-targets | xargs shellcheck",
+            'elif [ "${CHECK_REQUIRE_SHELLCHECK:-0}" = 1 ]; then',
             "cargo clippy --locked --all-targets -- -D warnings",
             'run_tests "tests (default)" cargo test --locked',
             "cargo build --locked --release",
@@ -89,24 +101,22 @@ class GateWorkflowContract(unittest.TestCase):
             self.assertGreater(text.index(command), docs_exit, command)
 
     def test_linux_and_macos_run_gate_modes_not_duplicate_commands(self):
-        check = read(".github/workflows/check.yml")
+        check = code_lines(read(".github/workflows/check.yml"))
         self.assertIn("\n  macos:\n", check)
         linux, macos = check.split("\n  macos:\n", 1)
 
         for label, job in (("linux", linux), ("macos", macos)):
-            self.assertIn("scripts/refuse-live-session", job, label)
-            self.assertIn("CHECK_REQUIRE_SHELLCHECK", job, label)
+            self.assertIn("./scripts/refuse-live-session", job, label)
+            self.assertIn('CHECK_REQUIRE_SHELLCHECK: "1"', job, label)
 
         self.assertIn("run: ./scripts/check.sh\n", linux)
-        self.assertIn("CHECK_SKIP_INSTALL", linux)
-        self.assertIn("CHECK_REQUIRE_SHELLCHECK", linux)
+        self.assertIn('CHECK_SKIP_INSTALL: "1"', linux)
         self.assertNotIn("run: ./scripts/check.sh --quick", linux)
-        self.assertIn("scripts/install.sh", linux)
+        self.assertIn("./scripts/install.sh", linux)
         self.assertIn("nile --version", linux)
         self.assertIn("nle --version", linux)
 
         self.assertIn("run: ./scripts/check.sh --quick\n", macos)
-        self.assertIn("CHECK_REQUIRE_SHELLCHECK", macos)
         self.assertIn("cargo build --locked --release", macos)
         self.assertNotIn("scripts/install.sh", macos)
 
@@ -126,7 +136,7 @@ class GateWorkflowContract(unittest.TestCase):
             self.assertNotIn(command, check, command)
 
     def test_docs_workflow_uses_the_docs_gate_mode(self):
-        docs = read(".github/workflows/docs.yml")
+        docs = code_lines(read(".github/workflows/docs.yml"))
         self.assertIn("run: ./scripts/check.sh --docs", docs)
         for setup in [
             "dtolnay/rust-toolchain@stable",
@@ -155,6 +165,18 @@ class GateWorkflowContract(unittest.TestCase):
             "install/alias",
         ]:
             self.assertIn(needle, worktrees)
+
+    def test_complexity_budget_fails_when_git_listing_fails(self):
+        import subprocess
+
+        result = subprocess.run(
+            [str(ROOT / "scripts/complexity-budget.sh")],
+            cwd=ROOT,
+            env={"PATH": "/usr/bin:/bin", "GIT_DIR": "/nonexistent"},
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_complexity_budget_avoids_gnu_only_pipeline_flags(self):
         text = read("scripts/complexity-budget.sh")

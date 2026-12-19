@@ -39,11 +39,12 @@ scan() {
   # Null-delimited Git listing + bash array: portable to BSD/macOS (no
   # GNU-only grep/xargs flags) and safe for unusual paths.
   local files=() file
+  git ls-files -z -- crates > "$work/files"
   while IFS= read -r -d '' file; do
     case "$file" in
       *.rs) files+=("$file") ;;
     esac
-  done < <(git ls-files -z -- crates)
+  done < "$work/files"
   [ "${#files[@]}" -gt 0 ] || return 0
 
   # SC2016: the $s below are awk fields, not shell expansions.
@@ -237,6 +238,9 @@ if [ "$mode" = self-test ]; then
   grep -q 'tests.rs' "$tmp/found" && { echo "self-test: tests.rs counted" >&2; exit 1; }
   grep -q 'b.rs pub 42' "$tmp/found" || { echo "self-test: pub async missed" >&2; exit 1; }
   grep -q 'b.rs allow 1' "$tmp/found" || { echo "self-test: multi-lint allow missed" >&2; exit 1; }
+  if (cd "$tmp" && GIT_DIR=/nonexistent bash scripts/complexity-budget.sh) >/dev/null 2>&1; then
+    echo "self-test: failed git listing passed" >&2; exit 1
+  fi
 
   # 2. A first baseline cannot be created by --update (only --print seeds it).
   : > "$base"
