@@ -182,6 +182,13 @@ pub(crate) fn fuzzy_edge(needle: &str, hay: &str) -> bool {
         || needle.ends_with(hay)
 }
 
+/// Order `(directory entry, canonical target)` candidates by the media
+/// entry's own path so pooling matches `expand_import_paths` regardless of
+/// filesystem readdir order or symlink target names.
+pub(super) fn sort_pool_candidates(candidates: &mut [(PathBuf, PathBuf)]) {
+    candidates.sort_by(|a, b| a.0.cmp(&b.0));
+}
+
 /// Probe every media file in `dir` into the pool; returns how many files were
 /// seen (whether or not they were already pooled).
 pub(crate) fn pool_media_dir(project: &mut Project, dir: &Path) -> Result<(usize, Vec<String>)> {
@@ -205,6 +212,10 @@ pub(crate) fn pool_media_dir(project: &mut Project, dir: &Path) -> Result<(usize
             Err(_) => notes.push(format!("warning: skipping {} — not found", path.display())),
         }
     }
+    // Deterministic pool order: asset ids must not depend on filesystem
+    // readdir order across EDL/OTIO imports. Sort by the directory-entry path
+    // (not the canonical target), matching `expand_import_paths`.
+    sort_pool_candidates(&mut candidates);
     // The pool is serialized into `nile.json` as UTF-8 paths: refuse the whole
     // scan before probing, so a valid neighbour is not half-pooled and the
     // eventual save cannot fail after the assets were already added. The
