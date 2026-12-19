@@ -29,6 +29,8 @@ if [ "${1:-}" = "--self-test" ]; then
   cp crates/nle-protocol/src/call/mod.rs "$tmp/crates/nle-protocol/src/call/"
   cp crates/nle-cli/src/analysis/mod.rs "$tmp/crates/nle-cli/src/analysis/"
   cp PLAN.md "$tmp/PLAN.md"
+  cp AGENTS.md "$tmp/AGENTS.md"
+  cp docs/standards.toml "$tmp/docs/standards.toml"
   cp docs/clipgen-port.md "$tmp/docs/clipgen-port.md"
   cp docs/pitfalls/sequences.md "$tmp/docs/pitfalls/sequences.md"
   cp docs/history.md "$tmp/docs/history.md"
@@ -69,6 +71,13 @@ if [ "${1:-}" = "--self-test" ]; then
   mv "$tmp/PLAN.md.new" "$tmp/PLAN.md"
   if run 2>/dev/null; then
     echo "version-check: self-test: a stale headline passed" >&2
+    exit 1
+  fi
+  sed 's/current project v[0-9][0-9]*/current project v0/' \
+    "$tmp/docs/standards.toml" > "$tmp/docs/standards.toml.new"
+  mv "$tmp/docs/standards.toml.new" "$tmp/docs/standards.toml"
+  if run 2>/dev/null; then
+    echo "version-check: self-test: a stale registry rule passed" >&2
     exit 1
   fi
   echo "version-check: self-test ok"
@@ -132,6 +141,9 @@ if [ "$history_comment" != "$history" ]; then
   fail=1
 fi
 
+phrase AGENTS.md "v$project and history v$history reject old files"
+phrase docs/standards.toml "project v$project / history v$history"
+phrase docs/standards.toml "History sidecars are v$history"
 phrase docs/history.md "project v$project / history v$history"
 phrase PLAN.md "(v$project, or"
 phrase PLAN.md "sidecar v$history ("

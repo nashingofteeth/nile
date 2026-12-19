@@ -178,6 +178,86 @@ fn eq_colour_controls_grade_temperature_tint_and_tones() {
 }
 
 #[test]
+fn eq_colour_controls_clip_at_bounds() {
+    let s = Sandbox::new();
+    grey_swatch(&s);
+    s.ok(&["init"]);
+    s.ok(&["import", "swatch.mp4"]);
+    s.ok(&["add", "swatch.mp4", "--in", "0", "--out", "1"]);
+    s.ok(&["effect", "eq", "--clip", "1"]);
+    s.export("eq-bounds-neutral.mp4");
+    let sample = |file: &str| {
+        [
+            s.px_at(file, 0.5, 50, 120),
+            s.px_at(file, 0.5, 160, 120),
+            s.px_at(file, 0.5, 270, 120),
+        ]
+    };
+    let neutral = sample("eq-bounds-neutral.mp4");
+
+    // Inclusive endpoints are accepted and reach the clipping boundaries.
+    s.ok(&["effect", "eq", "--clip", "1", "--temperature", "1000"]);
+    s.export("eq-temp-min.mp4");
+    let temp_min = sample("eq-temp-min.mp4");
+    assert_eq!(temp_min[1][2], 0, "warm 1000 K clips the blue channel");
+    s.ok(&["effect", "eq", "--clip", "1", "--temperature", "40000"]);
+    s.export("eq-temp-max.mp4");
+    let temp_max = sample("eq-temp-max.mp4");
+    assert!(
+        temp_max[1][2] > temp_max[1][0],
+        "cool 40000 K: {:?}",
+        temp_max[1]
+    );
+
+    s.ok(&["effect", "eq", "--clip", "1", "--tint", "1"]);
+    s.export("eq-tint-max.mp4");
+    let tint_max = sample("eq-tint-max.mp4");
+    assert!(
+        tint_max[2][0] >= 250 && tint_max[2][2] >= 250,
+        "magenta clips red/blue near high: {:?}",
+        tint_max[2]
+    );
+    assert!(tint_max[2][1] < tint_max[2][0]);
+    s.ok(&["effect", "eq", "--clip", "1", "--tint", "-1"]);
+    s.export("eq-tint-min.mp4");
+    let tint_min = sample("eq-tint-min.mp4");
+    assert_eq!(
+        (tint_min[0][0], tint_min[0][2]),
+        (0, 0),
+        "green clips red/blue low: {:?}",
+        tint_min[0]
+    );
+    assert!(tint_min[0][1] > tint_min[0][0]);
+
+    s.ok(&["effect", "eq", "--clip", "1", "--shadows", "1"]);
+    s.export("eq-shadows-max.mp4");
+    let shadows_max = sample("eq-shadows-max.mp4");
+    assert!(shadows_max[0][0] > neutral[0][0]);
+    s.ok(&["effect", "eq", "--clip", "1", "--shadows", "-1"]);
+    s.export("eq-shadows-min.mp4");
+    let shadows_min = sample("eq-shadows-min.mp4");
+    assert_eq!(shadows_min[0], [0, 0, 0], "crush clips shadows to black");
+
+    s.ok(&["effect", "eq", "--clip", "1", "--highlights", "1"]);
+    s.export("eq-highlights-max.mp4");
+    let highlights_max = sample("eq-highlights-max.mp4");
+    assert!(
+        highlights_max[2].iter().all(|v| *v >= 250),
+        "boost clips highlights near white: {:?}",
+        highlights_max[2]
+    );
+    s.ok(&["effect", "eq", "--clip", "1", "--highlights", "-1"]);
+    s.export("eq-highlights-min.mp4");
+    let highlights_min = sample("eq-highlights-min.mp4");
+    assert!(
+        highlights_min[1].iter().all(|v| *v <= 5),
+        "recovery clips mid burn near black: {:?}",
+        highlights_min[1]
+    );
+    assert!(highlights_min[2][0] < neutral[2][0]);
+}
+
+#[test]
 fn a_keyed_crop_and_keyed_eq_and_scale_render_one_stack() {
     let s = Sandbox::new();
     s.base(); // red 0..2, green 2..4, blue 4..6 at 320×240, 30 fps
