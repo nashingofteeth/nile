@@ -45,8 +45,8 @@ worktree per parallel agent (own target; `CHECK_SKIP_INSTALL=1 scripts/check.sh`
 (core/model, front-ends/protocol, tests/docs): one logical change per commit with subject, why, Rust concept and test.
 **Verify before final commit:** focused tests then full `scripts/check.sh`; markdown-only skips the gate for
 `git diff --check`, `scripts/tickets.sh check`, touched paths/links and smoke-run changed examples; `cargo doc -D
-warnings` still applies; push with a clean tree. **Review, then merge only on request:** run `/review`/`nile-review`
-and fix findings on the branch; the branch reviewed is the one that merges (no `fix/...-review`); merge `--no-ff`,
+warnings` still applies; push with a clean tree. **Review, then merge only on request:** run `nile-review` on the branch
+and fix findings before merging; the branch reviewed is the one that merges (no `fix/...-review`); merge `--no-ff`,
 rerun gate on `main`, push, delete local/remote branches, track CI (queue/runner failures are infrastructure). **Plan next after merge**; keep `PLAN.md` current.
 
 **Report each slice** with branch, commit range, exact totals, what was not done and the next decision; never claim an unobserved pass.

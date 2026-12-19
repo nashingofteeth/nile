@@ -3,10 +3,10 @@
 #
 # Usage: scripts/docs-paths.sh [--self-test]
 #
-# Scans AGENTS.md, README.md, tickets/README.md, docs/**/*.md and
-# scripts/review/*.md for backticked words, Markdown link targets and fenced
-# code blocks. PLAN.md and ticket bodies are exempt: a planned path may
-# legitimately not exist yet.
+# Scans AGENTS.md, README.md, tickets/README.md, docs/**/*.md,
+# scripts/review/*.md and .opencode/**/*.md for backticked words, Markdown
+# link targets and fenced code blocks. PLAN.md and ticket bodies are exempt:
+# a planned path may legitimately not exist yet.
 # A path is checked when it names repo content:
 #
 #   crates/... scripts/... docs/... tests/... fixtures/... .github/...
@@ -47,13 +47,16 @@ if [ "${1:-}" = "--self-test" ]; then
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
   mkdir -p "$tmp/crates/nle-core/src/edit" "$tmp/crates/nle-protocol/tests"
-  mkdir -p "$tmp/crates/nle-cli/tests" "$tmp/docs"
+  mkdir -p "$tmp/crates/nle-cli/tests" "$tmp/docs" "$tmp/.opencode/agents"
   : > "$tmp/crates/nle-core/src/edl.rs"
   : > "$tmp/crates/nle-core/src/edit/speed.rs"
   : > "$tmp/crates/nle-protocol/tests/wire_call.rs"
   : > "$tmp/crates/nle-protocol/tests/wire_catalog.rs"
   : > "$tmp/crates/nle-cli/tests/behaviour_one.rs"
   : > "$tmp/docs/ok.md"
+  cat > "$tmp/.opencode/agents/reviewer.md" <<'EOF'
+Read `crates/nle-core/src/edl.rs` and `docs/ok.md`.
+EOF
   # PLAN.md is a roadmap: its planned paths may not exist yet.
   cat > "$tmp/PLAN.md" <<'EOF'
 Planned: `crates/nle-core/src/future.rs`.
@@ -74,6 +77,12 @@ crates/nle-core/src/edl.rs
 Prose tokens are not paths: tests/docs scripts/tests src/rec.
 EOF
   expect_pass "$tmp"
+
+  cat > "$tmp/.opencode/agents/reviewer.md" <<'EOF'
+Gone: `scripts/gone.sh`.
+EOF
+  expect_fail "$tmp" "stale .opencode path"
+  rm "$tmp/.opencode/agents/reviewer.md"
 
   cat > "$tmp/AGENTS.md" <<'EOF'
 ```sh
@@ -112,6 +121,10 @@ fi
 if [ -d scripts/review ]; then
   while IFS= read -r f; do docs+=("$f"); done \
     < <(find scripts/review -maxdepth 1 -type f -name '*.md' | LC_ALL=C sort)
+fi
+if [ -d .opencode ]; then
+  while IFS= read -r f; do docs+=("$f"); done \
+    < <(find .opencode -type f -name '*.md' | LC_ALL=C sort)
 fi
 if [ "${#docs[@]}" = 0 ]; then
   echo "docs-paths: no docs found under $root" >&2
