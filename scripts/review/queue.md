@@ -1,13 +1,13 @@
 # nile audit queue
 
-The slices an audit run works through, one per subagent. `/review` freezes this
+The slices an audit run works through, one per subagent. `/audit` freezes this
 file into the run's state directory on the first turn, so editing it never
 changes a run already in progress — start a fresh `REVIEW_HOME` after a
 milestone to pick up the new wording.
 
 Each slice is an **area to check**, not a list of known bugs. Keep the "Done
 when" line: that is how a subagent knows it has finished. The report contract
-lives in `.opencode/agents/nile-review.md`.
+lives in `.opencode/agents/nile-audit-review.md`.
 
 `Before touching` names the `docs/pitfalls/` note the slice must read first;
 `AGENTS.md` holds the invariants every slice checks against.
@@ -24,13 +24,15 @@ Done when: `state.md` has the hash, the gate verdict, and the counts.
 
 ### S01 invariant sweep
 
-For each bullet in `AGENTS.md` ("Model invariants", "Editing and TUI
-conventions"), grep for the **bypass** rather than the implementation:
-`video_track()` outside the action wrappers, `edit::` calls from `nle-cli`, raw
-`serde_json` project writes, `speed` arithmetic outside `source_span`/
-`source_at`/`timeline_offset_of`, `Change::Tracks` outside `History`,
-`hints_for` strings elsewhere, `.clamp(` on frames instead of `last_frame`.
-Done when: every bullet has a clean line or a finding.
+Start from the enforced `AGENTS.*` rules in `docs/standards.toml` and the
+`AGENTS.md` sections ("Model invariants", "Editing and TUI conventions").
+Inspect each cited `enforced_by` guard and grep for the **bypass** rather than
+the implementation: `video_track()` outside the action wrappers, `edit::` calls
+from `nle-cli`, raw `serde_json` project writes, `speed` arithmetic outside
+`source_span`/`source_at`/`timeline_offset_of`, `Change::Tracks` outside
+`History`, `hints_for` strings elsewhere, `.clamp(` on frames instead of
+`last_frame`. Missing or weak guards are findings.
+Done when: every sampled rule has a clean line naming its guard or a finding.
 
 ### S02 project/document persistence
 
@@ -143,9 +145,11 @@ duration under one frame, id collisions across tracks, negative or overflowing
 frame fields, symlinked project dirs) plus a same-flag → `Action` parity sweep
 across the CLI parser and the catalog parser. Watch for fixtures where id ==
 index hiding an id-vs-index bug. Run `./scripts/standards.sh --report` and
-check every unenforced rule is cited on an open ticket (or flag it as unowned).
+check every unenforced rule is cited on an open ticket (or flag it as unowned);
+sample enforced rules by prefix and verify their `enforced_by` guards actually
+exercise the statement rather than merely exist.
 Done when: a ranked list of at most six concrete cases, each with argv, and the
-registry report is clean of unowned or done-ticket gaps.
+registry report is clean of unowned or done-ticket gaps and weak guards.
 
 ### S14 docs drift
 
@@ -160,3 +164,73 @@ Non-test `.rs` only: `unwrap`/`expect`/`panic!`/`as usize` on user input,
 `chars[cur..o]` slices, index arithmetic on frame counts, rational division by
 zero (`fps == 0`, `speed == 0`). Rank by reachability from argv.
 Done when: the reachable set is listed with a repro or "guard exists at <site>".
+
+### S16 text titles and drawtext
+
+`Segment::Text`, `TextStyle`, `crates/nle-core/src/timeline/text.rs`,
+`crates/nle-ffmpeg/src/graph` text lowering, preview proxy/composite and
+trim/delete/yank/undo integration. Check typed style validation, sub-frame and
+audio-track refusals, control-char/limits, textfile/placeholder escaping (never
+user text in the filter graph), missing-font refusal, transparency/opaque
+background overlay and byte-identical concat when no text. Exercise a CLI/TUI
+smoke with quotes/newlines/unicode and verify monitor/export agree.
+Before touching: `docs/pitfalls/text.md`
+Done when: each text invariant names its guard/test or a finding.
+
+### S17 keyed effects, geometry and CV checks
+
+`Effect::at`, `Effect::geometry`, `crates/nle-core/src/timeline/effects.rs`,
+`crates/nle-core/src/timeline/crop.rs`, `crates/nle-ffmpeg/src/graph/effects.rs`,
+`crates/nle-core/src/report.rs` and `expect` checks. Check every effect kind's
+optional keyframes/origin validation, `at` clip-relative interpolation after
+speed, retime re-mapping, canvas-space crop stack/fit resolution, render pass
+densification bounds and source→grid CV mapping (never sample a composite/baked
+blend). Run keyed crop/scale/offset and `cover` expectation reproductions.
+Before touching: `docs/pitfalls/crop-keyframes.md`, `docs/pitfalls/render-report.md`
+Done when: keyed geometry, render and CV resolution each have evidence or a finding.
+
+### S18 interchange: ATEM, OTIO, EDL and detection
+
+`crates/nle-core/src/atem.rs`, `crates/nle-core/src/atem/`,
+`crates/nle-core/src/otio.rs`, `crates/nle-core/src/otio_export/`,
+`crates/nle-cli/src/cmd/import/atem/mod.rs`, `otio_import.rs`,
+`docs/pitfalls/edl.md` and `detect-edits.md`. Check parser refusals and timecode
+offsets, ATEM source grouping/DVE overlay composition, OTIO mappings and lossy
+warnings, export bake/atomicity, path escaping and `--append` history
+re-baseline.
+Before touching: `docs/pitfalls/atem.md`, `docs/pitfalls/otio.md`
+Done when: each import/export path has a concrete repro/guard or a finding.
+
+### S19 experts, intents and runs
+
+`docs/experts.md`, `crates/nle-expert-kit`, `crates/nle-core/src/intent/`,
+`crates/nle-cli/src/serve/intents.rs`, `crates/nle-cli/src/mcp` and
+`crates/nle-cli/tests/serve_intent.rs`. Check manifest capability/protocol
+refusal, client ownership vs expert state, one sequence undo batch, CAS stale
+intent reply, `--propose-only`, provenance/Agent actor, run ledger and local
+approve/skip/reject staying out of MCP; experts never render or submit jobs.
+Before touching: `docs/pitfalls/intents.md`
+Done when: each protocol/run boundary has evidence or a finding.
+
+### S20 durable jobs and batches
+
+`crates/nle-core/src/jobs/`, `crates/nle-cli/src/serve/jobs.rs`,
+`crates/nle-cli/src/jobs/`, `docs/pitfalls/protocol.md` job records,
+`crates/nle-cli/tests/serve_jobs.rs` and `job_batch_cli.rs`. Check record
+schema/version refusal, batch grouping/filter/cancel races, terminal-only
+cleanup, temp sweep, CAS submit and failed-job cleanup leaving no partial
+output. Run a real/fake-socket batch repro.
+Before touching: `docs/pitfalls/protocol.md`
+Done when: job record, queue, cleanup and CLI paths have evidence or a finding.
+
+### S21 standards registry and boundary guards
+
+`docs/standards.toml`, `scripts/standards.sh`, `scripts/standards-boundaries.sh`,
+`scripts/doc-budget.sh`, `crates/nle-core/src/project/invariants.rs` and
+`scripts/tests/`. Run the self-tests and `./scripts/standards.sh --report`;
+sample enforced rules by prefix and verify their `enforced_by` tests actually
+fail when the guarded behavior is broken (not just exist). Check crate purity,
+expert/nile boundaries, frozen dependencies, ffmpeg/mpv argv, doc budgets and
+invariant verifier coverage.
+Done when: each guard family has a verdict, every open-ticket group is valid and
+weak/missing guards are findings.

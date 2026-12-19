@@ -29,7 +29,7 @@ working directory (`session_move`), or pass absolute paths.
 ## Slice flow
 
 Plan one slice, branch it in a worktree, commit reviewable steps, run the
-worktree gate, then a `/review` pass (`nile-review` subagent) before merging.
+worktree gate, then a `nile-review` pass (read-only subagent) before merging.
 When the user explicitly asks for the **fast lane** (quick local edit +
 installed binary), use `.worktrees/fast`/`scripts/fast.sh` instead
 (`docs/fast-lane.md`); everything else stays on this branch flow.
@@ -49,8 +49,8 @@ it in an intake commit before dispatch. `PLAN.md`, `README.md` and the shared
 version histories are updated once by the integrator after the batch, so two
 branches cannot conflict on wording.
 
-An implementation agent hands back a review packet: head SHA, the gate's
-`test totals` line, decisions and residual risks, and any public API or
+An implementation agent hands back a review packet: base and head SHA, the
+gate's `test totals` line, decisions and residual risks, and any public API or
 serialized-shape change. A `nile-review` agent reads that packet and runs
 targeted repros; it does not re-run the full gate or workspace-wide
 clippy/tests the implementation already ran. The integrator re-reads only the

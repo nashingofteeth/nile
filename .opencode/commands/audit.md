@@ -27,35 +27,56 @@ the repo: those paths are outside the project and will prompt or be refused.
 ## 1. Preflight
 
 - Resolve repo, `REVIEW_HOME`, the queue argument, and the pin.
-- First run (no `$REVIEW_HOME/state.md`): `mkdir -p "$REVIEW_HOME/log"`, copy
-  the queue to `$REVIEW_HOME/queue.md` (frozen for this run — later edits to
-  the repo's queue do not affect a run in progress), save
-  `git -C <repo> rev-parse HEAD` into `$REVIEW_HOME/pin`, copy
-  `scripts/review/state.template.md` to `$REVIEW_HOME/state.md`, fill in the pin
-  and the date, and replace the sample coverage row with one row per `### S…`
-  heading in the frozen queue, all `pending`.
+- First run (no `$REVIEW_HOME/state.md`): if `$REVIEW_HOME/pin`,
+  `$REVIEW_HOME/queue.md` or `$REVIEW_HOME/log` already exists, stop and say
+  the run is half-initialized rather than overwriting it. Otherwise:
+  `mkdir -p "$REVIEW_HOME/log"`, copy the queue to `$REVIEW_HOME/queue.md`
+  (frozen for this run — later edits to the repo's queue do not affect a run
+  in progress), save `git -C <repo> rev-parse HEAD` into `$REVIEW_HOME/pin`,
+  copy `scripts/review/state.template.md` to `$REVIEW_HOME/state.md`, fill in
+  the pin and the date, and replace the sample coverage row with one row per
+  `### S…` heading in the frozen queue, all `pending`. Stop if the queue has
+  no `### S…` headings.
+- Resume (`$REVIEW_HOME/state.md` exists): require the frozen `pin`,
+  `queue.md` and `state.md` to exist; stop if any is missing. Read the pin from
+  `$REVIEW_HOME/pin`; never recompute it on resume.
 - Worktree: if `<repo>/.review/worktree` exists, verify its
-  `git rev-parse HEAD` equals the pin; otherwise create it with
+  `git rev-parse HEAD` equals the pin; if not, stop and say the mismatch.
+  Otherwise create it with
   `git -C <repo> worktree add --detach .review/worktree "$(cat "$REVIEW_HOME/pin")"`.
 - Stop immediately if `git -C <repo>/.review/worktree status --porcelain` is
   non-empty: the review tree must be pristine.
 
 ## 2. Loop
 
-Repeat up to the slice limit (`all` means until the queue is done):
+Repeat up to the slice limit (`all` means until no candidate remains):
 
-1. Pick the lowest-numbered slice marked `pending` or `partial` in `state.md`.
-   If none is left, go to step 3.
-2. Spawn exactly one subagent with `agent: nile-review` and **no model** — it
-   inherits this session's model. Its prompt carries the slice text verbatim,
+1. Pick the next incomplete slice: the lowest-numbered slice marked `pending`;
+   only when no slice is `pending`, pick the lowest-numbered `partial` slice not
+   yet attempted in this invocation. Never attempt the same slice twice in one
+   invocation. If none is left, go to step 3.
+2. Spawn exactly one subagent with `agent: nile-audit-review` and **no model** —
+   it inherits this session's model. Its prompt carries the slice text verbatim,
    the review tree path, the pin, and "return the report as text".
-   When it returns: write `$REVIEW_HOME/log/<NN>-<slug>.md` with its report
-   verbatim, append its findings to the ledger in `state.md`, append its
-   `Checked clean` lines to the clean list, and flip the slice to `done` (or
-   `partial`, keeping the blocker).
-   Then verify the review tree is still clean and still at the pin. If either
-   changed, stop and say which.
-   If the subagent failed, record `partial` and stop.
+   When it returns:
+   - Validate the report's `## S<NN> <slug> @ <pin> (<date>)` header (pin must
+     match), its `Status:` line, `Checked clean:`, `Findings:`, `Deferred:` and
+     `Friction:` lines. If malformed, stop and say what is missing without
+     changing state.
+   - Verify the review tree is still clean and still at the pin. If either
+     changed, stop and say which without changing state.
+   - Write the report verbatim to `$REVIEW_HOME/log/`. Use `<NN>-<slug>.md` for
+     the first attempt; if it exists, use the next unused `<NN>-<slug>-<N>.md`
+     (`-2`, `-3`, …). Never overwrite a log.
+   - Update `$REVIEW_HOME/state.md`: set the coverage row's `Status` to `done`
+     or `partial (...)` and list every report file for that slice in `Report`;
+     append each finding as
+     `- <id> [<severity>] <file>:<line> — <claim> — open` to the findings
+     ledger; append each `Checked clean` bullet prefixed with its slice id to
+     the verified-clean list; append the `Friction` line to `## Friction`
+     unless it is `none`.
+   - If the subagent failed before returning a report, record
+     `partial (subagent failed)` in the coverage row and stop.
 3. Finish with a table of slice, status and finding count, then the next
    decision. Mention anything left `partial`.
 
@@ -63,6 +84,8 @@ Repeat up to the slice limit (`all` means until the queue is done):
 
 - This command produces **findings only**: never fix, edit, commit, merge,
   reset or clean the repo or the review tree.
+- The parent writes only `$REVIEW_HOME` state/log files and git worktree
+  metadata; subagents verify with shell but do not modify project files.
 - Keep your own context small: read `state.md` and the queue, not the code the
   subagents review. Do not re-derive their findings.
 - One subagent per slice, one slice at a time — no parallel slices, or two
