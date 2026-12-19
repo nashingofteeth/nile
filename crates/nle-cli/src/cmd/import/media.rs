@@ -205,6 +205,9 @@ pub(crate) fn pool_media_dir(project: &mut Project, dir: &Path) -> Result<(usize
             Err(_) => notes.push(format!("warning: skipping {} — not found", path.display())),
         }
     }
+    // Deterministic pool order: asset ids must not depend on filesystem
+    // readdir order across EDL/OTIO imports.
+    candidates.sort_by(|a, b| a.1.cmp(&b.1));
     // The pool is serialized into `nile.json` as UTF-8 paths: refuse the whole
     // scan before probing, so a valid neighbour is not half-pooled and the
     // eventual save cannot fail after the assets were already added. The

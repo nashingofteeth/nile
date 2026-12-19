@@ -224,6 +224,49 @@ fn edl_import_round_trip() {
     s.assert_px("edl.mp4", 2.5, BLUE, "EDL event 2");
 }
 
+/// EDL/OTIO `--media` scans pool in sorted canonical-path order so asset ids
+/// do not depend on filesystem `readdir` order.
+#[test]
+fn edl_import_pools_media_in_sorted_path_order() {
+    let s = Sandbox::new();
+    let media = s.path().join("media");
+    std::fs::create_dir(&media).expect("media dir");
+    // Copy in reverse alphabetical order so creation order cannot supply it.
+    std::fs::copy(s.file("green.mp4"), media.join("z-last.mp4")).expect("copy green");
+    std::fs::copy(s.file("red.mp4"), media.join("a-first.mp4")).expect("copy red");
+    s.write(
+        "sorted.edl",
+        "TITLE: sorted\nFCM: NON-DROP FRAME\n\n\
+         001  AX  V  C  00:00:00:00 00:00:01:00 01:00:00:00 01:00:01:00\n\
+         * FROM CLIP NAME: a-first.mp4\n\
+         002  AX  V  C  00:00:00:00 00:00:01:00 01:00:01:00 01:00:02:00\n\
+         * FROM CLIP NAME: z-last.mp4\n",
+    );
+    s.ok(&["import-edl", "sorted.edl", "--media", "media", "--force"]);
+    let project: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project JSON");
+    let names: Vec<&str> = project["media"]
+        .as_array()
+        .expect("media")
+        .iter()
+        .map(|asset| {
+            asset["path"]
+                .as_str()
+                .expect("path")
+                .rsplit('/')
+                .next()
+                .expect("file name")
+        })
+        .collect();
+    assert_eq!(
+        names,
+        vec!["a-first.mp4", "z-last.mp4"],
+        "pool order follows sorted paths"
+    );
+    assert_eq!(project["media"][0]["id"], 1);
+    assert_eq!(project["media"][1]["id"], 2);
+}
+
 /// An EDL whose source out-point runs past the file is clamped to the media
 /// (as OTIO and detect-edits are), so the model and the export agree.
 #[test]
