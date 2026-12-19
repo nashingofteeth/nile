@@ -299,9 +299,9 @@ Most verbs are `nile <verb>`; these are not: `:detect` (`nile detect-edits`),
   keyframes (a transition beside an animated effect is refused for now) —
   [docs/pitfalls/crop-keyframes.md](docs/pitfalls/crop-keyframes.md).
 - The first video track is the master: a length-changing edit there shifts the
-  same span on every other synced track (a non-base track opts out with
-  `nile track sync N off` / `:track sync N off`, and TUI Normal-mode `a`
-  toggles the active track's sync); overlay and audio edits stay local.
+  same span on every other synced track; a non-base track opts out with
+  `nile track sync N off` / `:track sync N off` or TUI Normal-mode `a` (gutter
+  `v2-`, info `(sync off)`); overlay and audio edits stay local.
 
 ## Files and concurrency
 
