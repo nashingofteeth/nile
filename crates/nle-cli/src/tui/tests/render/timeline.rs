@@ -365,8 +365,9 @@ fn multi_track_timeline_draws_a_row_per_track() {
 }
 
 // Sync off is an opt-out from the base track's ripple. Mark it in the
-// track gutter; the synced and opted-out labels keep the same bar origin,
-// and a sync toggle/undo refreshes the marker through the normal render path.
+// track gutter whether or not the track is active; the synced and opted-out
+// labels keep the same bar origin, and toggle/undo/redo refresh the marker
+// through the normal render path.
 #[test]
 fn sync_off_tracks_are_marked_in_the_timeline_gutter() {
     use ratatui::Terminal;
@@ -415,6 +416,23 @@ fn sync_off_tracks_are_marked_in_the_timeline_gutter() {
         "the marker sits in the gutter, before the bar"
     );
     assert_eq!(buf[(4, 2)].fg, Color::Yellow);
+
+    // The marker belongs to the track, not only to the active row.
+    app.active_track = 0;
+    let buf = draw(&app);
+    assert!(row(&buf, 2).starts_with("│ v2- "), "{:?}", row(&buf, 2));
+    assert_eq!(buf[(4, 2)].fg, Color::Yellow);
+
+    cmd(&mut app, "undo");
+    assert!(app.project.timeline.track(overlay).unwrap().sync);
+    let buf = draw(&app);
+    assert!(row(&buf, 2).contains(" v2  "), "{:?}", row(&buf, 2));
+    assert!(!row(&buf, 2).contains(" v2- "));
+
+    cmd(&mut app, "redo");
+    assert!(!app.project.timeline.track(overlay).unwrap().sync);
+    let buf = draw(&app);
+    assert!(row(&buf, 2).contains(" v2- "), "{:?}", row(&buf, 2));
 
     cmd(&mut app, "track sync 2 on");
     let buf = draw(&app);

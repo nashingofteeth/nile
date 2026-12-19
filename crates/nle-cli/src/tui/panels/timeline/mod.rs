@@ -17,6 +17,10 @@ use nle_core::{Seconds, secs_f64};
 use super::super::motion::{Viewport, on_boundary, truncate_label};
 use super::super::{App, Mode, clip_by_id, clip_location, pool_strip_active, secs};
 use super::pool::render_pool_strip;
+
+/// Multi-track gutter width: three-char label (`v10`), sync marker, one pad.
+const TRACK_GUTTER_W: u16 = 5;
+
 pub(crate) fn render_timeline(f: &mut Frame, area: Rect, app: &App) {
     // While the pool is open the monitor is off the project, so the timeline
     // row is the selected asset's own strip — playing, paused or ended. The
@@ -48,7 +52,7 @@ pub(crate) fn render_timeline(f: &mut Frame, area: Rect, app: &App) {
     let n = tracks.len();
     // A label gutter only when there is more than one track to tell apart;
     // it carries the track label plus a sync-off marker (`v2-`).
-    let label_w: u16 = if n > 1 { 5 } else { 0 };
+    let label_w: u16 = if n > 1 { TRACK_GUTTER_W } else { 0 };
     let bar_w = inner.width.saturating_sub(label_w);
     if bar_w == 0 {
         return;
@@ -107,10 +111,10 @@ pub(crate) fn render_timeline(f: &mut Frame, area: Rect, app: &App) {
         if film_rows > 0 && y + film_rows as u16 <= marker_limit {
             if label_w > 0 {
                 let mut lines = vec![Line::from(Span::styled(
-                    "  ▦ ",
+                    "  ▦  ",
                     Style::default().fg(Color::DarkGray),
                 ))];
-                lines.extend((1..film_rows).map(|_| Line::from(Span::raw("    "))));
+                lines.extend((1..film_rows).map(|_| Line::from(Span::raw("     "))));
                 f.render_widget(
                     Paragraph::new(lines),
                     Rect {
@@ -141,7 +145,7 @@ pub(crate) fn render_timeline(f: &mut Frame, area: Rect, app: &App) {
                 };
                 f.render_widget(
                     Paragraph::new(Line::from(Span::styled(
-                        "  ~ ",
+                        "  ~  ",
                         Style::default().fg(Color::DarkGray),
                     ))),
                     gutter,
