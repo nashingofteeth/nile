@@ -364,6 +364,64 @@ fn multi_track_timeline_draws_a_row_per_track() {
     assert!(!row(1).contains("a1"), "{:?}", row(1));
 }
 
+// Sync off is an opt-out from the base track's ripple. Mark it in the
+// track gutter; the synced and opted-out labels keep the same bar origin,
+// and a sync toggle/undo refreshes the marker through the normal render path.
+#[test]
+fn sync_off_tracks_are_marked_in_the_timeline_gutter() {
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+    let mut p = asset_project();
+    let overlay = p.timeline.add_track(TrackKind::Video); // v2, sync on
+    let mut app = App::new(p, temp_project_path("sync-gutter"));
+    app.active_track = overlay;
+
+    let draw = |app: &App| {
+        let mut term = Terminal::new(TestBackend::new(60, 6)).unwrap();
+        term.draw(|f| {
+            render_timeline(
+                f,
+                Rect {
+                    x: 0,
+                    y: 0,
+                    width: 60,
+                    height: 6,
+                },
+                app,
+            )
+        })
+        .unwrap();
+        term.backend().buffer().clone()
+    };
+    let row = |buf: &ratatui::buffer::Buffer, y: u16| {
+        (0..60)
+            .map(|x| buf[(x, y)].symbol().to_string())
+            .collect::<String>()
+    };
+
+    let buf = draw(&app);
+    assert!(row(&buf, 1).contains(" v1  "), "{:?}", row(&buf, 1));
+    assert!(row(&buf, 2).contains(" v2  "), "{:?}", row(&buf, 2));
+
+    cmd(&mut app, "track sync 2 off");
+    assert!(app.message.contains("sync off"), "{}", app.message);
+    let buf = draw(&app);
+    let off_row = row(&buf, 2);
+    assert!(off_row.starts_with("│ v2- "), "{off_row:?}");
+    assert!(row(&buf, 1).starts_with("│ v1  "), "{:?}", row(&buf, 1));
+    assert_eq!(
+        buf[(4, 2)].symbol(),
+        "-",
+        "the marker sits in the gutter, before the bar"
+    );
+    assert_eq!(buf[(4, 2)].fg, Color::Yellow);
+
+    cmd(&mut app, "track sync 2 on");
+    let buf = draw(&app);
+    assert!(row(&buf, 2).contains(" v2  "), "{:?}", row(&buf, 2));
+    assert!(!row(&buf, 2).contains(" v2- "));
+}
+
 // A blend's dividers are permeable — the transition is part of both
 // neighbours — so the clip reads as reaching into it.
 #[test]

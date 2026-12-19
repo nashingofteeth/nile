@@ -17,11 +17,17 @@ pub(crate) fn render_info(f: &mut Frame, area: Rect, app: &App) {
 
     let first_line = {
         let label = track_label(&app.project, app.active());
+        let sync = app.track().is_none_or(|track| track.sync);
+        let tag = if sync {
+            format!("[{label}]")
+        } else {
+            format!("[{label} (sync off)]")
+        };
         let body = match &app.mode {
             Mode::Extend(st) => extend_status(app, st),
             _ => clip_line(app, t),
         };
-        format!("[{label}] {body}")
+        format!("{tag} {body}")
     };
     fn clip_line(app: &App, t: f64) -> String {
         clip_under(&app.project, t, app.active())

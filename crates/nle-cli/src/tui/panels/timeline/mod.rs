@@ -46,8 +46,9 @@ pub(crate) fn render_timeline(f: &mut Frame, area: Rect, app: &App) {
 
     let tracks = &app.project.timeline.tracks;
     let n = tracks.len();
-    // A label gutter only when there is more than one track to tell apart.
-    let label_w: u16 = if n > 1 { 4 } else { 0 };
+    // A label gutter only when there is more than one track to tell apart;
+    // it carries the track label plus a sync-off marker (`v2-`).
+    let label_w: u16 = if n > 1 { 5 } else { 0 };
     let bar_w = inner.width.saturating_sub(label_w);
     if bar_w == 0 {
         return;
@@ -79,23 +80,17 @@ pub(crate) fn render_timeline(f: &mut Frame, area: Rect, app: &App) {
         }
         let active = ti == app.active();
         if label_w > 0 {
-            let style = if active {
-                Style::default()
-                    .fg(Color::White)
-                    .add_modifier(Modifier::BOLD)
-            } else {
-                Style::default().fg(Color::DarkGray)
-            };
-            let label = format!("{:>3} ", track_label(&app.project, ti));
-            let gutter = Rect {
-                x: inner.x,
-                y,
-                width: label_w,
-                height: 1,
-            };
-            f.render_widget(
-                Paragraph::new(Line::from(Span::styled(label, style))),
-                gutter,
+            render_track_gutter(
+                f,
+                Rect {
+                    x: inner.x,
+                    y,
+                    width: label_w,
+                    height: 1,
+                },
+                &track_label(&app.project, ti),
+                active,
+                track.sync,
             );
         }
         let bar = Rect {
@@ -173,6 +168,29 @@ pub(crate) fn render_timeline(f: &mut Frame, area: Rect, app: &App) {
         height: 1,
     };
     draw_marker_row(f, bar, app, view, in_extend);
+}
+
+/// Draw a track's gutter label plus a yellow `-` when it has opted out of
+/// the base track's ripple sync (`v2-`), leaving synced tracks blank there.
+fn render_track_gutter(f: &mut Frame, area: Rect, label: &str, active: bool, sync: bool) {
+    let style = if active {
+        Style::default()
+            .fg(Color::White)
+            .add_modifier(Modifier::BOLD)
+    } else {
+        Style::default().fg(Color::DarkGray)
+    };
+    let (marker, marker_style) = if sync {
+        (" ", style)
+    } else {
+        ("-", Style::default().fg(Color::Yellow))
+    };
+    let line = Line::from(vec![
+        Span::styled(format!("{label:>3}"), style),
+        Span::styled(marker, marker_style),
+        Span::raw(" "),
+    ]);
+    f.render_widget(Paragraph::new(line), area);
 }
 
 pub(crate) fn track_has_audio(project: &Project, track: &Track) -> bool {
