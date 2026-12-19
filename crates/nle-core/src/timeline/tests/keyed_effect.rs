@@ -44,7 +44,11 @@ fn static_effects_resolve_to_their_fields() {
         ResolvedEffect::Eq(EqParams {
             brightness: 0.2,
             contrast: 1.1,
-            saturation: 0.8
+            saturation: 0.8,
+            temperature: 6500.0,
+            tint: 0.0,
+            highlights: 0.0,
+            shadows: 0.0,
         })
     );
     assert_eq!(
@@ -123,6 +127,10 @@ fn every_kind_resolves_its_keys_with_linear_and_smoothstep_ease() {
                         brightness: 0.2,
                         contrast: 1.4,
                         saturation: 0.6,
+                        temperature: 6500.0,
+                        tint: 0.0,
+                        highlights: 0.0,
+                        shadows: 0.0,
                     },
                 ),
                 key(
@@ -132,10 +140,18 @@ fn every_kind_resolves_its_keys_with_linear_and_smoothstep_ease() {
                         brightness: -0.2,
                         contrast: 2.0,
                         saturation: 0.2,
+                        temperature: 6500.0,
+                        tint: 0.0,
+                        highlights: 0.0,
+                        shadows: 0.0,
                     },
                 ),
             ],
             origin: Seconds::from_integer(0),
+            temperature: 6500.0,
+            tint: 0.0,
+            highlights: 0.0,
+            shadows: 0.0,
         },
     ];
     for effect in &cases {
@@ -193,6 +209,10 @@ fn every_kind_resolves_its_keys_with_linear_and_smoothstep_ease() {
                             brightness: -0.2,
                             contrast: 2.0,
                             saturation: 0.2,
+                            temperature: 6500.0,
+                            tint: 0.0,
+                            highlights: 0.0,
+                            shadows: 0.0,
                         })
                     );
                 }
@@ -252,9 +272,17 @@ fn origin_shifts_the_authored_line_and_a_head_hold_keeps_the_base() {
                     brightness: 0.9,
                     contrast: 1.0,
                     saturation: 1.0,
+                    temperature: 6500.0,
+                    tint: 0.0,
+                    highlights: 0.0,
+                    shadows: 0.0,
                 },
             )],
             origin: Seconds::new(-1, 2),
+            temperature: 6500.0,
+            tint: 0.0,
+            highlights: 0.0,
+            shadows: 0.0,
         },
         other => unreachable!("{other:?}"),
     };
@@ -264,7 +292,11 @@ fn origin_shifts_the_authored_line_and_a_head_hold_keeps_the_base() {
         ResolvedEffect::Eq(EqParams {
             brightness: 0.1,
             contrast: 1.0,
-            saturation: 1.0
+            saturation: 1.0,
+            temperature: 6500.0,
+            tint: 0.0,
+            highlights: 0.0,
+            shadows: 0.0,
         })
     );
     // The authored line runs from local 0.5 (authored 0) to local 1.5
@@ -280,10 +312,117 @@ fn origin_shifts_the_authored_line_and_a_head_hold_keeps_the_base() {
         ResolvedEffect::Eq(EqParams {
             brightness: 0.9,
             contrast: 1.0,
-            saturation: 1.0
+            saturation: 1.0,
+            temperature: 6500.0,
+            tint: 0.0,
+            highlights: 0.0,
+            shadows: 0.0,
         })
     );
     assert_eq!(keyed.origin(), Seconds::new(-1, 2));
+}
+
+#[test]
+fn eq_colour_controls_interpolate_and_preserve_through_conversion() {
+    use crate::action::EffectKeyParams;
+    let effect = Effect::Eq {
+        brightness: 0.0,
+        contrast: 1.0,
+        saturation: 1.0,
+        temperature: 6500.0,
+        tint: 0.0,
+        highlights: 0.0,
+        shadows: 0.0,
+        keys: vec![
+            key(
+                1,
+                Ease::Linear,
+                EqParams {
+                    brightness: 0.2,
+                    contrast: 1.0,
+                    saturation: 1.0,
+                    temperature: 4000.0,
+                    tint: -0.8,
+                    highlights: 0.4,
+                    shadows: -0.4,
+                },
+            ),
+            key(
+                2,
+                Ease::Smoothstep,
+                EqParams {
+                    brightness: 0.2,
+                    contrast: 1.0,
+                    saturation: 1.0,
+                    temperature: 8000.0,
+                    tint: 0.8,
+                    highlights: -0.4,
+                    shadows: 0.4,
+                },
+            ),
+        ],
+        origin: Seconds::from_integer(0),
+    };
+    let near = |a: f64, b: f64| (a - b).abs() < 1e-9;
+    let ResolvedEffect::Eq(mid) = effect.at(Seconds::new(5, 4)) else {
+        panic!("eq midpoint");
+    };
+    assert!(near(mid.temperature, 4000.0 + 4000.0 * 0.15625), "{mid:?}");
+    assert!(near(mid.tint, -0.8 + 1.6 * 0.15625), "{mid:?}");
+    assert!(near(mid.highlights, 0.4 - 0.8 * 0.15625), "{mid:?}");
+    assert!(near(mid.shadows, -0.4 + 0.8 * 0.15625), "{mid:?}");
+
+    let resolved = ResolvedEffect::Eq(mid);
+    let Effect::Eq {
+        temperature,
+        tint,
+        highlights,
+        shadows,
+        ..
+    } = resolved.to_effect()
+    else {
+        panic!("resolved eq lowers to eq");
+    };
+    assert!(near(temperature, mid.temperature));
+    assert!(near(tint, mid.tint));
+    assert!(near(highlights, mid.highlights));
+    assert!(near(shadows, mid.shadows));
+
+    let base = Effect::Eq {
+        brightness: 0.1,
+        contrast: 1.2,
+        saturation: 0.9,
+        temperature: 5000.0,
+        tint: 0.3,
+        highlights: -0.4,
+        shadows: 0.5,
+        keys: Vec::new(),
+        origin: Seconds::from_integer(0),
+    };
+    assert_eq!(
+        EffectKeyParams::from_effect(&base),
+        EffectKeyParams::Eq {
+            brightness: 0.1,
+            contrast: 1.2,
+            saturation: 0.9,
+            temperature: 5000.0,
+            tint: 0.3,
+            highlights: -0.4,
+            shadows: 0.5,
+        }
+    );
+    assert_eq!(
+        EffectKeyParams::from_resolved(&resolved),
+        EffectKeyParams::Eq {
+            brightness: mid.brightness,
+            contrast: mid.contrast,
+            saturation: mid.saturation,
+            temperature: mid.temperature,
+            tint: mid.tint,
+            highlights: mid.highlights,
+            shadows: mid.shadows,
+        }
+    );
 }
 
 #[test]
@@ -363,9 +502,17 @@ fn validation_checks_every_kind_key_and_origin() {
                     brightness: 0.5,
                     contrast: 2.0,
                     saturation: 0.5,
+                    temperature: 6500.0,
+                    tint: 0.0,
+                    highlights: 0.0,
+                    shadows: 0.0,
                 },
             )],
             origin: Seconds::from_integer(0),
+            temperature: 6500.0,
+            tint: 0.0,
+            highlights: 0.0,
+            shadows: 0.0,
         },
         Effect::Lut {
             path: "/luts/a.cube".into(),
@@ -464,6 +611,10 @@ fn validation_checks_every_kind_key_and_origin() {
                         brightness: 0.0,
                         contrast: 1.0,
                         saturation: 1.0,
+                        temperature: 6500.0,
+                        tint: 0.0,
+                        highlights: 0.0,
+                        shadows: 0.0,
                     },
                 ),
                 key(
@@ -473,10 +624,18 @@ fn validation_checks_every_kind_key_and_origin() {
                         brightness: 0.0,
                         contrast: 1.0,
                         saturation: 4.0,
+                        temperature: 6500.0,
+                        tint: 0.0,
+                        highlights: 0.0,
+                        shadows: 0.0,
                     },
                 ),
             ],
             origin: Seconds::from_integer(0),
+            temperature: 6500.0,
+            tint: 0.0,
+            highlights: 0.0,
+            shadows: 0.0,
         },
         Effect::Scale {
             w: 100.0,
@@ -501,9 +660,17 @@ fn validation_checks_every_kind_key_and_origin() {
                     brightness: 0.0,
                     contrast: 1.0,
                     saturation: 4.0,
+                    temperature: 6500.0,
+                    tint: 0.0,
+                    highlights: 0.0,
+                    shadows: 0.0,
                 },
             )],
             origin: Seconds::from_integer(0),
+            temperature: 6500.0,
+            tint: 0.0,
+            highlights: 0.0,
+            shadows: 0.0,
         },
         Effect::Lut {
             path: "/luts/a.cube".into(),
@@ -533,6 +700,10 @@ fn validation_checks_every_kind_key_and_origin() {
                     brightness: 0.0,
                     contrast: 1.37,
                     saturation: 1.0,
+                    temperature: 6500.0,
+                    tint: 0.0,
+                    highlights: 0.0,
+                    shadows: 0.0,
                 },
             ),
             key(
@@ -542,10 +713,18 @@ fn validation_checks_every_kind_key_and_origin() {
                     brightness: 0.0,
                     contrast: 1.37,
                     saturation: 1.0,
+                    temperature: 6500.0,
+                    tint: 0.0,
+                    highlights: 0.0,
+                    shadows: 0.0,
                 },
             ),
         ],
         origin: Seconds::from_integer(0),
+        temperature: 6500.0,
+        tint: 0.0,
+        highlights: 0.0,
+        shadows: 0.0,
     };
     assert!(dup.validation_error().is_some());
     let far = Effect::Scale {
@@ -570,9 +749,17 @@ fn keyed_effect_json_flattens_params_and_reads_the_legacy_flat_crop_key() {
                 brightness: 0.25,
                 contrast: 1.5,
                 saturation: 0.75,
+                temperature: 4000.0,
+                tint: 0.25,
+                highlights: -0.3,
+                shadows: 0.4,
             },
         )],
         origin: Seconds::new(1, 2),
+        temperature: 5000.0,
+        tint: -0.2,
+        highlights: 0.1,
+        shadows: -0.3,
     };
     let json = serde_json::to_value(&eq).expect("json");
     let k = &json["Eq"]["keys"][0];
@@ -580,7 +767,15 @@ fn keyed_effect_json_flattens_params_and_reads_the_legacy_flat_crop_key() {
     assert_eq!(k["ease"], "smoothstep");
     assert_eq!(k["brightness"], 0.25);
     assert_eq!(k["contrast"], 1.5);
+    assert_eq!(k["temperature"], 4000.0);
+    assert_eq!(k["tint"], 0.25);
+    assert_eq!(k["highlights"], -0.3);
+    assert_eq!(k["shadows"], 0.4);
     assert!(k.get("params").is_none(), "params flatten: {k}");
+    assert_eq!(json["Eq"]["temperature"], 5000.0);
+    assert_eq!(json["Eq"]["tint"], -0.2);
+    assert_eq!(json["Eq"]["highlights"], 0.1);
+    assert_eq!(json["Eq"]["shadows"], -0.3);
     let back: Effect = serde_json::from_value(json).expect("round-trip");
     assert_eq!(back, eq);
 
@@ -613,6 +808,10 @@ fn keyed_effect_json_flattens_params_and_reads_the_legacy_flat_crop_key() {
             brightness: 0.0,
             contrast: 1.0,
             saturation: 1.0,
+            temperature: 6500.0,
+            tint: 0.0,
+            highlights: 0.0,
+            shadows: 0.0,
         },
     );
     let _: LutKey = key(1, Ease::Linear, LutParams { path: "x".into() });

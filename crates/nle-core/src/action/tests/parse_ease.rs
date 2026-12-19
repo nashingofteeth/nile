@@ -62,6 +62,24 @@ fn every_effect_kind_parses_a_keyframe_snapshot() {
             brightness: 0.5,
             contrast: 1.0,
             saturation: 0.8,
+            temperature: 6500.0,
+            tint: 0.0,
+            highlights: 0.0,
+            shadows: 0.0,
+        }
+    );
+    assert_eq!(
+        params(
+            "effect eq --clip 1 --at 1 --temperature 4000 --tint 0.25 --highlights -0.3 --shadows 0.4"
+        ),
+        EffectKeyParams::Eq {
+            brightness: 0.0,
+            contrast: 1.0,
+            saturation: 1.0,
+            temperature: 4000.0,
+            tint: 0.25,
+            highlights: -0.3,
+            shadows: 0.4,
         }
     );
     assert_eq!(

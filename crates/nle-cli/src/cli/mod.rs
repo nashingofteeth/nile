@@ -384,6 +384,18 @@ pub(crate) enum Cmd {
         /// eq saturation (1 is neutral)
         #[arg(long, value_name = "F", allow_negative_numbers = true)]
         saturation: Option<f64>,
+        /// eq colour temperature in Kelvin (1000..=40000; 6500 is neutral)
+        #[arg(long, value_name = "K", allow_negative_numbers = true)]
+        temperature: Option<f64>,
+        /// eq green↔magenta tint (-1..=1; positive is magenta, 0 is neutral)
+        #[arg(long, value_name = "F", allow_negative_numbers = true)]
+        tint: Option<f64>,
+        /// eq highlights recovery/boost (-1..=1; 0 is neutral)
+        #[arg(long, value_name = "F", allow_negative_numbers = true)]
+        highlights: Option<f64>,
+        /// eq shadows lift/crush (-1..=1; 0 is neutral)
+        #[arg(long, value_name = "F", allow_negative_numbers = true)]
+        shadows: Option<f64>,
         /// lut3d file
         #[arg(long, value_name = "PATH")]
         path: Option<String>,

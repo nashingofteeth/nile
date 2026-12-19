@@ -2,7 +2,7 @@
 //! effect kind when `--at` names one).
 
 use crate::time::Seconds;
-use crate::timeline::{Ease, Effect};
+use crate::timeline::{EQ_TEMPERATURE_NEUTRAL, Ease, Effect};
 
 use super::super::{Action, EffectKeyParams};
 use super::values::{
@@ -17,7 +17,7 @@ pub const EFFECT_USAGE: &str = ":effect [--clip N] [--track N] [--index N] \
      crop --x P --y P --w P --h P (% window: x/y top-left, w/h size) | \
      scale --w P --h P (%: 100 = unchanged) | \
      offset --x P --y P (% of the way to the edge; ±100 = off-screen) | \
-     eq [--brightness --contrast --saturation] | lut --path P | \
+     eq [--brightness --contrast --saturation --temperature --tint --highlights --shadows] | lut --path P | \
      rm [--index N] | clear (one per kind: adding a kind again replaces it; \
      --index N replaces that row instead of appending; --at T adds/replaces \
      a key of that kind with the same parameters)";
@@ -55,6 +55,14 @@ pub struct EffectArgs {
     pub contrast: Option<f64>,
     /// `eq` saturation as an ffmpeg fraction: neutral 1.
     pub saturation: Option<f64>,
+    /// `eq` temperature in Kelvin: 1000..=40000, neutral 6500.
+    pub temperature: Option<f64>,
+    /// `eq` green↔magenta balance: −1..=1, neutral 0.
+    pub tint: Option<f64>,
+    /// `eq` highlight tonal recovery/boost: −1..=1, neutral 0.
+    pub highlights: Option<f64>,
+    /// `eq` shadow tonal lift/crush: −1..=1, neutral 0.
+    pub shadows: Option<f64>,
     /// `lut` file path.
     pub path: Option<String>,
 }
@@ -127,11 +135,23 @@ pub fn effect_from_args(kind: &str, a: EffectArgs) -> Result<Effect, ParseError>
                 }
                 Ok(v)
             };
-            Ok(Effect::eq(
-                bounded(a.brightness, "eq brightness", 0.0, -1.0, 1.0)?,
-                bounded(a.contrast, "eq contrast", 1.0, -1000.0, 1000.0)?,
-                bounded(a.saturation, "eq saturation", 1.0, 0.0, 3.0)?,
-            ))
+            Ok(Effect::Eq {
+                brightness: bounded(a.brightness, "eq brightness", 0.0, -1.0, 1.0)?,
+                contrast: bounded(a.contrast, "eq contrast", 1.0, -1000.0, 1000.0)?,
+                saturation: bounded(a.saturation, "eq saturation", 1.0, 0.0, 3.0)?,
+                temperature: bounded(
+                    a.temperature,
+                    "eq temperature",
+                    EQ_TEMPERATURE_NEUTRAL,
+                    1000.0,
+                    40000.0,
+                )?,
+                tint: bounded(a.tint, "eq tint", 0.0, -1.0, 1.0)?,
+                highlights: bounded(a.highlights, "eq highlights", 0.0, -1.0, 1.0)?,
+                shadows: bounded(a.shadows, "eq shadows", 0.0, -1.0, 1.0)?,
+                keys: Vec::new(),
+                origin: Seconds::from_integer(0),
+            })
         }
         "lut" => Ok(Effect::lut(
             a.path
@@ -188,6 +208,10 @@ pub(super) fn parse(f: &mut Flags, d: &ParseDefaults) -> Result<Action, ParseErr
                 brightness: opt_f64(f, "brightness")?,
                 contrast: opt_f64(f, "contrast")?,
                 saturation: opt_f64(f, "saturation")?,
+                temperature: opt_f64(f, "temperature")?,
+                tint: opt_f64(f, "tint")?,
+                highlights: opt_f64(f, "highlights")?,
+                shadows: opt_f64(f, "shadows")?,
                 path: f.take("path"),
             };
             let effect = effect_from_args(&kind, args)?;

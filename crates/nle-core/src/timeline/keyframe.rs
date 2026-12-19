@@ -100,7 +100,19 @@ pub struct OffsetParams {
     pub y: f64,
 }
 
-/// `eq` parameters, in ffmpeg `eq` units (neutral 0 / 1 / 1).
+/// Lower bound for the `eq` temperature control, in Kelvin.
+pub const EQ_TEMPERATURE_MIN: f64 = 1000.0;
+/// Neutral `eq` temperature, in Kelvin.
+pub const EQ_TEMPERATURE_NEUTRAL: f64 = 6500.0;
+/// Upper bound for the `eq` temperature control, in Kelvin.
+pub const EQ_TEMPERATURE_MAX: f64 = 40000.0;
+
+fn default_temperature() -> f64 {
+    EQ_TEMPERATURE_NEUTRAL
+}
+
+/// `eq` parameters: ffmpeg `eq` units plus colour temperature, green/magenta
+/// tint and tonal shadow/highlight controls.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct EqParams {
     /// Brightness fraction, −1..1.
@@ -109,6 +121,68 @@ pub struct EqParams {
     pub contrast: f64,
     /// Saturation fraction.
     pub saturation: f64,
+    /// White balance in Kelvin, 1000..=40000, neutral 6500.
+    #[serde(default = "default_temperature")]
+    pub temperature: f64,
+    /// Green↔magenta balance, −1..=1 (positive = magenta), neutral 0.
+    #[serde(default)]
+    pub tint: f64,
+    /// Highlight tonal recovery/boost, −1..=1, neutral 0.
+    #[serde(default)]
+    pub highlights: f64,
+    /// Shadow tonal lift/crush, −1..=1, neutral 0.
+    #[serde(default)]
+    pub shadows: f64,
+}
+
+impl Default for EqParams {
+    fn default() -> Self {
+        Self {
+            brightness: 0.0,
+            contrast: 1.0,
+            saturation: 1.0,
+            temperature: EQ_TEMPERATURE_NEUTRAL,
+            tint: 0.0,
+            highlights: 0.0,
+            shadows: 0.0,
+        }
+    }
+}
+
+impl EqParams {
+    /// Bounds error for these parameters, preserving the per-field message.
+    pub fn validation_error(&self) -> Option<&'static str> {
+        let checks = [
+            (
+                (-1.0..=1.0).contains(&self.brightness),
+                "eq brightness must be -1..=1",
+            ),
+            (
+                (-1000.0..=1000.0).contains(&self.contrast),
+                "eq contrast must be -1000..=1000",
+            ),
+            (
+                (0.0..=3.0).contains(&self.saturation),
+                "eq saturation must be 0..=3",
+            ),
+            (
+                (EQ_TEMPERATURE_MIN..=EQ_TEMPERATURE_MAX).contains(&self.temperature),
+                "eq temperature must be 1000..=40000",
+            ),
+            ((-1.0..=1.0).contains(&self.tint), "eq tint must be -1..=1"),
+            (
+                (-1.0..=1.0).contains(&self.highlights),
+                "eq highlights must be -1..=1",
+            ),
+            (
+                (-1.0..=1.0).contains(&self.shadows),
+                "eq shadows must be -1..=1",
+            ),
+        ];
+        checks
+            .into_iter()
+            .find_map(|(ok, why)| (!ok).then_some(why))
+    }
 }
 
 /// LUT parameters: the 3D LUT file path (discrete — no crossfade in v1).
@@ -179,7 +253,17 @@ impl ResolvedEffect {
             ResolvedEffect::Crop(w) => Effect::crop(w.x, w.y, w.w, w.h),
             ResolvedEffect::Scale(s) => Effect::scale(s.w, s.h),
             ResolvedEffect::Offset(o) => Effect::offset(o.x, o.y),
-            ResolvedEffect::Eq(e) => Effect::eq(e.brightness, e.contrast, e.saturation),
+            ResolvedEffect::Eq(e) => Effect::Eq {
+                brightness: e.brightness,
+                contrast: e.contrast,
+                saturation: e.saturation,
+                temperature: e.temperature,
+                tint: e.tint,
+                highlights: e.highlights,
+                shadows: e.shadows,
+                keys: Vec::new(),
+                origin: Seconds::from_integer(0),
+            },
             ResolvedEffect::Lut(l) => Effect::lut(l.path.clone()),
         }
     }

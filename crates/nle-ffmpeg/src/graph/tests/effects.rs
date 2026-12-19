@@ -127,9 +127,17 @@ fn a_keyed_crop_composes_with_keyed_eq_and_scale() {
                     brightness: 0.5,
                     contrast: 1.0,
                     saturation: 1.0,
+                    temperature: 6500.0,
+                    tint: 0.0,
+                    highlights: 0.0,
+                    shadows: 0.0,
                 },
             )],
             origin: Seconds::from_integer(0),
+            temperature: 6500.0,
+            tint: 0.0,
+            highlights: 0.0,
+            shadows: 0.0,
         },
         Effect::Scale {
             w: 100.0,
@@ -192,9 +200,17 @@ fn a_keyed_stack_honours_the_sequence_fit() {
                 brightness: 0.25,
                 contrast: 1.0,
                 saturation: 1.0,
+                temperature: 6500.0,
+                tint: 0.0,
+                highlights: 0.0,
+                shadows: 0.0,
             },
         )],
         origin: Seconds::from_integer(0),
+        temperature: 6500.0,
+        tint: 0.0,
+        highlights: 0.0,
+        shadows: 0.0,
     }];
     p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(clip)];
     p.fit = nle_core::Fit::Contain;
@@ -233,9 +249,17 @@ fn a_multitrack_keyed_effect_preserves_source_aspect_under_contain() {
                     brightness: 0.25,
                     contrast: 1.0,
                     saturation: 1.0,
+                    temperature: 6500.0,
+                    tint: 0.0,
+                    highlights: 0.0,
+                    shadows: 0.0,
                 },
             )],
             origin: Seconds::from_integer(0),
+            temperature: 6500.0,
+            tint: 0.0,
+            highlights: 0.0,
+            shadows: 0.0,
         }];
         p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(clip)];
         p.fit = nle_core::Fit::Contain;

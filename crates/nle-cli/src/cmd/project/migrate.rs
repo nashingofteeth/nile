@@ -1,13 +1,15 @@
-//! `nile project migrate`: the explicit v25/v26/v28/v29→v30 conversion.
+//! `nile project migrate`: the explicit v25/v26/v28/v29/v30→v31 conversion.
 //!
 //! There is no silent compatibility: a v25 project is read as raw JSON, point
 //! markers are resolved through its tracks and rewritten as `Anchor::Sequence`
-//! (`{on:"sequence", time}`), and the file is written as v30 after a backup.
+//! (`{on:"sequence", time}`), and the file is written as v31 after a backup.
 //! A v26 project gains the defaulted track `sync` flag; a v28 project's
 //! flat `Crop.keys` already are the generic flat keyframe shape, so its effect
 //! keys carry over and static effects gain no keys; a v29 project gains only
-//! the version because its transition kinds are unchanged.
-//! A pre-v33 undo sidecar cannot be replayed by v33; it is backed up and reset,
+//! the version because its transition kinds are unchanged; a v30 project
+//! gains the neutral `eq` colour controls (temperature 6500, tint/highlights/
+//! shadows 0) on base effects and keys.
+//! A pre-v34 undo sidecar cannot be replayed by v34; it is backed up and reset,
 //! which is the same manual recovery the version error used to require.
 
 use std::path::{Path, PathBuf};
@@ -53,13 +55,13 @@ fn migrate(project_path: &Path) -> Result<()> {
     }
     if version == 27 {
         bail!(
-            "project v27 is not migrated (only v25/v26/v28/v29 are) — \
+            "project v27 is not migrated (only v25/v26/v28/v29/v30 are) — \
              rebuild with ./demo.sh or `nile init` (v{PROJECT_VERSION})"
         );
     }
-    if version != 25 && version != 26 && version != 28 && version != 29 {
+    if !matches!(version, 25 | 26 | 28 | 29 | 30) {
         bail!(
-            "only v25/v26/v28/v29→v{PROJECT_VERSION} migration is supported; this file is v{version}"
+            "only v25/v26/v28/v29/v30→v{PROJECT_VERSION} migration is supported; this file is v{version}"
         );
     }
 
@@ -119,6 +121,8 @@ fn migrate(project_path: &Path) -> Result<()> {
         say!("converted {converted_count} point marker(s) to sequence anchors");
     } else if version == 28 {
         say!("upgraded the project to v{PROJECT_VERSION} (generic effect keyframes)");
+    } else if version == 30 {
+        say!("upgraded the project to v{PROJECT_VERSION} (eq color controls)");
     } else {
         say!("upgraded the project to v{PROJECT_VERSION}");
     }
@@ -130,7 +134,7 @@ fn migrate(project_path: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Back up and remove a pre-v33 history sidecar, in the current keyed
+/// Back up and remove a pre-v34 history sidecar, in the current keyed
 /// directory and in the old `.nile/<stem>/` layout. A current sidecar is left
 /// alone; a missing one is not an error.
 fn reset_history(project_path: &Path) -> Result<()> {
@@ -276,7 +280,7 @@ mod tests {
         std::fs::write(&path, serde_json::to_string_pretty(&value).unwrap()).unwrap();
         cmd_project(&path, &ProjectCmd::Migrate).unwrap();
         let value: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        assert_eq!(value["version"], json!(30));
+        assert_eq!(value["version"], json!(31));
         for track in value["sequences"][0]["timeline"]["tracks"]
             .as_array()
             .expect("tracks")
@@ -379,7 +383,7 @@ mod tests {
                 .is_symlink(),
             "the alias stays a symlink"
         );
-        assert_eq!(version(&real), 30, "the real file is migrated");
+        assert_eq!(version(&real), 31, "the real file is migrated");
     }
 
     #[cfg(unix)]
@@ -407,7 +411,7 @@ mod tests {
         assert!(err.contains("rebuild"), "{err}");
     }
     #[test]
-    fn a_v28_project_migrates_to_v30_with_generic_effect_keys() {
+    fn a_v28_project_migrates_to_v31_with_generic_effect_keys() {
         let dir = tempfile::tempdir().unwrap();
         let mut p = Project::new();
         p.fps = Some(Seconds::from_integer(30));
@@ -449,7 +453,7 @@ mod tests {
 
         cmd_project(&path, &ProjectCmd::Migrate).unwrap();
         let value: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        assert_eq!(value["version"], json!(30));
+        assert_eq!(value["version"], json!(31));
         assert!(path.with_extension("json.v28.bak").exists());
         let effects =
             &value["sequences"][0]["timeline"]["tracks"][0]["segments"][0]["Clip"]["effects"];
@@ -473,7 +477,7 @@ mod tests {
     }
 
     #[test]
-    fn a_v29_project_migrates_to_v30_and_resets_a_v32_history_sidecar() {
+    fn a_v29_project_migrates_to_v31_and_resets_a_v32_history_sidecar() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("nile.json");
         let mut value = serde_json::to_value(Project::new()).unwrap();
@@ -485,9 +489,93 @@ mod tests {
 
         cmd_project(&path, &ProjectCmd::Migrate).unwrap();
         let value: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        assert_eq!(value["version"], json!(30));
+        assert_eq!(value["version"], json!(31));
         assert!(path.with_extension("json.v29.bak").exists());
         assert!(!sidecar.exists(), "the v32 sidecar is reset");
         assert!(sidecar.with_extension("json.v32.bak").exists());
+    }
+    #[test]
+    fn a_v30_project_gains_neutral_eq_colour_controls() {
+        use nle_core::timeline::{Ease, Effect, EqKey, EqParams};
+        let dir = tempfile::tempdir().unwrap();
+        let mut p = Project::new();
+        p.fps = Some(Seconds::from_integer(30));
+        let probe = nle_core::testing::probe_video("10");
+        let (asset, _) = p.add_asset("/media/a.mp4".into(), probe).unwrap();
+        p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(Clip {
+            id: 1,
+            asset,
+            asset_in: Seconds::from_integer(0),
+            asset_out: Seconds::from_integer(2),
+            speed: Seconds::from_integer(1),
+            effects: vec![Effect::Eq {
+                brightness: 0.2,
+                contrast: 1.2,
+                saturation: 0.9,
+                temperature: 4000.0,
+                tint: 0.3,
+                highlights: -0.4,
+                shadows: 0.5,
+                keys: vec![EqKey::new(
+                    Seconds::from_integer(1),
+                    Ease::Smoothstep,
+                    EqParams {
+                        brightness: 0.4,
+                        contrast: 1.1,
+                        saturation: 0.8,
+                        temperature: 5000.0,
+                        tint: -0.2,
+                        highlights: 0.1,
+                        shadows: -0.3,
+                    },
+                )],
+                origin: Seconds::from_integer(0),
+            }],
+        })];
+        let path = dir.path().join("nile.json");
+        let mut value = serde_json::to_value(&p).unwrap();
+        value["version"] = json!(30);
+        let eq = value["sequences"][0]["timeline"]["tracks"][0]["segments"][0]["Clip"]["effects"]
+            [0]["Eq"]
+            .as_object_mut()
+            .expect("eq");
+        for field in ["temperature", "tint", "highlights", "shadows"] {
+            assert!(eq.remove(field).is_some(), "v30 has no {field}");
+            eq["keys"][0].as_object_mut().expect("key").remove(field);
+        }
+        // A v33 history sidecar predates the eq colour-control shape.
+        let sidecar = Histories::sidecar_path(&path);
+        std::fs::create_dir_all(sidecar.parent().unwrap()).unwrap();
+        std::fs::write(&sidecar, r#"{"version":33,"stacks":{}}"#).unwrap();
+        std::fs::write(&path, serde_json::to_string_pretty(&value).unwrap()).unwrap();
+        let err = Project::load(&path).unwrap_err().to_string();
+        assert!(err.contains("project version 30 is not supported"), "{err}");
+        assert!(
+            err.contains("v25/v26/v28/v29/v30 files become v31"),
+            "{err}"
+        );
+        assert!(err.contains("nile project migrate"), "{err}");
+
+        cmd_project(&path, &ProjectCmd::Migrate).unwrap();
+        let value: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(value["version"], json!(31));
+        let eq = &value["sequences"][0]["timeline"]["tracks"][0]["segments"][0]["Clip"]["effects"]
+            [0]["Eq"];
+        assert_eq!(eq["brightness"], 0.2);
+        assert_eq!(eq["contrast"], 1.2);
+        assert_eq!(eq["saturation"], 0.9);
+        assert_eq!(eq["temperature"], 6500.0);
+        assert_eq!(eq["tint"], 0.0);
+        assert_eq!(eq["highlights"], 0.0);
+        assert_eq!(eq["shadows"], 0.0);
+        let key = &eq["keys"][0];
+        assert_eq!(key["brightness"], 0.4);
+        assert_eq!(key["temperature"], 6500.0);
+        assert_eq!(key["tint"], 0.0);
+        assert_eq!(key["highlights"], 0.0);
+        assert_eq!(key["shadows"], 0.0);
+        assert!(path.with_extension("json.v30.bak").exists());
+        assert!(!sidecar.exists());
+        assert!(sidecar.with_extension("json.v33.bak").exists());
     }
 }

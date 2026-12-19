@@ -18,6 +18,7 @@ mod extend;
 mod extend_sides;
 mod filmstrip;
 mod fx;
+mod fx_colour;
 mod history_panel;
 mod import;
 mod intent_panel;

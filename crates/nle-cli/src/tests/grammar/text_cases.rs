@@ -1,5 +1,5 @@
-//! Text-verb parity cases: one argv per unstyled flag spelling so the
-//! per-verb flag coverage guard pins every `text add` / `text set` option.
+//! Text-verb and effect-colour parity cases: one argv per unstyled flag
+//! spelling so the per-verb flag guard pins every option.
 
 pub(super) const CASES: &[&[&str]] = &[
     &[
@@ -54,4 +54,18 @@ pub(super) const CASES: &[&[&str]] = &[
     // `transition dip` takes a typed color: named white/black or #rrggbb.
     &["transition", "dip", "--at", "3", "--color", "#12abff"],
     &["transition", "dip", "--at", "3", "--color=white"],
+    &[
+        "effect",
+        "eq",
+        "--clip",
+        "1",
+        "--temperature",
+        "4000",
+        "--tint",
+        "0.2",
+        "--highlights",
+        "-0.3",
+        "--shadows",
+        "0.4",
+    ],
 ];

@@ -71,7 +71,7 @@ nile annotation add --marker "Act 2" --timeline --at 30 --to 45 # clip-relative 
 nile annotation retitle 3 "New title"   # blank "" clears a marker title
 nile annotation retarget 23 --anchor '{"on":"sequence","time":"2/1"}'
 # repair a timeline clip/source/sequence anchor after destructive edits
-nile project migrate                      # v25/v26/v28/v29 project -> v30; reset pre-v33 history
+nile project migrate                      # v25/v26/v28/v29/v30 project -> v31; reset pre-v34 history
 # CHECK = cam|crop-stable|work-in-frame|subject-in-frame|words-complete|absent|no-sliver
 nile annotation add --expect cam --asset 1 --timeline --at 2 --to 5
 nile annotation add --expect crop-stable --max-move 10 --timeline --at 2 --track 2
@@ -168,15 +168,15 @@ back past time 0). `nile show` prints `[i]` segment indices and `#n` clip ids.
 ```sh
 nile effect crop --clip 3 --x 10 --y 5 --w 80 --h 90
 nile effect crop --clip 3 --at 2 --x 50 --y 0 --w 50 --h 75
-# any effect kind can be keyed: --at authors a key for that effect
-# x/y/w/h (scale w/h, offset x/y, eq values) interpolate between keys
+# any effect kind can be keyed (--at); eq colour controls interpolate too
 nile effect crop --clip 3 --at 2 --x 50 --w 50 --ease smoothstep
 # the key's ease shapes the move ending there (linear is the default)
 nile effect scale --clip 3 --w 50 --h 50
 nile effect scale --clip 3 --at 1 --w 75 --h 75 --ease smoothstep
 nile effect offset --clip 3 --x 10 --y -5
 nile effect eq --clip 3 --brightness -0.2  # contrast/saturation default to 1
-nile effect eq --clip 3 --at 2 --brightness 0.1  # keyed colour
+nile effect eq --clip 3 --temperature 4000 --tint 0.2 --highlights -0.2 --shadows 0.15
+nile effect eq --clip 3 --at 2 --brightness 0.1 --temperature 5000  # keyed colour
 nile effect eq --clip 3 --index 0          # replace row 0 (0-based)
 nile effect lut --clip 3 --path grade.cube # 3D LUT (TUI: `:effect lut`)
 nile effect rm --clip 3 [--index N]
@@ -187,8 +187,7 @@ Effects are rendered at export; the monitor plays a cached proxy for clips
 with effects, speed changes, transitions, or a picture size that differs from
 the sequence. Every unmuted audio-bearing track gets a cached peak waveform
 row directly beneath it (the active track is brighter). Effects compose in
-list order; crop, scale and offset are percentages of the picture, every kind
-may carry keyframes, and `docs/pitfalls/crop-keyframes.md` is the model note.
+list order; crop, scale and offset are percentages, every kind may carry keyframes; `eq` adds keyframeable temperature (1000–40000 K, neutral 6500), tint (±1, positive magenta), highlights and shadows (±1, neutral 0); neutral controls emit no extra filters (`docs/pitfalls/crop-keyframes.md`).
 
 ## Action batches
 

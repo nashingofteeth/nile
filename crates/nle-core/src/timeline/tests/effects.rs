@@ -217,6 +217,109 @@ fn scale_offset_and_eq_enforce_their_model_bounds() {
 }
 
 #[test]
+fn eq_colour_controls_validate_emit_and_show_details() {
+    let eq = |temperature, tint, highlights, shadows| Effect::Eq {
+        brightness: 0.1,
+        contrast: 1.0,
+        saturation: 0.9,
+        temperature,
+        tint,
+        highlights,
+        shadows,
+        keys: Vec::new(),
+        origin: Seconds::from_integer(0),
+    };
+    let full = eq(4000.0, 0.25, -0.3, 0.4);
+    assert_eq!(full.validation_error(), None);
+    assert_eq!(
+        full.details(),
+        "b 0.1 · c 1 · s 0.9 · temp 4000 K · tint 0.25 · hi -0.3 · sh 0.4"
+    );
+    assert_eq!(
+        Effect::chain(std::slice::from_ref(&full), (0, 0)),
+        "colortemperature=temperature=4000,\
+         eq=brightness=0.1:contrast=1:saturation=0.9,\
+         colorbalance=gs=-0.25:gm=-0.25:gh=-0.25:pl=1,\
+         colorbalance=rs=0.4:gs=0.4:bs=0.4:rh=-0.3:gh=-0.3:bh=-0.3"
+    );
+    let neutral = Effect::eq(0.2, 1.2, 0.8);
+    assert_eq!(
+        Effect::chain(std::slice::from_ref(&neutral), (0, 0)),
+        "eq=brightness=0.2:contrast=1.2:saturation=0.8",
+        "neutral colour controls emit no extra filters"
+    );
+    assert_eq!(neutral.details(), "b 0.2 · c 1.2 · s 0.8");
+
+    for (effect, reason) in [
+        (
+            eq(999.0, 0.0, 0.0, 0.0),
+            "eq temperature must be 1000..=40000",
+        ),
+        (
+            eq(40001.0, 0.0, 0.0, 0.0),
+            "eq temperature must be 1000..=40000",
+        ),
+        (eq(6500.0, 1.1, 0.0, 0.0), "eq tint must be -1..=1"),
+        (eq(6500.0, -1.1, 0.0, 0.0), "eq tint must be -1..=1"),
+        (eq(6500.0, 0.0, 1.1, 0.0), "eq highlights must be -1..=1"),
+        (eq(6500.0, 0.0, -1.1, 0.0), "eq highlights must be -1..=1"),
+        (eq(6500.0, 0.0, 0.0, 1.1), "eq shadows must be -1..=1"),
+        (eq(6500.0, 0.0, 0.0, -1.1), "eq shadows must be -1..=1"),
+    ] {
+        assert_eq!(effect.validation_error(), Some(reason), "{effect:?}");
+    }
+
+    let keyed = |params: crate::timeline::EqParams| Effect::Eq {
+        brightness: 0.0,
+        contrast: 1.0,
+        saturation: 1.0,
+        temperature: 6500.0,
+        tint: 0.0,
+        highlights: 0.0,
+        shadows: 0.0,
+        keys: vec![crate::timeline::EqKey::new(
+            Seconds::from_integer(1),
+            Ease::Linear,
+            params,
+        )],
+        origin: Seconds::from_integer(0),
+    };
+    for (params, reason) in [
+        (
+            crate::timeline::EqParams {
+                temperature: 999.0,
+                ..Default::default()
+            },
+            "eq temperature must be 1000..=40000",
+        ),
+        (
+            crate::timeline::EqParams {
+                tint: 1.5,
+                ..Default::default()
+            },
+            "eq tint must be -1..=1",
+        ),
+        (
+            crate::timeline::EqParams {
+                highlights: -1.5,
+                ..Default::default()
+            },
+            "eq highlights must be -1..=1",
+        ),
+        (
+            crate::timeline::EqParams {
+                shadows: 0.5,
+                temperature: f64::NAN,
+                ..Default::default()
+            },
+            "effect parameter is non-finite",
+        ),
+    ] {
+        assert_eq!(keyed(params).validation_error(), Some(reason), "{params:?}");
+    }
+}
+
+#[test]
 fn a_lut_path_survives_the_option_and_graph_parsers() {
     let chain = |path: &str| Effect::chain(&[Effect::lut(path.into())], (0, 0));
     // `:` splits the option list, so the option parser needs a backslash

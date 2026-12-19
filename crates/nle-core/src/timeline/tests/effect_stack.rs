@@ -88,6 +88,10 @@ fn all_kinds_keyed(origin: Seconds) -> Vec<Effect> {
                         brightness: 0.2,
                         contrast: 1.0,
                         saturation: 1.0,
+                        temperature: 6500.0,
+                        tint: 0.0,
+                        highlights: 0.0,
+                        shadows: 0.0,
                     },
                 ),
                 EqKey::new(
@@ -97,10 +101,18 @@ fn all_kinds_keyed(origin: Seconds) -> Vec<Effect> {
                         brightness: 0.4,
                         contrast: 1.0,
                         saturation: 1.0,
+                        temperature: 6500.0,
+                        tint: 0.0,
+                        highlights: 0.0,
+                        shadows: 0.0,
                     },
                 ),
             ],
             origin,
+            temperature: 6500.0,
+            tint: 0.0,
+            highlights: 0.0,
+            shadows: 0.0,
         },
         Effect::Lut {
             path: "/luts/a.cube".into(),
@@ -163,6 +175,10 @@ fn linear_and_smoothstep_shape_between_keys() {
                     brightness: 0.2,
                     contrast: 1.0,
                     saturation: 1.0,
+                    temperature: 6500.0,
+                    tint: 0.0,
+                    highlights: 0.0,
+                    shadows: 0.0,
                 },
             ),
             EqKey::new(
@@ -172,10 +188,18 @@ fn linear_and_smoothstep_shape_between_keys() {
                     brightness: 0.2,
                     contrast: 1.0,
                     saturation: 0.2,
+                    temperature: 6500.0,
+                    tint: 0.0,
+                    highlights: 0.0,
+                    shadows: 0.0,
                 },
             ),
         ],
         origin: Seconds::from_integer(0),
+        temperature: 6500.0,
+        tint: 0.0,
+        highlights: 0.0,
+        shadows: 0.0,
     };
     // Local 1.25: quarter of the key1->key2 span. Smoothstep shapes 0.25 to
     // 0.25^2 * (3 - 0.5) = 0.15625; brightness holds 0.2, saturation ramps.
@@ -304,6 +328,53 @@ fn retime_scales_each_effect_keys_and_origin() {
 }
 
 #[test]
+fn eq_colour_controls_survive_origin_retime_and_scale() {
+    let params = EqParams {
+        brightness: 0.1,
+        contrast: 1.1,
+        saturation: 0.8,
+        temperature: 4000.0,
+        tint: 0.3,
+        highlights: 0.4,
+        shadows: -0.5,
+    };
+    let mut effect = Effect::Eq {
+        brightness: 0.0,
+        contrast: 1.0,
+        saturation: 1.0,
+        temperature: 6500.0,
+        tint: 0.0,
+        highlights: 0.0,
+        shadows: 0.0,
+        keys: vec![key(1, Ease::Linear, params), key(2, Ease::Linear, params)],
+        origin: Seconds::new(1, 4),
+    };
+    effect.shift_origin_if_keyed(Seconds::new(1, 2));
+    assert_eq!(effect.origin(), Seconds::new(3, 4));
+    effect.retime_keys(
+        Seconds::from_integer(0),
+        Seconds::from_integer(1),
+        Seconds::new(1, 2),
+        Seconds::from_integer(2),
+    );
+    assert_eq!(effect.origin(), Seconds::new(1, 8));
+    assert_eq!(
+        key_times(&effect),
+        vec![Seconds::new(1, 4), Seconds::new(3, 4)]
+    );
+    effect.scale_keys(Seconds::new(1, 2));
+    assert_eq!(effect.origin(), Seconds::new(1, 16));
+    assert_eq!(
+        key_times(&effect),
+        vec![Seconds::new(1, 8), Seconds::new(3, 8)]
+    );
+    let Effect::Eq { keys, .. } = &effect else {
+        panic!("eq");
+    };
+    assert!(keys.iter().all(|k| k.params == params));
+}
+
+#[test]
 fn resolved_stack_keeps_stack_order_and_honors_each_origin() {
     let effects = vec![
         Effect::scale(100.0, 100.0),
@@ -318,9 +389,17 @@ fn resolved_stack_keeps_stack_order_and_honors_each_origin() {
                     brightness: 0.5,
                     contrast: 1.0,
                     saturation: 1.0,
+                    temperature: 6500.0,
+                    tint: 0.0,
+                    highlights: 0.0,
+                    shadows: 0.0,
                 },
             )],
             origin: Seconds::new(1, 2),
+            temperature: 6500.0,
+            tint: 0.0,
+            highlights: 0.0,
+            shadows: 0.0,
         },
         Effect::Lut {
             path: "/luts/a.cube".into(),

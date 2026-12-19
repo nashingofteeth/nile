@@ -1,7 +1,7 @@
 kind: ticket
-status: proposed
+status: done
 area: crop-keyframes
-branch:
+branch: feat/color-controls
 parent:
 blocked-by:
 
@@ -76,23 +76,28 @@ and project load.
 
 ## Acceptance
 
-- [ ] `Effect::Eq`, `EqParams` and `EffectKeyParams::Eq` carry all seven typed
+- [x] `Effect::Eq`, `EqParams` and `EffectKeyParams::Eq` carry all seven typed
   values with exact bounds/defaults; `Effect::eq` defaults neutral; validation
   rejects non-finite/out-of-range base values and keys with per-field errors.
-- [ ] Keyed `at` interpolation/easing, origin shifting, retime and scale
+- [x] Keyed `at` interpolation/easing, origin shifting, retime and scale
   round-trip all new fields; `ResolvedEffect::to_effect`,
   `EffectKeyParams::from_effect`/`from_resolved` preserve them.
-- [ ] Filter chain emits temperature/tint/tonal filters only when non-neutral
+- [x] Filter chain emits temperature/tint/tonal filters only when non-neutral
   in the fixed order; neutral output remains the existing `eq=…` filter.
   Pixel/behaviour tests prove warm/cool temperature, green/magenta tint,
   shadow lift/crush and highlight recovery/boost with clipping boundaries.
-- [ ] CLI and `:effect` expose all four flags and keyed forms; TUI eq form and
+- [x] CLI and `:effect` expose all four flags and keyed forms; TUI eq form and
   keyframe forms edit all seven values plus key lists; TUI render tests pin
   the fields/hints; proxy cache invalidation is tested.
-- [ ] Project v31/history v34; v30 files reject with a migrate hint and
+- [x] Project v31/history v34; v30 files reject with a migrate hint and
   `nile project migrate` converts v30→v31; version-check and all version docs
   pass.
-- [ ] Action/wire/parity snapshots and docs are current; full `scripts/check.sh`
+- [x] Action/wire/parity snapshots and docs are current; full `scripts/check.sh`
   passes; review findings fixed on branch.
 
 ## Outcome
+Implemented on `feat/color-controls`: `Effect::Eq`/`EqParams`/`EffectKeyParams::Eq` carry typed `temperature` (1000..=40000 K, neutral 6500), `tint`, `highlights` and `shadows` (-1..=1, neutral 0), validated per field and interpolated/retimed/scaled/origin-shifted like existing keys. Rendering composes `colortemperature` (when non-neutral) → existing `eq` → lightness-preserving `colorbalance` tint → all-channel tonal `colorbalance`; neutral controls leave the existing filter string byte-identical. CLI/`:effect` flags `--temperature --tint --highlights --shadows`, TUI eq form and key form fields with unique jump keys (`k,i,h,d`), key lists and hints are wired; proxy hashing covers the new serialized fields.
+
+Versioning: `PROJECT_VERSION` v31 and `HISTORY_VERSION` v34; `nile project migrate` accepts v30 and adds neutral colour controls to base effects/keys (backing up/resetting pre-v34 history); docs/version-check/parity snapshots updated. Tests cover validation bounds, interpolation/round-trips, filter order/neutral identity, rendered warm/cool/tint/tonal pixels, migration, CLI/TUI forms, proxy invalidation and sidecar refusal.
+
+Verification: full `CHECK_SKIP_INSTALL=1 scripts/check.sh` passed **4,244 tests, 0 failed, 0 ignored** (3,391 default + 853 headless), release build and demo passed.

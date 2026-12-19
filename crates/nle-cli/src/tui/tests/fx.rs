@@ -734,10 +734,10 @@ fn effect_forms_hint_their_expected_input() {
             sel: 0,
             form: Some(form_for(kind)),
         });
-        let mut term = Terminal::new(TestBackend::new(100, 16)).unwrap();
+        let mut term = Terminal::new(TestBackend::new(100, 20)).unwrap();
         term.draw(|f| render_fx(f, f.area(), &app)).unwrap();
         let buf = term.backend().buffer().clone();
-        (0..16u16)
+        (0..20u16)
             .map(|y| {
                 (0..100u16)
                     .map(|x| buf[(x, y)].symbol())
@@ -758,6 +758,18 @@ fn effect_forms_hint_their_expected_input() {
         // beside it, even when adding (not only when editing).
         assert!(text.contains("[▏]"), "{kind}: the input is blank\n{text}");
         assert!(text.contains("was "), "{kind}: no previous value\n{text}");
+        if kind == "eq" {
+            for want in [
+                "temperature K",
+                "tint",
+                "highlights",
+                "shadows",
+                "temperature 6500 K",
+                "shadows 0",
+            ] {
+                assert!(text.contains(want), "{kind}: missing {want:?}\n{text}");
+            }
+        }
         if kind == "scale" {
             assert!(text.contains("aspect lock"), "{kind}: no lock row\n{text}");
             assert!(text.contains("[x]"), "{kind}: starts unlocked\n{text}");

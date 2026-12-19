@@ -9,8 +9,8 @@ use super::MAX_TIMELINE_SECONDS;
 use super::crop::{interpolate_eased, linear_fraction};
 use super::geometry::{EffectGeometry, Picture, crop_content, offset_content, scale_content};
 use super::keyframe::{
-    CropKey, CropWindow, EqKey, EqParams, Keyframe, LutKey, LutParams, OffsetKey, OffsetParams,
-    ResolvedEffect, ScaleKey, ScaleParams,
+    CropKey, CropWindow, EQ_TEMPERATURE_NEUTRAL, EqKey, EqParams, Keyframe, LutKey, LutParams,
+    OffsetKey, OffsetParams, ResolvedEffect, ScaleKey, ScaleParams,
 };
 
 /// How a key's move is shaped between the previous key (or the static base)
@@ -56,6 +56,10 @@ fn zero_seconds() -> Seconds {
 /// hand-written and old projects readable.
 fn is_zero_seconds(value: &Seconds) -> bool {
     *value == Seconds::from_integer(0)
+}
+
+fn default_eq_temperature() -> f64 {
+    EQ_TEMPERATURE_NEUTRAL
 }
 
 /// A per-clip video effect, applied in export after the retime and before
@@ -133,7 +137,7 @@ fn is_zero_seconds(value: &Seconds) -> bool {
         )]
         origin: Seconds,
     },
-    /// `eq=brightness=…:contrast=…:saturation=…`.
+    /// `eq` plus optional colour temperature, tint and tonal grading.
     Eq {
         /// Brightness as an ffmpeg `eq` fraction: −1..1, neutral 0.
         brightness: f64,
@@ -141,6 +145,18 @@ fn is_zero_seconds(value: &Seconds) -> bool {
         contrast: f64,
         /// Saturation as an ffmpeg `eq` fraction: neutral 1.
         saturation: f64,
+        /// White balance in Kelvin: 1000..=40000, neutral 6500.
+        #[serde(default = "default_eq_temperature")]
+        temperature: f64,
+        /// Green↔magenta balance: −1..=1 (positive = magenta), neutral 0.
+        #[serde(default)]
+        tint: f64,
+        /// Highlight tonal recovery/boost: −1..=1, neutral 0.
+        #[serde(default)]
+        highlights: f64,
+        /// Shadow tonal lift/crush: −1..=1, neutral 0.
+        #[serde(default)]
+        shadows: f64,
         /// Keyframes at authored clip-relative timeline seconds.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         keys: Vec<EqKey>,
@@ -202,12 +218,16 @@ impl Effect {
         }
     }
 
-    /// A static `eq` effect (no keys, zero origin).
+    /// A static `eq` effect with neutral colour controls (no keys, zero origin).
     pub fn eq(brightness: f64, contrast: f64, saturation: f64) -> Self {
         Effect::Eq {
             brightness,
             contrast,
             saturation,
+            temperature: EQ_TEMPERATURE_NEUTRAL,
+            tint: 0.0,
+            highlights: 0.0,
+            shadows: 0.0,
             keys: Vec::new(),
             origin: zero_seconds(),
         }
@@ -346,6 +366,10 @@ impl Effect {
                 brightness,
                 contrast,
                 saturation,
+                temperature,
+                tint,
+                highlights,
+                shadows,
                 keys,
                 origin,
             } => ResolvedEffect::Eq(sample_keyed(
@@ -353,15 +377,41 @@ impl Effect {
                     brightness: *brightness,
                     contrast: *contrast,
                     saturation: *saturation,
+                    temperature: *temperature,
+                    tint: *tint,
+                    highlights: *highlights,
+                    shadows: *shadows,
                 },
                 keys,
                 *origin,
                 local,
-                |p| [p.brightness, p.contrast, p.saturation],
-                |[brightness, contrast, saturation]| EqParams {
+                |p| {
+                    [
+                        p.brightness,
+                        p.contrast,
+                        p.saturation,
+                        p.temperature,
+                        p.tint,
+                        p.highlights,
+                        p.shadows,
+                    ]
+                },
+                |[
                     brightness,
                     contrast,
                     saturation,
+                    temperature,
+                    tint,
+                    highlights,
+                    shadows,
+                ]| EqParams {
+                    brightness,
+                    contrast,
+                    saturation,
+                    temperature,
+                    tint,
+                    highlights,
+                    shadows,
                 },
             )),
             Effect::Lut { path, keys, origin } => ResolvedEffect::Lut(LutParams {
@@ -437,19 +487,27 @@ impl Effect {
                 brightness,
                 contrast,
                 saturation,
+                temperature,
+                tint,
+                highlights,
+                shadows,
                 keys,
                 origin,
             } => {
-                let base = eq_error(*brightness, *contrast, *saturation);
+                let base = EqParams {
+                    brightness: *brightness,
+                    contrast: *contrast,
+                    saturation: *saturation,
+                    temperature: *temperature,
+                    tint: *tint,
+                    highlights: *highlights,
+                    shadows: *shadows,
+                }
+                .validation_error();
                 if base.is_some() {
                     base
-                } else if let Some(why) = keys.iter().find_map(|key| {
-                    eq_error(
-                        key.params.brightness,
-                        key.params.contrast,
-                        key.params.saturation,
-                    )
-                }) {
+                } else if let Some(why) = keys.iter().find_map(|key| key.params.validation_error())
+                {
                     Some(why)
                 } else if key_times_bad(keys, *origin) {
                     Some("effect parameter is out of range")
@@ -504,16 +562,36 @@ impl Effect {
                 brightness,
                 contrast,
                 saturation,
+                temperature,
+                tint,
+                highlights,
+                shadows,
                 keys,
                 ..
             } => {
-                brightness.is_finite()
-                    && contrast.is_finite()
-                    && saturation.is_finite()
+                [
+                    brightness,
+                    contrast,
+                    saturation,
+                    temperature,
+                    tint,
+                    highlights,
+                    shadows,
+                ]
+                .iter()
+                .all(|v| v.is_finite())
                     && keys.iter().all(|key| {
-                        key.params.brightness.is_finite()
-                            && key.params.contrast.is_finite()
-                            && key.params.saturation.is_finite()
+                        [
+                            &key.params.brightness,
+                            &key.params.contrast,
+                            &key.params.saturation,
+                            &key.params.temperature,
+                            &key.params.tint,
+                            &key.params.highlights,
+                            &key.params.shadows,
+                        ]
+                        .iter()
+                        .all(|v| v.is_finite())
                     })
             }
             Effect::Lut { .. } => true,
@@ -530,8 +608,27 @@ impl Effect {
                 brightness,
                 contrast,
                 saturation,
+                temperature,
+                tint,
+                highlights,
+                shadows,
                 ..
-            } => format!("b {brightness} · c {contrast} · s {saturation}"),
+            } => {
+                let mut out = format!("b {brightness} · c {contrast} · s {saturation}");
+                if *temperature != EQ_TEMPERATURE_NEUTRAL {
+                    out.push_str(&format!(" · temp {temperature} K"));
+                }
+                if *tint != 0.0 {
+                    out.push_str(&format!(" · tint {tint}"));
+                }
+                if *highlights != 0.0 {
+                    out.push_str(&format!(" · hi {highlights}"));
+                }
+                if *shadows != 0.0 {
+                    out.push_str(&format!(" · sh {shadows}"));
+                }
+                out
+            }
             // The full path is noise in a one-line row; the file name is the
             // part that identifies the LUT.
             Effect::Lut { path, .. } => std::path::Path::new(path)
@@ -698,11 +795,33 @@ impl Effect {
                 brightness,
                 contrast,
                 saturation,
+                temperature,
+                tint,
+                highlights,
+                shadows,
                 ..
-            } => (
-                format!("eq=brightness={brightness}:contrast={contrast}:saturation={saturation}"),
-                picture,
-            ),
+            } => {
+                let mut filters: Vec<String> = Vec::new();
+                if *temperature != EQ_TEMPERATURE_NEUTRAL {
+                    filters.push(format!("colortemperature=temperature={temperature}"));
+                }
+                filters.push(format!(
+                    "eq=brightness={brightness}:contrast={contrast}:saturation={saturation}"
+                ));
+                if *tint != 0.0 {
+                    let green = -*tint;
+                    filters.push(format!(
+                        "colorbalance=gs={green}:gm={green}:gh={green}:pl=1"
+                    ));
+                }
+                if *highlights != 0.0 || *shadows != 0.0 {
+                    filters.push(format!(
+                        "colorbalance=rs={shadows}:gs={shadows}:bs={shadows}:\
+                         rh={highlights}:gh={highlights}:bh={highlights}"
+                    ));
+                }
+                (filters.join(","), picture)
+            }
             // The path crosses two parsers, so it takes two escapes in this
             // order: the option parser reads `\` as an escape (so `\`, `:` and
             // `'` each need one), then the graph parser needs the whole value
@@ -735,19 +854,6 @@ fn chain_impl(effects: &[Effect], canvas: (u32, u32), exact: bool) -> String {
         picture = next;
     }
     parts.join(",")
-}
-
-/// The `eq` bounds check, preserving the per-field message.
-fn eq_error(brightness: f64, contrast: f64, saturation: f64) -> Option<&'static str> {
-    if !(-1.0..=1.0).contains(&brightness) {
-        Some("eq brightness must be -1..=1")
-    } else if !(-1000.0..=1000.0).contains(&contrast) {
-        Some("eq contrast must be -1000..=1000")
-    } else if !(0.0..=3.0).contains(&saturation) {
-        Some("eq saturation must be 0..=3")
-    } else {
-        None
-    }
 }
 
 /// Are the key times valid: non-negative, strictly increasing, and an origin

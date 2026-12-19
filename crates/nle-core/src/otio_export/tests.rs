@@ -393,9 +393,17 @@ fn every_effect_kind_reports_its_lossy_label() {
                 brightness: 0.2,
                 contrast: 1.0,
                 saturation: 1.0,
+                temperature: 6500.0,
+                tint: 0.0,
+                highlights: 0.0,
+                shadows: 0.0,
             },
         )],
         origin: seconds(0),
+        temperature: 6500.0,
+        tint: 0.0,
+        highlights: 0.0,
+        shadows: 0.0,
     };
     let keyed_lut = Effect::Lut {
         path: "a.cube".into(),

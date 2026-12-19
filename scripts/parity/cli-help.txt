@@ -503,21 +503,25 @@ Arguments:
   <KIND>  Which effect: crop | scale | offset | eq | lut | rm | clear
 
 Options:
-      --clip <CLIP>     The clip to attach it to
-  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
-      --track <TRACK>   Track number (1-based; default 1) [default: 1]
-      --index <N>       `rm`: which effect to drop; add: which row to replace (0-based; default: rm's last row, add appends)
-      --at <TIME>       add/replace a keyframe at this timeline position for the effect kind
-      --ease <EASE>     keyframe ease: linear (default) or smoothstep
-      --w <P>           crop/scale: width as a percentage (crop window; scale 100 = unchanged)
-      --h <P>           crop/scale: height as a percentage (crop window; scale 100 = unchanged)
-      --x <P>           crop/offset: x percentage (crop top-left; offset shift)
-      --y <P>           crop/offset: y percentage (crop top-left; offset shift)
-      --brightness <F>  eq brightness (0 is neutral)
-      --contrast <F>    eq contrast (1 is neutral)
-      --saturation <F>  eq saturation (1 is neutral)
-      --path <PATH>     lut3d file
-  -h, --help            Print help
+      --clip <CLIP>      The clip to attach it to
+  -p, --project <FILE>   Project file (default: .nile/config.json, else nile.json)
+      --track <TRACK>    Track number (1-based; default 1) [default: 1]
+      --index <N>        `rm`: which effect to drop; add: which row to replace (0-based; default: rm's last row, add appends)
+      --at <TIME>        add/replace a keyframe at this timeline position for the effect kind
+      --ease <EASE>      keyframe ease: linear (default) or smoothstep
+      --w <P>            crop/scale: width as a percentage (crop window; scale 100 = unchanged)
+      --h <P>            crop/scale: height as a percentage (crop window; scale 100 = unchanged)
+      --x <P>            crop/offset: x percentage (crop top-left; offset shift)
+      --y <P>            crop/offset: y percentage (crop top-left; offset shift)
+      --brightness <F>   eq brightness (0 is neutral)
+      --contrast <F>     eq contrast (1 is neutral)
+      --saturation <F>   eq saturation (1 is neutral)
+      --temperature <K>  eq colour temperature in Kelvin (1000..=40000; 6500 is neutral)
+      --tint <F>         eq green↔magenta tint (-1..=1; positive is magenta, 0 is neutral)
+      --highlights <F>   eq highlights recovery/boost (-1..=1; 0 is neutral)
+      --shadows <F>      eq shadows lift/crush (-1..=1; 0 is neutral)
+      --path <PATH>      lut3d file
+  -h, --help             Print help
 ########## nile export ##########
 Render the timeline to a file
 
@@ -1057,14 +1061,14 @@ Project-file maintenance (migrate old anchors/history)
 Usage: nile project [OPTIONS] <COMMAND>
 
 Commands:
-  migrate  Convert a v25/v26/v28/v29 project to v30 (anchors, sync default, effect keys)
+  migrate  Convert a v25/v26/v28/v29/v30 project to v31 (anchors, sync default, effect keys/colours)
   help     Print this message or the help of the given subcommand(s)
 
 Options:
   -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
   -h, --help            Print help
 ########## nile project migrate ##########
-Convert a v25/v26/v28/v29 project to v30 (anchors, sync default, effect keys)
+Convert a v25/v26/v28/v29/v30 project to v31 (anchors, sync default, effect keys/colours)
 
 Usage: nile project migrate [OPTIONS]
 
