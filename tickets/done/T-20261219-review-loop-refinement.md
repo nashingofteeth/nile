@@ -75,22 +75,32 @@ with a `partial (slice too big …)` status, and no reviewer-owned `Next`.
 
 `.opencode/commands/audit.md` now validates report shape and worktree
 HEAD/cleanliness before state changes, never overwrites logs (retry suffixes
-`-2`, `-3`, …), validates resume/first-run state, records exact ledger/clean/
-friction lines, and attempts each incomplete slice at most once per invocation
+`-2`, `-3`, …), validates queue/state before writing on first run or resume,
+records exact ledger/clean/friction lines without duplicating retry ids or
+clean bullets, and attempts each incomplete slice at most once per invocation
 (`pending` first, then un-attempted `partial`). `scripts/review/state.template.md`
-defines coverage retry lists, open ledger lines, verified-clean bullets and
-`## Friction`. `docs/review-loop.md`, `docs/worktrees.md` and the approved
-`AGENTS.md` wording name `/audit`/`nile-review` instead of `/review`.
+defines coverage retry lists, the full `partial (...)` status vocabulary, open
+ledger lines, unique verified-clean bullets and `## Friction`.
+`docs/review-loop.md`, `docs/worktrees.md` and the approved `AGENTS.md` wording
+name `/audit`/`nile-review` instead of `/review` and pass the branch name,
+base and head SHA consistently to `nile-review`.
 
 `scripts/review/queue.md` updates S01/S13 for `docs/standards.toml` and adds
 S16–S21 for text/drawtext, keyed effects/CV geometry, ATEM/OTIO interchange,
 experts/intents/runs, durable job batches, and standards/boundary guards.
 `scripts/tests/test_review_loop_contract.py` guards the prompts, orchestration,
-state template, docs and queue; `scripts/docs-paths.sh` now scans
+state template, docs and queue (including a stale `/review` scan across docs,
+`.opencode` and the queue); `scripts/docs-paths.sh` now scans
 `.opencode/**/*.md` with a stale-path self-test.
 
+Review F01.1–F01.5 fixed on the branch: complete partial-status vocabulary in
+state template; worktree HEAD/clean verification before malformed/failed
+subagent return paths; queue heading validation before first-run writes; retry
+ledger/clean dedupe by finding id/text; branch name/base+head inputs aligned
+across branch reviewer and docs.
+
 Verification: `python3 -m unittest discover -s scripts/tests -p 'test_*.py'`
-(34 tests, OK); `scripts/docs-paths.sh` self-test/check, `doc-budget.sh`,
+(39 tests, OK); `scripts/docs-paths.sh` self-test/check, `doc-budget.sh`,
 `line-budget.sh`, `standards.sh`, `tickets.sh check` and `git diff --check`
 pass. `CHECK_SKIP_INSTALL=1 scripts/check.sh` passed every script/budget/
 standards/docs/version/ticket/Python check, clippy (default+headless) and

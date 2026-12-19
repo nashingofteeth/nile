@@ -7,8 +7,9 @@ Queue: `queue.md` (frozen at the run's start)
 ## Coverage
 
 One row per `### S…` heading in the frozen queue; `Status` is `pending`, `done`,
-or `partial (blocked on …)`; `Report` lists every log file in order (retries get
-`-2`, `-3`, … suffixes and earlier attempts stay intact).
+`partial (blocked on …)`, `partial (slice too big — …)`, `partial (bad worktree)`
+or `partial (subagent failed)`; `Report` lists every log file in order (retries
+get `-2`, `-3`, … suffixes and earlier attempts stay intact).
 
 | Slice | Slug | Status | Report |
 |---|---|---|---|
@@ -16,13 +17,15 @@ or `partial (blocked on …)`; `Report` lists every log file in order (retries g
 
 ## Findings ledger
 
-One line per finding, copied from the slice reports:
+One line per unique finding id, copied from the slice reports:
 `- F<NN>.<k> [bug|risk|drift|nit] <file>:<line> — <claim> — open`.
+Retry logs stay verbatim but do not duplicate an existing id in the ledger.
 The audit loop records `open`; a separate fix pass may update the status.
 
 ## Verified clean
 
-One bullet per `Checked clean` line from each report, prefixed with its slice id.
+One bullet per unique `Checked clean` line from each report, prefixed with its
+slice id.
 
 ## Friction
 

@@ -56,13 +56,13 @@ every attempt. Each invocation attempts an incomplete slice at most once.
 `nile-audit-review` (`.opencode/agents/nile-audit-review.md`) is spawned by
 `/audit` for one pinned slice (slice text, review tree path and pin).
 `nile-review` (`.opencode/agents/nile-review.md`) is the pre-merge branch
-reviewer for a ticket/scope, worktree, base..head and review packet.
+reviewer for a ticket/scope, branch name, worktree, base..head and packet.
 
 Both are read-only, findings-only, and end with a `Friction:` line for concrete
 friction; file a `tickets/` item when actionable or repeated (AGENTS.md "Working loop").
-`nile-review` uses the implementation packet (head SHA, gate totals, decisions,
-residual risks, public API or serialized-shape changes) and runs targeted repros
-instead of re-running the full gate.
+`nile-review` uses the implementation packet (base and head SHA, gate totals,
+decisions, residual risks, public API or serialized-shape changes) and runs
+targeted repros instead of re-running the full gate.
 
 ## Models
 
