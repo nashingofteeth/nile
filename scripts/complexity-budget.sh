@@ -36,9 +36,20 @@ trap 'rm -rf "$work"' EXIT
 # (allow count) records. Braces are counted outside strings, chars, raw
 # strings and comments, so a JSON `"}"` literal cannot skew a function span.
 scan() {
+  # Null-delimited Git listing + bash array: portable to BSD/macOS (no
+  # GNU-only grep/xargs flags) and safe for unusual paths.
+  local files=() file
+  git ls-files -z -- crates > "$work/files"
+  while IFS= read -r -d '' file; do
+    case "$file" in
+      *.rs) files+=("$file") ;;
+    esac
+  done < "$work/files"
+  [ "${#files[@]}" -gt 0 ] || return 0
+
   # SC2016: the $s below are awk fields, not shell expansions.
   # shellcheck disable=SC2016
-  git ls-files -z crates | grep -zE '\.rs$' | xargs -0r awk '
+  awk '
     function net(s,   i, n, ch, k, h, j, o, c) {
       o = 0; c = 0; i = 1; n = length(s)
       while (i <= n) {
@@ -156,7 +167,7 @@ scan() {
       }
     }
     END { finish() }
-  '
+  ' "${files[@]}"
 }
 
 findings() { # stdin: scan records; stdout: `path kind value` over a cap
@@ -239,6 +250,16 @@ if [ "$mode" = self-test ]; then
   cp "$tmp/found" "$base"
   run > /dev/null
   cp "$base" "$tmp/exact"
+  if out=$(cd "$tmp" && LC_ALL=C GIT_DIR=/nonexistent bash scripts/complexity-budget.sh 2>&1); then
+    echo "self-test: failed git listing passed" >&2; exit 1
+  fi
+  case $out in
+    *"not a git repository"*) ;;
+    *)
+      echo "self-test: failed git listing stopped before scan: $out" >&2
+      exit 1
+      ;;
+  esac
 
   # 4. A raised limit is refused (and leaves the file alone).
   awk '{ if ($2 == "fn:long") $3 = $3 - 10; print }' "$tmp/exact" > "$base"

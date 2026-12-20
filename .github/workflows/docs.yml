@@ -3,6 +3,8 @@ name: docs
 # `check.yml` ignores Markdown-only changes, so docs paths and version prose
 # had no gate when only docs moved. This job is the cheap half of that gate
 # and runs only when docs move; a mixed push runs it alongside `check.yml`.
+# It calls `scripts/check.sh --docs`: the static docs guards, contract tests,
+# and the focused Rust tests that read Markdown files (README/docs/SKILL).
 
 on:
   push:
@@ -19,20 +21,19 @@ permissions:
 jobs:
   docs:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 20
+    env:
+      CARGO_TERM_COLOR: always
+      # The config asks for lld and targets the runner CPU; override the CPU
+      # flags for the shared cache as in check.yml, and install lld below.
+      RUSTFLAGS: "-C link-arg=-fuse-ld=lld"
     steps:
       - uses: actions/checkout@v4
-      - name: Docs paths and version lists
+      - name: Install lld
         run: |
-          ./scripts/docs-paths.sh --self-test
-          ./scripts/docs-paths.sh
-          ./scripts/doc-budget.sh --self-test
-          ./scripts/doc-budget.sh
-          ./scripts/standards.sh --self-test
-          ./scripts/standards.sh
-          ./scripts/standards-boundaries.sh --self-test
-          ./scripts/standards-boundaries.sh
-          ./scripts/version-check.sh --self-test
-          ./scripts/version-check.sh
-          ./scripts/tickets.sh --self-test
-          ./scripts/tickets.sh check
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends lld
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Docs gate
+        run: ./scripts/check.sh --docs

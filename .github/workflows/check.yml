@@ -1,10 +1,12 @@
 name: check
 
-# The same gates as scripts/check.sh, minus the parts that only make sense on
-# the developer's machine (`scripts/install.sh`, which rewrites ~/.cargo/bin),
-# except for one smoke check that the alias it creates still runs.
-# demo.sh is included: its pixel assertions are the end-to-end contract.
-# The macOS job runs the portable part (no install/alias, no demo.sh).
+# CI calls the local gate script rather than keeping a second command list:
+# Linux runs the full `scripts/check.sh` with CHECK_SKIP_INSTALL=1 and then
+# smoke-checks `scripts/install.sh` + the `nle` alias on the discarded runner;
+# macOS runs `--quick` and the release build (no install/alias or pixel demo,
+# so one renderer is the reference). The live-session guard step runs before
+# the gate to exercise the no-binary fallback path; cargo tests cover the
+# built-binary path.
 
 on:
   push:
@@ -77,33 +79,6 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
-      - name: Format
-        run: cargo fmt --all --check
-
-      - name: Line budget
-        run: ./scripts/line-budget.sh
-
-      - name: Doc budget and standards registry
-        run: |
-          ./scripts/doc-budget.sh --self-test
-          ./scripts/doc-budget.sh
-          ./scripts/standards.sh --self-test
-          ./scripts/standards.sh
-          ./scripts/standards-boundaries.sh --self-test
-          ./scripts/standards-boundaries.sh
-
-      - name: Docs paths
-        run: |
-          ./scripts/docs-paths.sh --self-test
-          ./scripts/docs-paths.sh
-          ./scripts/version-check.sh --self-test
-          ./scripts/version-check.sh
-          ./scripts/tickets.sh --self-test
-          ./scripts/tickets.sh check
-
-      - name: Shell scripts
-        run: scripts/shellcheck-targets | xargs shellcheck
-
       - name: Live-session guard
         run: |
           sandbox=$(mktemp -d)
@@ -123,38 +98,20 @@ jobs:
           fi
           kill "$pid" 2>/dev/null || true
 
-      - name: Clippy
-        run: cargo clippy --locked --all-targets -- -D warnings
-
-      # -D warnings makes a broken intra-doc link or an unescaped `<Type>` a
-      # failure; the codebase is doc-comment-heavy, so it is cheap insurance.
-      - name: Docs
-        run: cargo doc --locked --no-deps
+      - name: Full gate
         env:
-          RUSTDOCFLAGS: -D warnings
-
-      - name: Test
-        run: cargo test --locked
-
-      # The headless variant is a supported build (AGENTS.md): this reruns the
-      # bin plus every integration battery that does not need ratatui.
-      - name: Test headless
-        run: cargo test --locked -p nile --no-default-features
-
-      - name: Build release
-        run: cargo build --locked --release
+          CHECK_SKIP_INSTALL: "1"
+          CHECK_REQUIRE_SHELLCHECK: "1"
+        run: ./scripts/check.sh
 
       # The install path is a documented compatibility promise (README: `nile`
-      # plus an `nle` alias), and it is the one gate check.sh has that CI did
-      # not. The runner is discarded, so installing here is free.
+      # plus an `nle` alias). The runner is discarded, so installing here is
+      # free; the gate skipped only this step.
       - name: Install and alias
         run: |
           ./scripts/install.sh
           nile --version
           nle --version
-
-      - name: Demo (pixel checks)
-        run: ./demo.sh
 
   macos:
     # The documented macOS path: Apple's linker (the config asks for lld on
@@ -191,33 +148,6 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
-      - name: Format
-        run: cargo fmt --all --check
-
-      - name: Line budget
-        run: ./scripts/line-budget.sh
-
-      - name: Doc budget and standards registry
-        run: |
-          ./scripts/doc-budget.sh --self-test
-          ./scripts/doc-budget.sh
-          ./scripts/standards.sh --self-test
-          ./scripts/standards.sh
-          ./scripts/standards-boundaries.sh --self-test
-          ./scripts/standards-boundaries.sh
-
-      - name: Docs paths
-        run: |
-          ./scripts/docs-paths.sh --self-test
-          ./scripts/docs-paths.sh
-          ./scripts/version-check.sh --self-test
-          ./scripts/version-check.sh
-          ./scripts/tickets.sh --self-test
-          ./scripts/tickets.sh check
-
-      - name: Shell scripts
-        run: scripts/shellcheck-targets | xargs shellcheck
-
       - name: Live-session guard
         run: |
           sandbox=$(mktemp -d)
@@ -237,19 +167,10 @@ jobs:
           fi
           kill "$pid" 2>/dev/null || true
 
-      - name: Clippy
-        run: cargo clippy --locked --all-targets -- -D warnings
-
-      - name: Docs
-        run: cargo doc --locked --no-deps
+      - name: Quick gate
         env:
-          RUSTDOCFLAGS: -D warnings
-
-      - name: Test
-        run: cargo test --locked
-
-      - name: Test headless
-        run: cargo test --locked -p nile --no-default-features
+          CHECK_REQUIRE_SHELLCHECK: "1"
+        run: ./scripts/check.sh --quick
 
       - name: Build release
         run: cargo build --locked --release

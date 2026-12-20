@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The one shellcheck file list: scripts/check.sh and both CI jobs print it, so
-# a new tracked script is linted everywhere or not at all.
+# The one shellcheck file list: scripts/check.sh prints it locally and in CI,
+# so a new tracked script is linted everywhere or not at all.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 printf '%s\n' \
