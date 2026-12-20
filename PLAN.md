@@ -7,10 +7,10 @@ milestone history is in `docs/history.md`; this file is the forward roadmap.
 the build refuses); sidecar v34 (history v34). The schema pair
 (project v31 / history v34) is recorded in `docs/history.md`.
 
-**Next up:** `T-20261218-color-controls` is implemented on
-`feat/color-controls`: project v31/history v34 add keyframeable `eq`
-temperature/tint/highlights/shadows with explicit v30 migration. The text
-tool, keyed-effect stack, clip-expert canvas-space reframe, preview stream,
+**Next up:** `T-20261213-track-shift-plan` is implemented on
+`feat/track-shift-plan`: one structural `SyncPlan { start, delta }` is planned
+from before/after tracks and consumed via `apply_synced`. The text tool,
+keyed-effect stack, clip-expert canvas-space reframe, preview stream,
 static/linear audio normalization, `nile project migrate` and the macOS Rex
 monitor pane are complete: every effect kind carries optional keyframes/origin,
 crop composes as a canvas-space stack effect with fit-aware placement in clip
