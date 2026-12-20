@@ -131,10 +131,12 @@ fn delete_segment_leaving_gap(
         return planned(project, ti, batch);
     }
 
+    let old_track = track_at(project, ti)?;
     let before = segs.clone();
     let mut after = before[..start].to_vec();
     let mut suffix = before[end + 1..].to_vec();
     let mut transitions = 0usize;
+    let mut removed_start: Option<Seconds> = None;
     // A blend at the timeline edge has no neighbour to absorb its span, so
     // that span joins the gap the deleted clip leaves behind instead of
     // shortening the track.
@@ -144,10 +146,14 @@ fn delete_segment_leaving_gap(
     {
         transitions += 1;
         if let Some(left) = after.last_mut() {
-            if !restore_left(left, t)
-                && let Segment::Gap(gap) = left
-            {
-                gap.duration += t.dur;
+            if !restore_left(left, t) {
+                if let Segment::Gap(gap) = left {
+                    gap.duration += t.dur;
+                } else {
+                    // A stale clip cannot reclaim the blend's borrowed handle,
+                    // so the blend span disappears from the timeline here.
+                    removed_start.get_or_insert(old_track.start_of(start));
+                }
             }
         } else {
             edge_span += t.dur;
@@ -158,10 +164,12 @@ fn delete_segment_leaving_gap(
     {
         transitions += 1;
         if let Some(right) = suffix.first_mut() {
-            if !restore_right(right, t)
-                && let Segment::Gap(gap) = right
-            {
-                gap.duration += t.dur;
+            if !restore_right(right, t) {
+                if let Segment::Gap(gap) = right {
+                    gap.duration += t.dur;
+                } else {
+                    removed_start.get_or_insert(old_track.start_of(end));
+                }
             }
         } else {
             edge_span += t.dur;
@@ -189,7 +197,7 @@ fn delete_segment_leaving_gap(
         n => desc += &format!(" (removed {n} adjacent transitions)"),
     }
     let batch = super::replace_track_batch(ti, &before, after, desc);
-    planned(project, ti, batch)
+    planned_removal(project, ti, batch, removed_start)
 }
 
 /// The plain `dd` case with no adjacent transition: swap the clip for its

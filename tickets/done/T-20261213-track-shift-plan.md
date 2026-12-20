@@ -81,10 +81,14 @@ Review F02.1 fixed: `ripple_gap_in_on` uses `planned_removal` with the gap
 head start and `ripple_gap_out_on` with the out-edge start, while
 `extend_gap_head_on` returns the already-planned batch without re-planning;
 regression tests assert the head split for an inward extend plus the unit
-`SyncPlan` starts.
+`SyncPlan` starts. Review F03.1 fixed: `delete_segment_leaving_gap` records
+the stale transition span that actually disappears (including the
+stale-left/restored-right two-transition case) and passes it to
+`planned_removal`; regression test
+`action/tests/run/sync_stale.rs::a_stale_left_restored_right_leave_gap_delete_removes_the_stale_transition_span`.
 
 Verification: `CHECK_SKIP_INSTALL=1 ./scripts/check.sh` passed all
 budgets/standards/docs/version/ticket checks, 17 visual sidecar tests, 47
-scripts tests, clippy default+headless, rustdoc, **4,259 tests** (3,402
+scripts tests, clippy default+headless, rustdoc, **4,260 tests** (3,403
 default + 857 headless; 0 failed/ignored), release build and demo. Local
 shellcheck is not installed and skipped; CI sets the strict check.
