@@ -34,7 +34,8 @@ base-track edit.
       `DeleteRange --lift` across two tracks.
 - [x] `docs/pitfalls/sequences.md` names the single planner; the AGENTS sync
       bullet (currently `apply_synced`/`plan_sync`/`next_clip_id`) points at
-      it, and `docs/pitfalls/transitions.md` drops the fallback hint.
+      it, and `docs/pitfalls/transitions.md` has no stale fallback hint
+      (confirmed already absent in the base).
 
 ## Plan
 
