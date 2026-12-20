@@ -68,7 +68,7 @@ Guards: `Project::invariants`/`Document::invariants` (`crates/nle-core/src/proje
 `History::apply`/`Document::save` debug asserts and `crates/nle-core/src/document/tests/invariants*.rs`; registry
 `AGENTS.11`–`AGENTS.24`.
 
-Compatibility is none: `nile.json` v31 and history v34 reject old files, never migrate silently (`nile project migrate`
+Compatibility is none: `nile.json` v32 and history v35 reject old files, never migrate silently (`nile project migrate`
 is explicit). Times are exact rationals; frames are 0-based (`[0, dur)`, last `dur - 1/fps`), frame→seconds through
 `checked_frames_to_seconds`. Every write clamps clips to media; `Document::select_sequence` switches and save clamps
 every sequence. Track-scoped edits are `*_on(project, track, …)` with plain names wrapping the first video track; stale
