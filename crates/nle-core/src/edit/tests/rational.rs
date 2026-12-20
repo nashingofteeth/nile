@@ -28,6 +28,7 @@ fn a_hostile_blend_side_refuses_trim_through_the_blend() {
                 src_in: Seconds::new(1, big),
                 src_out: Seconds::from_integer(1),
                 effects: Vec::new(),
+                owner: None,
             },
             b: TransitionSource::Black,
         }),
@@ -56,6 +57,7 @@ fn ensure_blend_fits_refuses_a_hostile_span_without_panicking() {
             src_in: Seconds::new(1, big),
             src_out: Seconds::from_integer(big),
             effects: Vec::new(),
+            owner: None,
         },
         b: TransitionSource::Black,
     };
@@ -78,6 +80,7 @@ fn blend_edge_move_refuses_a_hostile_side_rate() {
             src_in: Seconds::new(1, big),
             src_out: Seconds::new(big - 1, big),
             effects: Vec::new(),
+            owner: None,
         },
         b: TransitionSource::Black,
     };

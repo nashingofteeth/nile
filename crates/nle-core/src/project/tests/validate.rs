@@ -175,6 +175,7 @@ fn validate_rejects_a_clip_and_transition_sharing_an_id() {
                 src_in: Seconds::from_integer(0),
                 src_out: Seconds::from_integer(1),
                 effects: Vec::new(),
+                owner: None,
             },
             b: TransitionSource::Black,
         }));
@@ -286,6 +287,7 @@ fn validate_rejects_a_transition_on_a_missing_asset() {
                 src_in: Seconds::from_integer(0),
                 src_out: Seconds::from_integer(1),
                 effects: Vec::new(),
+                owner: None,
             },
             b: TransitionSource::Black,
         }));
@@ -324,6 +326,7 @@ fn validate_rejects_a_transition_side_without_picture() {
                 src_in: Seconds::from_integer(0),
                 src_out: Seconds::from_integer(1),
                 effects: Vec::new(),
+                owner: None,
             },
             b: TransitionSource::Black,
         }));
@@ -347,6 +350,7 @@ fn source_bounds_refuse_a_transition_side_past_media() {
             src_in: Seconds::from_integer(0),
             src_out: Seconds::from_integer(999),
             effects: Vec::new(),
+            owner: None,
         },
         b: TransitionSource::Black,
     })];
@@ -354,4 +358,89 @@ fn source_bounds_refuse_a_transition_side_past_media() {
         p.check_source_bounds(),
         Err(ProjectError::Asset(id, msg)) if id == asset && msg.contains("transition #9")
     ));
+}
+
+#[test]
+fn validate_checks_full_fade_owner_identity() {
+    let base = sample_project();
+    let asset = base.media[0].id;
+    let with_owner = |owner: Option<u32>| {
+        let mut p = base.clone();
+        p.timeline.video_track_mut().unwrap().segments = vec![Segment::Transition(Transition {
+            id: 2,
+            dur: Seconds::from_integer(2),
+            kind: TransitionKind::FadeBlack,
+            a: TransitionSource::Clip {
+                asset,
+                src_in: Seconds::from_integer(0),
+                src_out: Seconds::from_integer(2),
+                effects: Vec::new(),
+                owner,
+            },
+            b: TransitionSource::Black,
+        })];
+        p
+    };
+
+    assert!(
+        matches!(
+            with_owner(None).validate(),
+            Err(ProjectError::Timeline(TimelineError::Corrupt(ref msg)))
+                if msg.contains("missing the consumed clip id")
+        ),
+        "a full-fade span must carry its owner"
+    );
+    assert!(matches!(
+        with_owner(Some(0)).validate(),
+        Err(ProjectError::IdZero("clip"))
+    ));
+    assert!(matches!(
+        with_owner(Some(u32::MAX)).validate(),
+        Err(ProjectError::IdExhausted("clip", u32::MAX))
+    ));
+    assert!(matches!(
+        with_owner(Some(2)).validate(),
+        Err(ProjectError::SegmentDuplicate(1, 2))
+    ));
+    assert!(
+        with_owner(Some(9)).validate().is_ok(),
+        "a unique owner id is valid"
+    );
+    assert_eq!(
+        with_owner(Some(9)).next_clip_id().unwrap(),
+        10,
+        "the allocator retires the owner id while the span lives"
+    );
+
+    let mut ordinary = base;
+    ordinary.timeline.video_track_mut().unwrap().segments = vec![
+        Segment::Clip(Clip::new(
+            1,
+            asset,
+            Seconds::from_integer(0),
+            Seconds::from_integer(2),
+        )),
+        Segment::Transition(Transition {
+            id: 2,
+            dur: Seconds::from_integer(1),
+            kind: TransitionKind::Dissolve,
+            a: TransitionSource::Clip {
+                asset,
+                src_in: Seconds::from_integer(1),
+                src_out: Seconds::from_integer(2),
+                effects: Vec::new(),
+                owner: Some(9),
+            },
+            b: TransitionSource::Black,
+        }),
+    ];
+    assert!(
+        matches!(
+            ordinary.validate(),
+            Err(ProjectError::Timeline(TimelineError::Corrupt(ref msg)))
+                if msg.contains("only a full-fade span may own")
+        ),
+        "an ordinary blend side must not claim an owner: {:?}",
+        ordinary.validate()
+    );
 }

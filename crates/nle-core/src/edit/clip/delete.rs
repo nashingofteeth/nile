@@ -506,6 +506,7 @@ fn restore_consumed_clip(
         src_in,
         src_out,
         effects,
+        owner,
     } = side
     else {
         return Ok(None);
@@ -513,7 +514,7 @@ fn restore_consumed_clip(
     let span = checked_sub(src_out, src_in).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
     let speed = checked_div(&span, &t.dur).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
     let clip = Clip {
-        id: project.next_clip_id()?,
+        id: owner.unwrap_or(project.next_clip_id()?),
         asset: *asset,
         asset_in: *src_in,
         asset_out: *src_out,

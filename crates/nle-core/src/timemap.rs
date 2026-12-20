@@ -390,6 +390,7 @@ mod tests {
             src_in: s(0),
             src_out: s(1),
             effects: Vec::new(),
+            owner: None,
         };
         let track = Track {
             kind: TrackKind::Video,

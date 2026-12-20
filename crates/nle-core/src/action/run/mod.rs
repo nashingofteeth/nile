@@ -504,6 +504,7 @@ pub(super) fn validate_paste_segment(
                     src_in,
                     src_out,
                     effects,
+                    ..
                 } = side
                 {
                     if src_out <= src_in {

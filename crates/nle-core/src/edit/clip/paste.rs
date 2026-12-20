@@ -144,6 +144,7 @@ pub(super) fn reanchor_pasted_blend(
             src_out: checked_add(&neighbour.asset_out, &span)
                 .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?,
             effects: neighbour.effects.clone(),
+            owner: None,
         }
     } else {
         // The right neighbour's pre-roll: `src_out` is its in.
@@ -153,6 +154,7 @@ pub(super) fn reanchor_pasted_blend(
                 .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?,
             src_out: neighbour.asset_in,
             effects: neighbour.effects.clone(),
+            owner: None,
         }
     };
     let next = if left {

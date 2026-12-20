@@ -851,6 +851,7 @@ fn dd_on_a_gap_beside_a_blend_follows_the_ripple_rule() {
                 src_in: Seconds::from_integer(1),
                 src_out: Seconds::from_integer(2),
                 effects: Vec::new(),
+                owner: None,
             },
             b: TransitionSource::Black,
         }),

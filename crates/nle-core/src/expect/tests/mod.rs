@@ -361,6 +361,7 @@ fn dissolve(a: u32, b: Option<u32>, dur: i64) -> Segment {
         src_in: s(0),
         src_out: s(dur),
         effects: Vec::new(),
+        owner: None,
     };
     Segment::Transition(Transition {
         id: 7,

@@ -101,6 +101,7 @@ fn add_transition_at_a_clip_clip_seam() {
                     src_in: Seconds::from_integer(2),
                     src_out: Seconds::from_integer(3),
                     effects: Vec::new(),
+                    owner: None,
                 }
             );
             assert_eq!(
@@ -110,6 +111,7 @@ fn add_transition_at_a_clip_clip_seam() {
                     src_in: Seconds::from_integer(0),
                     src_out: Seconds::from_integer(1),
                     effects: Vec::new(),
+                    owner: None,
                 }
             );
         }
@@ -698,11 +700,12 @@ fn a_full_clip_fade_is_a_transition_only_span() {
     };
     assert_eq!(t.dur, Seconds::from_integer(2));
     assert!(
-        matches!(&t.a, TransitionSource::Clip { src_in, src_out, effects, .. }
+        matches!(&t.a, TransitionSource::Clip { src_in, src_out, effects, owner, .. }
             if *src_in == Seconds::from_integer(1)
                 && *src_out == Seconds::from_integer(3)
-                && effects.len() == 1),
-        "the whole source span and its effects ride the transition side: {t:?}"
+                && effects.len() == 1
+                && *owner == Some(1)),
+        "the whole source span, effects and owner ride the transition side: {t:?}"
     );
     assert_eq!(
         t.b,
@@ -716,14 +719,7 @@ fn a_full_clip_fade_is_a_transition_only_span() {
     );
     assert!(
         p.timeline.video_track().unwrap().clip_index(1).is_none(),
-        "clip-id addressing for the span is gone"
-    );
-    assert!(
-        matches!(
-            add_effect_on(&p, 0, 1, Effect::eq(0.5, 1.0, 1.0)),
-            Err(EditError::ClipNotFound(1))
-        ),
-        "an effect edit must not silently retarget the transition"
+        "the clip segment is gone; only the transition carries the id"
     );
 
     // One undo brings the clip and its effects list back with the span.

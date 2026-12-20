@@ -405,12 +405,14 @@ fn map_transition(
             src_in: a_in,
             src_out: a_out,
             effects: a_effects,
+            ..
         },
         TransitionSource::Clip {
             asset: b_asset,
             src_in: b_in,
             src_out: b_out,
             effects: b_effects,
+            ..
         },
     ) = (&tr.a, &tr.b)
     else {

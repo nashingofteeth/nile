@@ -24,12 +24,14 @@ fn proxy_hash_tracks_a_dip_color() {
                 src_in: secs(0),
                 src_out: secs(1),
                 effects: Vec::new(),
+                owner: None,
             },
             b: TransitionSource::Clip {
                 asset: a,
                 src_in: secs(1),
                 src_out: secs(2),
                 effects: Vec::new(),
+                owner: None,
             },
         })
     };

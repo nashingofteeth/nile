@@ -5,7 +5,7 @@
 
 use crate::project::Project;
 use crate::time::Seconds;
-use crate::timeline::{Clip, Effect, Segment, TrackKind, TransitionSource};
+use crate::timeline::{Clip, Effect, Segment, TrackKind, Transition, TransitionSource};
 
 use super::util::{track_at, video_track_index};
 use super::{Batch, EditError, EditOp};
@@ -161,6 +161,40 @@ fn validate_effect(effect: &Effect) -> Result<(), EditError> {
         .map_or(Ok(()), |why| Err(EditError::InvalidEffect(why)))
 }
 
+/// The effects carried by the transition side owned by `clip_id`, if any.
+fn owner_effects(t: &Transition, clip_id: u32) -> Option<&Vec<Effect>> {
+    [&t.a, &t.b].into_iter().find_map(|side| match side {
+        TransitionSource::Clip {
+            owner: Some(owner),
+            effects,
+            ..
+        } if *owner == clip_id => Some(effects),
+        _ => None,
+    })
+}
+
+/// Mutable access to the effects carried by the transition side owned by
+/// `clip_id`.
+fn owner_effects_mut(t: &mut Transition, clip_id: u32) -> Option<&mut Vec<Effect>> {
+    let side = if matches!(
+        &t.a,
+        TransitionSource::Clip { owner: Some(owner), .. } if *owner == clip_id
+    ) {
+        &mut t.a
+    } else if matches!(
+        &t.b,
+        TransitionSource::Clip { owner: Some(owner), .. } if *owner == clip_id
+    ) {
+        &mut t.b
+    } else {
+        return None;
+    };
+    match side {
+        TransitionSource::Clip { effects, .. } => Some(effects),
+        TransitionSource::Black => None,
+    }
+}
+
 /// Drop `Replace` ops whose `before` and `after` are equal. Re-applying the
 /// effect a clip already holds builds such an op, and `History::apply` skips
 /// an empty batch: a no-op then records no undo step, clears no redo and does
@@ -196,11 +230,44 @@ pub fn add_effect_on(
         return Err(EditError::EffectsNeedVideo);
     }
     let si = tr
-        .clip_or_text_index(clip_id)
+        .clip_addressed_index(clip_id)
         .ok_or(EditError::ClipNotFound(clip_id))?;
     let before = tr.segments[si].clone();
     let Segment::Clip(c) = &before else {
         return match &before {
+            Segment::Transition(t) if owner_effects(t, clip_id).is_some() => {
+                if effect.is_keyed() {
+                    return Err(EditError::KeyedCropTransition(clip_id));
+                }
+                let kind = effect.kind();
+                let mut after = t.clone();
+                let effects = owner_effects_mut(&mut after, clip_id)
+                    .expect("owner_effects matched the same side");
+                let desc = if let Some(existing) = effects.iter().find(|e| e.kind() == kind) {
+                    if existing.is_keyed() && !effect.is_keyed() {
+                        return Err(EditError::EffectKeysWouldBeLost(kind));
+                    }
+                    let i = effects
+                        .iter()
+                        .position(|e| e.kind() == kind)
+                        .expect("existing effect found");
+                    effects[i] = effect;
+                    format!("edit {kind} on clip #{clip_id}")
+                } else {
+                    effects.push(effect);
+                    format!("effect on clip #{clip_id}")
+                };
+                Ok(Batch {
+                    ops: vec![EditOp::Replace {
+                        track,
+                        index: si,
+                        before: Segment::Transition(t.clone()),
+                        after: Segment::Transition(after),
+                    }],
+                    desc,
+                    ..Batch::default()
+                })
+            }
             Segment::Text(_) => Err(EditError::TextEffects),
             _ => Err(EditError::ClipNotFound(clip_id)),
         };
@@ -261,11 +328,47 @@ pub fn replace_effect_on(
         return Err(EditError::EffectsNeedVideo);
     }
     let si = tr
-        .clip_or_text_index(clip_id)
+        .clip_addressed_index(clip_id)
         .ok_or(EditError::ClipNotFound(clip_id))?;
     let before = tr.segments[si].clone();
     let Segment::Clip(c) = &before else {
         return match &before {
+            Segment::Transition(t) if owner_effects(t, clip_id).is_some() => {
+                if effect.is_keyed() {
+                    return Err(EditError::KeyedCropTransition(clip_id));
+                }
+                let mut after = t.clone();
+                let effects = owner_effects_mut(&mut after, clip_id)
+                    .expect("owner_effects matched the same side");
+                if index >= effects.len() {
+                    return Err(EditError::EffectNotFound(clip_id, index));
+                }
+                let kind = effect.kind();
+                if let Some(dup) = effects.iter().position(|e| e.kind() == kind)
+                    && dup != index
+                {
+                    return Err(EditError::DuplicateEffect(clip_id, kind));
+                }
+                effects[index] = effect;
+                let kind = effects[index].kind();
+                let mut ops = vec![EditOp::Replace {
+                    track,
+                    index: si,
+                    before: Segment::Transition(t.clone()),
+                    after: Segment::Transition(after),
+                }];
+                ops = drop_unchanged_ops(ops);
+                let desc = if ops.is_empty() {
+                    format!("effect on clip #{clip_id} unchanged")
+                } else {
+                    format!("edit {kind} on clip #{clip_id}")
+                };
+                Ok(Batch {
+                    ops,
+                    desc,
+                    ..Batch::default()
+                })
+            }
             Segment::Text(_) => Err(EditError::TextEffects),
             _ => Err(EditError::ClipNotFound(clip_id)),
         };
@@ -319,11 +422,35 @@ pub fn remove_effect_on(
         return Err(EditError::EffectsNeedVideo);
     }
     let si = tr
-        .clip_or_text_index(clip_id)
+        .clip_addressed_index(clip_id)
         .ok_or(EditError::ClipNotFound(clip_id))?;
     let before = tr.segments[si].clone();
     let Segment::Clip(c) = &before else {
         return match &before {
+            Segment::Transition(t) if owner_effects(t, clip_id).is_some() => {
+                let mut after = t.clone();
+                let effects = owner_effects_mut(&mut after, clip_id)
+                    .expect("owner_effects matched the same side");
+                let at = match index {
+                    Some(i) if i < effects.len() => i,
+                    Some(i) => return Err(EditError::EffectNotFound(clip_id, i)),
+                    None => effects
+                        .len()
+                        .checked_sub(1)
+                        .ok_or(EditError::NoEffects(clip_id))?,
+                };
+                let removed = effects.remove(at);
+                Ok(Batch {
+                    ops: vec![EditOp::Replace {
+                        track,
+                        index: si,
+                        before: Segment::Transition(t.clone()),
+                        after: Segment::Transition(after),
+                    }],
+                    desc: format!("drop {} from clip #{clip_id}", removed.kind()),
+                    ..Batch::default()
+                })
+            }
             Segment::Text(_) => Err(EditError::TextEffects),
             _ => Err(EditError::ClipNotFound(clip_id)),
         };
@@ -360,11 +487,31 @@ pub fn clear_effects_on(project: &Project, track: usize, clip_id: u32) -> Result
         return Err(EditError::EffectsNeedVideo);
     }
     let si = tr
-        .clip_or_text_index(clip_id)
+        .clip_addressed_index(clip_id)
         .ok_or(EditError::ClipNotFound(clip_id))?;
     let before = tr.segments[si].clone();
     let Segment::Clip(c) = &before else {
         return match &before {
+            Segment::Transition(t) if owner_effects(t, clip_id).is_some() => {
+                let mut after = t.clone();
+                let effects = owner_effects_mut(&mut after, clip_id)
+                    .expect("owner_effects matched the same side");
+                if effects.is_empty() {
+                    return Err(EditError::NoEffects(clip_id));
+                }
+                let n = effects.len();
+                effects.clear();
+                Ok(Batch {
+                    ops: vec![EditOp::Replace {
+                        track,
+                        index: si,
+                        before: Segment::Transition(t.clone()),
+                        after: Segment::Transition(after),
+                    }],
+                    desc: format!("clear {n} effect(s) from clip #{clip_id}"),
+                    ..Batch::default()
+                })
+            }
             Segment::Text(_) => Err(EditError::TextEffects),
             _ => Err(EditError::ClipNotFound(clip_id)),
         };

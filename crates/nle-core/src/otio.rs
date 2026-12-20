@@ -883,12 +883,14 @@ pub fn build(
                                 src_in: m.a_src_in,
                                 src_out: m.a_src_out,
                                 effects: Vec::new(),
+                                owner: None,
                             },
                             b: TransitionSource::Clip {
                                 asset: right_asset,
                                 src_in: m.b_src_in,
                                 src_out: m.b_src_out,
                                 effects: Vec::new(),
+                                owner: None,
                             },
                         }));
                         // The right clip is emitted by the next loop pass.

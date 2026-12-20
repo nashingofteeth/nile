@@ -229,6 +229,7 @@ fn plan_transition_side(
             src_in: new_out,
             src_out: c.asset_out,
             effects: c.effects.clone(),
+            owner: full.then_some(c.id),
         };
         if full {
             // The whole clip is the blend; its segment goes away and the
@@ -253,6 +254,7 @@ fn plan_transition_side(
             src_in: c.asset_in,
             src_out: new_in,
             effects: c.effects.clone(),
+            owner: full.then_some(c.id),
         };
         if full {
             plan.replace_at = Some(i);
@@ -297,16 +299,10 @@ pub(super) fn transition_only_span(tr: &Track, si: usize) -> bool {
     };
     // A normal blend keeps its clip adjacent on the clip side; a consumed
     // clip leaves a gap, another transition or the track edge there.
-    match (&t.a, &t.b) {
-        (TransitionSource::Clip { .. }, TransitionSource::Black) => !matches!(
-            si.checked_sub(1).and_then(|i| tr.segments.get(i)),
-            Some(Segment::Clip(_))
-        ),
-        (TransitionSource::Black, TransitionSource::Clip { .. }) => {
-            !matches!(tr.segments.get(si + 1), Some(Segment::Clip(_)))
-        }
-        _ => false,
-    }
+    t.is_transition_only(
+        si.checked_sub(1).and_then(|i| tr.segments.get(i)),
+        tr.segments.get(si + 1),
+    )
 }
 
 /// The transition containing `at` on `track`: its segment index, a clone,
@@ -437,6 +433,7 @@ pub fn retime_transition_on(
             src_in,
             src_out,
             effects,
+            owner,
         } => {
             let Some(Segment::Clip(c)) = si.checked_sub(1).and_then(|i| tr.segments.get(i)) else {
                 return Err(EditError::NoClipSide);
@@ -464,6 +461,7 @@ pub fn retime_transition_on(
                 src_in: new_in,
                 src_out: *src_out,
                 effects: effects.clone(),
+                owner: *owner,
             }
         }
     };
@@ -474,6 +472,7 @@ pub fn retime_transition_on(
             src_in,
             src_out,
             effects,
+            owner,
         } => {
             let Some(Segment::Clip(c)) = tr.segments.get(si + 1) else {
                 return Err(EditError::NoClipSide);
@@ -501,6 +500,7 @@ pub fn retime_transition_on(
                 src_in: *src_in,
                 src_out: new_out,
                 effects: effects.clone(),
+                owner: *owner,
             }
         }
     };
@@ -622,6 +622,7 @@ pub(super) fn move_blend_edge(
                 src_in,
                 src_out,
                 effects,
+                owner,
             },
             Some(rate),
         ) => {
@@ -643,6 +644,7 @@ pub(super) fn move_blend_edge(
                 src_in: moved_in,
                 src_out: moved_out,
                 effects,
+                owner,
             }
         }
         (side, _) => side,
@@ -654,6 +656,7 @@ pub(super) fn move_blend_edge(
                 src_in,
                 src_out,
                 effects,
+                owner,
             },
             Some(rate),
         ) => {
@@ -674,6 +677,7 @@ pub(super) fn move_blend_edge(
                 src_in: moved_in,
                 src_out: moved_out,
                 effects,
+                owner,
             }
         }
         (side, _) => side,
@@ -752,8 +756,15 @@ pub(super) fn shift_blend_side(
 ) -> Result<Transition, EditError> {
     let mut out = tr.clone();
     if a_side {
-        if let (TransitionSource::Clip { asset, effects, .. }, Some(rate)) =
-            (&tr.a, clip_side_rate(&tr.a, tr.dur)?)
+        if let (
+            TransitionSource::Clip {
+                asset,
+                effects,
+                owner,
+                ..
+            },
+            Some(rate),
+        ) = (&tr.a, clip_side_rate(&tr.a, tr.dur)?)
         {
             let span =
                 checked_mul(&tr.dur, &rate).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
@@ -763,10 +774,18 @@ pub(super) fn shift_blend_side(
                 src_out: checked_add(&edge_source, &span)
                     .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?,
                 effects: effects.clone(),
+                owner: *owner,
             };
         }
-    } else if let (TransitionSource::Clip { asset, effects, .. }, Some(rate)) =
-        (&tr.b, clip_side_rate(&tr.b, tr.dur)?)
+    } else if let (
+        TransitionSource::Clip {
+            asset,
+            effects,
+            owner,
+            ..
+        },
+        Some(rate),
+    ) = (&tr.b, clip_side_rate(&tr.b, tr.dur)?)
     {
         let span = checked_mul(&tr.dur, &rate).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
         out.b = TransitionSource::Clip {
@@ -775,6 +794,7 @@ pub(super) fn shift_blend_side(
                 .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?,
             src_out: edge_source,
             effects: effects.clone(),
+            owner: *owner,
         };
     }
     Ok(out)

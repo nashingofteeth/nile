@@ -157,6 +157,7 @@ impl SideCheck<'_> {
             src_in,
             src_out,
             effects,
+            ..
         } = side
         else {
             if let Some(clip) = neighbour_clip {

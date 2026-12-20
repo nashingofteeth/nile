@@ -1,15 +1,16 @@
-//! `nile project migrate`: the explicit v25/v26/v28/v29/v30→v31 conversion.
+//! `nile project migrate`: the explicit v25/v26/v28/v29/v30/v31→v32 conversion.
 //!
 //! There is no silent compatibility: a v25 project is read as raw JSON, point
 //! markers are resolved through its tracks and rewritten as `Anchor::Sequence`
-//! (`{on:"sequence", time}`), and the file is written as v31 after a backup.
+//! (`{on:"sequence", time}`), and the file is written as v32 after a backup.
 //! A v26 project gains the defaulted track `sync` flag; a v28 project's
 //! flat `Crop.keys` already are the generic flat keyframe shape, so its effect
 //! keys carry over and static effects gain no keys; a v29 project gains only
 //! the version because its transition kinds are unchanged; a v30 project
 //! gains the neutral `eq` colour controls (temperature 6500, tint/highlights/
-//! shadows 0) on base effects and keys.
-//! A pre-v34 undo sidecar cannot be replayed by v34; it is backed up and reset,
+//! shadows 0) on base effects and keys; a v31 project gains fresh owners for
+//! old full-fade transition-only spans (the consumed id was not stored).
+//! A pre-v35 undo sidecar cannot be replayed by v35; it is backed up and reset,
 //! which is the same manual recovery the version error used to require.
 
 use std::path::{Path, PathBuf};
@@ -19,6 +20,7 @@ use nle_core::Project;
 use nle_core::annotation::{Anchor, AnnotationKind};
 use nle_core::edit::{HISTORY_VERSION, Histories};
 use nle_core::project::PROJECT_VERSION;
+use nle_core::timeline::{Segment, TransitionSource};
 use serde_json::{Value, json};
 
 use crate::cli::ProjectCmd;
@@ -28,6 +30,67 @@ pub(crate) fn cmd_project(project_path: &Path, action: &ProjectCmd) -> Result<()
     match action {
         ProjectCmd::Migrate => migrate(project_path),
     }
+}
+
+/// Pre-v32 files have no owner on a full-fade transition side; give each
+/// existing transition-only span a fresh sequence-local id so the strict
+/// project invariant holds after the explicit rewrite. The original consumed
+/// id was not stored in v31, so it cannot be recovered here.
+fn assign_missing_fade_owners(project: &mut Project) -> Result<()> {
+    for sequence in &mut project.sequences {
+        let mut max = 0u32;
+        for track in &sequence.timeline.tracks {
+            for segment in &track.segments {
+                match segment {
+                    Segment::Clip(c) => max = max.max(c.id),
+                    Segment::Text(t) => max = max.max(t.id),
+                    Segment::Transition(t) => {
+                        max = max.max(t.id);
+                        if let Some(owner) = t.a.owner() {
+                            max = max.max(owner);
+                        }
+                        if let Some(owner) = t.b.owner() {
+                            max = max.max(owner);
+                        }
+                    }
+                    Segment::Gap(_) => {}
+                }
+            }
+        }
+        let mut next = max.checked_add(1).filter(|id| *id != u32::MAX);
+        for track in &mut sequence.timeline.tracks {
+            for si in 0..track.segments.len() {
+                let transition_only = match &track.segments[si] {
+                    Segment::Transition(t) => t.is_transition_only(
+                        si.checked_sub(1).and_then(|i| track.segments.get(i)),
+                        track.segments.get(si + 1),
+                    ),
+                    _ => false,
+                };
+                if !transition_only {
+                    continue;
+                }
+                let Segment::Transition(t) = &mut track.segments[si] else {
+                    continue;
+                };
+                for side in [&mut t.a, &mut t.b] {
+                    if let TransitionSource::Clip { owner, .. } = side
+                        && owner.is_none()
+                    {
+                        let id = next.ok_or_else(|| {
+                            anyhow::anyhow!(
+                                "no clip id left for a full-fade span in sequence #{}",
+                                sequence.id
+                            )
+                        })?;
+                        next = id.checked_add(1).filter(|id| *id != u32::MAX);
+                        *owner = Some(id);
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 fn migrate(project_path: &Path) -> Result<()> {
@@ -55,21 +118,23 @@ fn migrate(project_path: &Path) -> Result<()> {
     }
     if version == 27 {
         bail!(
-            "project v27 is not migrated (only v25/v26/v28/v29/v30 are) — \
+            "project v27 is not migrated (only v25/v26/v28/v29/v30/v31 are) — \
              rebuild with ./demo.sh or `nile init` (v{PROJECT_VERSION})"
         );
     }
-    if !matches!(version, 25 | 26 | 28 | 29 | 30) {
+    if !matches!(version, 25 | 26 | 28 | 29 | 30 | 31) {
         bail!(
-            "only v25/v26/v28/v29/v30→v{PROJECT_VERSION} migration is supported; this file is v{version}"
+            "only v25/v26/v28/v29/v30/v31→v{PROJECT_VERSION} migration is supported; this file is v{version}"
         );
     }
 
     // Load the old body without the version gate. A v25 body converts point
     // markers; v26 only gains the defaulted `Track.sync` flag.
     value["version"] = json!(PROJECT_VERSION);
-    let project: Project =
+    let mut project: Project =
         serde_json::from_value(value.clone()).context("project body does not match the model")?;
+    assign_missing_fade_owners(&mut project)?;
+    value = serde_json::to_value(&project).context("project body does not serialize")?;
     // Resolve/validate before walking anchors: `annotation_span` and the
     // clamp use the clip source boundary, which divides by `speed`.
     project.validate().context("project body is invalid")?;
@@ -134,7 +199,7 @@ fn migrate(project_path: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Back up and remove a pre-v34 history sidecar, in the current keyed
+/// Back up and remove a pre-v35 history sidecar, in the current keyed
 /// directory and in the old `.nile/<stem>/` layout. A current sidecar is left
 /// alone; a missing one is not an error.
 fn reset_history(project_path: &Path) -> Result<()> {
@@ -280,7 +345,7 @@ mod tests {
         std::fs::write(&path, serde_json::to_string_pretty(&value).unwrap()).unwrap();
         cmd_project(&path, &ProjectCmd::Migrate).unwrap();
         let value: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        assert_eq!(value["version"], json!(31));
+        assert_eq!(value["version"], json!(32));
         for track in value["sequences"][0]["timeline"]["tracks"]
             .as_array()
             .expect("tracks")
@@ -383,7 +448,7 @@ mod tests {
                 .is_symlink(),
             "the alias stays a symlink"
         );
-        assert_eq!(version(&real), 31, "the real file is migrated");
+        assert_eq!(version(&real), 32, "the real file is migrated");
     }
 
     #[cfg(unix)]
@@ -411,7 +476,7 @@ mod tests {
         assert!(err.contains("rebuild"), "{err}");
     }
     #[test]
-    fn a_v28_project_migrates_to_v31_with_generic_effect_keys() {
+    fn a_v28_project_migrates_to_v32_with_generic_effect_keys() {
         let dir = tempfile::tempdir().unwrap();
         let mut p = Project::new();
         p.fps = Some(Seconds::from_integer(30));
@@ -453,7 +518,7 @@ mod tests {
 
         cmd_project(&path, &ProjectCmd::Migrate).unwrap();
         let value: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        assert_eq!(value["version"], json!(31));
+        assert_eq!(value["version"], json!(32));
         assert!(path.with_extension("json.v28.bak").exists());
         let effects =
             &value["sequences"][0]["timeline"]["tracks"][0]["segments"][0]["Clip"]["effects"];
@@ -477,7 +542,7 @@ mod tests {
     }
 
     #[test]
-    fn a_v29_project_migrates_to_v31_and_resets_a_v32_history_sidecar() {
+    fn a_v29_project_migrates_to_v32_and_resets_a_v32_history_sidecar() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("nile.json");
         let mut value = serde_json::to_value(Project::new()).unwrap();
@@ -489,7 +554,7 @@ mod tests {
 
         cmd_project(&path, &ProjectCmd::Migrate).unwrap();
         let value: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        assert_eq!(value["version"], json!(31));
+        assert_eq!(value["version"], json!(32));
         assert!(path.with_extension("json.v29.bak").exists());
         assert!(!sidecar.exists(), "the v32 sidecar is reset");
         assert!(sidecar.with_extension("json.v32.bak").exists());
@@ -551,14 +616,14 @@ mod tests {
         let err = Project::load(&path).unwrap_err().to_string();
         assert!(err.contains("project version 30 is not supported"), "{err}");
         assert!(
-            err.contains("v25/v26/v28/v29/v30 files become v31"),
+            err.contains("v25/v26/v28/v29/v30/v31 files become v32"),
             "{err}"
         );
         assert!(err.contains("nile project migrate"), "{err}");
 
         cmd_project(&path, &ProjectCmd::Migrate).unwrap();
         let value: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        assert_eq!(value["version"], json!(31));
+        assert_eq!(value["version"], json!(32));
         let eq = &value["sequences"][0]["timeline"]["tracks"][0]["segments"][0]["Clip"]["effects"]
             [0]["Eq"];
         assert_eq!(eq["brightness"], 0.2);
@@ -577,5 +642,48 @@ mod tests {
         assert!(path.with_extension("json.v30.bak").exists());
         assert!(!sidecar.exists());
         assert!(sidecar.with_extension("json.v33.bak").exists());
+    }
+
+    #[test]
+    fn a_v31_full_fade_gains_a_fresh_owner_on_migrate() {
+        use nle_core::timeline::{Segment, Transition, TransitionKind, TransitionSource};
+        let dir = tempfile::tempdir().unwrap();
+        let mut p = Project::new();
+        p.fps = Some(Seconds::from_integer(30));
+        let probe = nle_core::testing::probe_video("10");
+        let (asset, _) = p.add_asset("/media/a.mp4".into(), probe).unwrap();
+        p.timeline.video_track_mut().unwrap().segments = vec![Segment::Transition(Transition {
+            id: 2,
+            dur: Seconds::from_integer(2),
+            kind: TransitionKind::FadeBlack,
+            a: TransitionSource::Clip {
+                asset,
+                src_in: Seconds::from_integer(0),
+                src_out: Seconds::from_integer(2),
+                effects: Vec::new(),
+                owner: Some(1),
+            },
+            b: TransitionSource::Black,
+        })];
+        let path = dir.path().join("nile.json");
+        let mut value = serde_json::to_value(&p).unwrap();
+        value["version"] = json!(31);
+        value["sequences"][0]["timeline"]["tracks"][0]["segments"][0]["Transition"]["a"]["Clip"]
+            .as_object_mut()
+            .expect("clip side")
+            .remove("owner");
+        std::fs::write(&path, serde_json::to_string_pretty(&value).unwrap()).unwrap();
+
+        cmd_project(&path, &ProjectCmd::Migrate).unwrap();
+        let value: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(value["version"], json!(32));
+        assert_eq!(
+            value["sequences"][0]["timeline"]["tracks"][0]["segments"][0]["Transition"]["a"]["Clip"]
+                ["owner"],
+            json!(3),
+            "the migrated span gets a fresh unique owner id"
+        );
+        Project::load(&path).expect("migrated v32 project loads and validates");
+        assert!(path.with_extension("json.v31.bak").exists());
     }
 }

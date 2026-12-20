@@ -263,6 +263,7 @@ fn lossy_segments_and_effects_are_typed_and_strict_refuses() {
             src_in: seconds(0),
             src_out: seconds(1),
             effects: Vec::new(),
+            owner: None,
         },
         b: TransitionSource::Black,
     });

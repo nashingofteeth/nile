@@ -119,15 +119,68 @@ pub fn offset_of_source(asset_in: Seconds, speed: Seconds, source: Seconds) -> S
         .expect("offset_of_source needs a validated representable source and non-zero speed")
 }
 
+/// The pooled asset and source span addressed by `clip`, across tracks. A
+/// full-fade transition-only span answers for the clip id it consumed.
+pub fn clip_source_span(tracks: &[Track], clip: u32) -> Option<(u32, Seconds, Seconds)> {
+    for track in tracks {
+        for segment in &track.segments {
+            match segment {
+                Segment::Clip(c) if c.id == clip => {
+                    return Some((c.asset, c.asset_in, c.asset_out));
+                }
+                Segment::Transition(t) => {
+                    for side in [&t.a, &t.b] {
+                        if let TransitionSource::Clip {
+                            asset,
+                            src_in,
+                            src_out,
+                            owner: Some(owner),
+                            ..
+                        } = side
+                            && *owner == clip
+                        {
+                            return Some((*asset, *src_in, *src_out));
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    None
+}
+
 /// Absolute timeline position of `clip`'s `source` time, across tracks.
-/// One helper so the annotation resolver and the model agree.
+/// One helper so the annotation resolver and the model agree. A full-fade
+/// transition-only span answers for the clip id it consumed.
 pub fn clip_position(tracks: &[Track], clip: u32, source: Seconds) -> Option<Seconds> {
     for track in tracks {
         for (index, segment) in track.segments.iter().enumerate() {
-            if let Segment::Clip(c) = segment
-                && c.id == clip
-            {
-                return Some(track.start_of(index) + c.timeline_offset_of(source));
+            match segment {
+                Segment::Clip(c) if c.id == clip => {
+                    return Some(track.start_of(index) + c.timeline_offset_of(source));
+                }
+                Segment::Transition(t) => {
+                    for side in [&t.a, &t.b] {
+                        let TransitionSource::Clip {
+                            owner: Some(owner),
+                            src_in,
+                            src_out,
+                            ..
+                        } = side
+                        else {
+                            continue;
+                        };
+                        if *owner != clip {
+                            continue;
+                        }
+                        let span = checked_sub(src_out, src_in)?;
+                        let speed = checked_div(&span, &t.dur)?;
+                        let offset = checked_offset_of_source(*src_in, speed, source)?;
+                        return Some(track.start_of(index) + offset);
+                    }
+                }
+                _ => {}
             }
         }
     }
@@ -162,6 +215,13 @@ pub enum TransitionSource {
         /// neighbour's material, effects included.
         #[serde(default)]
         effects: Vec<Effect>,
+        /// The id of the clip this side consumed whole, when a full-clip fade
+        /// replaced the clip segment with the transition-only span. Ordinary
+        /// blend sides carry `None` because their live neighbour still owns the
+        /// id. The id stays retired in the sequence's segment space while the
+        /// span lives, so id-addressed reads and edits reach this side.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        owner: Option<u32>,
     },
     /// Generated black — toward a gap or the timeline edge.
     Black,
@@ -172,6 +232,14 @@ impl TransitionSource {
     pub fn asset(&self) -> Option<u32> {
         match self {
             TransitionSource::Clip { asset, .. } => Some(*asset),
+            TransitionSource::Black => None,
+        }
+    }
+
+    /// The consumed clip id this side owns, if it is a full-fade clip side.
+    pub fn owner(&self) -> Option<u32> {
+        match self {
+            TransitionSource::Clip { owner, .. } => *owner,
             TransitionSource::Black => None,
         }
     }
@@ -230,6 +298,23 @@ pub struct Transition {
     pub a: TransitionSource,
     /// Incoming (right) side.
     pub b: TransitionSource,
+}
+
+impl Transition {
+    /// Whether this transition-only span consumed a whole clip on its one
+    /// clip side against black: no adjacent clip remains on that side's outer
+    /// edge, so the side carries the consumed clip's `owner` id.
+    pub fn is_transition_only(&self, prev: Option<&Segment>, next: Option<&Segment>) -> bool {
+        match (&self.a, &self.b) {
+            (TransitionSource::Clip { .. }, TransitionSource::Black) => {
+                !matches!(prev, Some(Segment::Clip(_)))
+            }
+            (TransitionSource::Black, TransitionSource::Clip { .. }) => {
+                !matches!(next, Some(Segment::Clip(_)))
+            }
+            _ => false,
+        }
+    }
 }
 
 /// One entry in a track's sequence: a clip, a gap, a blend, or a text title.
