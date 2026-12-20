@@ -257,13 +257,20 @@ pub fn add_effect_on(
                     effects.push(effect);
                     format!("effect on clip #{clip_id}")
                 };
+                let mut ops = vec![EditOp::Replace {
+                    track,
+                    index: si,
+                    before: Segment::Transition(t.clone()),
+                    after: Segment::Transition(after),
+                }];
+                ops = drop_unchanged_ops(ops);
+                let desc = if ops.is_empty() {
+                    format!("effect on clip #{clip_id} unchanged")
+                } else {
+                    desc
+                };
                 Ok(Batch {
-                    ops: vec![EditOp::Replace {
-                        track,
-                        index: si,
-                        before: Segment::Transition(t.clone()),
-                        after: Segment::Transition(after),
-                    }],
+                    ops,
                     desc,
                     ..Batch::default()
                 })

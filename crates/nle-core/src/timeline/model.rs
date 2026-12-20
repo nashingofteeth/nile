@@ -301,11 +301,14 @@ pub struct Transition {
 }
 
 impl Transition {
-    /// Whether this transition-only span consumed a whole clip on its one
-    /// clip side against black: no adjacent clip remains on that side's outer
-    /// edge, so the side carries the consumed clip's `owner` id.
+    /// Whether this is a transition-only full-fade span: one clip side against
+    /// black with no live adjacent clip on that side's outer edge, or a clip
+    /// side carrying the consumed clip's `owner` id even when another clip now
+    /// sits beside the faded span.
     pub fn is_transition_only(&self, prev: Option<&Segment>, next: Option<&Segment>) -> bool {
         match (&self.a, &self.b) {
+            (TransitionSource::Clip { owner: Some(_), .. }, TransitionSource::Black)
+            | (TransitionSource::Black, TransitionSource::Clip { owner: Some(_), .. }) => true,
             (TransitionSource::Clip { .. }, TransitionSource::Black) => {
                 !matches!(prev, Some(Segment::Clip(_)))
             }

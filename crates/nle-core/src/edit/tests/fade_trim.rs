@@ -546,3 +546,109 @@ fn static_effect_operations_reach_a_full_fade_side() {
         TransitionSource::Clip { effects, .. } if effects.len() == 1
     ));
 }
+
+/// A full fade can consume a clip that sits beside another clip: the owner id
+/// marks the transition-only span even though the next/previous segment is a
+/// live clip of its own. Both orientations stay valid.
+#[test]
+fn a_full_fade_beside_a_following_clip_is_valid() {
+    let mut h = History::default();
+    // Head fade: [gap][clip #2][clip #3]; the fade consumes #2 before #3.
+    let mut p = clip_pair();
+    let asset = p.media[0].id;
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        Segment::Gap(Gap {
+            duration: Seconds::from_integer(1),
+        }),
+        crate::testing::clip(2, asset, 0, 2),
+        crate::testing::clip(3, asset, 0, 2),
+    ];
+    let batch = add_transition(
+        &p,
+        0,
+        1.0,
+        TransitionKind::FadeBlack,
+        Seconds::from_integer(2),
+    )
+    .unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    let segs = &p.timeline.video_track().unwrap().segments;
+    let [Segment::Gap(_), Segment::Transition(t), Segment::Clip(c)] = &segs[..] else {
+        panic!("expected gap/fade/clip, got {segs:?}")
+    };
+    assert!(
+        matches!(&t.b, TransitionSource::Clip { owner: Some(2), .. }),
+        "{t:?}"
+    );
+    assert_eq!(c.id, 3);
+
+    // Tail fade: [clip #1][clip #2][gap]; the fade consumes #2 after #1.
+    let mut p = clip_pair();
+    let asset = p.media[0].id;
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        crate::testing::clip(1, asset, 0, 2),
+        crate::testing::clip(2, asset, 0, 2),
+        Segment::Gap(Gap {
+            duration: Seconds::from_integer(1),
+        }),
+    ];
+    let batch = add_transition(
+        &p,
+        0,
+        4.0,
+        TransitionKind::FadeBlack,
+        Seconds::from_integer(2),
+    )
+    .unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    let segs = &p.timeline.video_track().unwrap().segments;
+    let [Segment::Clip(c), Segment::Transition(t), Segment::Gap(_)] = &segs[..] else {
+        panic!("expected clip/fade/gap, got {segs:?}")
+    };
+    assert_eq!(c.id, 1);
+    assert!(
+        matches!(&t.a, TransitionSource::Clip { owner: Some(2), .. }),
+        "{t:?}"
+    );
+}
+
+/// Restoring a full-fade span with an exhausted allocator still uses the
+/// owner id instead of eagerly asking for a fresh one.
+#[test]
+fn restoring_a_full_fade_at_the_id_ceiling_uses_the_owner_id() {
+    let mut p = clip_pair();
+    let asset = p.media[0].id;
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        Segment::Transition(Transition {
+            id: 3,
+            dur: Seconds::from_integer(2),
+            kind: TransitionKind::FadeBlack,
+            a: TransitionSource::Clip {
+                asset,
+                src_in: Seconds::from_integer(0),
+                src_out: Seconds::from_integer(2),
+                effects: Vec::new(),
+                owner: Some(2),
+            },
+            b: TransitionSource::Black,
+        }),
+        Segment::Clip(Clip::new(
+            u32::MAX - 1,
+            asset,
+            Seconds::from_integer(0),
+            Seconds::from_integer(1),
+        )),
+    ];
+    p.validate()
+        .expect("owner id 2 is legal beside the ceiling id");
+    let batch = delete_under_on(&p, 0, 1.0).expect("dd uses the owner id, not a fresh id");
+    let mut h = History::default();
+    h.apply(&mut p, batch, 0).unwrap();
+    let Segment::Clip(restored) = &p.timeline.video_track().unwrap().segments[0] else {
+        panic!("dd restores the consumed clip")
+    };
+    assert_eq!(restored.id, 2, "the owner id comes back");
+    assert!(
+        matches!(&p.timeline.video_track().unwrap().segments[1], Segment::Clip(c) if c.id == u32::MAX - 1)
+    );
+}

@@ -431,7 +431,13 @@ fn validate_checks_full_fade_owner_identity() {
                 effects: Vec::new(),
                 owner: Some(9),
             },
-            b: TransitionSource::Black,
+            b: TransitionSource::Clip {
+                asset,
+                src_in: Seconds::from_integer(2),
+                src_out: Seconds::from_integer(3),
+                effects: Vec::new(),
+                owner: None,
+            },
         }),
     ];
     assert!(
@@ -440,7 +446,7 @@ fn validate_checks_full_fade_owner_identity() {
             Err(ProjectError::Timeline(TimelineError::Corrupt(ref msg)))
                 if msg.contains("only a full-fade span may own")
         ),
-        "an ordinary blend side must not claim an owner: {:?}",
+        "a clip-to-clip blend side must not claim an owner: {:?}",
         ordinary.validate()
     );
 }

@@ -534,3 +534,52 @@ fn insert_gap_merges_into_an_adjacent_gap() {
         matches!(&segs[3], Segment::Gap(g) if g.duration == Seconds::from_integer(3) + Seconds::new(1, 30))
     );
 }
+
+/// Pasting a range with a full-fade transition gives its owner id a fresh
+/// sequence id instead of reusing the source owner and colliding.
+#[test]
+fn pasting_a_range_with_a_full_fade_allocates_a_fresh_owner_id() {
+    let mut p = clip_pair();
+    let asset = p.media[0].id;
+    p.timeline.video_track_mut().unwrap().segments = vec![crate::testing::clip(1, asset, 0, 2)];
+    let mut h = History::default();
+    let batch = add_transition(
+        &p,
+        0,
+        0.0,
+        TransitionKind::FadeBlack,
+        Seconds::from_integer(2),
+    )
+    .unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    let Segment::Transition(fade) = p.timeline.video_track().unwrap().segments[0].clone() else {
+        panic!("expected the transition-only span")
+    };
+    let payload = vec![
+        Segment::Gap(Gap {
+            duration: Seconds::from_integer(1),
+        }),
+        Segment::Transition(fade),
+        crate::testing::clip(9, asset, 0, 2),
+    ];
+    let batch = insert_segments_on(&p, 0, 2.0, &payload).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    let segs = &p.timeline.video_track().unwrap().segments;
+    let transitions: Vec<_> = segs
+        .iter()
+        .filter_map(|s| match s {
+            Segment::Transition(t) => Some(t),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(transitions.len(), 2, "{segs:?}");
+    assert_ne!(transitions[0].id, transitions[1].id);
+    let old_owner = transitions[0].b.owner().expect("source fade owner");
+    let new_owner = transitions[1].b.owner().expect("pasted fade owner");
+    assert!(old_owner != new_owner, "the pasted owner id is fresh");
+    assert!(matches!(
+        &transitions[1].b,
+        TransitionSource::Clip { owner: Some(_), .. }
+    ));
+    p.validate().expect("the pasted range keeps ids unique");
+}

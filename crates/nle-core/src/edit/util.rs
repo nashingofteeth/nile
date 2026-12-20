@@ -339,6 +339,12 @@ impl<'a> IdCursor<'a> {
                 }
                 Segment::Transition(t) => {
                     used.insert(t.id);
+                    if let Some(owner) = t.a.owner() {
+                        used.insert(owner);
+                    }
+                    if let Some(owner) = t.b.owner() {
+                        used.insert(owner);
+                    }
                 }
                 Segment::Gap(_) => {}
             }

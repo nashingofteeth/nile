@@ -487,9 +487,10 @@ fn fuse_transition_span(
 }
 
 /// Restore the clip side of a transition-only span as a clip: the whole
-/// source span, effects and rate (source span / `dur`) come back with a fresh
-/// id, and the timeline length is unchanged. One `Replace` op, so undo puts
-/// the transition back exactly.
+/// source span, effects and rate (source span / `dur`) come back under its
+/// `owner` id (falling back to a fresh id only for an unvalidated ownerless
+/// span), and the timeline length is unchanged. One `Replace` op, so undo
+/// puts the transition back exactly.
 fn restore_consumed_clip(
     project: &Project,
     ti: usize,
@@ -514,7 +515,10 @@ fn restore_consumed_clip(
     let span = checked_sub(src_out, src_in).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
     let speed = checked_div(&span, &t.dur).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
     let clip = Clip {
-        id: owner.unwrap_or(project.next_clip_id()?),
+        id: match owner {
+            Some(id) => *id,
+            None => project.next_clip_id()?,
+        },
         asset: *asset,
         asset_in: *src_in,
         asset_out: *src_out,
