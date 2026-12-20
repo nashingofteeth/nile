@@ -271,6 +271,7 @@ fn deferred_annotations_do_not_skip_edit_invariants() {
             }),
         }],
         desc: "adjacent gaps under a deferred batch".into(),
+        ..Batch::default()
     };
     let _ = history.apply(&mut project, batch, 0);
 }

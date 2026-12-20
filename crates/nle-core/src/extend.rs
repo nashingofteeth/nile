@@ -346,38 +346,22 @@ pub fn commit_batch(
     ripple: bool,
     ti: usize,
 ) -> Result<Batch, EditError> {
-    commit_plan(project, ph, armed, kind, ripple, ti).map(|plan| plan.batch)
-}
-
-/// [`commit_batch`] carrying the removed span when the commit is a trim, so
-/// the action executor can sync that exact span onto the other tracks.
-pub fn commit_plan(
-    project: &Project,
-    ph: f64,
-    armed: &Armed,
-    kind: CommitKind,
-    ripple: bool,
-    ti: usize,
-) -> Result<edit::TrimPlan, EditError> {
     match kind {
         CommitKind::TrimHead => {
             if ripple {
-                edit::trim_in_ripple_on_plan(project, ti, ph)
+                edit::trim_in_ripple_on(project, ti, ph)
             } else {
-                edit::trim_in_on_plan(project, ti, ph)
+                edit::trim_in_on(project, ti, ph)
             }
         }
         CommitKind::TrimTail => {
             if ripple {
-                edit::trim_out_ripple_on_plan(project, ti, ph)
+                edit::trim_out_ripple_on(project, ti, ph)
             } else {
-                edit::trim_out_on_plan(project, ti, ph)
+                edit::trim_out_on(project, ti, ph)
             }
         }
-        _ => commit_non_trim(project, ph, armed, kind, ripple, ti).map(|batch| edit::TrimPlan {
-            batch,
-            removed: None,
-        }),
+        _ => commit_non_trim(project, ph, armed, kind, ripple, ti),
     }
 }
 
@@ -395,7 +379,7 @@ fn commit_non_trim(
     };
     match kind {
         CommitKind::TrimHead | CommitKind::TrimTail => {
-            unreachable!("trim commits carry their removed span through commit_plan")
+            unreachable!("trim commits are handled by commit_batch")
         }
         CommitKind::GrowHeadIntoGap => {
             // Preserve: the existing gap op extends the head while the

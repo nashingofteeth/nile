@@ -16,7 +16,7 @@ use crate::timeline::{
 };
 
 use super::util::{at_least_a_frame, checked_source_span, snap, stamp, track_at};
-use super::{Batch, EditError, EditOp};
+use super::{Batch, EditError, EditOp, planned};
 
 /// Add a transition at a boundary (the playhead, snapped to the frame
 /// grid). Each **clip** side gives up `dur` of timeline span — the left's
@@ -160,10 +160,12 @@ pub fn add_transition(
         TransitionKind::FadeBlack => "fade black".to_string(),
         TransitionKind::Dip { color } => format!("dip #{}", color.hex()),
     };
-    Ok(Batch {
+    let batch = Batch {
         ops,
         desc: format!("transition ({what}) at {}", stamp(project, &t)),
-    })
+        ..Batch::default()
+    };
+    planned(project, track, batch)
 }
 
 /// One clip side of a new blend: its source span plus the trim op that
@@ -517,10 +519,12 @@ pub fn retime_transition_on(
     });
     ops.extend(b_op);
     retime_within_limit(tr, &trans, new_dur)?;
-    Ok(Some(Batch {
+    let batch = Batch {
         ops,
         desc: format!("retime transition #{} to {frames} frames", trans.id),
-    }))
+        ..Batch::default()
+    };
+    planned(project, track, batch).map(Some)
 }
 
 /// Each clip side gives/gets `delta` of visible time; the blend gives it back,

@@ -84,16 +84,6 @@ impl Track {
             })
     }
 
-    /// [`Track::start_of`] with checked arithmetic.
-    pub(crate) fn checked_start_of(&self, index: usize) -> Option<Seconds> {
-        self.segments
-            .iter()
-            .take(index)
-            .try_fold(Seconds::from_integer(0), |acc, s| {
-                checked_add(&acc, &s.checked_duration()?)
-            })
-    }
-
     /// Index of the segment containing `t` (start ≤ t < end).
     pub fn index_at(&self, t: Seconds) -> Option<usize> {
         let mut acc = Seconds::from_integer(0);

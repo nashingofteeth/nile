@@ -130,6 +130,7 @@ pub fn ripple_gap_in_on(
     Ok(Batch {
         ops,
         desc: format!("ripple trim gap in to {}", stamp(project, &t)),
+        ..Batch::default()
     })
 }
 
@@ -157,5 +158,6 @@ pub fn ripple_gap_out_on(
     Ok(Batch {
         ops,
         desc: format!("ripple trim gap out to {}", stamp(project, &t)),
+        ..Batch::default()
     })
 }

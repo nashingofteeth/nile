@@ -781,14 +781,14 @@ fn undo_restores_a_transition_bit_for_bit() {
     track.segments.push(seg);
     let mut h = History::default();
     let before = p.clone();
-    let batch = Batch {
-        ops: vec![EditOp::Remove {
+    let batch = Batch::new(
+        vec![EditOp::Remove {
             track: 0,
             index: idx,
             segment: p.timeline.video_track().unwrap().segments[idx].clone(),
         }],
-        desc: "remove transition".into(),
-    };
+        "remove transition".into(),
+    );
     h.apply(&mut p, batch, 0).unwrap();
     assert_eq!(
         p.timeline.video_track().unwrap().segments.len(),

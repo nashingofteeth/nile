@@ -8,7 +8,7 @@ use crate::timeline::{Clip, MAX_TIMELINE_SECONDS, Segment, Track, TransitionSour
 
 use super::effects::{AdjacentTransition, adjacent_transitions};
 use super::util::{at_least_a_frame, track_at, video_track_index};
-use super::{Batch, EditError, EditOp};
+use super::{Batch, EditError, EditOp, planned};
 
 /// The frame-grid plan for a speed change: the rate the render applies, the
 /// span each adjacent transition keeps, and the clip span left after snap.
@@ -332,6 +332,7 @@ pub fn set_speed_on(
                 "speed clip #{clip_id} unchanged at {}x",
                 format_seconds(&speed)
             ),
+            ..Batch::default()
         });
     }
 
@@ -350,7 +351,12 @@ pub fn set_speed_on(
     if !adjacent.is_empty() {
         desc += " · transition side(s) retimed";
     }
-    Ok(Batch { ops, desc })
+    let batch = Batch {
+        ops,
+        desc,
+        ..Batch::default()
+    };
+    planned(project, ti, batch)
 }
 
 /// The refusal when a retime cannot leave both the clip and its nearest blend

@@ -11,7 +11,7 @@ use super::super::transitions::transition_only_span;
 use super::super::util::{
     merge_note, merge_pair, raw_index_at, replace_with_many, track_at, video_track_index,
 };
-use super::super::{Batch, EditError, EditOp, RemovedSpan};
+use super::super::{Batch, EditError, EditOp, RemovedSpan, planned, planned_removal};
 
 /// `dd` — delete under the playhead on the first video track, leaving a gap
 /// where a clip was.
@@ -100,7 +100,9 @@ pub fn delete_under_on(project: &Project, track: usize, playhead: f64) -> Result
                     segment: segs[si + 1].clone(),
                 });
             }
-            Ok(Batch { ops, desc })
+            let batch = Batch::new(ops, desc);
+            let start = track_at(project, ti)?.start_of(si);
+            planned_removal(project, ti, batch, Some(start))
         }
     }
 }
@@ -257,7 +259,7 @@ fn delete_plain_leaving_gap(
         }
         (false, false) => {}
     }
-    Batch { ops, desc }
+    Batch::new(ops, desc)
 }
 
 fn near_transition(project: &Project, ti: usize, si: usize) -> Result<bool, EditError> {
@@ -371,7 +373,8 @@ pub(super) fn delete_transition_on(
     }
 
     let (ops, desc) = fuse_transition_span(ti, si, segs, t, &restored, ops);
-    Ok(Batch { ops, desc })
+    let batch = Batch::new(ops, desc);
+    planned(project, ti, batch)
 }
 
 /// One gap, never two: a gap neighbour that was NOT restored (the clip
@@ -515,6 +518,7 @@ fn restore_consumed_clip(
             after: Segment::Clip(clip),
         }],
         desc: "delete transition (restored the clip it consumed)".to_string(),
+        ..Batch::default()
     }))
 }
 
@@ -564,7 +568,9 @@ pub(super) fn delete_segment_ripple(
             segment: segs[si + 1].clone(),
         });
     }
-    Ok(Batch { ops, desc })
+    let batch = Batch::new(ops, desc);
+    let start = track_at(project, ti)?.start_of(si);
+    planned_removal(project, ti, batch, Some(start))
 }
 
 /// Delete the segment at `index`: a gap, or a clip when `ripple`, is
@@ -639,7 +645,7 @@ pub fn delete_clip_by_id_on(
 /// a handle (stale neighbour or no left neighbour), so that blend's span is
 /// part of the removed interval. A lone transition keeps the `dd` shape and
 /// returns `None`, letting the structural diff plan the sync.
-pub fn removed_range_span(
+pub(crate) fn removed_range_span(
     project: &Project,
     track: usize,
     start: usize,
@@ -695,6 +701,7 @@ pub fn delete_range_on(
     ripple: bool,
 ) -> Result<Batch, EditError> {
     let tr = track_at(project, track)?;
+    let requested = (start, end);
     // Name the index that is actually out of range: the probe showed
     // `--from-seg 0 --to-seg 9` blaming index 0, which exists.
     if let Some(index) = [end, start]
@@ -728,7 +735,9 @@ pub fn delete_range_on(
         .iter()
         .any(|s| matches!(s, Segment::Transition(_)))
     {
-        return delete_range_through_transitions(project, track, start, end);
+        let span = removed_range_span(project, track, requested.0, requested.1)?;
+        let batch = delete_range_through_transitions(project, track, start, end)?;
+        return planned_removal(project, track, batch, span.map(|s| s.start));
     }
     let mut ops = Vec::with_capacity(end - start + 1);
     for index in (start..=end).rev() {
@@ -763,7 +772,9 @@ pub fn delete_range_on(
     if merged {
         desc += " (merged the new seam)";
     }
-    Ok(Batch { ops, desc })
+    let batch = Batch::new(ops, desc);
+    let span = removed_range_span(project, track, requested.0, requested.1)?;
+    planned_removal(project, track, batch, span.map(|s| s.start))
 }
 
 /// Lift `[start, end]`: the range's exact timeline span becomes one gap, so
@@ -805,6 +816,7 @@ fn lift_range(
         return Ok(Batch {
             ops: Vec::new(),
             desc: format!("lifted {} segment(s)", end - start + 1),
+            ..Batch::default()
         });
     }
     Ok(super::replace_track_batch(

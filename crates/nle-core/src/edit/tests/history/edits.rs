@@ -63,6 +63,7 @@ fn clamp_notes_are_collected_for_preview() {
             }),
         }],
         desc: "paste long clip".into(),
+        ..Batch::default()
     };
     h.apply(&mut p, batch, 0).unwrap();
     let warnings = h.drain_warnings();
@@ -149,6 +150,7 @@ fn a_raw_batch_with_a_missing_track_refuses() {
             }),
         }],
         desc: "bad track".into(),
+        ..Batch::default()
     };
     assert!(matches!(
         h.apply(&mut p, batch, 0),
@@ -403,6 +405,7 @@ fn failed_apply_restores_project_and_keeps_history_empty() {
             after: bad,
         }],
         desc: "bad edit".into(),
+        ..Batch::default()
     };
     assert!(h.apply(&mut p, batch, 0).is_err());
     assert_eq!(p, before, "project untouched");
@@ -433,6 +436,7 @@ fn a_batch_that_reintroduces_a_duplicate_segment_id_rolls_back() {
             after: duplicate,
         }],
         desc: "duplicate segment id".into(),
+        ..Batch::default()
     };
     assert!(matches!(
         h.apply(&mut p, batch, 0),

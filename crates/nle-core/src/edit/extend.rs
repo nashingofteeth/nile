@@ -12,7 +12,7 @@ use super::util::{
     coalesce_gaps_in_batch, raw_index_at, secs_f64, segment_note, snap, source_span, stamp,
     track_at, video_track_index,
 };
-use super::{Batch, EditError, EditOp};
+use super::{Batch, EditError, EditOp, planned};
 
 /// `E` — extend an armed clip's head/tail outward on the first video track,
 /// growing the timeline instead of overwriting neighbours.
@@ -231,10 +231,12 @@ pub fn extend_edge_on(
             after: Segment::Transition(shifted),
         });
     }
-    Ok(Batch {
+    let batch = Batch {
         ops,
         desc: format!("extend {side} of clip #{clip_id} to {}", stamp(project, &t)),
-    })
+        ..Batch::default()
+    };
+    planned(project, ti, batch)
 }
 
 /// Lengthen the trailing gap to reach `t` (free — gaps have no source
@@ -262,7 +264,7 @@ pub fn extend_gap_end_on(
     if t <= gap_start {
         return Err(EditError::NothingToTrim(stamp(project, &t)));
     }
-    Ok(Batch {
+    let batch = Batch {
         ops: vec![EditOp::Replace {
             track: ti,
             index: last,
@@ -272,7 +274,9 @@ pub fn extend_gap_end_on(
             }),
         }],
         desc: format!("extend gap to {}", stamp(project, &t)),
-    })
+        ..Batch::default()
+    };
+    planned(project, ti, batch)
 }
 
 /// Move a gap's tail (right edge) to `playhead`, for ANY gap — not just
@@ -307,7 +311,7 @@ pub fn extend_gap_tail_on(
     // Shrinking, or ripple-growth: just resize the gap. Followers (prefix
     // sum) shift on their own.
     if t <= gap_end || ripple {
-        return Ok(Batch {
+        let batch = Batch {
             ops: vec![EditOp::Replace {
                 track: ti,
                 index,
@@ -317,7 +321,9 @@ pub fn extend_gap_tail_on(
                 }),
             }],
             desc: format!("extend gap to {}", stamp(project, &t)),
-        });
+            ..Batch::default()
+        };
+        return planned(project, ti, batch);
     }
 
     // Replace-growth: the gap overwrites everything up to `t`. Split the
@@ -377,7 +383,16 @@ pub fn extend_gap_tail_on(
     if !absorbed.is_empty() {
         desc += &format!(" (absorbed {})", absorbed.join(", "));
     }
-    coalesce_gaps_in_batch(project, ti, Batch { ops, desc })
+    let batch = coalesce_gaps_in_batch(
+        project,
+        ti,
+        Batch {
+            ops,
+            desc,
+            ..Batch::default()
+        },
+    )?;
+    planned(project, ti, batch)
 }
 
 /// Move a gap's HEAD (left edge) leftward to `playhead`, growing it over
@@ -408,7 +423,8 @@ pub fn extend_gap_head_on(
         // of what precedes it, so it cannot move on its own — the gap just
         // loses `delta` and the followers slide left (never growing the
         // preceding clip).
-        return ripple_gap_in_on(project, ti, playhead);
+        let batch = ripple_gap_in_on(project, ti, playhead)?;
+        return planned(project, ti, batch);
     }
     if t >= gap_start {
         return Err(EditError::NothingToTrim(stamp(project, &t)));
@@ -420,7 +436,7 @@ pub fn extend_gap_head_on(
     // prefix to, so a plain "push the predecessors left" is impossible.)
     if ripple {
         let delta = gap_start - t;
-        return Ok(Batch {
+        let batch = Batch {
             ops: vec![EditOp::Replace {
                 track: ti,
                 index,
@@ -430,7 +446,9 @@ pub fn extend_gap_head_on(
                 }),
             }],
             desc: format!("insert gap at {}", stamp(project, &t)),
-        });
+            ..Batch::default()
+        };
+        return planned(project, ti, batch);
     }
     let mut ops = vec![EditOp::Replace {
         track: ti,
@@ -485,7 +503,16 @@ pub fn extend_gap_head_on(
     if !absorbed.is_empty() {
         desc += &format!(" (absorbed {})", absorbed.join(", "));
     }
-    coalesce_gaps_in_batch(project, ti, Batch { ops, desc })
+    let batch = coalesce_gaps_in_batch(
+        project,
+        ti,
+        Batch {
+            ops,
+            desc,
+            ..Batch::default()
+        },
+    )?;
+    planned(project, ti, batch)
 }
 
 /// Extend a clip edge outward past neighboring segments (`e`): everything
@@ -655,5 +682,10 @@ pub fn absorb_outward_on(
     if !absorbed.is_empty() {
         desc += &format!(" (absorbed {})", absorbed.join(", "));
     }
-    Ok(Batch { ops, desc })
+    let batch = Batch {
+        ops,
+        desc,
+        ..Batch::default()
+    };
+    planned(project, ti, batch)
 }

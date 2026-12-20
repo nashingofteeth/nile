@@ -12,8 +12,11 @@
 use thiserror::Error;
 
 use crate::project::{Project, ProjectError};
-use crate::time::Seconds;
-use crate::timeline::{Segment, TimelineError};
+use crate::time::{Seconds, checked_add, checked_sub};
+use crate::timeline::{
+    MAX_TIMELINE_SECONDS, Segment, TextSegment, TimelineError, Track, Transition,
+    checked_source_time,
+};
 
 mod clamp;
 mod clip;
@@ -30,13 +33,14 @@ pub(crate) use util::{raw_index_at, snap as snap_time};
 
 pub use crate::provenance::{Actor, Provenance};
 pub use clamp::{clamp_project, clamp_project_all, clamp_to_media, purge_stumps};
+pub(crate) use clip::removed_range_span;
 pub use clip::{
     delete_clip_by_id, delete_clip_by_id_on, delete_clip_ripple_by_id, delete_clip_ripple_by_id_on,
     delete_range_on, delete_ripple, delete_ripple_on, delete_segment, delete_segment_on,
     delete_under, delete_under_on, insert_gap, insert_gap_on, insert_segments_on,
     insert_segments_on_explicit, paste, paste_on, paste_on_explicit, paste_ripple, paste_ripple_on,
-    paste_ripple_on_explicit, remove_span_on, remove_span_on_reserving, removed_range_span,
-    ripple_other_tracks, split, split_all, split_on,
+    paste_ripple_on_explicit, remove_span_on, remove_span_on_reserving, ripple_other_tracks, split,
+    split_all, split_on,
 };
 pub use effects::{
     add_effect, add_effect_on, clear_effects_on, remove_effect_on, replace_effect_on,
@@ -54,11 +58,9 @@ pub use speed::{set_speed, set_speed_on};
 pub use text::{add_text_on, set_text_on};
 pub use transitions::{add_transition, retime_transition_on, transition_at};
 pub use trim::{
-    TrimPlan, is_gap_at, is_gap_at_on, ripple_gap_in, ripple_gap_in_on, ripple_gap_out,
-    ripple_gap_out_on, trim_at_on, trim_at_on_plan, trim_in, trim_in_on, trim_in_on_plan,
-    trim_in_ripple, trim_in_ripple_on, trim_in_ripple_on_plan, trim_out, trim_out_on,
-    trim_out_on_plan, trim_out_ripple, trim_out_ripple_on, trim_out_ripple_on_plan,
-    trim_segment_on, trim_segment_on_plan,
+    is_gap_at, is_gap_at_on, ripple_gap_in, ripple_gap_in_on, ripple_gap_out, ripple_gap_out_on,
+    trim_at_on, trim_in, trim_in_on, trim_in_ripple, trim_in_ripple_on, trim_out, trim_out_on,
+    trim_out_ripple, trim_out_ripple_on, trim_segment_on,
 };
 
 /// Deepest undo stack we keep (changes).
@@ -455,19 +457,271 @@ impl EditOp {
 
 /// A user action: ops applied together, undone together.
 /// Runtime-only (see `EditOp`): the persisted form is `Change`.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Batch {
     /// The ops, applied in order and undone in reverse.
     pub ops: Vec<EditOp>,
     /// Human description, shown in the TUI message line.
     pub desc: String,
+    /// The structural timeline change this edit makes on its own track,
+    /// planned from the edit's before/after before the live batch is applied.
+    pub(crate) sync: Option<SyncPlan>,
+    /// The clip-id cursor after applying (and clamping) this batch; followers
+    /// seed their splits from the same cursor.
+    pub(crate) next_clip_id: Option<u32>,
+}
+
+impl Batch {
+    /// A plain batch with no structural plan yet.
+    pub(crate) fn new(ops: Vec<EditOp>, desc: String) -> Self {
+        Self {
+            ops,
+            desc,
+            sync: None,
+            next_clip_id: None,
+        }
+    }
+}
+
+/// One edited track's structural timeline change.
+///
+/// A positive `delta` inserts that much time at `start`; a negative `delta`
+/// removes `[start, start - delta)`. The plan is built while the edit is
+/// planned, so callers never re-derive the shift from a post-edit diff.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SyncPlan {
+    /// Insertion point (growth) or first removed time (shrink).
+    pub start: Seconds,
+    /// Signed timeline length change; never zero.
+    pub delta: Seconds,
+}
+
+impl SyncPlan {
+    /// A non-zero plan; a zero delta is the explicit `None` no-change case.
+    pub fn new(start: Seconds, delta: Seconds) -> Option<Self> {
+        (delta != Seconds::from_integer(0)).then_some(Self { start, delta })
+    }
+
+    /// Compare the before and after tracks structurally: find the common
+    /// material prefix and suffix, then place the signed length change at the
+    /// boundary of the old changed region. Clip split halves compare by
+    /// source mapping (segment ids ignored), so a split inside a clip locates
+    /// the real insertion point instead of a suffix-match boundary.
+    pub(crate) fn between(old: &Track, new: &Track) -> Result<Option<Self>, EditError> {
+        let precise = || EditError::TooLong(MAX_TIMELINE_SECONDS);
+        let old_len = old.checked_end().ok_or_else(precise)?;
+        let new_len = new.checked_end().ok_or_else(precise)?;
+        let delta = checked_sub(&new_len, &old_len).ok_or_else(precise)?;
+        let zero = Seconds::from_integer(0);
+        if delta == zero {
+            return Ok(None);
+        }
+        let prefix = prefix_len(old, new)?;
+        let old_left = checked_sub(&old_len, &prefix).ok_or_else(precise)?;
+        let new_left = checked_sub(&new_len, &prefix).ok_or_else(precise)?;
+        let cap = old_left.min(new_left);
+        let suffix = suffix_len(old, new, &cap)?;
+        let old_end = checked_sub(&old_len, &suffix).ok_or_else(precise)?;
+        let start = if delta > zero {
+            old_end
+        } else {
+            checked_add(&old_end, &delta).ok_or_else(precise)?
+        };
+        let start = if start < zero { zero } else { start };
+        Ok(Some(Self { start, delta }))
+    }
+
+    /// Turn the plan into the sequence/annotation timeline shift.
+    pub(crate) fn timeline_shift(self) -> Result<TimelineShift, EditError> {
+        let zero = Seconds::from_integer(0);
+        if self.delta > zero {
+            Ok(TimelineShift::Insert {
+                at: self.start,
+                delta: self.delta,
+            })
+        } else {
+            let end = checked_sub(&self.start, &self.delta)
+                .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+            Ok(TimelineShift::Remove {
+                start: self.start,
+                end,
+            })
+        }
+    }
+}
+
+fn seg_len(seg: &Segment) -> Result<Seconds, EditError> {
+    seg.checked_duration()
+        .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))
+}
+
+fn source_at(clip: &crate::timeline::Clip, offset: &Seconds) -> Option<Seconds> {
+    checked_source_time(clip.asset_in, clip.speed, *offset)
+}
+
+fn forward_compatible(
+    old: &Segment,
+    old_off: &Seconds,
+    new: &Segment,
+    new_off: &Seconds,
+) -> Result<bool, EditError> {
+    Ok(match (old, new) {
+        (Segment::Gap(_), Segment::Gap(_)) => true,
+        (Segment::Clip(a), Segment::Clip(b)) => {
+            a.asset == b.asset
+                && a.speed == b.speed
+                && source_at(a, old_off)
+                    .zip(source_at(b, new_off))
+                    .is_some_and(|(x, y)| x == y)
+        }
+        (Segment::Text(a), Segment::Text(b)) => old_off == new_off && same_text(a, b),
+        (Segment::Transition(a), Segment::Transition(b)) => {
+            old_off == new_off && same_transition(a, b)
+        }
+        _ => false,
+    })
+}
+
+fn backward_compatible(
+    old: &Segment,
+    old_off: &Seconds,
+    new: &Segment,
+    new_off: &Seconds,
+) -> Result<bool, EditError> {
+    forward_compatible(old, old_off, new, new_off)
+}
+
+fn same_text(a: &TextSegment, b: &TextSegment) -> bool {
+    a.id == b.id && a.text == b.text && a.style == b.style
+}
+
+fn same_transition(a: &Transition, b: &Transition) -> bool {
+    a.dur == b.dur && a.kind == b.kind && a.a == b.a && a.b == b.b
+}
+
+/// Length of the common material prefix of two tracks (ids ignored for clips
+/// and transitions; partial segment matches allowed).
+fn prefix_len(old: &Track, new: &Track) -> Result<Seconds, EditError> {
+    let zero = Seconds::from_integer(0);
+    let (mut oi, mut ni) = (0usize, 0usize);
+    let (mut oo, mut no) = (zero, zero);
+    let mut matched = zero;
+    while oi < old.segments.len() && ni < new.segments.len() {
+        let od = seg_len(&old.segments[oi])?;
+        let nd = seg_len(&new.segments[ni])?;
+        if oo >= od {
+            oi += 1;
+            oo = zero;
+            continue;
+        }
+        if no >= nd {
+            ni += 1;
+            no = zero;
+            continue;
+        }
+        if !forward_compatible(&old.segments[oi], &oo, &new.segments[ni], &no)? {
+            break;
+        }
+        let orem = checked_sub(&od, &oo).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+        let nrem = checked_sub(&nd, &no).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+        let take = orem.min(nrem);
+        matched = checked_add(&matched, &take).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+        oo = checked_add(&oo, &take).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+        no = checked_add(&no, &take).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+        if oo >= od {
+            oi += 1;
+            oo = zero;
+        }
+        if no >= nd {
+            ni += 1;
+            no = zero;
+        }
+    }
+    Ok(matched)
+}
+
+/// Length of the common material suffix, stopping at `cap` so it cannot
+/// overlap the common prefix.
+fn suffix_len(old: &Track, new: &Track, cap: &Seconds) -> Result<Seconds, EditError> {
+    let zero = Seconds::from_integer(0);
+    if *cap <= zero {
+        return Ok(zero);
+    }
+    let (mut oi, mut ni) = (old.segments.len(), new.segments.len());
+    let (mut ot, mut nt) = (zero, zero);
+    let mut matched = zero;
+    while oi > 0 && ni > 0 && matched < *cap {
+        let od = seg_len(&old.segments[oi - 1])?;
+        let nd = seg_len(&new.segments[ni - 1])?;
+        let orem = checked_sub(&od, &ot).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+        let nrem = checked_sub(&nd, &nt).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+        let ooff = checked_sub(&od, &ot).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+        let noff = checked_sub(&nd, &nt).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+        if !backward_compatible(&old.segments[oi - 1], &ooff, &new.segments[ni - 1], &noff)? {
+            break;
+        }
+        let take = orem.min(nrem).min(*cap - matched);
+        matched = checked_add(&matched, &take).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+        ot = checked_add(&ot, &take).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+        nt = checked_add(&nt, &take).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+        if ot >= od {
+            oi -= 1;
+            ot = zero;
+        }
+        if nt >= nd {
+            ni -= 1;
+            nt = zero;
+        }
+    }
+    Ok(matched)
+}
+
+/// Finish an edit by computing its structural sync plan from the before/after
+/// tracks (after the same clamp the history write will apply). `start` is
+/// called with the signed delta so an edit can distinguish growth from shrink.
+pub(crate) fn planned(
+    project: &Project,
+    track: usize,
+    mut batch: Batch,
+) -> Result<Batch, EditError> {
+    if batch.ops.is_empty() {
+        return Ok(batch);
+    }
+    let old = util::track_at(project, track)?;
+    let mut after = project.clone();
+    for op in &batch.ops {
+        op.apply(&mut after)?;
+    }
+    let _ = clamp_project(&mut after);
+    let new = util::track_at(&after, track)?;
+    batch.sync = SyncPlan::between(old, new)?;
+    batch.next_clip_id = after.next_clip_id().ok();
+    Ok(batch)
+}
+
+/// [`planned`] with the edit's resolved trim span: a shrink starts exactly at
+/// the addressed removed span even when a gap's material is indistinguishable
+/// from its neighbour and a pure before/after diff would pick the tail.
+pub(crate) fn planned_removal(
+    project: &Project,
+    track: usize,
+    mut batch: Batch,
+    removed_start: Option<Seconds>,
+) -> Result<Batch, EditError> {
+    batch = planned(project, track, batch)?;
+    if let (Some(start), Some(plan)) = (removed_start, batch.sync.as_mut())
+        && plan.delta < Seconds::from_integer(0)
+    {
+        plan.start = start;
+    }
+    Ok(batch)
 }
 
 /// A half-open timeline interval `[start, end)` observed on the edited track.
 /// Naming the two ends as fields keeps the order from getting lost when an
 /// edit hands its span to the sync planner.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RemovedSpan {
+pub(crate) struct RemovedSpan {
     /// First removed timeline time.
     pub start: Seconds,
     /// First time after the removed span.
@@ -476,7 +730,7 @@ pub struct RemovedSpan {
 
 impl RemovedSpan {
     /// Build a span from its two half-open ends (`start < end`).
-    pub fn new(start: Seconds, end: Seconds) -> Self {
+    pub(crate) fn new(start: Seconds, end: Seconds) -> Self {
         Self { start, end }
     }
 }

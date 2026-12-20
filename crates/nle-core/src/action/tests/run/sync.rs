@@ -1,13 +1,14 @@
 //! Base-track sync: followers shift/remove the same span.
 
 use super::*;
+use crate::edit::SyncPlan;
 
-// `track_shift` compares exact prefix sums. At an extreme rate the edited
-// track can hold a segment (`2 - 1/i64::MAX`) whose exact duration exceeds
-// the rational grid even though each neighbour validates; the sync planner
-// must return `TooLong`, not panic in `Track::start_of`.
+// The structural plan compares exact track ends. At an extreme rate the
+// edited track can hold a segment (`2 - 1/i64::MAX`) whose exact duration
+// exceeds the rational grid even though each neighbour validates; the sync
+// planner must return `TooLong`, not panic in prefix arithmetic.
 #[test]
-fn track_shift_refuses_an_unrepresentable_prefix_sum() {
+fn sync_plan_refuses_an_unrepresentable_track_end() {
     let clip = |asset_in: Seconds, asset_out: Seconds| {
         Segment::Clip(Clip {
             id: 1,
@@ -31,10 +32,35 @@ fn track_shift_refuses_an_unrepresentable_prefix_sum() {
         segments: vec![clip(Seconds::new(1, i64::MAX), Seconds::from_integer(2))],
     };
     assert!(matches!(
-        track_shift(&old, &new),
+        SyncPlan::between(&old, &new),
         Err(EditError::TooLong(MAX_TIMELINE_SECONDS))
     ));
 }
+
+// The changed old region of a clip split plus insertion is empty at the
+// split point even though a byte-identical later clip forms a suffix.
+#[test]
+fn a_split_inside_a_clip_plans_insertion_at_the_split() {
+    let (p, _) = sync_pair();
+    let old_suffix = p.timeline.video_track().unwrap().segments[1].clone();
+    let batch = edit::insert_gap_on(&p, 0, 1.0, 30).expect("insert gap");
+    assert_eq!(
+        batch.sync,
+        SyncPlan::new(Seconds::from_integer(1), Seconds::from_integer(1)),
+        "the split clip receives the gap at 1 s"
+    );
+    let mut after = p.clone();
+    for op in &batch.ops {
+        op.apply(&mut after).expect("apply plan ops");
+    }
+    crate::edit::clamp_project(&mut after);
+    let new_suffix = &after.timeline.video_track().unwrap().segments[3];
+    assert_eq!(
+        new_suffix, &old_suffix,
+        "the suffix clip is byte-identical across the edit"
+    );
+}
+
 // A ripple insert is an insert edit for the whole timeline: a separate
 // audio/overlay track gets the same gap, so it stays in sync. One undo
 // restores every shifted track.

@@ -48,6 +48,7 @@ pub fn split_on(project: &Project, track: usize, playhead: f64) -> Result<Batch,
     Ok(Batch {
         ops: replace_with_many(ti, si, &Segment::Clip(c.clone()), vec![left, right]),
         desc: format!("split clip #{} at {}", c.id, stamp(project, &t)),
+        ..Batch::default()
     })
 }
 
@@ -108,5 +109,6 @@ pub fn split_all(project: &Project, playhead: f64) -> Result<Batch, EditError> {
             if cuts == 1 { "" } else { "s" },
             stamp(project, &t)
         ),
+        ..Batch::default()
     })
 }

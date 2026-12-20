@@ -73,7 +73,7 @@ is explicit). Times are exact rationals; frames are 0-based (`[0, dur)`, last `d
 `checked_frames_to_seconds`. Every write clamps clips to media; `Document::select_sequence` switches and save clamps
 every sequence. Track-scoped edits are `*_on(project, track, …)` with plain names wrapping the first video track; stale
 indexes return `TrackNotFound`; boundaries use `TrackNo`/`SegmentId` (`AGENTS.15`). A track is a sequence: trims/gaps
-ripple, append-at-end is one gap, slivers floor/skip; base video is master (`apply_synced`), other tracks opt out with
+ripple, append-at-end is one gap, slivers floor/skip; base video is master (`edit::SyncPlan` → `apply_synced`), other tracks opt out with
 `track sync N off`, overlays/audio stay local. Speed is a rational rate crossed by `source_time`/`offset_of_source`;
 CLI/TUI take percentages (`SpeedPercent`); retimes ripple/proxy non-1× clips. Transitions are opaque video-only blends
 with contiguous sides at one rate; edge trims address the side segment and never delete a clip (one-frame clamp); see

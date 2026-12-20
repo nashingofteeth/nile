@@ -73,5 +73,6 @@ pub fn set_text_on(
     Ok(Batch {
         ops,
         desc: format!("set text #{}", before.id),
+        ..Batch::default()
     })
 }

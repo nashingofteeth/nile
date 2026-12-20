@@ -1,14 +1,14 @@
 //! Sync planning for edits on the base video track — the master sequence.
 //!
-//! A length change there shifts or removes the same span on every other
-//! track. Planning lives apart from the executor because it is a small pure
-//! algorithm (snapshot the track, diff its prefix sums) with its own error
-//! classification, and tests exercise it without a history or a register.
+//! Every edit plans its own structural [`edit::SyncPlan`] from its before and
+//! after track states. The action layer only expands that plan onto the other
+//! synced tracks; it never re-infers the change point from a post-edit diff or
+//! accepts caller-side span hints.
 
-use crate::edit::{self, EditError, EditOp, History, RemovedSpan, TimelineShift};
+use crate::edit::{self, Batch, EditError, History, TimelineShift};
 use crate::project::{Project, ProjectError};
-use crate::time::{Seconds, checked_sub, grid_time, secs_f64};
-use crate::timeline::{MAX_TIMELINE_SECONDS, Segment, Track, TrackKind};
+use crate::time::{Seconds, secs_f64};
+use crate::timeline::TrackKind;
 
 use super::super::{Outcome, track_label};
 use super::apply_shifted;
@@ -23,48 +23,6 @@ pub(super) fn is_base_video_track(project: &Project, track: usize) -> bool {
         .iter()
         .position(|t| t.kind == TrackKind::Video)
         == Some(track)
-}
-
-/// The shift a base-track edit causes on every other track: the old timeline
-/// position where the track's length changes and the signed delta. Comparing
-/// exact segment snapshots absorbs transition-handle restoration: the net
-/// delta is what followers move by.
-pub(crate) fn track_shift(
-    old: &Track,
-    new: &Track,
-) -> Result<Option<(Seconds, Seconds)>, EditError> {
-    let mut prefix = 0;
-    while prefix < old.segments.len()
-        && prefix < new.segments.len()
-        && old.segments[prefix] == new.segments[prefix]
-    {
-        prefix += 1;
-    }
-    let mut suffix = 0;
-    while suffix < old.segments.len().saturating_sub(prefix)
-        && suffix < new.segments.len().saturating_sub(prefix)
-        && old.segments[old.segments.len() - 1 - suffix]
-            == new.segments[new.segments.len() - 1 - suffix]
-    {
-        suffix += 1;
-    }
-    // The old track is validated, but the edit's intermediate `new` track may
-    // hold a prefix sum that the exact rational can't represent (a one-frame
-    // transition at an extreme fps). Refuse the whole edit with a typed
-    // `TooLong` instead of panicking inside `Ratio`.
-    let precise = || EditError::TooLong(MAX_TIMELINE_SECONDS);
-    let old_end = old
-        .checked_start_of(old.segments.len() - suffix)
-        .ok_or_else(precise)?;
-    let new_end = new
-        .checked_start_of(new.segments.len() - suffix)
-        .ok_or_else(precise)?;
-    let delta = checked_sub(&new_end, &old_end).ok_or_else(precise)?;
-    if delta == Seconds::from_integer(0) {
-        Ok(None)
-    } else {
-        Ok(Some((old_end, delta)))
-    }
 }
 
 /// Classify a sync-planning error. A missing clip id is fatal — the base edit
@@ -88,7 +46,7 @@ fn shift_other_tracks(
     growth: bool,
     delta: Seconds,
     next_id: &mut Option<u32>,
-) -> Result<Vec<EditOp>, SyncError> {
+) -> Result<Vec<edit::EditOp>, SyncError> {
     if growth {
         return edit::ripple_other_tracks(project, except, secs_f64(&start), delta, next_id)
             .map_err(|e| sync_error(e, |e| e.to_string()));
@@ -116,54 +74,19 @@ enum SyncError {
     Fatal(EditError),
 }
 
-/// The old-base point where growth actually starts, read from the batch's
-/// first structural op. An inserted segment lands at the old boundary there;
-/// a growing gap grows at its old end. `None` means the batch's first change
-/// is inside a clip (a split/paste), where only the caller's hint knows the
-/// offset — the suffix diff would point at the wrong boundary.
-fn structural_growth_point(old: &Track, batch: &edit::Batch) -> Option<Seconds> {
-    for op in &batch.ops {
-        match op {
-            edit::EditOp::Insert { index, .. } => return Some(old.start_of(*index)),
-            edit::EditOp::Replace {
-                index,
-                before,
-                after,
-                ..
-            } if before != after => {
-                return match (before, after) {
-                    (Segment::Gap(before), Segment::Gap(after)) => {
-                        // A rippled insert grows the gap at its old end.
-                        (after.duration > before.duration)
-                            .then(|| old.start_of(*index) + before.duration)
-                    }
-                    (before, Segment::Gap(_)) if !matches!(before, Segment::Gap(_)) => {
-                        // An insert-before splits a clip into [gap, tail].
-                        Some(old.start_of(*index))
-                    }
-                    _ => None,
-                };
-            }
-            edit::EditOp::Replace { .. } => {}
-            edit::EditOp::Remove { .. } => return None,
-        }
-    }
-    None
-}
-
 /// The sync result for one base-track batch: the other-track ops, the
 /// structural timeline shift (also consumed by sequence markers), and an
 /// optional skip notice when a follower track could not be shifted.
-pub(super) struct SyncPlan {
+pub(super) struct SyncBatch {
     /// Ops to add to the base batch.
-    pub ops: Vec<EditOp>,
+    pub ops: Vec<edit::EditOp>,
     /// The timeline span the base edit actually inserted or removed.
     pub shift: Option<TimelineShift>,
     /// Why the other-track ripple was skipped, if it was.
     pub skipped: Option<String>,
 }
 
-impl SyncPlan {
+impl SyncBatch {
     fn none() -> Self {
         Self {
             ops: Vec::new(),
@@ -172,7 +95,7 @@ impl SyncPlan {
         }
     }
 
-    fn from_ops(ops: Vec<EditOp>, shift: TimelineShift) -> Self {
+    fn from_ops(ops: Vec<edit::EditOp>, shift: TimelineShift) -> Self {
         Self {
             ops,
             shift: Some(shift),
@@ -189,91 +112,46 @@ impl SyncPlan {
     }
 }
 
-/// Compute the sync plan for a base-track batch. The structural growth point
-/// (an inserted segment or a gap growing at its old end) wins; `growth_at` is
-/// only the fallback when the first change is inside a clip (extend's armed
-/// edge, a split/paste). `shrink_span` overrides the removed span for trims
-/// and ripple deletes: the addressed clip/gap/head or tail is known when the
-/// edit is planned, but suffix matching can point at the other end of a
-/// shortened clip (or misread a boundary blend that restores a handle).
-fn sync_ops(
-    project: &Project,
-    track: usize,
-    batch: &edit::Batch,
-    growth_at: Option<f64>,
-    shrink_span: Option<RemovedSpan>,
-) -> Result<SyncPlan, EditError> {
-    let Some(old) = project.timeline.track(track) else {
-        return Ok(SyncPlan::skipped(
-            None,
-            format!("track {} not found", track + 1),
-        ));
+/// Expand the base batch's planned structural shift onto every synced track.
+/// A plan is `None` exactly when the edit preserves track length.
+fn sync_ops(project: &Project, track: usize, batch: &Batch) -> Result<SyncBatch, EditError> {
+    let Some(plan) = batch.sync else {
+        return Ok(SyncBatch::none());
     };
-    let mut after = project.clone();
-    for op in &batch.ops {
-        if let Err(e) = op.apply(&mut after) {
-            return Ok(SyncPlan::skipped(None, e.to_string()));
-        }
-    }
-    // Plan from the *clamped* base: a paste past the media end, or one the
-    // frame clamp drops, must ripple the length the base actually got — not
-    // the payload's nominal length.
-    edit::clamp_project(&mut after);
-    let Some(new) = after.timeline.track(track) else {
-        return Ok(SyncPlan::skipped(
-            None,
-            format!("track {} not found", track + 1),
-        ));
-    };
-    let Some((at, delta)) = track_shift(old, new)? else {
-        return Ok(SyncPlan::none());
-    };
+    let shift = plan.timeline_shift()?;
+    let mut next = batch.next_clip_id;
     let zero = Seconds::from_integer(0);
-    let mut next = after.next_clip_id().ok();
-    if delta > zero {
-        // Prefer the batch's structural point: an insert at a blend's far
-        // edge belongs at the blend start, and a gap that absorbs it grows at
-        // its old end. The raw `--at`/armed-edge hint is only for a change
-        // whose first op is inside a clip (the split-inside-a-clip fallback).
-        let start = structural_growth_point(old, batch)
-            .or_else(|| growth_at.map(|g| grid_time(project.fps.as_ref(), g)))
-            .unwrap_or(at);
-        let shift = TimelineShift::Insert { at: start, delta };
-        return match shift_other_tracks(project, track, start, start, true, delta, &mut next) {
-            Ok(ops) => Ok(SyncPlan::from_ops(ops, shift)),
-            Err(SyncError::Skip(reason)) => Ok(SyncPlan::skipped(Some(shift), reason)),
+    if plan.delta > zero {
+        let start = plan.start;
+        match shift_other_tracks(project, track, start, start, true, plan.delta, &mut next) {
+            Ok(ops) => Ok(SyncBatch::from_ops(ops, shift)),
+            Err(SyncError::Skip(reason)) => Ok(SyncBatch::skipped(Some(shift), reason)),
             Err(SyncError::Fatal(e)) => Err(e),
+        }
+    } else {
+        let TimelineShift::Remove { start, end } = shift else {
+            unreachable!("a negative delta plans a removal")
         };
-    }
-    // Shrink: when the edit names its exact span, use both ends (a trim's
-    // addressed edge, a boundary blend restored, folded, or swallowed with a
-    // range); otherwise the suffix diff gives it.
-    let (start, end) = match shrink_span {
-        Some(span) => (span.start, span.end),
-        None => (at + delta, at),
-    };
-    let start = if start < zero { zero } else { start };
-    let shift = TimelineShift::Remove { start, end };
-    match shift_other_tracks(project, track, start, end, false, delta, &mut next) {
-        Ok(ops) => Ok(SyncPlan::from_ops(ops, shift)),
-        Err(SyncError::Skip(reason)) => Ok(SyncPlan::skipped(Some(shift), reason)),
-        Err(SyncError::Fatal(e)) => Err(e),
+        match shift_other_tracks(project, track, start, end, false, plan.delta, &mut next) {
+            Ok(ops) => Ok(SyncBatch::from_ops(ops, shift)),
+            Err(SyncError::Skip(reason)) => Ok(SyncBatch::skipped(Some(shift), reason)),
+            Err(SyncError::Fatal(e)) => Err(e),
+        }
     }
 }
 
 /// Plan the other-track ops for a base batch that the caller will add to the
-/// same undo entry (the paste paths build their batch before applying).
+/// same undo entry (the range-paste paths build their batch before applying).
 /// `skip` is reported as a notice instead of an error.
 pub(super) fn plan_sync(
     project: &Project,
     track: usize,
-    batch: &edit::Batch,
-    growth_at: Option<f64>,
-) -> Result<SyncPlan, EditError> {
+    batch: &Batch,
+) -> Result<SyncBatch, EditError> {
     if !is_base_video_track(project, track) {
-        return Ok(SyncPlan::none());
+        return Ok(SyncBatch::none());
     }
-    sync_ops(project, track, batch, growth_at, None)
+    sync_ops(project, track, batch)
 }
 
 /// Apply a batch, extending it with the other-track shift when the target is
@@ -284,27 +162,12 @@ pub(super) fn apply_synced(
     project: &mut Project,
     history: &mut History,
     track: usize,
-    batch: edit::Batch,
+    mut batch: Batch,
     from: f64,
-    growth_at: Option<f64>,
-) -> Result<Outcome, EditError> {
-    apply_synced_with_span(project, history, track, batch, from, growth_at, None)
-}
-
-/// [`apply_synced`] with an explicit removed span for a ripple delete or
-/// trim; every other caller derives the span from the batch (`track_shift`).
-pub(super) fn apply_synced_with_span(
-    project: &mut Project,
-    history: &mut History,
-    track: usize,
-    mut batch: edit::Batch,
-    from: f64,
-    growth_at: Option<f64>,
-    shrink_span: Option<RemovedSpan>,
 ) -> Result<Outcome, EditError> {
     let mut shift = None;
     if is_base_video_track(project, track) {
-        let plan = sync_ops(project, track, &batch, growth_at, shrink_span)?;
+        let plan = sync_ops(project, track, &batch)?;
         batch.ops.extend(plan.ops);
         shift = plan.shift;
         if let Some(reason) = plan.skipped {

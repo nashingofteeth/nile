@@ -12,8 +12,8 @@ use super::super::util::{
     stamp, track_at, video_track_index,
 };
 use super::super::{Batch, EditError, EditOp};
-use super::TrimPlan;
 use super::blend::trim_beside_blend_on;
+use super::finish_trim;
 use super::gap::shrink_gap_region;
 use super::target::{TrimRoute, consume_segment, consume_span, edge_span, route_at};
 
@@ -35,26 +35,17 @@ pub fn trim_out(project: &Project, playhead: f64) -> Result<Batch, EditError> {
 /// - gap: the previous clip's tail extends into it (material permitting);
 ///   a leading gap shortens from the front.
 pub fn trim_in_on(project: &Project, track: usize, playhead: f64) -> Result<Batch, EditError> {
-    trim_in_on_plan(project, track, playhead).map(|plan| plan.batch)
-}
-
-/// [`trim_in_on`] carrying the timeline span the trim addresses.
-pub fn trim_in_on_plan(
-    project: &Project,
-    track: usize,
-    playhead: f64,
-) -> Result<TrimPlan, EditError> {
     match route_at(project, track, playhead, false)? {
         TrimRoute::Nothing => Err(nothing_at(project, playhead)),
         TrimRoute::Consume(index) => {
             let removed = consume_span(project, track, index);
             let batch = consume_segment(project, track, index, false)?;
-            Ok(TrimPlan { batch, removed })
+            finish_trim(project, track, batch, removed)
         }
         TrimRoute::Edge { index, edge } => {
             let removed = edge_span(project, track, index, edge, false);
             let batch = trim_in_at_on(project, track, index, edge)?;
-            Ok(TrimPlan { batch, removed })
+            finish_trim(project, track, batch, removed)
         }
     }
 }
@@ -110,7 +101,15 @@ pub(super) fn trim_in_at_on(
                 }),
             });
             let desc = format!("trim in to {}", stamp(project, &t));
-            return coalesce_gaps_in_batch(project, ti, Batch { ops, desc });
+            return coalesce_gaps_in_batch(
+                project,
+                ti,
+                Batch {
+                    ops,
+                    desc,
+                    ..Batch::default()
+                },
+            );
         }
         if let Some(g) = gap_piece(delta) {
             ops.push(EditOp::Insert {
@@ -122,6 +121,7 @@ pub(super) fn trim_in_at_on(
         return Ok(Batch {
             ops,
             desc: format!("trim in to {}", stamp(project, &t)),
+            ..Batch::default()
         });
     }
 
@@ -143,6 +143,15 @@ pub(super) fn trim_in_at_on(
         );
     }
 
+    trim_gap_in_at_on(project, track, ti, t)
+}
+
+fn trim_gap_in_at_on(
+    project: &Project,
+    track: &crate::timeline::Track,
+    ti: usize,
+    t: Seconds,
+) -> Result<Batch, EditError> {
     // Gap region: [first..=last] are Gap segments; the playhead trims the
     // region's in-edge.
     let (ti, first, last, rs, _re) = gap_region_at(project, ti, &t)?;
@@ -193,6 +202,7 @@ pub(super) fn trim_in_at_on(
     Ok(Batch {
         ops,
         desc: format!("trim gap in to {}", stamp(project, &t)),
+        ..Batch::default()
     })
 }
 
@@ -202,26 +212,17 @@ pub(super) fn trim_in_at_on(
 /// - gap: the next clip's head extends back into it (material
 ///   permitting); a trailing gap shortens to the playhead.
 pub fn trim_out_on(project: &Project, track: usize, playhead: f64) -> Result<Batch, EditError> {
-    trim_out_on_plan(project, track, playhead).map(|plan| plan.batch)
-}
-
-/// [`trim_out_on`] carrying the timeline span the trim addresses.
-pub fn trim_out_on_plan(
-    project: &Project,
-    track: usize,
-    playhead: f64,
-) -> Result<TrimPlan, EditError> {
     match route_at(project, track, playhead, true)? {
         TrimRoute::Nothing => Err(nothing_at(project, playhead)),
         TrimRoute::Consume(index) => {
             let removed = consume_span(project, track, index);
             let batch = consume_segment(project, track, index, false)?;
-            Ok(TrimPlan { batch, removed })
+            finish_trim(project, track, batch, removed)
         }
         TrimRoute::Edge { index, edge } => {
             let removed = edge_span(project, track, index, edge, true);
             let batch = trim_out_at_on(project, track, index, edge)?;
-            Ok(TrimPlan { batch, removed })
+            finish_trim(project, track, batch, removed)
         }
     }
 }
@@ -276,7 +277,15 @@ pub(super) fn trim_out_at_on(
                 }),
             });
             let desc = format!("trim out to {}", stamp(project, &t));
-            return coalesce_gaps_in_batch(project, ti, Batch { ops, desc });
+            return coalesce_gaps_in_batch(
+                project,
+                ti,
+                Batch {
+                    ops,
+                    desc,
+                    ..Batch::default()
+                },
+            );
         }
         if let Some(g) = gap_piece(trimmed) {
             ops.push(EditOp::Insert {
@@ -288,6 +297,7 @@ pub(super) fn trim_out_at_on(
         return Ok(Batch {
             ops,
             desc: format!("trim out to {}", stamp(project, &t)),
+            ..Batch::default()
         });
     }
 
@@ -345,6 +355,7 @@ pub(super) fn trim_out_at_on(
     Ok(Batch {
         ops,
         desc: format!("trim gap out to {}", stamp(project, &t)),
+        ..Batch::default()
     })
 }
 
@@ -403,9 +414,21 @@ fn trim_text_edge(
         format!("trim out to {}", stamp(project, &t))
     };
     if grew_gap {
-        coalesce_gaps_in_batch(project, ti, Batch { ops, desc })
+        coalesce_gaps_in_batch(
+            project,
+            ti,
+            Batch {
+                ops,
+                desc,
+                ..Batch::default()
+            },
+        )
     } else {
-        Ok(Batch { ops, desc })
+        Ok(Batch {
+            ops,
+            desc,
+            ..Batch::default()
+        })
     }
 }
 

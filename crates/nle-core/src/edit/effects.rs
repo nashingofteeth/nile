@@ -239,7 +239,11 @@ pub fn add_effect_on(
     } else {
         desc
     };
-    Ok(Batch { ops, desc })
+    Ok(Batch {
+        ops,
+        desc,
+        ..Batch::default()
+    })
 }
 
 /// Replace the effect at `index` on clip `clip_id` (the TUI's edit gesture).
@@ -295,7 +299,11 @@ pub fn replace_effect_on(
     } else {
         format!("edit {kind} on clip #{clip_id}")
     };
-    Ok(Batch { ops, desc })
+    Ok(Batch {
+        ops,
+        desc,
+        ..Batch::default()
+    })
 }
 
 /// `:effect rm` — drop one effect from a clip. `index = None` drops the last
@@ -341,6 +349,7 @@ pub fn remove_effect_on(
     Ok(Batch {
         ops,
         desc: format!("drop {} from clip #{clip_id}", removed.kind()),
+        ..Batch::default()
     })
 }
 
@@ -376,5 +385,6 @@ pub fn clear_effects_on(project: &Project, track: usize, clip_id: u32) -> Result
     Ok(Batch {
         ops,
         desc: format!("clear {n} effect(s) from clip #{clip_id}"),
+        ..Batch::default()
     })
 }

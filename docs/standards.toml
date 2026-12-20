@@ -115,10 +115,10 @@ enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:cr
 
 [[rule]]
 id = "AGENTS.17"
-statement = "The base video track is master: length-changing edits shift/remove the same span on every synced track; non-base sync off opts out; overlays/audio stay local."
+statement = "The base video track is master: one structural SyncPlan per edit ripples every synced track; sync off opts out; overlays/audio stay local."
 kind = "enforced"
 doc = "AGENTS.md#model-invariants"
-enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs", "test:crates/nle-core/src/action/tests/run/sync.rs", "test:crates/nle-core/src/action/tests/run/sync_trim.rs"]
+enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs", "test:crates/nle-core/src/action/tests/run/sync.rs", "test:crates/nle-core/src/action/tests/run/sync_trim.rs", "test:crates/nle-cli/tests/behaviour_sync.rs"]
 
 [[rule]]
 id = "AGENTS.18"

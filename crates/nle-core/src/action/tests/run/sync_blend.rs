@@ -1,6 +1,7 @@
 //! Master-track sync across blends: the addressed span and far-edge inserts.
 
 use super::*;
+use crate::edit::SyncPlan;
 
 /// Two assets, a base track whose middle clip borders a dissolve, and an
 /// overlay/audio track that must keep its content aligned. The probe's s17
@@ -750,5 +751,77 @@ fn a_far_edge_insert_without_a_preceding_gap_grows_at_the_blend_start() {
         p.timeline.track(vi).unwrap().start_of(1),
         Seconds::from_integer(4),
         "not the raw far edge at 5 s"
+    );
+}
+
+// An edge fade belongs to the clip it fades: deleting that clip removes the
+// clip plus fade span from the base, and the plan starts at the old head.
+#[test]
+fn an_edge_fade_delete_plans_the_whole_clip_span() {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (asset, _) = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset");
+    let clip = Segment::Clip(Clip {
+        id: 1,
+        asset,
+        asset_in: Seconds::from_integer(0),
+        asset_out: Seconds::from_integer(6),
+        speed: Seconds::from_integer(1),
+        effects: Vec::new(),
+    });
+    p.timeline.video_track_mut().unwrap().segments = vec![clip];
+    let fade = edit::add_transition(&p, 0, 0.0, TransitionKind::FadeBlack, Seconds::new(12, 30))
+        .expect("leading fade");
+    History::default().apply(&mut p, fade, 0).unwrap();
+    let index = p
+        .timeline
+        .video_track()
+        .unwrap()
+        .clip_or_text_index(1)
+        .expect("clip");
+    let batch = edit::delete_segment_on(&p, 0, index, true).expect("ripple delete");
+    assert_eq!(
+        batch.sync,
+        SyncPlan::new(Seconds::from_integer(0), Seconds::from_integer(-6)),
+        "the plan removes [0, 6) including the fade span"
+    );
+}
+
+// A gap ending before a blend absorbs a far-edge insert at its own old end,
+// not at the raw far edge.
+#[test]
+fn a_gap_before_a_blend_absorbs_a_far_edge_insert_at_its_end() {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (asset, _) = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset");
+    let clip = |id| {
+        Segment::Clip(Clip {
+            id,
+            asset,
+            asset_in: Seconds::from_integer(0),
+            asset_out: Seconds::from_integer(4),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+        })
+    };
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        clip(1),
+        Segment::Gap(Gap {
+            duration: Seconds::from_integer(2),
+        }),
+        clip(2),
+    ];
+    let blend = edit::add_transition(&p, 0, 6.0, TransitionKind::FadeBlack, Seconds::new(12, 30))
+        .expect("fade before the clip");
+    History::default().apply(&mut p, blend, 0).unwrap();
+    let batch = edit::insert_gap_on(&p, 0, 6.4, 30).expect("far-edge gap insert");
+    assert_eq!(
+        batch.sync,
+        SyncPlan::new(Seconds::from_integer(6), Seconds::from_integer(1)),
+        "the gap grows at its old end 6 s, before the 6.4 s blend far edge"
     );
 }

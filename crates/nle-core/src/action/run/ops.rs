@@ -6,11 +6,11 @@
 //! track because clip ids are unique across tracks, while position and
 //! segment targets use the action's own track.
 
-use crate::edit::{self, EditError, RemovedSpan};
+use crate::edit::{self, EditError};
 use crate::extend::Armed;
 use crate::project::Project;
 use crate::time::secs_f64;
-use crate::timeline::{Segment, Transition, TransitionSource};
+use crate::timeline::Segment;
 
 use super::super::{Edge, Target};
 
@@ -64,69 +64,6 @@ pub(super) fn delete_batch(
         }
         Target::Segment(index) => edit::delete_segment_on(project, track, index, ripple),
     }
-}
-
-/// The timeline span a ripple delete actually removes from the base track:
-/// the addressed clip/gap plus any adjacent blend that disappears with it. A
-/// transition is not a span (its removal restores the neighbours' handles), so
-/// it returns `None`.
-///
-/// The sync planner needs this explicit span: a blend on the deleted boundary
-/// restores the follower's borrowed handle, so the exact suffix match in
-/// `track_shift` no longer sees where the removed span began. An edge blend
-/// with no surviving clip on its far side is removed *with* its span, so it
-/// extends the span even though the addressed clip starts after it
-/// (`docs/pitfalls/transitions.md`).
-pub(super) fn delete_span(
-    project: &Project,
-    track: usize,
-    target: Target,
-) -> Result<Option<RemovedSpan>, EditError> {
-    let (index, segment) = segment_index_at(project, track, target)?;
-    if matches!(segment, Segment::Transition(_)) {
-        return Ok(None);
-    }
-    let tr = &project.timeline.tracks[track];
-    let mut start = tr.start_of(index);
-    let mut end = start + segment.duration();
-
-    if index > 0
-        && let Segment::Transition(blend) = &tr.segments[index - 1]
-    {
-        let far = index.checked_sub(2).and_then(|i| tr.segments.get(i));
-        // A surviving Gap absorbs the blend span (the delete folds `dur` into
-        // it), so that span did not disappear from this track.
-        if !restores_left(far, blend) && !matches!(far, Some(Segment::Gap(_))) {
-            start = tr.start_of(index - 1);
-        }
-    }
-    if index + 1 < tr.segments.len()
-        && let Segment::Transition(blend) = &tr.segments[index + 1]
-    {
-        let far = tr.segments.get(index + 2);
-        if !restores_right(far, blend) && !matches!(far, Some(Segment::Gap(_))) {
-            end = tr.start_of(index + 1) + blend.dur;
-        }
-    }
-    Ok(Some(RemovedSpan::new(start, end)))
-}
-
-fn restores_left(segment: Option<&Segment>, blend: &Transition) -> bool {
-    let (Some(Segment::Clip(left)), TransitionSource::Clip { asset, src_in, .. }) =
-        (segment, &blend.a)
-    else {
-        return false;
-    };
-    left.asset == *asset && left.asset_out == *src_in
-}
-
-fn restores_right(segment: Option<&Segment>, blend: &Transition) -> bool {
-    let (Some(Segment::Clip(right)), TransitionSource::Clip { asset, src_out, .. }) =
-        (segment, &blend.b)
-    else {
-        return false;
-    };
-    right.asset == *asset && right.asset_in == *src_out
 }
 
 /// The segment a target addresses, for yank/extend resolution.

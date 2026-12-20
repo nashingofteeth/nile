@@ -797,8 +797,6 @@ mod parse;
 mod register;
 mod run;
 
-#[cfg(test)]
-pub(crate) use run::track_shift;
 pub use run::{run_action, track_label};
 
 pub use parse::{

@@ -9,7 +9,7 @@ use crate::timeline::{Gap, MAX_TIMELINE_SECONDS, Segment, Track};
 use super::super::util::{
     at_least_a_frame, merge_pair, replace_with_many, secs_f64, snap, split_sides, stamp, track_at,
 };
-use super::super::{Batch, EditError, EditOp};
+use super::super::{Batch, EditError, EditOp, planned};
 use super::paste::reanchor_pasted_blend;
 
 /// Insert a gap of `dur` on every track except `except`, so a ripple insert
@@ -51,7 +51,7 @@ pub fn ripple_other_tracks(
         // The sync gap moves a blend with its incoming clip (see
         // `insert_gap_on`), so it must not try to re-anchor the blend's near
         // side to gap material that cannot supply a handle.
-        let batch = insert_segments_on_with(
+        let (batch, _start) = insert_segments_on_with(
             project,
             ti,
             secs_f64(&insert_at),
@@ -98,6 +98,7 @@ pub fn remove_span_on_reserving(
         return Ok(Batch {
             ops: Vec::new(),
             desc: "sync ripple: nothing to remove".to_string(),
+            ..Batch::default()
         });
     }
     let before = tr.segments.clone();
@@ -259,7 +260,7 @@ fn insert_segments_on_segments(
     // A gap-only payload (or an insert with no split) takes no id; keep the
     // cursor lazy so a full space only refuses when a payload/split needs one.
     let mut next = project.next_clip_id().ok();
-    insert_segments_on_with(
+    let (batch, _start) = insert_segments_on_with(
         project,
         track,
         at,
@@ -267,7 +268,8 @@ fn insert_segments_on_segments(
         &mut next,
         reanchor,
         explicit_ids,
-    )
+    )?;
+    planned(project, track, batch)
 }
 
 /// [`insert_segments_on`] drawing fresh ids from `next` instead of the
@@ -275,6 +277,8 @@ fn insert_segments_on_segments(
 /// pre-edit project (the base-track sync ripple) must share one counter, or
 /// two tracks end up with the same split-half id. `reanchor` is false for a
 /// sync gap, which moves a blend with its incoming clip instead.
+///
+/// Returns the batch and the old-timeline point where growth lands.
 pub(super) fn insert_segments_on_with(
     project: &Project,
     track: usize,
@@ -283,13 +287,14 @@ pub(super) fn insert_segments_on_with(
     next: &mut Option<u32>,
     reanchor: bool,
     explicit_ids: bool,
-) -> Result<Batch, EditError> {
+) -> Result<(Batch, Seconds), EditError> {
     if segments.is_empty() {
         return Err(EditError::NoSegment);
     }
+    let zero = Seconds::from_integer(0);
     let t = snap(project, at)?;
     let tr = track_at(project, track)?;
-    if tr.segments.is_empty() && t < Seconds::from_integer(0) {
+    if tr.segments.is_empty() && t < zero {
         return Err(EditError::NoSegment);
     }
     let payload = fresh_payload(project, segments, next, explicit_ids)?;
@@ -304,88 +309,117 @@ pub(super) fn insert_segments_on_with(
         Vec::new()
     };
 
-    let mut batch = if t <= Seconds::from_integer(0) {
-        plain_insert(track, tr, 0, payload, &desc)
+    let (mut batch, start) = if t <= zero {
+        (plain_insert(track, tr, 0, payload, &desc), zero)
     } else if t >= tr.end() {
         let end = tr.end();
         if t == end {
-            plain_insert(track, tr, tr.segments.len(), payload, &desc)
+            (
+                plain_insert(track, tr, tr.segments.len(), payload, &desc),
+                end,
+            )
         } else {
             // Past the end: the void from the track end to `t` is one gap
             // (coalesced with a trailing gap and a gap payload), never a
             // silent clamp to the track end.
             let void = checked_sub(&t, &end).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
             let mut pieces = Vec::with_capacity(payload.len() + 1);
-            if void > Seconds::from_integer(0) {
+            if void > zero {
                 pieces.push(Segment::Gap(Gap { duration: void }));
             }
             pieces.extend(payload);
             let pieces = coalesce_gaps(pieces);
-            plain_insert(
-                track,
-                tr,
-                tr.segments.len(),
-                pieces,
-                &format!("{desc} (after a gap)"),
+            (
+                plain_insert(
+                    track,
+                    tr,
+                    tr.segments.len(),
+                    pieces,
+                    &format!("{desc} (after a gap)"),
+                ),
+                end,
             )
         }
     } else {
-        let si = tr.index_at(t).ok_or(EditError::NoSegment)?;
-        let seg = tr.segments[si].clone();
-        let offset = t - tr.start_of(si);
-        if offset <= Seconds::from_integer(0) {
-            plain_insert(track, tr, si, payload, &desc)
-        } else {
-            match &seg {
-                Segment::Transition(_) => return Err(EditError::PasteTransition),
-                Segment::Text(_) => return Err(EditError::TextSplit),
-                Segment::Gap(g) => {
-                    let (head_ok, tail_ok) = split_sides(project, g.duration, offset);
-                    if !head_ok {
-                        plain_insert(track, tr, si, payload, &desc)
-                    } else if !tail_ok {
-                        plain_insert(track, tr, si + 1, payload, &desc)
-                    } else {
-                        let mut pieces = vec![Segment::Gap(Gap { duration: offset })];
-                        pieces.extend(payload);
-                        pieces.push(Segment::Gap(Gap {
-                            duration: g.duration - offset,
-                        }));
-                        Batch {
-                            ops: replace_with_many(track, si, &seg, coalesce_gaps(pieces)),
-                            desc: format!("{desc} (split the gap)"),
-                        }
-                    }
-                }
-                Segment::Clip(c) => {
-                    let (head_ok, tail_ok) = split_sides(project, c.duration(), offset);
-                    if !head_ok {
-                        plain_insert(track, tr, si, payload, &desc)
-                    } else if !tail_ok {
-                        plain_insert(track, tr, si + 1, payload, &desc)
-                    } else {
-                        let left = Segment::Clip(c.split_left_at(offset));
-                        let mut right = c.split_right_at(offset);
-                        right.id = take_id(next)?;
-                        let right = Segment::Clip(right);
-                        let mut pieces = vec![left];
-                        pieces.extend(payload);
-                        pieces.push(right);
-                        Batch {
-                            ops: replace_with_many(track, si, &seg, pieces),
-                            desc: format!("{desc} (split clip #{})", c.id),
-                        }
-                    }
-                }
-            }
-        }
+        insert_inside_segment(project, track, tr, t, payload, &desc, next)?
     };
     if !boundary.is_empty() {
         let mut ops = boundary;
         ops.append(&mut batch.ops);
         batch.ops = ops;
     }
-    Ok(batch)
+    Ok((batch, start))
+}
+
+fn insert_inside_segment(
+    project: &Project,
+    track: usize,
+    tr: &Track,
+    t: Seconds,
+    payload: Vec<Segment>,
+    desc: &str,
+    next: &mut Option<u32>,
+) -> Result<(Batch, Seconds), EditError> {
+    let zero = Seconds::from_integer(0);
+    let si = tr.index_at(t).ok_or(EditError::NoSegment)?;
+    let seg = tr.segments[si].clone();
+    let seg_start = tr.start_of(si);
+    let offset = t - seg_start;
+    if offset <= zero {
+        return Ok((plain_insert(track, tr, si, payload, desc), seg_start));
+    }
+    match &seg {
+        Segment::Transition(_) => Err(EditError::PasteTransition),
+        Segment::Text(_) => Err(EditError::TextSplit),
+        Segment::Gap(g) => {
+            let (head_ok, tail_ok) = split_sides(project, g.duration, offset);
+            if !head_ok {
+                return Ok((plain_insert(track, tr, si, payload, desc), seg_start));
+            }
+            if !tail_ok {
+                return Ok((
+                    plain_insert(track, tr, si + 1, payload, desc),
+                    seg_start + g.duration,
+                ));
+            }
+            let mut pieces = vec![Segment::Gap(Gap { duration: offset })];
+            pieces.extend(payload);
+            pieces.push(Segment::Gap(Gap {
+                duration: g.duration - offset,
+            }));
+            let batch = Batch {
+                ops: replace_with_many(track, si, &seg, coalesce_gaps(pieces)),
+                desc: format!("{desc} (split the gap)"),
+                ..Batch::default()
+            };
+            Ok((batch, t))
+        }
+        Segment::Clip(c) => {
+            let (head_ok, tail_ok) = split_sides(project, c.duration(), offset);
+            if !head_ok {
+                return Ok((plain_insert(track, tr, si, payload, desc), seg_start));
+            }
+            if !tail_ok {
+                return Ok((
+                    plain_insert(track, tr, si + 1, payload, desc),
+                    seg_start + c.duration(),
+                ));
+            }
+            let left = Segment::Clip(c.split_left_at(offset));
+            let mut right = c.split_right_at(offset);
+            right.id = take_id(next)?;
+            let right = Segment::Clip(right);
+            let mut pieces = vec![left];
+            pieces.extend(payload);
+            pieces.push(right);
+            let batch = Batch {
+                ops: replace_with_many(track, si, &seg, pieces),
+                desc: format!("{desc} (split clip #{})", c.id),
+                ..Batch::default()
+            };
+            Ok((batch, t))
+        }
+    }
 }
 
 /// Re-anchor an existing blend whose neighbour changes when a range lands at
@@ -475,6 +509,7 @@ pub(super) fn plain_insert(
         return Batch {
             ops,
             desc: desc.to_string(),
+            ..Batch::default()
         };
     }
 
@@ -525,6 +560,7 @@ pub(super) fn plain_insert(
     Batch {
         ops,
         desc: desc.to_string(),
+        ..Batch::default()
     }
 }
 

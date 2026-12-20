@@ -19,8 +19,8 @@ use super::super::clip::{delete_range_on, delete_segment_on};
 use super::super::transitions::{blend_ends_at, blend_starts_at};
 use super::super::util::{exact_time, raw_index_at, snap, stamp, track_at};
 use super::super::{Batch, EditError, RemovedSpan};
-use super::TrimPlan;
 use super::blend::dispatch_edge;
+use super::finish_trim;
 
 /// Where the trim edge lands once its segment is known.
 pub(super) enum TrimRoute {
@@ -92,19 +92,6 @@ pub fn trim_segment_on(
     out: bool,
     ripple: bool,
 ) -> Result<Batch, EditError> {
-    trim_segment_on_plan(project, track, index, at, out, ripple).map(|plan| plan.batch)
-}
-
-/// [`trim_segment_on`] with the timeline span the trim addresses, for callers
-/// that sync the removed span onto other tracks.
-pub fn trim_segment_on_plan(
-    project: &Project,
-    track: usize,
-    index: usize,
-    at: f64,
-    out: bool,
-    ripple: bool,
-) -> Result<TrimPlan, EditError> {
     match route_segment(project, track, index, at, out)? {
         TrimRoute::Nothing => Err(super::edge::nothing_at(project, at)),
         // A named target is stable only while the segment exists. Removing a
@@ -119,7 +106,7 @@ pub fn trim_segment_on_plan(
         TrimRoute::Edge { index, edge } => {
             let removed = edge_span(project, track, index, edge, out);
             let batch = dispatch_edge(project, track, index, edge, out, ripple)?;
-            Ok(TrimPlan { batch, removed })
+            finish_trim(project, track, batch, removed)
         }
     }
 }
@@ -143,8 +130,7 @@ fn gap_region_bounds(tr: &Track, index: usize) -> (Seconds, Seconds) {
 
 /// The timeline span an edge trim addresses on `track`: the head from the
 /// segment/region start to the edge for `in`, or the tail from the edge to
-/// its end for `out`. Computed from the pre-edit track and the snapped edge,
-/// not from the post-edit suffix boundary.
+/// its end for `out`. Computed from the pre-edit addressed geometry.
 pub(super) fn edge_span(
     project: &Project,
     track: usize,

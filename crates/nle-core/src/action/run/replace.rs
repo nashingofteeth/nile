@@ -2,7 +2,7 @@
 //! gaps, text, transitions and their effects through the normal edit helpers.
 
 use crate::action::Outcome;
-use crate::edit::{self, Batch, EditError, EditOp, History, RemovedSpan};
+use crate::edit::{self, Batch, EditError, EditOp, History, SyncPlan};
 use crate::project::Project;
 use crate::time::{Seconds, format_seconds, frame_of, secs_f64};
 use crate::timeline::Segment;
@@ -79,25 +79,8 @@ pub(super) fn run(
     } else {
         Seconds::from_integer(0)
     };
-    // Plan the sync span from a clamped copy: a source tail pulled back to
-    // EOF changes the real shrink/growth. The live batch still carries the
-    // raw payload so History::apply's own clamp records the warnings.
-    let mut clamped = simulated.clone();
-    let _ = edit::clamp_project(&mut clamped);
-    let new_total = clamped
-        .timeline
-        .track(track)
-        .ok_or(EditError::TrackNotFound(track))?
-        .end();
-    let delta = new_total - old_total;
-    // A shrink removes the excess tail of the old interval from synced
-    // tracks, not the suffix diff's arbitrary end when replacement split a
-    // clip and changed its id. Growth inserts its extra time at the old
-    // range's far edge, keeping follower material before that edge aligned.
-    let shrink_span = (delta < Seconds::from_integer(0)).then(|| {
-        let inserted_len = new_total - (old_total - removed_len);
-        RemovedSpan::new(start + inserted_len, remove_end)
-    });
+    let (sync, next_clip_id) =
+        plan_replacement_sync(&simulated, track, old_total, start, remove_end, removed_len)?;
     let after = simulated
         .timeline
         .track(track)
@@ -132,19 +115,54 @@ pub(super) fn run(
         format_seconds(&end),
         segments.len()
     );
-    let mut out = super::apply_synced_with_span(
+    let mut out = super::apply_synced(
         project,
         history,
         track,
-        Batch { ops, desc },
+        Batch {
+            ops,
+            desc,
+            sync,
+            next_clip_id,
+        },
         from,
-        Some(secs_f64(&remove_end)),
-        shrink_span,
     )?;
     if out.changed {
         out.playhead = Some(frame_of(project.fps.as_ref(), secs_f64(&start)));
     }
     Ok(out)
+}
+
+/// Plan the sync span from a clamped copy: a source tail pulled back to EOF
+/// changes the real shrink/growth. The live batch still carries the raw
+/// payload so `History::apply`'s own clamp records the warnings.
+fn plan_replacement_sync(
+    simulated: &Project,
+    track: usize,
+    old_total: Seconds,
+    start: Seconds,
+    remove_end: Seconds,
+    removed_len: Seconds,
+) -> Result<(Option<SyncPlan>, Option<u32>), EditError> {
+    let mut clamped = simulated.clone();
+    let _ = edit::clamp_project(&mut clamped);
+    let new_total = clamped
+        .timeline
+        .track(track)
+        .ok_or(EditError::TrackNotFound(track))?
+        .end();
+    let next_clip_id = clamped.next_clip_id().ok();
+    let delta = new_total - old_total;
+    let zero = Seconds::from_integer(0);
+    let sync = if delta > zero {
+        SyncPlan::new(remove_end, delta)
+    } else if delta < zero {
+        let inserted_len = new_total - (old_total - removed_len);
+        SyncPlan::new(start + inserted_len, delta)
+    } else {
+        None
+    };
+    Ok((sync, next_clip_id))
 }
 
 fn overlaps_transition(track: &crate::timeline::Track, start: Seconds, end: Seconds) -> bool {

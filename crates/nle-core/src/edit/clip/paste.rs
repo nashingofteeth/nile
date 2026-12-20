@@ -12,7 +12,15 @@ use super::super::util::{
     IdCursor, at_least_a_frame, checked_source_span, replace_with_many, segment_note, snap,
     split_sides, stamp, track_at, video_track_index,
 };
-use super::super::{Batch, EditError, EditOp};
+
+fn id_cursor(project: &Project, explicit_ids: bool) -> IdCursor<'_> {
+    if explicit_ids {
+        IdCursor::with_explicit_ids(project)
+    } else {
+        IdCursor::new(project)
+    }
+}
+use super::super::{Batch, EditError, EditOp, planned};
 use super::gap::append_at_end;
 
 /// `p` — replace-paste the clipboard onto the first video track.
@@ -354,14 +362,10 @@ fn paste_on_mode(
     if let Segment::Gap(pg) = snapshot
         && let Some(batch) = extend_gap_ending_at(project, ti, playhead, pg.duration, false)?
     {
-        return Ok(batch);
+        return planned(project, ti, batch);
     }
     let dur = snapshot.duration();
-    let mut ids = if explicit_ids {
-        IdCursor::with_explicit_ids(project)
-    } else {
-        IdCursor::new(project)
-    };
+    let mut ids = id_cursor(project, explicit_ids);
     let (pasted, _) = pasted_with_id(&mut ids, snapshot)?;
 
     if track.segments.is_empty() && t < Seconds::from_integer(0) {
@@ -370,11 +374,14 @@ fn paste_on_mode(
     // At/past the end (or an empty track): nothing to overwrite — append,
     // bridging the void with a gap when there's distance to cover.
     if track.segments.is_empty() || t >= track.end() {
-        let void = checked_sub(&t, &track.end()).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
-        return Ok(Batch {
+        let end = track.end();
+        let void = checked_sub(&t, &end).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+        let batch = Batch {
             ops: append_at_end(ti, track, void, pasted.clone())?,
             desc: format!("paste at {}", stamp(project, &t)),
-        });
+            ..Batch::default()
+        };
+        return planned(project, ti, batch);
     }
 
     let si = track.index_at(t).ok_or(EditError::NoSegment)?;
@@ -494,7 +501,12 @@ fn paste_on_mode(
     if !notes.is_empty() {
         desc += &format!(" ({})", notes.join(", "));
     }
-    Ok(Batch { ops, desc })
+    let batch = Batch {
+        ops,
+        desc,
+        ..Batch::default()
+    };
+    planned(project, ti, batch)
 }
 
 /// `P` — ripple paste: insert the clipboard at the playhead, splitting
@@ -542,26 +554,25 @@ fn paste_ripple_on_mode(
     if let Segment::Gap(pg) = snapshot
         && let Some(batch) = extend_gap_ending_at(project, ti, playhead, pg.duration, true)?
     {
-        return Ok(batch);
+        return planned(project, ti, batch);
     }
     // At or past the track end: the void becomes a gap (coalesced with the
     // payload when it is itself a gap), then the payload lands on the playhead.
     if t >= track.end() {
-        let void = checked_sub(&t, &track.end()).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
-        let mut ids = if explicit_ids {
-            IdCursor::with_explicit_ids(project)
-        } else {
-            IdCursor::new(project)
-        };
+        let end = track.end();
+        let void = checked_sub(&t, &end).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+        let mut ids = id_cursor(project, explicit_ids);
         let (pasted, payload_id) = pasted_with_id(&mut ids, snapshot)?;
-        return Ok(Batch {
+        let batch = Batch {
             ops: append_at_end(ti, track, void, pasted)?,
             desc: format!(
                 "ripple paste at {} — {}",
                 stamp(project, &t),
                 inserted_label(snapshot, payload_id)
             ),
-        });
+            ..Batch::default()
+        };
+        return planned(project, ti, batch);
     }
     let si = track.index_at(t).ok_or(EditError::NoSegment)?;
     let seg = track.segments[si].clone();
@@ -571,19 +582,17 @@ fn paste_ripple_on_mode(
     if let (Segment::Gap(g), Segment::Gap(pg)) = (&seg, snapshot) {
         let grown = checked_add(&g.duration, &pg.duration)
             .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
-        return Ok(Batch {
+        let batch = Batch {
             ops: replace_with_many(ti, si, &seg, vec![Segment::Gap(Gap { duration: grown })]),
             desc: format!("ripple paste at {} — gap inserted", stamp(project, &t)),
-        });
+            ..Batch::default()
+        };
+        return planned(project, ti, batch);
     }
 
     // The containing segment splits at t; the paste rides between the
     // pieces. Inserting shifts every follower automatically.
-    let mut ids = if explicit_ids {
-        IdCursor::with_explicit_ids(project)
-    } else {
-        IdCursor::new(project)
-    };
+    let mut ids = id_cursor(project, explicit_ids);
     let (pieces, payload_id) = match &seg {
         // A transition owns its neighbours' trimmed spans and can't be split,
         // so an insert at/over one is refused (as `_` does) rather than
@@ -651,12 +660,14 @@ fn paste_ripple_on_mode(
         });
     }
     ops.extend(replace_with_many(ti, si, &seg, pieces));
-    Ok(Batch {
+    let batch = Batch {
         ops,
         desc: format!(
             "ripple paste at {} — {}",
             stamp(project, &t),
             inserted_label(snapshot, payload_id)
         ),
-    })
+        ..Batch::default()
+    };
+    planned(project, ti, batch)
 }

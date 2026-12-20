@@ -139,3 +139,72 @@ fn the_master_refuses_the_toggle() {
     let error = s.err(&["track", "sync", "1", "off"]);
     assert!(error.contains("master"), "{error}");
 }
+
+#[test]
+fn a_split_leaves_the_aligned_a2_track_byte_identical() {
+    let s = Sandbox::new();
+    aligned_a2_project(&s);
+    let before: Value = serde_json::from_str(&s.ok(&["show", "--json"])).expect("project json");
+    let original = segments(&before, 1);
+    s.ok(&["split", "--at", "1"]);
+    let after: Value = serde_json::from_str(&s.ok(&["show", "--json"])).expect("project json");
+    assert!(
+        clip_sources(&after, 0).len() > clip_sources(&before, 0).len(),
+        "the base clip split"
+    );
+    assert_eq!(
+        segments(&after, 1),
+        original,
+        "split does not change length, so the follower stays put"
+    );
+    s.ok(&["undo"]);
+    let undone: Value = serde_json::from_str(&s.ok(&["show", "--json"])).expect("project json");
+    assert_eq!(segments(&undone, 0), segments(&before, 0));
+}
+
+#[test]
+fn a_ripple_paste_ripples_the_a2_track_by_the_pasted_span() {
+    let s = Sandbox::new();
+    aligned_a2_project(&s);
+    s.ok(&["yank", "--clip", "1"]);
+    s.ok(&["paste", "--at", "1", "--ripple"]);
+    let after: Value = serde_json::from_str(&s.ok(&["show", "--json"])).expect("project json");
+    let base = &after["sequences"][0]["timeline"]["tracks"][0]["segments"];
+    let audio = &after["sequences"][0]["timeline"]["tracks"][1]["segments"];
+    assert_eq!(
+        base.as_array().unwrap().len(),
+        audio.as_array().unwrap().len(),
+        "the pasted clip inserts the same gap on the synced track"
+    );
+    let audio = audio.as_array().unwrap();
+    assert!(
+        audio
+            .iter()
+            .any(|seg| matches!(seg.get("Gap"), Some(gap) if gap["duration"] == "2/1")),
+        "the follower gains the 2 s pasted pause: {audio:?}"
+    );
+    s.ok(&["undo"]);
+}
+
+#[test]
+fn a_range_lift_leaves_the_a2_track_unchanged() {
+    let s = Sandbox::new();
+    aligned_a2_project(&s);
+    let before: Value = serde_json::from_str(&s.ok(&["show", "--json"])).expect("project json");
+    let audio_before = segments(&before, 1);
+    s.ok(&["delete", "--from-seg", "0", "--to-seg", "0", "--lift"]);
+    let after: Value = serde_json::from_str(&s.ok(&["show", "--json"])).expect("project json");
+    assert_eq!(
+        segments(&after, 1),
+        audio_before,
+        "a lift preserves length, so the synced follower does not move"
+    );
+    assert!(
+        matches!(segments(&after, 0).first(), Some(seg) if seg.get("Gap").is_some()),
+        "the base range became a gap: {:?}",
+        segments(&after, 0)
+    );
+    s.ok(&["undo"]);
+    let undone: Value = serde_json::from_str(&s.ok(&["show", "--json"])).expect("project json");
+    assert_eq!(segments(&undone, 0), segments(&before, 0));
+}

@@ -19,10 +19,8 @@ mod tracks;
 mod transition;
 
 use super::{Action, GapLen, Outcome, Register, Target, TrimTarget};
-use ops::{arm, delete_batch, delete_span, resolve_track, segment_at, yank_desc};
-#[cfg(test)]
-pub(crate) use sync::track_shift;
-use sync::{apply_synced, apply_synced_with_span, plan_sync};
+use ops::{arm, delete_batch, resolve_track, segment_at, yank_desc};
+use sync::{apply_synced, plan_sync};
 pub use tracks::track_label;
 use tracks::{purge_stumps, track_mute, track_rm, track_sync};
 
@@ -61,7 +59,7 @@ pub fn run_action(
                 }
             };
             let batch = edit::insert_gap_on(project, *track, *at, frames)?;
-            apply_synced(project, history, *track, batch, from, Some(*at))
+            apply_synced(project, history, *track, batch, from)
         }
         Action::Transition {
             track,
@@ -94,9 +92,8 @@ pub fn run_action(
             ripple,
         } => {
             let ti = resolve_track(project, *track, *target)?;
-            let span = delete_span(project, ti, *target)?;
             let batch = delete_batch(project, ti, *target, *ripple)?;
-            apply_synced_with_span(project, history, ti, batch, from, None, span)
+            apply_synced(project, history, ti, batch, from)
         }
         Action::Yank { track, target } => {
             let ti = resolve_track(project, *track, *target)?;
@@ -120,13 +117,7 @@ pub fn run_action(
         } => {
             let batch = edit::delete_range_on(project, *track, *start, *end, *ripple)?;
             let range_start = project.timeline.track(*track).map(|tr| tr.start_of(*start));
-            let span = if *ripple {
-                edit::removed_range_span(project, *track, *start, *end)?
-            } else {
-                None
-            };
-            let mut out =
-                apply_synced_with_span(project, history, *track, batch, from, None, span)?;
+            let mut out = apply_synced(project, history, *track, batch, from)?;
             // Only an Extract lands on the range start: it closed the span, so
             // the survivors meet there. A Lift keeps the timeline length and
             // the playhead's offset inside the same-length gap, so it reports
@@ -178,7 +169,7 @@ pub fn run_action(
             let mut out =
                 apply_adopting_format(project, history, *track, &segments, from, |project| {
                     let mut batch = edit::insert_segments_on(project, *track, *at, &segments)?;
-                    let plan = plan_sync(project, *track, &batch, Some(*at))?;
+                    let plan = plan_sync(project, *track, &batch)?;
                     if let Some(reason) = plan.skipped {
                         batch.desc.push_str(&format!(" — sync skipped: {reason}"));
                     }
@@ -205,7 +196,7 @@ pub fn run_action(
                     playhead: None,
                 });
             }
-            apply_synced(project, history, ti, batch, from, None)
+            apply_synced(project, history, ti, batch, from)
         }
         Action::Extend {
             track,
@@ -219,18 +210,10 @@ pub fn run_action(
             let edge_pos = extend::armed_edge(project, &armed, ti).map_err(EditError::Extend)?;
             let kind = extend::plan_commit(project, &armed, edge_pos, *to, ti)
                 .map_err(EditError::Extend)?;
-            let plan = extend::commit_plan(project, *to, &armed, kind, *ripple, ti)?;
+            let batch = extend::commit_batch(project, *to, &armed, kind, *ripple, ti)?;
             // Undo attribution: like an extend-mode entry, the edit is
             // made from the edge it moved — undo returns there.
-            apply_synced_with_span(
-                project,
-                history,
-                ti,
-                plan.batch,
-                edge_pos,
-                Some(edge_pos),
-                plan.removed,
-            )
+            apply_synced(project, history, ti, batch, edge_pos)
         }
         Action::PurgeStumps { track } => purge_stumps(project, history, *track, from),
         Action::TrackAdd { kind } => {
@@ -368,11 +351,9 @@ fn run_paste(
             // Overwrite paste inside the timeline changes no length, so its
             // sync plan stays empty; an append at/past the end grows and
             // ripples like a ripple paste. When an overwrite straddles the
-            // old end, the extra time lands at that old end — the structural
-            // growth point or the suffix boundary finds it, not the raw paste
-            // `at`.
-            let growth_at = ripple.then_some(at);
-            let plan = plan_sync(project, track, &batch, growth_at)?;
+            // old end, the extra time lands at that old end — the edit's
+            // planned structural shift carries the real boundary.
+            let plan = plan_sync(project, track, &batch)?;
             if let Some(reason) = plan.skipped {
                 batch.desc.push_str(&format!(" — sync skipped: {reason}"));
             }
@@ -397,7 +378,7 @@ fn run_split(
     apply(project, history, batch, from)
 }
 
-/// Plan a trim and apply it with the removed span the trim addressed.
+/// Plan a trim and apply it; the edit's [`edit::SyncPlan`] rides its batch.
 #[allow(clippy::too_many_arguments)]
 fn run_trim(
     project: &mut Project,
@@ -409,22 +390,14 @@ fn run_trim(
     target: Option<TrimTarget>,
     from: f64,
 ) -> Result<Outcome, EditError> {
-    let (ti, plan) = trim(project, track, at, out, ripple, target)?;
-    apply_synced_with_span(
-        project,
-        history,
-        ti,
-        plan.batch,
-        from,
-        Some(at),
-        plan.removed,
-    )
+    let (ti, batch) = trim(project, track, at, out, ripple, target)?;
+    apply_synced(project, history, ti, batch, from)
 }
 
 /// Resolve a trim's optional stable addressee into `(track, plan)`.
 /// `--clip` finds the clip's own track (ids are unique across tracks);
 /// `--seg` stays on the action's track. The positional form keeps the
-/// raw-position rule in `edit::trim_at_on_plan`.
+/// raw-position rule in `edit::trim_at_on`.
 fn trim(
     project: &Project,
     track: usize,
@@ -432,12 +405,9 @@ fn trim(
     out: bool,
     ripple: bool,
     target: Option<TrimTarget>,
-) -> Result<(usize, edit::TrimPlan), EditError> {
+) -> Result<(usize, edit::Batch), EditError> {
     match target {
-        None => Ok((
-            track,
-            edit::trim_at_on_plan(project, track, at, out, ripple)?,
-        )),
+        None => Ok((track, edit::trim_at_on(project, track, at, out, ripple)?)),
         Some(TrimTarget::Clip(id)) => {
             let ti = resolve_track(project, track, Target::Clip(id))?;
             let index = project
@@ -447,12 +417,12 @@ fn trim(
                 .ok_or(EditError::ClipNotFound(id))?;
             Ok((
                 ti,
-                edit::trim_segment_on_plan(project, ti, index, at, out, ripple)?,
+                edit::trim_segment_on(project, ti, index, at, out, ripple)?,
             ))
         }
         Some(TrimTarget::Segment(index)) => Ok((
             track,
-            edit::trim_segment_on_plan(project, track, index, at, out, ripple)?,
+            edit::trim_segment_on(project, track, index, at, out, ripple)?,
         )),
     }
 }

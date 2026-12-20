@@ -2,15 +2,13 @@
 //! there. The blend owns the frames on both sides of the seam, so the
 //! playhead lands on its midpoint instead of an edge.
 
-use crate::edit::{self, EditError, History, RemovedSpan};
+use crate::edit::{self, EditError, History};
 use crate::project::Project;
-use crate::time::{
-    Seconds, checked_add, checked_frames_to_seconds, checked_sub, frame_of, secs_f64,
-};
-use crate::timeline::{MAX_TIMELINE_SECONDS, Segment, TransitionKind, TransitionSource};
+use crate::time::{Seconds, checked_frames_to_seconds, frame_of, secs_f64};
+use crate::timeline::{MAX_TIMELINE_SECONDS, Segment, TransitionKind};
 
 use super::super::{Outcome, TransitionLen};
-use super::apply_synced_with_span;
+use super::apply_synced;
 
 /// Add or retime a blend at `at` on `track`.
 pub(super) fn run(
@@ -24,7 +22,7 @@ pub(super) fn run(
 ) -> Result<Outcome, EditError> {
     let fps = project.fps.ok_or(EditError::NoFps)?;
     let existing = edit::transition_at(project, track, at)?;
-    let Some((_, transition, start)) = existing else {
+    let Some((_, transition, _start)) = existing else {
         // No blend at the position: frames/dur add one; a rate can
         // only retime an existing blend. The saturating cast (a
         // `--dur 1e300` → `i64::MAX` frame count) is refused by
@@ -43,22 +41,11 @@ pub(super) fn run(
             }
         };
         let dur = transition_frames(requested, &fps)?;
-        let seam = edit::snap_time(project, at)?;
-        let clip_pair = clip_pair_seam(project, track, seam);
         // `add_transition` ids the blend with the next segment id;
         // keep it so the playhead can land in the new blend below.
         let blend_id = project.next_clip_id()?;
         let batch = edit::add_transition(project, track, at, kind, dur)?;
-        // A clip↔clip blend takes `dur` off the incoming clip's head at the
-        // old seam; fan out a fade keeps the timeline length unchanged.
-        let shrink_span = if clip_pair {
-            let end = checked_add(&seam, &dur).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
-            Some(RemovedSpan::new(seam, end))
-        } else {
-            None
-        };
-        let mut out =
-            apply_synced_with_span(project, history, track, batch, from, None, shrink_span)?;
+        let mut out = apply_synced(project, history, track, batch, from)?;
         land_on_blend(project, track, blend_id, &mut out);
         return Ok(out);
     };
@@ -89,44 +76,9 @@ pub(super) fn run(
             playhead: None,
         });
     };
-    let old_end =
-        checked_add(&start, &transition.dur).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
-    let clip_pair = matches!(transition.a, TransitionSource::Clip { .. })
-        && matches!(transition.b, TransitionSource::Clip { .. });
-    let (growth_at, shrink_span) = if clip_pair && dur > transition.dur {
-        // Growing a two-clip blend gives back visible time at the incoming
-        // clip's head, from the old blend end.
-        let extra =
-            checked_sub(&dur, &transition.dur).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
-        let end = checked_add(&old_end, &extra).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
-        (None, Some(RemovedSpan::new(old_end, end)))
-    } else if clip_pair && dur < transition.dur {
-        // Shrinking it inserts visible time at the old blend end.
-        (Some(secs_f64(&old_end)), None)
-    } else {
-        (None, None)
-    };
-    let mut out =
-        apply_synced_with_span(project, history, track, batch, from, growth_at, shrink_span)?;
+    let mut out = apply_synced(project, history, track, batch, from)?;
     land_on_blend(project, track, blend_id, &mut out);
     Ok(out)
-}
-
-/// Whether the seam at `t` has a clip on both sides — the case where adding a
-/// blend shortens the timeline by its duration.
-fn clip_pair_seam(project: &Project, track: usize, t: Seconds) -> bool {
-    let Some(tr) = project.timeline.track(track) else {
-        return false;
-    };
-    let Some(si) = tr.index_at(t) else {
-        return false;
-    };
-    tr.start_of(si) == t
-        && matches!(
-            si.checked_sub(1).and_then(|i| tr.segments.get(i)),
-            Some(Segment::Clip(_))
-        )
-        && matches!(tr.segments.get(si), Some(Segment::Clip(_)))
 }
 
 /// Park the playhead on the middle of blend `blend_id` after adding/retiming

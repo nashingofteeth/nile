@@ -69,7 +69,7 @@ pub(super) fn add(
         text.to_string(),
         style.clone(),
     )?;
-    apply_synced(project, history, track, batch, from, Some(at))
+    apply_synced(project, history, track, batch, from)
 }
 
 /// Edit text segment `target`'s content and style.

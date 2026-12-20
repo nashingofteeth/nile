@@ -19,28 +19,25 @@ mod gap;
 mod ripple;
 mod target;
 
-use super::{Batch, RemovedSpan};
+use super::{Batch, EditError, RemovedSpan, planned_removal};
 
 pub(super) use absorb::{trim_or_absorb_head, trim_or_absorb_tail};
-pub use blend::{trim_at_on, trim_at_on_plan};
-pub use edge::{trim_in, trim_in_on, trim_in_on_plan, trim_out, trim_out_on, trim_out_on_plan};
+pub use blend::trim_at_on;
+pub use edge::{trim_in, trim_in_on, trim_out, trim_out_on};
 pub use gap::{
     is_gap_at, is_gap_at_on, ripple_gap_in, ripple_gap_in_on, ripple_gap_out, ripple_gap_out_on,
 };
-pub use ripple::{
-    trim_in_ripple, trim_in_ripple_on, trim_in_ripple_on_plan, trim_out_ripple, trim_out_ripple_on,
-    trim_out_ripple_on_plan,
-};
-pub use target::{trim_segment_on, trim_segment_on_plan};
+pub use ripple::{trim_in_ripple, trim_in_ripple_on, trim_out_ripple, trim_out_ripple_on};
+pub use target::trim_segment_on;
 
-/// A trim's planned batch and the timeline span the trim addresses. The span
-/// is resolved with the edit's own intent, before suffix matching could
-/// mistake a head trim for a tail trim.
-pub struct TrimPlan {
-    /// The ops the trim will apply.
-    pub batch: Batch,
-    /// The `[start, end)` span the trim removes on the edited track, when the
-    /// route addresses one; a trim that leaves a gap still reports it, and
-    /// the sync planner ignores it when the track length did not change.
-    pub removed: Option<RemovedSpan>,
+/// Finish a trim's plan: the structural diff places growth/shrink; a shrink
+/// uses the exact span the trim geometry addressed (a gap's material cannot
+/// tell its head from its tail in the two snapshots alone).
+pub(super) fn finish_trim(
+    project: &crate::project::Project,
+    track: usize,
+    batch: Batch,
+    removed: Option<RemovedSpan>,
+) -> Result<Batch, EditError> {
+    planned_removal(project, track, batch, removed.map(|span| span.start))
 }
