@@ -5,7 +5,7 @@ use crate::time::Seconds;
 use crate::timeline::{Gap, Segment};
 
 use super::super::util::{gap_region_at, snap, stamp, track_at, video_track_index};
-use super::super::{Batch, EditError, EditOp, planned};
+use super::super::{Batch, EditError, EditOp, planned_removal};
 
 /// Whether the playhead sits in a gap on the first video track (false when
 /// there is no video track).
@@ -132,7 +132,7 @@ pub fn ripple_gap_in_on(
         desc: format!("ripple trim gap in to {}", stamp(project, &t)),
         ..Batch::default()
     };
-    planned(project, ti, batch)
+    planned_removal(project, ti, batch, Some(rs))
 }
 
 /// `o`/`O` on a gap: ripple-trim the region's out-edge, the mirror of
@@ -161,5 +161,5 @@ pub fn ripple_gap_out_on(
         desc: format!("ripple trim gap out to {}", stamp(project, &t)),
         ..Batch::default()
     };
-    planned(project, ti, batch)
+    planned_removal(project, ti, batch, Some(t))
 }

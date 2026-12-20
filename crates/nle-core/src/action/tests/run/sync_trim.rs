@@ -465,3 +465,73 @@ fn a_ripple_trim_beside_a_blend_syncs_the_trimmed_span() {
         Seconds::from_integer(4)
     );
 }
+
+#[test]
+fn an_extend_gap_head_inward_trim_removes_the_head_from_every_track() {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (asset, _) = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset");
+    let clip = |id, ain: i64, aout: i64| {
+        Segment::Clip(Clip {
+            id,
+            asset,
+            asset_in: Seconds::from_integer(ain),
+            asset_out: Seconds::from_integer(aout),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+        })
+    };
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        clip(1, 0, 2),
+        Segment::Gap(Gap {
+            duration: Seconds::from_integer(2),
+        }),
+        clip(2, 0, 2),
+    ];
+    let ai = p.timeline.add_track(TrackKind::Audio);
+    p.timeline.track_mut(ai).unwrap().segments = vec![clip(9, 0, 6)];
+
+    let mut h = History::default();
+    let mut reg = None;
+    run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::Extend {
+            track: 0,
+            target: Target::Segment(1),
+            edge: Edge::In,
+            to: 3.0,
+            ripple: false,
+        },
+        3.0,
+    )
+    .expect("the inward gap-head trim succeeds");
+    assert_eq!(
+        p.timeline.video_track().unwrap().end(),
+        Seconds::from_integer(5)
+    );
+    let audio = &p.timeline.track(ai).unwrap().segments;
+    assert!(
+        matches!(
+            &audio[..],
+            [Segment::Clip(a), Segment::Clip(b)]
+                if a.asset_in == Seconds::from_integer(0)
+                    && a.asset_out == Seconds::from_integer(2)
+                    && b.asset_in == Seconds::from_integer(3)
+                    && b.asset_out == Seconds::from_integer(6)
+        ),
+        "the follower loses the gap head [2, 3), not its tail: {audio:?}"
+    );
+    assert_eq!(h.depth(), 1, "one undo entry for base and follower");
+    run_action(&mut p, &mut h, &mut reg, &Action::Undo, 0.0).unwrap();
+    let audio = &p.timeline.track(ai).unwrap().segments;
+    assert!(
+        matches!(&audio[..], [Segment::Clip(c)]
+            if c.asset_in == Seconds::from_integer(0)
+                && c.asset_out == Seconds::from_integer(6)),
+        "undo restores the whole follower clip: {audio:?}"
+    );
+}

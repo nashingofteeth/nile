@@ -1,4 +1,5 @@
 use super::*;
+use crate::edit::SyncPlan;
 use crate::time::Seconds;
 use crate::timeline::{Clip, Gap, Segment};
 
@@ -284,6 +285,11 @@ fn ripple_gap_trims_shrink_without_growing_neighbours() {
     let mut h = History::default();
     // In-edge at 2.5: remove 0.5 from the gap; clip #1 is untouched.
     let batch = ripple_gap_in(&p, 2.5).unwrap();
+    assert_eq!(
+        batch.sync,
+        SyncPlan::new(Seconds::from_integer(2), Seconds::new(-1, 2)),
+        "the in-edge plan removes the gap head [2, 2.5)"
+    );
     h.apply(&mut p, batch, 0).unwrap();
     assert_eq!(
         clip_by_id(&p, 1).duration(),
@@ -298,6 +304,11 @@ fn ripple_gap_trims_shrink_without_growing_neighbours() {
     assert_eq!(p.timeline.end(), Seconds::from_integer(5));
     // Out-edge at 2.5: same net shrink, from the back.
     let batch = ripple_gap_out(&p, 2.5).unwrap();
+    assert_eq!(
+        batch.sync,
+        SyncPlan::new(Seconds::new(5, 2), Seconds::new(-1, 2)),
+        "the out-edge plan removes the gap tail [2.5, 3)"
+    );
     h.apply(&mut p, batch, 0).unwrap();
     assert_eq!(clip_by_id(&p, 1).duration(), Seconds::from_integer(2));
     assert_eq!(p.timeline.end(), Seconds::new(9, 2));

@@ -423,8 +423,7 @@ pub fn extend_gap_head_on(
         // of what precedes it, so it cannot move on its own — the gap just
         // loses `delta` and the followers slide left (never growing the
         // preceding clip).
-        let batch = ripple_gap_in_on(project, ti, playhead)?;
-        return planned(project, ti, batch);
+        return ripple_gap_in_on(project, ti, playhead);
     }
     if t >= gap_start {
         return Err(EditError::NothingToTrim(stamp(project, &t)));
