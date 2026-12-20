@@ -127,7 +127,8 @@ fn delete_segment_leaving_gap(
         end += 1;
     }
     if start == si && end == si {
-        return Ok(delete_plain_leaving_gap(ti, si, segs, segment, desc));
+        let batch = delete_plain_leaving_gap(ti, si, segs, segment, desc);
+        return planned(project, ti, batch);
     }
 
     let before = segs.clone();
@@ -187,7 +188,8 @@ fn delete_segment_leaving_gap(
         1 => desc += " (removed the adjacent transition)",
         n => desc += &format!(" (removed {n} adjacent transitions)"),
     }
-    Ok(super::replace_track_batch(ti, &before, after, desc))
+    let batch = super::replace_track_batch(ti, &before, after, desc);
+    planned(project, ti, batch)
 }
 
 /// The plain `dd` case with no adjacent transition: swap the clip for its

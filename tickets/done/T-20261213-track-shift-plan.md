@@ -64,15 +64,22 @@ onto synced tracks; `track_shift`, `growth_at`/`shrink_span` parameters,
 edit APIs are gone.
 
 Unit tests pin the unrepresentable track end, a split inside a clip with a
-byte-identical suffix, an edge-fade delete span, and a far-edge gap insert
-against a preceding gap/blend. `behaviour_sync` covers split, ripple paste
-and range lift alongside the existing two-track trims/toggles. The sequences
+byte-identical suffix, an edge-fade delete span, a far-edge gap insert
+against a preceding gap/blend, and a stale-handle leave-gap delete that
+shortens the base beside a transition. `behaviour_sync` covers split, ripple
+paste and range lift alongside the existing two-track trims/toggles. The sequences
 pitfall names the single planner, the transitions note has no stale fallback
 hint, and the approved AGENTS sync bullet names `edit::SyncPlan` →
 `apply_synced`; the registry rule and guard list carry the behaviour test.
 
+Review F01.1 fixed: `delete_segment_leaving_gap` now routes both plain and
+transition-removing batches through `planned`, so a leave-gap delete that
+drops a stale-handle blend still ripples followers and markers; the public
+gap-ripple helpers also plan their own batches. Regression test:
+`action/tests/run/sync_stale.rs::a_stale_handle_leave_gap_delete_ripples_the_follower`.
+
 Verification: `CHECK_SKIP_INSTALL=1 ./scripts/check.sh` passed all
 budgets/standards/docs/version/ticket checks, 17 visual sidecar tests, 47
-scripts tests, clippy default+headless, rustdoc, **4,257 tests** (3,400
+scripts tests, clippy default+headless, rustdoc, **4,258 tests** (3,401
 default + 857 headless; 0 failed/ignored), release build and demo. Local
 shellcheck is not installed and skipped; CI sets the strict check.

@@ -14,6 +14,7 @@ mod replace;
 mod speed;
 mod sync;
 mod sync_blend;
+mod sync_stale;
 mod sync_trim;
 mod targeting;
 mod text;
