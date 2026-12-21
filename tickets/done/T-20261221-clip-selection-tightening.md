@@ -1,5 +1,5 @@
 kind: ticket
-status: active
+status: done
 area: tooling
 branch: feat/clip-selection-tightening
 parent:
@@ -47,4 +47,20 @@ pause as a composite.
 
 ## Outcome
 
-Pending.
+Closed on `feat/clip-selection-tightening` (commits `a83b1965`, `e3dc7df7`
+and this close):
+
+- `e3dc7df7`: `finalize` trims padded starts past leading conservative
+  filler/reaction sentences (`trim_lead_in`) to the first substantive
+  sentence, and the miner prompt explicitly rejects filler/reaction lead-ins.
+  `--drop-pauses` (recorded as an optional constraint, refused with
+  `--no-composite`) splits internal >=1.5 s pauses into composite moments
+  around word groups, keeps outer padding, and skips splits leaving a piece
+  under 4 s. Docs and skill describe the behavior; tests cover transcript
+  classification, finalization, constraint serialization and the CLI flow.
+- Focused `cargo test -p clip-expert` and clippy `--all-targets -D warnings`
+  passed. Full `CHECK_SKIP_INSTALL=1 scripts/check.sh` exit 0:
+  **4,304 passed, 0 failed** (167 test binaries), budgets/standards/boundaries
+  green.
+- Not done: live Amaranth re-mining; the actual Amaranth project remains
+  untouched at v30.
