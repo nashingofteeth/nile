@@ -106,7 +106,9 @@ place (`x`/`X` open on frames, `r` opens on rate; Tab/arrows move rows,
 Left/Right or `t` cycle type, color accepts white/black/#rrggbb with white
 default and current-color prefill, Ctrl-u clears, Enter applies one action,
 Esc cancels). Invalid colors and frames+rate conflict keep the form open with
-playhead/model unchanged. CLI help parity snapshots were recaptured. Tests:
+playhead/model unchanged. Review fixes kept the playhead on kind-only edits and
+made `t` cycle from the dip-color row unless it completes a named color
+(`white`/`black`). CLI help parity snapshots were recaptured. Tests:
 `edit::tests::blend_kind`, `action::tests::run::transition`,
 `action::tests::wire`, `crates/nle-cli/tests/behaviour_preview.rs`
 (`a_transition_kind_edits_in_place_and_keeps_length`), and TUI

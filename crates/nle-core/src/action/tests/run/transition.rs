@@ -381,3 +381,59 @@ fn a_kind_and_length_edit_is_one_undo_entry_and_keeps_the_identity() {
     h.redo(&mut p).unwrap();
     assert_eq!(only_transition(&p), after, "redo reapplies both changes");
 }
+
+#[test]
+fn a_kind_only_edit_keeps_the_playhead_frame() {
+    let mut p = fixture();
+    let mut h = History::default();
+    let mut reg = None;
+    run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::Transition {
+            track: 0,
+            at: 4.0,
+            kind: Some(TransitionKind::Dissolve),
+            len: Some(TransitionLen::Frames(30)),
+        },
+        0.0,
+    )
+    .unwrap();
+    let out = run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::Transition {
+            track: 0,
+            at: 4.0,
+            kind: Some(TransitionKind::FadeBlack),
+            len: None,
+        },
+        3.1,
+    )
+    .unwrap();
+    assert!(out.changed);
+    assert_eq!(
+        out.playhead, None,
+        "kind-only edit has no landing frame; the caller keeps the playhead"
+    );
+
+    let out = run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::Transition {
+            track: 0,
+            at: 4.0,
+            kind: Some(TransitionKind::FadeBlack),
+            len: Some(TransitionLen::Frames(15)),
+        },
+        3.1,
+    )
+    .unwrap();
+    assert!(
+        out.playhead.is_some(),
+        "a length change still lands on the blend midpoint"
+    );
+}

@@ -1,5 +1,5 @@
 //! The effects panel's keys and forms: one form per effect kind, a sticky
-//! scale aspect lock, and the one-field transition length form.
+//! scale aspect lock, and the transition menu.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 

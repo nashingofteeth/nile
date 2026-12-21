@@ -208,8 +208,8 @@ black on the base track; the monitor proxies text through the export graph
 (`docs/pitfalls/text.md`).
 
 **Transition form.** Inside a blend, `x`/`X` open the menu on frames and `r` opens it on the
-rate row. `Tab`/`↑`/`↓` move between type, dip color, frames and rate %; `←`/`→` or `t` cycles
-dissolve/fade/dip, dip color accepts white/black/#rrggbb (white when switching to dip, current
+rate row. `Tab`/`↑`/`↓` move rows; `←`/`→` or `t` cycles dissolve/fade/dip (`t` completes named
+colors), dip color accepts white/black/#rrggbb (white when switching to dip, current
 color pre-filled), and Ctrl-u clears the focused field. Enter applies type/color and an optional
 length or rate percent as one undo step; blank fields keep the current duration, invalid colors
 or frames+rate together keep the form open, and Esc cancels.

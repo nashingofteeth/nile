@@ -74,6 +74,7 @@ pub(super) fn run(
         }
     };
     let blend_id = transition.id;
+    let retimed = dur.is_some_and(|dur| dur != transition.dur);
     let Some(batch) = edit::edit_transition_on(project, track, at, kind, dur)? else {
         return Ok(Outcome {
             desc: "transition unchanged".to_string(),
@@ -82,12 +83,15 @@ pub(super) fn run(
         });
     };
     let mut out = apply_synced(project, history, track, batch, from)?;
-    land_on_blend(project, track, blend_id, &mut out);
+    if retimed {
+        land_on_blend(project, track, blend_id, &mut out);
+    }
     Ok(out)
 }
 
-/// Park the playhead on the middle of blend `blend_id` after adding/retiming
-/// it: the cut it covers is the overlap point, not either edge.
+/// Park the playhead on the middle of blend `blend_id` after adding it or
+/// changing its length: the cut it covers is the overlap point, not either
+/// edge. Kind-only edits keep the playhead where it was.
 fn land_on_blend(project: &Project, track: usize, blend_id: u32, out: &mut Outcome) {
     if let Some(tr) = project.timeline.track(track)
         && let Some(i) = tr

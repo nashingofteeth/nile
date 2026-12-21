@@ -374,7 +374,7 @@ pub(crate) fn normal_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
         // normal navigation keys keep working inside it.
         KeyCode::Char('m') => self::markers::open_markers(app),
         // `x` — the effects panel for the clip under the playhead, or the
-        // length form when the playhead is inside a transition (a blend owns
+        // transition menu when the playhead is inside a transition (a blend owns
         // no clip's effects).
         KeyCode::Char('x') => {
             if transition_target(app).is_some() {
@@ -384,8 +384,8 @@ pub(crate) fn normal_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
             }
         }
         // `X` — cross-dissolve at the boundary; a count is the duration in
-        // frames (default 12). On an existing blend the same key opens its
-        // length form, with the count pre-filled.
+        // frames (default 12). On an existing blend the same key opens the
+        // transition menu, with the count pre-filled.
         KeyCode::Char('X') => {
             if transition_target(app).is_some() {
                 open_transition_form(app, had_count.then_some(mult as i64), None);

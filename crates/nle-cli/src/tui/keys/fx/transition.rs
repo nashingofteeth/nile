@@ -60,6 +60,10 @@ fn sync_dip_color(form: &mut TransitionForm) {
     }
 }
 
+fn is_named_color_prefix(text: &str) -> bool {
+    !text.is_empty() && ("white".starts_with(text) || "black".starts_with(text))
+}
+
 fn cycle_transition_kind(form: &mut TransitionForm, right: bool) {
     let next = match (form.kind, right) {
         (TransitionKind::Dissolve, true) => TransitionKind::FadeBlack,
@@ -131,9 +135,13 @@ pub(crate) fn transition_form_key(app: &mut App, player: &dyn Mpv, key: KeyEvent
             if let Mode::Transition(f) = &mut app.mode {
                 let text_field = f.focus == TransitionFocus::Color
                     && matches!(f.kind, TransitionKind::Dip { .. });
-                if c == 't' && !text_field {
-                    cycle_transition_kind(f, true);
-                    return;
+                if c == 't' {
+                    let completes_named =
+                        text_field && is_named_color_prefix(&format!("{}{}", f.color, c));
+                    if !completes_named {
+                        cycle_transition_kind(f, true);
+                        return;
+                    }
                 }
                 match f.focus {
                     TransitionFocus::Color

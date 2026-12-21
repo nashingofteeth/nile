@@ -21,7 +21,7 @@ fn x_key_adds_a_transition() {
     );
 }
 
-// Inside a blend `x` opens the transition length form, not the clip's
+// Inside a blend `x` opens the transition menu, not the clip's
 // effects panel; entering frames retimes in one batch.
 #[test]
 fn x_on_a_transition_opens_the_length_form() {
@@ -345,6 +345,7 @@ fn transition_menu_cycles_kind_keeps_duration_and_undoes() {
     handle_key(&mut app, &fake, key('X'));
     let before = transition_of(&app);
     let depth = app.project.depth();
+    app.playhead = 2.7; // inside the blend, away from its midpoint
 
     handle_key(&mut app, &fake, key('x'));
     // `t` cycles dissolve -> fade -> dip (white default) from any row.
@@ -380,6 +381,7 @@ fn transition_menu_cycles_kind_keeps_duration_and_undoes() {
     assert_eq!(after.id, before.id);
     assert_eq!(after.a, before.a);
     assert_eq!(after.b, before.b);
+    assert_eq!(app.playhead, 2.7, "kind-only keeps the playhead frame");
     assert_eq!(app.project.depth(), depth + 1);
     assert!(app.message.contains("change transition"), "{}", app.message);
 
@@ -563,4 +565,117 @@ fn transition_menu_esc_cancels_staged_changes() {
     assert_eq!(transition_of(&app), before);
     assert_eq!(app.project.depth(), depth);
     assert_eq!(app.playhead, 2.8);
+}
+
+#[test]
+fn transition_menu_t_cycles_kind_from_dip_color_row() {
+    let mut app = App::new(asset_project(), temp_project_path("trans-dip-color-t"));
+    app.loaded = true;
+    app.playhead = 3.0;
+    let fake = FakeMpv::new();
+    let _ = cmd(
+        &mut app,
+        "transition dip --at 3 --color '#12abff' --frames 12",
+    );
+    app.playhead = 2.8;
+    handle_key(&mut app, &fake, key('x'));
+    handle_key(&mut app, &fake, up());
+    assert_eq!(
+        match &app.mode {
+            Mode::Transition(f) => f.focus,
+            _ => unreachable!(),
+        },
+        TransitionFocus::Color
+    );
+    handle_key(&mut app, &fake, key('t'));
+    let Mode::Transition(form) = &app.mode else {
+        panic!("expected form, got {:?}", app.mode);
+    };
+    assert_eq!(form.kind, TransitionKind::Dissolve, "t cycles from Color");
+    assert_eq!(
+        form.color, "#12abff",
+        "the prefilled color is not corrupted"
+    );
+
+    // Default white color: t still cycles instead of appending.
+    let mut app = App::new(asset_project(), temp_project_path("trans-dip-white-t"));
+    app.loaded = true;
+    app.playhead = 3.0;
+    let fake = FakeMpv::new();
+    handle_key(&mut app, &fake, key('X'));
+    handle_key(&mut app, &fake, key('x'));
+    handle_key(&mut app, &fake, key('t')); // dissolve -> fade
+    handle_key(&mut app, &fake, key('t')); // fade -> dip (white)
+    handle_key(&mut app, &fake, up()); // color row
+    assert!(matches!(
+        &app.mode,
+        Mode::Transition(f) if f.kind == TransitionKind::Dip {
+            color: nle_core::timeline::Rgb::WHITE
+        } && f.color == "white"
+    ));
+    handle_key(&mut app, &fake, key('t'));
+    assert!(matches!(
+        &app.mode,
+        Mode::Transition(f) if f.kind == TransitionKind::Dissolve && f.color == "white"
+    ));
+}
+
+#[test]
+fn transition_menu_types_named_dip_color() {
+    let mut app = App::new(asset_project(), temp_project_path("trans-named-color"));
+    app.loaded = true;
+    app.playhead = 3.0;
+    let fake = FakeMpv::new();
+    let _ = cmd(
+        &mut app,
+        "transition dip --at 3 --color '#12abff' --frames 12",
+    );
+    let before = transition_of(&app);
+    app.playhead = 2.8;
+    handle_key(&mut app, &fake, key('x'));
+    handle_key(&mut app, &fake, up());
+    handle_key(
+        &mut app,
+        &fake,
+        KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL),
+    );
+    for c in "white".chars() {
+        handle_key(&mut app, &fake, key(c));
+    }
+    let Mode::Transition(form) = &app.mode else {
+        panic!("expected form, got {:?}", app.mode);
+    };
+    assert_eq!(form.color, "white", "t completes the named color");
+    handle_key(&mut app, &fake, enter());
+    assert!(matches!(app.mode, Mode::Normal), "{:?}", app.mode);
+    let after = transition_of(&app);
+    assert_eq!(
+        after.kind,
+        TransitionKind::Dip {
+            color: nle_core::timeline::Rgb::WHITE
+        }
+    );
+    assert_eq!(after.dur, before.dur);
+    assert_eq!(after.id, before.id);
+
+    // Reopen and type the other named color.
+    handle_key(&mut app, &fake, key('x'));
+    handle_key(&mut app, &fake, up());
+    handle_key(
+        &mut app,
+        &fake,
+        KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL),
+    );
+    for c in "black".chars() {
+        handle_key(&mut app, &fake, key(c));
+    }
+    handle_key(&mut app, &fake, enter());
+    let after = transition_of(&app);
+    assert_eq!(
+        after.kind,
+        TransitionKind::Dip {
+            color: nle_core::timeline::Rgb::BLACK
+        }
+    );
+    assert_eq!(after.dur, before.dur);
 }

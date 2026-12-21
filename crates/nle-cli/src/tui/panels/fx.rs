@@ -1,4 +1,4 @@
-//! The effects panel, its per-kind form, and the transition length form.
+//! The effects panel, its per-kind form, and the transition menu.
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
