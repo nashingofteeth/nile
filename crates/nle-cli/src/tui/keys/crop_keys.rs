@@ -93,7 +93,7 @@ pub(crate) fn effect_key_rows(effect: &Effect) -> Vec<EffectKeyRow> {
 
 /// Replace an effect's typed key list from generic rows. Fails when a row's
 /// snapshot does not match the effect kind (should never happen from the UI).
-fn set_key_rows(effect: &mut Effect, rows: &[EffectKeyRow]) -> Result<(), String> {
+pub(crate) fn set_key_rows(effect: &mut Effect, rows: &[EffectKeyRow]) -> Result<(), String> {
     let kind = effect.kind();
     let mismatch = || format!("{kind} key params do not match the effect");
     match effect {

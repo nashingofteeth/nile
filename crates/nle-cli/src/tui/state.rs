@@ -228,6 +228,59 @@ pub(crate) struct FxField {
     /// The letter that focuses this field. `None` for text fields, which must
     /// accept every letter as input.
     pub key: Option<char>,
+    /// How `←`/`→` nudge this field; `None` for paths and toggles.
+    pub nudge: Option<Nudge>,
+}
+
+/// The keyboard nudge shape of one numeric form field.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Nudge {
+    /// Percentage with 1/10 steps and fixed outer bounds (crop constraints
+    /// tighten the bounds dynamically against its window siblings).
+    Percent { min: f64, max: f64 },
+    /// Scalar with explicit small/coarse steps and model bounds.
+    Fixed {
+        small: f64,
+        coarse: f64,
+        min: f64,
+        max: f64,
+    },
+    /// Clip-relative key time: small = one frame, coarse = one second.
+    Time,
+}
+
+impl Nudge {
+    pub(crate) const fn percent(min: f64, max: f64) -> Self {
+        Self::Percent { min, max }
+    }
+
+    pub(crate) const fn fixed(small: f64, coarse: f64, min: f64, max: f64) -> Self {
+        Self::Fixed {
+            small,
+            coarse,
+            min,
+            max,
+        }
+    }
+
+    /// The step for a normal or coarse nudge; time resolves against fps.
+    pub(crate) fn step(self, coarse: bool) -> Option<f64> {
+        match self {
+            Self::Percent { .. } => Some(if coarse { 10.0 } else { 1.0 }),
+            Self::Fixed {
+                small, coarse: big, ..
+            } => Some(if coarse { big } else { small }),
+            Self::Time => None,
+        }
+    }
+
+    /// Fixed model bounds (crop's are refined against sibling fields).
+    pub(crate) fn bounds(self) -> Option<(f64, f64)> {
+        match self {
+            Self::Percent { min, max } | Self::Fixed { min, max, .. } => Some((min, max)),
+            Self::Time => None,
+        }
+    }
 }
 
 impl FxField {

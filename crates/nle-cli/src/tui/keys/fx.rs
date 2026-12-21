@@ -12,9 +12,15 @@ use crate::mpv::Mpv;
 use super::super::actions::run_action;
 use super::super::keys::{do_redo, do_undo};
 use super::super::{
-    App, FieldKind, FxField, FxForm, FxState, Mode, TransitionForm, clamp_fx_sel, clip_by_id,
-    clip_ending_at, clip_under, fx_state, fx_state_mut, set_fx_form, set_fx_sel,
+    App, FieldKind, FxField, FxForm, FxState, Mode, Nudge, TransitionForm, clamp_fx_sel,
+    clip_by_id, clip_ending_at, clip_under, fx_state, fx_state_mut, set_fx_form, set_fx_sel,
 };
+
+mod nudge;
+mod nudge_apply;
+#[cfg(test)]
+pub(crate) use nudge::{NudgeRequest, ParamUpdate, clean_text, nudge_param};
+pub(crate) use nudge_apply::nudge_form;
 /// `x` — open the effects panel on the clip under the playhead (or the clip
 /// ending there, so `xx` works at a clip|gap cut). Effects are video filters,
 /// so an audio clip gets the model's own refusal.
@@ -146,44 +152,164 @@ pub(crate) fn close_fx(app: &mut App) {
     app.set_message("timeline");
 }
 
-/// The "add" form for an effect kind. Every input starts blank; the neutral
-/// value is shown as "was N" beside it and is used if the field is left blank.
-/// Each numeric field's first letter is its jump key.
-pub(crate) fn form_for(kind: &'static str) -> FxForm {
-    let field = |label, previous: Option<&str>, kind, key: Option<char>| FxField {
+fn fx_field(
+    label: &'static str,
+    previous: Option<&str>,
+    kind: FieldKind,
+    key: Option<char>,
+    nudge: Option<Nudge>,
+) -> FxField {
+    FxField {
         label,
         value: String::new(),
         previous: previous.map(str::to_string),
         kind,
         key,
-    };
+        nudge,
+    }
+}
+
+fn crop_fields() -> Vec<FxField> {
+    let pct = |min, max| Some(Nudge::percent(min, max));
+    vec![
+        fx_field(
+            "x %",
+            Some("0"),
+            FieldKind::Float,
+            Some('x'),
+            pct(0.0, 100.0),
+        ),
+        fx_field(
+            "y %",
+            Some("0"),
+            FieldKind::Float,
+            Some('y'),
+            pct(0.0, 100.0),
+        ),
+        fx_field(
+            "width %",
+            None,
+            FieldKind::Float,
+            Some('w'),
+            pct(1.0, 100.0),
+        ),
+        fx_field(
+            "height %",
+            None,
+            FieldKind::Float,
+            Some('h'),
+            pct(1.0, 100.0),
+        ),
+    ]
+}
+
+fn scale_fields() -> Vec<FxField> {
+    let pct = |min, max| Some(Nudge::percent(min, max));
+    vec![
+        fx_field(
+            "width %",
+            Some("100"),
+            FieldKind::Float,
+            Some('w'),
+            pct(1.0, 1000.0),
+        ),
+        fx_field(
+            "height %",
+            Some("100"),
+            FieldKind::Float,
+            Some('h'),
+            pct(1.0, 1000.0),
+        ),
+        // A real field so tab/arrows reach it; `a` jumps here and space
+        // toggles it.
+        fx_field("aspect lock", None, FieldKind::Toggle, Some('a'), None),
+    ]
+}
+
+fn offset_fields() -> Vec<FxField> {
+    let pct = |min, max| Some(Nudge::percent(min, max));
+    vec![
+        fx_field(
+            "x %",
+            Some("0"),
+            FieldKind::Float,
+            Some('x'),
+            pct(-100.0, 100.0),
+        ),
+        fx_field(
+            "y %",
+            Some("0"),
+            FieldKind::Float,
+            Some('y'),
+            pct(-100.0, 100.0),
+        ),
+    ]
+}
+
+fn eq_fields() -> Vec<FxField> {
+    let unit = |min, max| Some(Nudge::fixed(0.05, 0.25, min, max));
+    vec![
+        fx_field(
+            "brightness",
+            Some("0"),
+            FieldKind::Float,
+            Some('b'),
+            unit(-1.0, 1.0),
+        ),
+        fx_field(
+            "contrast",
+            Some("1"),
+            FieldKind::Float,
+            Some('c'),
+            unit(-1000.0, 1000.0),
+        ),
+        fx_field(
+            "saturation",
+            Some("1"),
+            FieldKind::Float,
+            Some('s'),
+            unit(0.0, 3.0),
+        ),
+        fx_field(
+            "temperature K",
+            Some("6500"),
+            FieldKind::Float,
+            Some('k'),
+            Some(Nudge::fixed(100.0, 1000.0, 1000.0, 40000.0)),
+        ),
+        fx_field(
+            "tint",
+            Some("0"),
+            FieldKind::Float,
+            Some('i'),
+            unit(-1.0, 1.0),
+        ),
+        fx_field(
+            "highlights",
+            Some("0"),
+            FieldKind::Float,
+            Some('h'),
+            unit(-1.0, 1.0),
+        ),
+        fx_field(
+            "shadows",
+            Some("0"),
+            FieldKind::Float,
+            Some('d'),
+            unit(-1.0, 1.0),
+        ),
+    ]
+}
+
+/// The "add" form for an effect kind. Every input starts blank; the neutral
+/// value is shown as "was N" beside it and is used if the field is left blank.
+/// Each numeric field's first letter is its jump key.
+pub(crate) fn form_for(kind: &'static str) -> FxForm {
     let fields = match kind {
-        "crop" => vec![
-            field("x %", Some("0"), FieldKind::Float, Some('x')),
-            field("y %", Some("0"), FieldKind::Float, Some('y')),
-            field("width %", None, FieldKind::Float, Some('w')),
-            field("height %", None, FieldKind::Float, Some('h')),
-        ],
-        "scale" => vec![
-            field("width %", Some("100"), FieldKind::Float, Some('w')),
-            field("height %", Some("100"), FieldKind::Float, Some('h')),
-            // A real field so tab/arrows reach it; `a` jumps here and space
-            // toggles it.
-            field("aspect lock", None, FieldKind::Toggle, Some('a')),
-        ],
-        "offset" => vec![
-            field("x %", Some("0"), FieldKind::Float, Some('x')),
-            field("y %", Some("0"), FieldKind::Float, Some('y')),
-        ],
-        "eq" => vec![
-            field("brightness", Some("0"), FieldKind::Float, Some('b')),
-            field("contrast", Some("1"), FieldKind::Float, Some('c')),
-            field("saturation", Some("1"), FieldKind::Float, Some('s')),
-            field("temperature K", Some("6500"), FieldKind::Float, Some('k')),
-            field("tint", Some("0"), FieldKind::Float, Some('i')),
-            field("highlights", Some("0"), FieldKind::Float, Some('h')),
-            field("shadows", Some("0"), FieldKind::Float, Some('d')),
-        ],
+        "crop" => crop_fields(),
+        "scale" => scale_fields(),
+        "offset" => offset_fields(),
+        "eq" => eq_fields(),
         _ => Vec::new(),
     };
     FxForm {
@@ -657,6 +783,7 @@ pub(crate) fn fx_form_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
         }
         KeyCode::Tab | KeyCode::Down => fx_move_focus(app, 1),
         KeyCode::BackTab | KeyCode::Up => fx_move_focus(app, -1),
+        KeyCode::Left | KeyCode::Right => nudge_form(app, player, key),
         // Enter is the commit: it validates every field and applies. Only tab
         // (or the arrows) moves between fields.
         KeyCode::Enter => apply_fx_form(app, player),

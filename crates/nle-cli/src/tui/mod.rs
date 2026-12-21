@@ -57,7 +57,7 @@ pub(crate) use persist::{
 pub(crate) use run::{dump_with_dir, enable_live_monitor};
 use state::{
     CheckMark, EffectKeysState, ExtendState, FieldKind, FxField, FxForm, FxState, HistoryState,
-    IntentsState, JobsState, MarkersState, Pending, PoolMarks, PoolState, SequencesState,
+    IntentsState, JobsState, MarkersState, Nudge, Pending, PoolMarks, PoolState, SequencesState,
     SettingsState, TransitionForm, VisualState,
 };
 
