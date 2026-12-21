@@ -271,10 +271,10 @@ nile import-atem 261123_Amaranth.drp      # ATEM live-edit .drp log (same JSON l
 # the fps when --fps is omitted). Camera cuts become one video track,
 # long recordings become numbered parts on one show timeline, and each camera
 # gets one media group. --manifest (or <log dir>/.clipgen/manifest.json)
-# supplies ISOs/part lengths; --map NAME=PATH overrides a source. Audio:
-# Audio Source Files/*MIC 1*.wav beside the log lands on a new track by
-# default (video only if missing); --audio FILE overrides, --no-audio skips.
-# --append/--track/--size as above (append keeps --size/fps, conflicts refuse; no video asset needs --size).
+# supplies ISOs/part lengths; --map NAME=PATH overrides a source. Audio: the
+# log dir's Audio Source Files MIC 1 stem (whole tokens, not MIC 10) lands on
+# a new track (video only if missing); --audio FILE overrides, --no-audio skips.
+# --append/--track/--size as above; append keeps --size/fps, conflicts are refused; without video, --size is the canvas.
 nile detect-edits edit.mov [--list]
 nile detect-edits edit.mov --append --track 2
 # One clip per detected shot; black spans become gaps. Tune with

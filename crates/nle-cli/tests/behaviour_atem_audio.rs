@@ -158,11 +158,56 @@ fn import_atem_audio_flag_overrides_mic_1_and_no_audio_skips_it() {
         "--no-audio",
         "--force",
     ]);
-    assert!(
-        !out.status.success(),
-        "--audio and --no-audio conflict: {}",
-        merged(&out)
-    );
+    let text = merged(&out);
+    assert_eq!(out.status.code(), Some(2), "{text}");
+    assert!(text.contains("--no-audio"), "{text}");
+}
+
+#[test]
+fn import_atem_prefers_canonical_mic_1_over_copies_and_later_parts() {
+    let s = Sandbox::new();
+    atem_media(&s);
+    s.write("show.jsonl", ATEM_LOG);
+    // `(` sorts before `0` bytewise, so only the canonical rank saves `01`.
+    audio_stem(&s, "show MIC 1 (copy).wav");
+    audio_stem(&s, "show MIC 1 02.wav");
+    audio_stem(&s, "show MIC 1 01.wav");
+    s.ok(&["import-atem", "show.jsonl", "--media", ".", "--fps", "30"]);
+    let project = project_json(&s);
+    let tracks = project["sequences"][0]["timeline"]["tracks"]
+        .as_array()
+        .unwrap();
+    let path = audio_asset_path(&project, &tracks[1]);
+    assert!(path.ends_with("show MIC 1 01.wav"), "{path}");
+
+    // Without a canonical name, the first sorted match still counts.
+    let s = Sandbox::new();
+    atem_media(&s);
+    s.write("show.jsonl", ATEM_LOG);
+    audio_stem(&s, "show MIC 1 02.wav");
+    s.ok(&["import-atem", "show.jsonl", "--media", ".", "--fps", "30"]);
+    let project = project_json(&s);
+    let tracks = project["sequences"][0]["timeline"]["tracks"]
+        .as_array()
+        .unwrap();
+    assert_eq!(tracks[1]["kind"], "Audio");
+    assert!(audio_asset_path(&project, &tracks[1]).ends_with("show MIC 1 02.wav"));
+}
+
+#[test]
+fn import_atem_accepts_case_and_punctuation_variants_of_mic_1() {
+    let s = Sandbox::new();
+    atem_media(&s);
+    s.write("show.jsonl", ATEM_LOG);
+    audio_stem(&s, "show_MIC-1_01.WAV");
+    s.ok(&["import-atem", "show.jsonl", "--media", ".", "--fps", "30"]);
+    let project = project_json(&s);
+    let tracks = project["sequences"][0]["timeline"]["tracks"]
+        .as_array()
+        .unwrap();
+    assert_eq!(tracks.len(), 2);
+    assert_eq!(tracks[1]["kind"], "Audio");
+    assert!(audio_asset_path(&project, &tracks[1]).ends_with("show_MIC-1_01.WAV"));
 }
 
 #[test]

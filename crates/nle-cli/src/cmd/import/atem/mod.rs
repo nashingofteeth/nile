@@ -348,41 +348,56 @@ fn resolve_audio(explicit: Option<&Path>, no_audio: bool, show_dir: &Path) -> Op
     }
 }
 
-/// First `*.wav` in `Audio Source Files/` beside the log whose name has `MIC`
-/// followed by `1` as whole tokens, so `MIC 10` and hidden `._*` files never
-/// match. Missing directory or no match means a video-only import.
+/// The show's MIC 1 stem: a non-hidden `*.wav` in `Audio Source Files/` beside
+/// the log whose name has `MIC` then `1` as whole tokens (so `MIC 10` never
+/// matches). The canonical `MIC 1` / `MIC 1 01` ending wins over copies and
+/// later parts, then filename order. No directory or no match means a
+/// video-only import.
 fn discover_mic_1(show_dir: &Path) -> Option<PathBuf> {
     let mut matches: Vec<PathBuf> = std::fs::read_dir(show_dir.join("Audio Source Files"))
         .ok()?
         .filter_map(|entry| entry.ok().map(|e| e.path()))
-        .filter(|path| path.is_file())
-        .filter(|path| {
-            !path
-                .file_name()
-                .is_some_and(|n| n.to_string_lossy().starts_with('.'))
-        })
-        .filter(|path| {
-            path.extension()
-                .is_some_and(|e| e.eq_ignore_ascii_case("wav"))
-        })
-        .filter(|path| stem_has_mic_1(path))
+        .filter(|path| path.is_file() && !is_hidden(path) && is_wav(path))
+        .filter(|path| stem_tokens(path).is_some_and(|t| has_mic_1_pair(&t)))
         .collect();
-    matches.sort();
+    matches.sort_by_key(|path| {
+        let canonical = stem_tokens(path).is_some_and(|t| is_canonical_mic_1(&t));
+        (!canonical, path.clone())
+    });
     matches.into_iter().next()
 }
 
-fn stem_has_mic_1(path: &Path) -> bool {
-    let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
-        return false;
-    };
-    let tokens: Vec<String> = stem
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|token| !token.is_empty())
-        .map(str::to_ascii_lowercase)
-        .collect();
+fn is_hidden(path: &Path) -> bool {
+    path.file_name()
+        .is_some_and(|name| name.to_string_lossy().starts_with('.'))
+}
+
+fn is_wav(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("wav"))
+}
+
+fn stem_tokens(path: &Path) -> Option<Vec<String>> {
+    let stem = path.file_stem()?.to_str()?;
+    Some(
+        stem.split(|c: char| !c.is_alphanumeric())
+            .filter(|token| !token.is_empty())
+            .map(str::to_ascii_lowercase)
+            .collect(),
+    )
+}
+
+fn has_mic_1_pair(tokens: &[String]) -> bool {
     tokens
         .windows(2)
         .any(|pair| pair[0] == "mic" && pair[1] == "1")
+}
+
+/// A stem ending in `MIC 1` or its first part `MIC 1 01`.
+fn is_canonical_mic_1(tokens: &[String]) -> bool {
+    let n = tokens.len();
+    (n >= 2 && tokens[n - 2] == "mic" && tokens[n - 1] == "1")
+        || (n >= 3 && tokens[n - 3] == "mic" && tokens[n - 2] == "1" && tokens[n - 1] == "01")
 }
 
 /// Optional programme audio: one clip from 0 to the timeline end (or the
