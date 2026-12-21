@@ -155,11 +155,7 @@ pub fn add_transition(
             segment: transition,
         });
     }
-    let what = match kind {
-        TransitionKind::Dissolve => "dissolve".to_string(),
-        TransitionKind::FadeBlack => "fade black".to_string(),
-        TransitionKind::Dip { color } => format!("dip #{}", color.hex()),
-    };
+    let what = transition_kind_desc(kind);
     let batch = Batch {
         ops,
         desc: format!("transition ({what}) at {}", stamp(project, &t)),
@@ -372,62 +368,27 @@ fn retimed_head_op(track: usize, index: usize, clip: &Clip, new_in: Seconds) -> 
     }
 }
 
-/// Resize an existing transition to `dur`, keeping each clip side's rate.
-/// A longer blend takes more material from both neighbours (and shortens a
-/// clip↔clip timeline by the added length); a shorter one gives it back.
-/// `None` when the length is unchanged. `at` is any time inside the blend or
-/// its far edge (the original cut; the timeline end for a trailing fade).
-pub fn retime_transition_on(
+/// One short label for a transition kind in notices and undo descriptions.
+fn transition_kind_desc(kind: TransitionKind) -> String {
+    match kind {
+        TransitionKind::Dissolve => "dissolve".to_string(),
+        TransitionKind::FadeBlack => "fade black".to_string(),
+        TransitionKind::Dip { color } => format!("dip #{}", color.hex()),
+    }
+}
+
+/// Plan the outgoing (left) side of a transition retime: scale its source
+/// span by `factor` and return the replacement tail op for its neighbour clip.
+fn retime_outgoing_side(
     project: &Project,
     track: usize,
-    at: f64,
-    dur: Seconds,
-) -> Result<Option<Batch>, EditError> {
-    let fps = project.fps.ok_or(EditError::NoFps)?;
-    let t = snap(project, at)?;
-    let tr = track_at(project, track)?;
-    if tr.kind != TrackKind::Video {
-        return Err(EditError::TransitionsNeedVideo);
-    }
-    let mut si = blend_index_at(tr, t).ok_or(EditError::NoSegment)?;
-    if !matches!(tr.segments[si], Segment::Transition(_))
-        && si > 0
-        && tr.start_of(si) == t
-        && matches!(tr.segments[si - 1], Segment::Transition(_))
-    {
-        si -= 1; // the original cut is the blend's far edge
-    }
-    let Segment::Transition(trans) = tr.segments[si].clone() else {
-        return Err(EditError::NoTransition(stamp(project, &t)));
-    };
-    let frames = checked_mul(&dur, &fps)
-        .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?
-        .round()
-        .to_integer();
-    if frames < 1 {
-        return Err(EditError::TooShort);
-    }
-    let new_dur =
-        checked_frames_to_seconds(frames, fps).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
-    if new_dur > Seconds::from_integer(MAX_TIMELINE_SECONDS) {
-        return Err(EditError::TooLong(MAX_TIMELINE_SECONDS));
-    }
-    if new_dur == trans.dur {
-        return Ok(None);
-    }
-    // The clip was consumed whole: there is no clip segment to scale the
-    // sides against, so the misleading `NoClipSide` is replaced by a rule the
-    // user can act on (undo the fade, or lift the span).
-    if transition_only_span(tr, si) {
-        return Err(EditError::TransitionOnlySpan);
-    }
-    let factor =
-        checked_div(&new_dur, &trans.dur).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
-
-    let mut a_op: Option<EditOp> = None;
-    let mut b_op: Option<EditOp> = None;
-    let a = match &trans.a {
-        TransitionSource::Black => TransitionSource::Black,
+    tr: &Track,
+    si: usize,
+    trans: &Transition,
+    factor: Seconds,
+) -> Result<(TransitionSource, Option<EditOp>), EditError> {
+    match &trans.a {
+        TransitionSource::Black => Ok((TransitionSource::Black, None)),
         TransitionSource::Clip {
             asset,
             src_in,
@@ -455,18 +416,32 @@ pub fn retime_transition_on(
                     detail: format!("clip #{} would be under a frame", c.id),
                 });
             }
-            a_op = Some(retimed_tail_op(track, si - 1, c, new_in));
-            TransitionSource::Clip {
-                asset: *asset,
-                src_in: new_in,
-                src_out: *src_out,
-                effects: effects.clone(),
-                owner: *owner,
-            }
+            Ok((
+                TransitionSource::Clip {
+                    asset: *asset,
+                    src_in: new_in,
+                    src_out: *src_out,
+                    effects: effects.clone(),
+                    owner: *owner,
+                },
+                Some(retimed_tail_op(track, si - 1, c, new_in)),
+            ))
         }
-    };
-    let b = match &trans.b {
-        TransitionSource::Black => TransitionSource::Black,
+    }
+}
+
+/// Plan the incoming (right) side of a transition retime: scale its source
+/// span by `factor` and return the replacement head op for its neighbour clip.
+fn retime_incoming_side(
+    project: &Project,
+    track: usize,
+    tr: &Track,
+    si: usize,
+    trans: &Transition,
+    factor: Seconds,
+) -> Result<(TransitionSource, Option<EditOp>), EditError> {
+    match &trans.b {
+        TransitionSource::Black => Ok((TransitionSource::Black, None)),
         TransitionSource::Clip {
             asset,
             src_in,
@@ -494,15 +469,81 @@ pub fn retime_transition_on(
                     detail: format!("clip #{} would be under a frame", c.id),
                 });
             }
-            b_op = Some(retimed_head_op(track, si + 1, c, new_out));
-            TransitionSource::Clip {
-                asset: *asset,
-                src_in: *src_in,
-                src_out: new_out,
-                effects: effects.clone(),
-                owner: *owner,
-            }
+            Ok((
+                TransitionSource::Clip {
+                    asset: *asset,
+                    src_in: *src_in,
+                    src_out: new_out,
+                    effects: effects.clone(),
+                    owner: *owner,
+                },
+                Some(retimed_head_op(track, si + 1, c, new_out)),
+            ))
         }
+    }
+}
+
+/// Edit an existing transition in place: change its kind when `kind` is
+/// `Some` (a `None` keeps the current kind), and optionally resize it to `dur`
+/// when `Some` (a `None` keeps the current length). All changes are one batch
+/// and one undo entry: the blend id, both sides (rates, effects and owners)
+/// are preserved, and a retime still adjusts the neighbouring clips' handles.
+/// `None` when neither the kind nor the length would change.
+pub fn edit_transition_on(
+    project: &Project,
+    track: usize,
+    at: f64,
+    kind: Option<TransitionKind>,
+    dur: Option<Seconds>,
+) -> Result<Option<Batch>, EditError> {
+    let t = snap(project, at)?;
+    let tr = track_at(project, track)?;
+    if tr.kind != TrackKind::Video {
+        return Err(EditError::TransitionsNeedVideo);
+    }
+    let Some((si, trans, _start)) = transition_at(project, track, at)? else {
+        return Err(EditError::NoTransition(stamp(project, &t)));
+    };
+    let new_kind = kind.unwrap_or(trans.kind);
+    let kind_changed = new_kind != trans.kind;
+    let mut new_dur = trans.dur;
+    let mut retime_frames: Option<i64> = None;
+    if let Some(dur) = dur {
+        let fps = project.fps.ok_or(EditError::NoFps)?;
+        let frames = checked_mul(&dur, &fps)
+            .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?
+            .round()
+            .to_integer();
+        if frames < 1 {
+            return Err(EditError::TooShort);
+        }
+        let resolved = checked_frames_to_seconds(frames, fps)
+            .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+        if resolved > Seconds::from_integer(MAX_TIMELINE_SECONDS) {
+            return Err(EditError::TooLong(MAX_TIMELINE_SECONDS));
+        }
+        if resolved != trans.dur {
+            new_dur = resolved;
+            retime_frames = Some(frames);
+        }
+    }
+    if !kind_changed && retime_frames.is_none() {
+        return Ok(None);
+    }
+    let (a, b, a_op, b_op) = if retime_frames.is_some() {
+        // The clip was consumed whole: there is no clip segment to scale the
+        // sides against, so the misleading `NoClipSide` is replaced by a rule
+        // the user can act on (undo the fade, or lift the span).
+        if transition_only_span(tr, si) {
+            return Err(EditError::TransitionOnlySpan);
+        }
+        let factor =
+            checked_div(&new_dur, &trans.dur).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+        let (a, a_op) = retime_outgoing_side(project, track, tr, si, &trans, factor)?;
+        let (b, b_op) = retime_incoming_side(project, track, tr, si, &trans, factor)?;
+        (a, b, a_op, b_op)
+    } else {
+        (trans.a.clone(), trans.b.clone(), None, None)
     };
     let mut ops: Vec<EditOp> = Vec::new();
     ops.extend(a_op);
@@ -511,20 +552,59 @@ pub fn retime_transition_on(
         index: si,
         before: Segment::Transition(trans.clone()),
         after: Segment::Transition(Transition {
+            id: trans.id,
             dur: new_dur,
+            kind: new_kind,
             a,
             b,
-            ..trans.clone()
         }),
     });
     ops.extend(b_op);
-    retime_within_limit(tr, &trans, new_dur)?;
+    if retime_frames.is_some() {
+        retime_within_limit(tr, &trans, new_dur)?;
+    }
+    let desc = match (kind_changed, retime_frames) {
+        (true, Some(frames)) => format!(
+            "retime transition #{} to {frames} frames ({})",
+            trans.id,
+            transition_kind_desc(new_kind)
+        ),
+        (false, Some(frames)) => format!("retime transition #{} to {frames} frames", trans.id),
+        (true, None) => format!(
+            "change transition #{} to {}",
+            trans.id,
+            transition_kind_desc(new_kind)
+        ),
+        (false, None) => unreachable!("checked unchanged above"),
+    };
     let batch = Batch {
         ops,
-        desc: format!("retime transition #{} to {frames} frames", trans.id),
+        desc,
         ..Batch::default()
     };
     planned(project, track, batch).map(Some)
+}
+
+/// Resize an existing transition to `dur`, keeping each clip side's rate and
+/// its kind. Wrapper over [`edit_transition_on`] for retime-only callers.
+pub fn retime_transition_on(
+    project: &Project,
+    track: usize,
+    at: f64,
+    dur: Seconds,
+) -> Result<Option<Batch>, EditError> {
+    edit_transition_on(project, track, at, None, Some(dur))
+}
+
+/// Change an existing transition's kind in place without touching its length,
+/// sides, rates, effects or owners. `None` when the kind is already `kind`.
+pub fn set_transition_kind_on(
+    project: &Project,
+    track: usize,
+    at: f64,
+    kind: TransitionKind,
+) -> Result<Option<Batch>, EditError> {
+    edit_transition_on(project, track, at, Some(kind), None)
 }
 
 /// Each clip side gives/gets `delta` of visible time; the blend gives it back,

@@ -3,7 +3,7 @@
 
 use crate::timeline::{Rgb, TransitionKind};
 
-use super::super::{Action, DEFAULT_TRANSITION_FRAMES, TransitionLen};
+use super::super::{Action, TransitionLen};
 use super::values::{opt_f64, opt_i64, opt_time, parse_at, parse_track};
 use super::{Flags, ParseDefaults, ParseError};
 
@@ -13,20 +13,24 @@ pub(super) fn parse(f: &mut Flags, d: &ParseDefaults) -> Result<Action, ParseErr
     let kind_name = f.positional();
     let color = f.take("color");
     let kind = match kind_name.as_deref() {
-        None | Some("dissolve") => {
+        None => {
             reject_color(color, "dissolve")?;
-            TransitionKind::Dissolve
+            None
+        }
+        Some("dissolve") => {
+            reject_color(color, "dissolve")?;
+            Some(TransitionKind::Dissolve)
         }
         Some("fade") => {
             reject_color(color, "fade")?;
-            TransitionKind::FadeBlack
+            Some(TransitionKind::FadeBlack)
         }
-        Some("dip") => TransitionKind::Dip {
+        Some("dip") => Some(TransitionKind::Dip {
             color: match color {
                 Some(value) => parse_dip_color(&value)?,
                 None => Rgb::WHITE,
             },
-        },
+        }),
         Some(other) => {
             return Err(ParseError::Invalid(format!(
                 "unknown kind {other:?} — use dissolve, fade, or dip"
@@ -48,22 +52,22 @@ pub(super) fn parse(f: &mut Flags, d: &ParseDefaults) -> Result<Action, ParseErr
                 "transition length must be positive (got {n} frames)"
             )));
         }
-        (Some(n), None, None) => TransitionLen::Frames(n),
+        (Some(n), None, None) => Some(TransitionLen::Frames(n)),
         (None, Some(s), None) if !s.is_finite() || s <= 0.0 => {
             return Err(ParseError::Invalid(format!(
                 "transition length must be positive (got {s} s)"
             )));
         }
-        (None, Some(s), None) => TransitionLen::Seconds(s),
+        (None, Some(s), None) => Some(TransitionLen::Seconds(s)),
         (None, None, Some(p)) => {
             if !p.is_finite() || p <= 0.0 {
                 return Err(ParseError::Invalid(format!(
                     "transition percent must be positive (got {p})"
                 )));
             }
-            TransitionLen::Percent(p)
+            Some(TransitionLen::Percent(p))
         }
-        (None, None, None) => TransitionLen::Frames(DEFAULT_TRANSITION_FRAMES),
+        (None, None, None) => None,
     };
     f.finish(
         ":transition [dissolve|fade|dip] [--color white|black|#rrggbb] \
@@ -87,7 +91,8 @@ fn reject_color(color: Option<String>, kind: &str) -> Result<(), ParseError> {
     Ok(())
 }
 
-fn parse_dip_color(value: &str) -> Result<Rgb, ParseError> {
+/// Parse a dip color: `white`, `black`, or `#rrggbb` (case-insensitive hex).
+pub fn parse_dip_color(value: &str) -> Result<Rgb, ParseError> {
     match value {
         "white" => Ok(Rgb::WHITE),
         "black" => Ok(Rgb::BLACK),

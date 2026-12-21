@@ -317,8 +317,8 @@ fn clip_clip_transition_and_retime_preserve_invariants() {
             &Action::Transition {
                 track: 0,
                 at: 2.0,
-                kind: TransitionKind::Dissolve,
-                len: TransitionLen::Frames(30),
+                kind: Some(TransitionKind::Dissolve),
+                len: Some(TransitionLen::Frames(30)),
             },
             0.0,
             &mut reg,
@@ -339,8 +339,8 @@ fn clip_clip_transition_and_retime_preserve_invariants() {
             &Action::Transition {
                 track: 0,
                 at: 2.0,
-                kind: TransitionKind::Dissolve,
-                len: TransitionLen::Percent(200.0),
+                kind: Some(TransitionKind::Dissolve),
+                len: Some(TransitionLen::Percent(200.0)),
             },
             0.0,
             &mut reg,
@@ -499,8 +499,8 @@ fn invariant_verifier_covers_required_edit_families() {
             &Action::Transition {
                 track: 0,
                 at: 2.0,
-                kind: TransitionKind::Dissolve,
-                len: TransitionLen::Frames(6),
+                kind: Some(TransitionKind::Dissolve),
+                len: Some(TransitionLen::Frames(6)),
             },
             0.0,
             &mut reg,

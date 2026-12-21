@@ -258,8 +258,8 @@ fn gap_and_transition_lengths_keep_their_units() {
     let transition = round_trip(Action::Transition {
         track: 0,
         at: 2.0,
-        kind: TransitionKind::FadeBlack,
-        len: TransitionLen::Percent(50.0),
+        kind: Some(TransitionKind::FadeBlack),
+        len: Some(TransitionLen::Percent(50.0)),
     });
     assert_eq!(transition["kind"], "FadeBlack");
     assert_eq!(transition["len"], serde_json::json!({"percent": 50.0}));
@@ -267,8 +267,8 @@ fn gap_and_transition_lengths_keep_their_units() {
     let transition_seconds = round_trip(Action::Transition {
         track: 0,
         at: 2.0,
-        kind: TransitionKind::Dissolve,
-        len: TransitionLen::Seconds(1.5),
+        kind: Some(TransitionKind::Dissolve),
+        len: Some(TransitionLen::Seconds(1.5)),
     });
     assert_eq!(
         transition_seconds["len"],
@@ -278,14 +278,64 @@ fn gap_and_transition_lengths_keep_their_units() {
     let dip = round_trip(Action::Transition {
         track: 0,
         at: 2.0,
-        kind: TransitionKind::Dip {
+        kind: Some(TransitionKind::Dip {
             color: crate::timeline::Rgb::WHITE,
-        },
-        len: TransitionLen::Frames(12),
+        }),
+        len: Some(TransitionLen::Frames(12)),
     });
     assert_eq!(
         dip["kind"],
         serde_json::json!({"Dip": {"color": {"r": 255, "g": 255, "b": 255}}})
+    );
+}
+
+#[test]
+fn transition_kind_and_length_are_optional_and_old_payloads_still_decode() {
+    let omitted = round_trip(Action::Transition {
+        track: 0,
+        at: 2.0,
+        kind: None,
+        len: None,
+    });
+    assert_eq!(
+        omitted,
+        serde_json::json!({"action": "transition", "track": 0, "at": 2.0}),
+        "omitted fields stay absent on the wire"
+    );
+    let old: Action = serde_json::from_value(serde_json::json!({
+        "action": "transition",
+        "track": 0,
+        "at": 2.0,
+        "kind": "FadeBlack",
+        "len": {"percent": 50.0}
+    }))
+    .expect("old explicit kind/len payload");
+    assert_eq!(
+        old,
+        Action::Transition {
+            track: 0,
+            at: 2.0,
+            kind: Some(TransitionKind::FadeBlack),
+            len: Some(TransitionLen::Percent(50.0)),
+        }
+    );
+    let reserialized = serde_json::to_value(&old).unwrap();
+    assert_eq!(reserialized["kind"], "FadeBlack");
+    assert_eq!(reserialized["len"], serde_json::json!({"percent": 50.0}));
+    let decoded: Action = serde_json::from_value(serde_json::json!({
+        "action": "transition",
+        "track": 0,
+        "at": 2.0
+    }))
+    .expect("new omitted-fields payload");
+    assert_eq!(
+        decoded,
+        Action::Transition {
+            track: 0,
+            at: 2.0,
+            kind: None,
+            len: None,
+        }
     );
 }
 

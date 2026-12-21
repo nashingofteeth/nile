@@ -1,23 +1,25 @@
-//! Transition actions: add a blend at a cut, or retime the one already
-//! there. The blend owns the frames on both sides of the seam, so the
-//! playhead lands on its midpoint instead of an edge.
+//! Transition actions: add a blend at a cut, or edit an existing blend in
+//! place (kind and/or length). The blend owns the frames on both sides of the
+//! seam, so the playhead lands on its midpoint instead of an edge.
 
 use crate::edit::{self, EditError, History};
 use crate::project::Project;
 use crate::time::{Seconds, checked_frames_to_seconds, frame_of, secs_f64};
 use crate::timeline::{MAX_TIMELINE_SECONDS, Segment, TransitionKind};
 
-use super::super::{Outcome, TransitionLen};
+use super::super::{DEFAULT_TRANSITION_FRAMES, Outcome, TransitionLen};
 use super::apply_synced;
 
-/// Add or retime a blend at `at` on `track`.
+/// Add a blend at `at` on `track`, or edit an existing one in place. Omitted
+/// kind/length keep an existing blend's values and default a new blend to
+/// dissolve / 12 frames.
 pub(super) fn run(
     project: &mut Project,
     history: &mut History,
     track: usize,
     at: f64,
-    kind: TransitionKind,
-    len: TransitionLen,
+    kind: Option<TransitionKind>,
+    len: Option<TransitionLen>,
     from: f64,
 ) -> Result<Outcome, EditError> {
     let fps = project.fps.ok_or(EditError::NoFps)?;
@@ -27,6 +29,8 @@ pub(super) fn run(
         // only retime an existing blend. The saturating cast (a
         // `--dur 1e300` → `i64::MAX` frame count) is refused by
         // `transition_frames` before any rational math runs.
+        let kind = kind.unwrap_or(TransitionKind::Dissolve);
+        let len = len.unwrap_or(TransitionLen::Frames(DEFAULT_TRANSITION_FRAMES));
         let requested = match len {
             TransitionLen::Frames(n) => n,
             TransitionLen::Seconds(s) => {
@@ -49,27 +53,28 @@ pub(super) fn run(
         land_on_blend(project, track, blend_id, &mut out);
         return Ok(out);
     };
-    // An existing blend is retimed; its kind stays.
-    let requested = match len {
-        TransitionLen::Frames(n) => n,
-        TransitionLen::Seconds(s) => {
-            if s.is_finite() {
+    let dur = match len {
+        None => None,
+        Some(TransitionLen::Frames(n)) => Some(transition_frames(n, &fps)?),
+        Some(TransitionLen::Seconds(s)) => {
+            let requested = if s.is_finite() {
                 (s * secs_f64(&fps)).round() as i64
             } else {
                 0
-            }
+            };
+            Some(transition_frames(requested, &fps)?)
         }
-        TransitionLen::Percent(p) => {
+        Some(TransitionLen::Percent(p)) => {
             if !p.is_finite() || p <= 0.0 {
                 return Err(EditError::BadSpeed(format!("{p}")));
             }
             let old_frames = (transition.dur * fps).round().to_integer();
-            ((old_frames as f64 * 100.0 / p).round() as i64).max(1)
+            let requested = ((old_frames as f64 * 100.0 / p).round() as i64).max(1);
+            Some(transition_frames(requested, &fps)?)
         }
     };
-    let dur = transition_frames(requested, &fps)?;
     let blend_id = transition.id;
-    let Some(batch) = edit::retime_transition_on(project, track, at, dur)? else {
+    let Some(batch) = edit::edit_transition_on(project, track, at, kind, dur)? else {
         return Ok(Outcome {
             desc: "transition unchanged".to_string(),
             changed: false,
