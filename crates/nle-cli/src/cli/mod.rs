@@ -318,9 +318,9 @@ pub(crate) enum Cmd {
         #[arg(long)]
         ripple: bool,
     },
-    /// Add a transition at a boundary (TUI `X`; the default kind is a dissolve)
+    /// Add or edit a transition at a boundary (TUI `x`/`X`; omitting kind/length keeps an existing blend, while a new blend defaults to dissolve/12 frames)
     Transition {
-        /// Which shape: dissolve (default), fade (through black), or dip (through a color)
+        /// Which shape: dissolve, fade (through black), or dip (through a color); omit to keep an existing blend's kind or default a new one
         #[arg(value_name = "KIND")]
         kind: Option<String>,
         /// Dip color: white (default), black, or #rrggbb (dip only)
@@ -329,10 +329,10 @@ pub(crate) enum Cmd {
         /// Where the cut is (seconds or timecode)
         #[arg(long, value_name = "TIME", allow_negative_numbers = true)]
         at: String,
-        /// Length in frames (default: 12)
+        /// Length in frames (default 12 for a new blend; omit to keep an existing blend)
         #[arg(long, allow_negative_numbers = true)]
         frames: Option<i64>,
-        /// Length as a time (alternative to --frames)
+        /// Length as a time (alternative to --frames; omit to keep an existing blend)
         #[arg(long, value_name = "TIME", allow_negative_numbers = true)]
         dur: Option<String>,
         /// Retime an existing transition: rate percent (50 = twice as long)

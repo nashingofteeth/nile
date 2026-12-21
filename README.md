@@ -170,8 +170,8 @@ Zoom is centred on the playhead; maximum zoom-in is one frame per column, and
 |---|---|
 | `x` | Effects panel for the clip under the playhead |
 | `X` / `xx` | Cross-dissolve at the boundary (count = frames); `:transition dip --color …` for a color dip |
-| `x` / `X` on a blend | Open its length form |
-| `r` on a blend | `:transition --percent` (50 = twice as long) |
+| `x` / `X` on a blend | Open the transition menu (type, color, frames, rate) |
+| `r` on a blend | Open the transition menu focused on rate (50 = twice as long) |
 | `M` | Open/close the media pool |
 | `e` / `E` | Enter extend mode (replace / ripple) |
 | `{` / `}` | Enter extend mode on the right/left side of a cut |
@@ -207,8 +207,12 @@ refuse it. Transparent text composites over lower tracks and is text over
 black on the base track; the monitor proxies text through the export graph
 (`docs/pitfalls/text.md`).
 
-**Transition form.** Inside a blend, `x`/`X` opens the frames field and `r`
-the rate.
+**Transition form.** Inside a blend, `x`/`X` open the menu on frames and `r` opens it on the
+rate row. `Tab`/`↑`/`↓` move between type, dip color, frames and rate %; `←`/`→` or `t` cycles
+dissolve/fade/dip, dip color accepts white/black/#rrggbb (white when switching to dip, current
+color pre-filled), and Ctrl-u clears the focused field. Enter applies type/color and an optional
+length or rate percent as one undo step; blank fields keep the current duration, invalid colors
+or frames+rate together keep the form open, and Esc cancels.
 
 **Media pool.** `j`/`k` move, `space` plays, `h`/`l` and `f`/`F` seek, `J`/`K`
 jump between video keyframes. `i`/`o` set the source in/out at the preview

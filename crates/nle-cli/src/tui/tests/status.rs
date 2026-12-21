@@ -310,8 +310,8 @@ fn the_action_vocabulary_maps_to_reactions() {
             &Action::Transition {
                 track: 0,
                 at: 1.0,
-                kind: TransitionKind::Dissolve,
-                len: TransitionLen::Frames(10)
+                kind: Some(TransitionKind::Dissolve),
+                len: Some(TransitionLen::Frames(10))
             },
             false,
             None

@@ -190,6 +190,64 @@ fn a_transition_can_be_retimed() {
 }
 
 #[test]
+fn a_transition_kind_edits_in_place_and_keeps_length() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&["transition", "--at", "2", "--frames", "15"]);
+    let transition = |s: &Sandbox| {
+        let doc: serde_json::Value =
+            serde_json::from_str(&s.ok(&["show", "--json"])).expect("project json");
+        doc["sequences"][0]["timeline"]["tracks"][0]["segments"]
+            .as_array()
+            .expect("segments")
+            .iter()
+            .find_map(|seg| seg.get("Transition"))
+            .expect("transition")
+            .clone()
+    };
+    let before = transition(&s);
+    let id = before["id"].clone();
+
+    // Kind-only keeps the 15-frame duration and the transition id.
+    s.ok(&["transition", "fade", "--at", "2"]);
+    let faded = transition(&s);
+    assert_eq!(faded["id"], id);
+    assert_eq!(faded["kind"], "FadeBlack");
+    assert_eq!(faded["dur"], before["dur"]);
+    assert!(s.show().contains("(15f)"), "{}", s.show());
+
+    // Explicit dip + color changes kind without a length.
+    s.ok(&["transition", "dip", "--color", "#12abff", "--at", "2"]);
+    let dip = transition(&s);
+    assert_eq!(dip["id"], id);
+    assert_eq!(
+        dip["kind"],
+        serde_json::json!({"Dip": {"color": {"r": 18, "g": 171, "b": 255}}})
+    );
+    assert_eq!(dip["dur"], before["dur"]);
+
+    // Omitted kind retimes only, preserving the dip color.
+    s.ok(&["transition", "--at", "2", "--frames", "30"]);
+    let retimed = transition(&s);
+    assert_eq!(retimed["kind"], dip["kind"]);
+    assert_eq!(retimed["id"], id);
+    assert!(s.show().contains("(30f)"), "{}", s.show());
+
+    // Invalid color refuses before mutation.
+    let unchanged = s.ok(&["show", "--json"]);
+    let err = s.err(&["transition", "dip", "--color", "red", "--at", "2"]);
+    assert!(
+        err.contains("--color expects white, black, or #rrggbb"),
+        "{err}"
+    );
+    assert_eq!(
+        s.ok(&["show", "--json"]),
+        unchanged,
+        "refusal leaves project"
+    );
+}
+
+#[test]
 fn removing_a_transition_gives_the_frames_back() {
     let s = Sandbox::new();
     s.base();

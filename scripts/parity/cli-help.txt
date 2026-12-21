@@ -21,7 +21,7 @@ Commands:
   yank           Yank a segment or a whole-segment range into the shared register (TUI `yy`/`y`)
   paste          Paste the register at a position (TUI `p`; `--ripple` = `P`)
   extend         Move one edge of a clip or gap to a position (the extend commit)
-  transition     Add a transition at a boundary (TUI `X`; the default kind is a dissolve)
+  transition     Add or edit a transition at a boundary (TUI `x`/`X`; omitting kind/length keeps an existing blend, while a new blend defaults to dissolve/12 frames)
   effect         Add, remove, or clear a visual effect on a clip (TUI `x`)
   undo           Undo the last edit (TUI `u`; works on TUI-made edits too)
   redo           Redo the last undone edit (TUI `Ctrl-r`)
@@ -1597,19 +1597,19 @@ Options:
       --force                   Re-run the sidecars even when a cached transcript/turns exist
   -h, --help                    Print help
 ########## nile transition ##########
-Add a transition at a boundary (TUI `X`; the default kind is a dissolve)
+Add or edit a transition at a boundary (TUI `x`/`X`; omitting kind/length keeps an existing blend, while a new blend defaults to dissolve/12 frames)
 
 Usage: nile transition [OPTIONS] --at <TIME> [KIND]
 
 Arguments:
-  [KIND]  Which shape: dissolve (default), fade (through black), or dip (through a color)
+  [KIND]  Which shape: dissolve, fade (through black), or dip (through a color); omit to keep an existing blend's kind or default a new one
 
 Options:
       --color <COLOR>    Dip color: white (default), black, or #rrggbb (dip only)
   -p, --project <FILE>   Project file (default: .nile/config.json, else nile.json)
       --at <TIME>        Where the cut is (seconds or timecode)
-      --frames <FRAMES>  Length in frames (default: 12)
-      --dur <TIME>       Length as a time (alternative to --frames)
+      --frames <FRAMES>  Length in frames (default 12 for a new blend; omit to keep an existing blend)
+      --dur <TIME>       Length as a time (alternative to --frames; omit to keep an existing blend)
       --percent <P>      Retime an existing transition: rate percent (50 = twice as long)
       --track <TRACK>    Track number (1-based; default 1) [default: 1]
   -h, --help             Print help

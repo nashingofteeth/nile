@@ -27,8 +27,8 @@ use super::motion::{
 };
 use super::sequences::open_sequences;
 use super::{
-    App, Mode, Pending, is_effect_keys, is_fx, is_history, is_intents, is_jobs, is_markers,
-    is_pool, is_sequences, is_settings,
+    App, Mode, Pending, TransitionFocus, is_effect_keys, is_fx, is_history, is_intents, is_jobs,
+    is_markers, is_pool, is_sequences, is_settings,
 };
 
 pub(crate) mod command;
@@ -378,7 +378,7 @@ pub(crate) fn normal_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
         // no clip's effects).
         KeyCode::Char('x') => {
             if transition_target(app).is_some() {
-                open_transition_form(app, None);
+                open_transition_form(app, None, None);
             } else {
                 open_fx(app);
             }
@@ -388,7 +388,7 @@ pub(crate) fn normal_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
         // length form, with the count pre-filled.
         KeyCode::Char('X') => {
             if transition_target(app).is_some() {
-                open_transition_form(app, had_count.then_some(mult as i64));
+                open_transition_form(app, had_count.then_some(mult as i64), None);
             } else {
                 add_transition(app, player, had_count.then_some(mult as i64));
             }
@@ -430,15 +430,14 @@ pub(crate) fn normal_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
         KeyCode::Char('G') | KeyCode::Char('$') => app.seek_to(player, app.total()),
         KeyCode::Char('R') => app.reload_requested = true,
         KeyCode::Char('q') => app.quit = true,
-        // `r` opens the speed prompt for the clip under the playhead; the
-        // command line is pre-filled so it reads as `:speed ` (or the
-        // transition rate form when the playhead is inside a blend).
+        // `r` opens the speed prompt for the clip under the playhead; inside
+        // a blend it opens the transition menu focused on the rate row.
         KeyCode::Char('r') => {
-            app.mode = Mode::Command(if transition_target(app).is_some() {
-                "transition --percent ".to_string()
+            if transition_target(app).is_some() {
+                open_transition_form(app, None, Some(TransitionFocus::Rate));
             } else {
-                "speed ".to_string()
-            });
+                app.mode = Mode::Command("speed ".to_string());
+            }
         }
         KeyCode::Char(':') => app.mode = Mode::Command(String::new()),
         _ => {}

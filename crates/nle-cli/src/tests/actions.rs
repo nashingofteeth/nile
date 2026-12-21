@@ -303,8 +303,8 @@ fn transition_lengths_accept_cli_numbers() {
         Action::Transition {
             track: 0,
             at: 1.0,
-            kind: TransitionKind::Dissolve,
-            len: TransitionLen::Percent(1000.0),
+            kind: None,
+            len: Some(TransitionLen::Percent(1000.0)),
         }
     );
     // The branch's stage-1 rule refuses a negative length in the shared
@@ -315,7 +315,7 @@ fn transition_lengths_accept_cli_numbers() {
 #[test]
 fn transition_dip_color_is_validated_at_parse_time() {
     let kind = |args: &[&str]| match act(args) {
-        Action::Transition { kind, .. } => kind,
+        Action::Transition { kind, .. } => kind.expect("explicit kind"),
         other => panic!("expected a transition, got {other:?}"),
     };
     assert_eq!(

@@ -56,8 +56,12 @@ fn mode_hint_cases() -> Vec<(&'static str, App)> {
                 id: 1,
                 start: 2.0,
                 kind: TransitionKind::Dissolve,
+                current_kind: TransitionKind::Dissolve,
+                color: "white".into(),
                 frames: String::new(),
+                rate: String::new(),
                 current: 30,
+                focus: TransitionFocus::Frames,
             });
             a
         }),
