@@ -4,7 +4,7 @@ Milestone-by-milestone record, moved out of `PLAN.md` on 2026-12-09. The forward
 
 ## Releases
 
-Release tags start at `v0.2.0` (2026-12-14), cut from the audit-remediation and close-out merge with project v27/history v30/protocol v6. Tags live on `main` and are immutable. SemVer `0.x`: minor for schema/protocol/CLI breaks, patch for fixes; `nile --version` prints product plus independent schema versions.
+Release tags start at `v0.2.0` (2026-12-14), cut from the audit-remediation and close-out merge with project v27/history v30/protocol v6. Tags live on `main` and are immutable. SemVer `0.x`: minor for schema/protocol/CLI breaks, patch for fixes; `nile --version` prints product plus independent schema versions. Release v0.3.0 (2026-12-21) ships project v32/history v35/protocol v6, render 15 and evidence 2.
 
 ## Full-fade clip identity (2026-12-20)
 
