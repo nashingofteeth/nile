@@ -7,9 +7,8 @@ milestone history is in `docs/history.md`; this file is the forward roadmap.
 the build refuses); sidecar v35 (history v35). The schema pair
 (project v32 / history v35) is recorded in `docs/history.md`.
 
-**Next up:** framing (`T-20261221-clip-first-draft-framing`) and selection tightening (`T-20261221-clip-selection-tightening`) landed;
-remaining slice is judge prompt/sheet-density. `T-20261213-full-fade-clip-identity` is implemented on
-`feat/full-fade-clip-identity`: a consumed clip's id stays on the full-fade
+**Next up:** framing (`T-20261221-clip-first-draft-framing`), selection tightening (`T-20261221-clip-selection-tightening`) and judge sheet policy (`T-20261221-clip-judge-sheet-policy`) landed.
+`T-20261213-full-fade-clip-identity` is implemented on `feat/full-fade-clip-identity`: a consumed clip's id stays on the full-fade
 transition side as `owner`, so effects, annotations and `dd` keep addressing it.
 The text tool,
 keyed-effect stack, clip-expert canvas-space reframe, preview stream,

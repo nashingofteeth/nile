@@ -222,12 +222,13 @@ camera-window generator and its measured caveats.
   [--judge-columns N] [--crop-target material|motion] [--overhead-split]
   [--material-view] [--judge-agent A] [--judge-timeout SECS]
   [--directives FILE]` sends that prepared contact sheet to `opencode run`
-  and plans the reply exactly like a fixture. `--judge-columns N` (default 3)
-  must match `--columns N` on `nile sheet`; the prompt lists the exact
-  clip-relative times `duration * c / N` for those columns so the judge can
-  cite beats against the same clock as the labels (build with `--timestamps`
-  so the image is self-describing too). Repeat `--judge-sheet` once per composite moment (order matters);
-  a count mismatch is refused, and a single-span pick takes one sheet. Without
+  and plans the reply exactly like a fixture. `--judge-columns N` (default 3) must match `--columns N` on
+  `nile sheet`; the prompt lists the exact clip-relative times `duration * c / N` for those columns so the judge can
+  cite beats against the same clock as the labels (build with `--timestamps` so the image is self-describing too).
+  It states the sampling interval and density (<=2.5 s dense, <=6.0 s moderate, >6.0 s sparse; stills, never video),
+  asks for phrase-boundary or clear column-change cuts, holds through phrases with >=2 s spans and no A-B-A flapping,
+  and gives >8 s moments with >1 judged camera at least ceil(duration/10) spans (min 2). Repeat `--judge-sheet` once per composite
+  moment (order matters); a count mismatch is refused, and a single-span pick takes one sheet. Without
   sheets a composite follows the imported program cuts. With `--per-cam`, the
   sheet needs one row per scored usable camera;
   without it, one row per `CAM n` group. Columns must be evenly spaced from the

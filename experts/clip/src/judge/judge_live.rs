@@ -181,6 +181,45 @@ fn work_fact(cam: u32, frames: &[Frame]) -> String {
     )
 }
 
+/// How closely the contact sheet samples the moment, stated to the judge so
+/// it does not treat sparse stills as continuous video.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SheetDensity {
+    Dense,
+    Moderate,
+    Sparse,
+}
+
+const DENSE_SHEET_SECONDS: f64 = 2.5;
+const MODERATE_SHEET_SECONDS: f64 = 6.0;
+
+impl SheetDensity {
+    fn for_spacing(spacing: f64) -> Self {
+        if spacing <= DENSE_SHEET_SECONDS {
+            Self::Dense
+        } else if spacing <= MODERATE_SHEET_SECONDS {
+            Self::Moderate
+        } else {
+            Self::Sparse
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Dense => "dense",
+            Self::Moderate => "moderate",
+            Self::Sparse => "sparse",
+        }
+    }
+}
+
+/// Sampling interval in seconds and density class for a sheet of `columns`
+/// still samples spanning `duration` seconds.
+fn sheet_density(duration: f64, columns: u32) -> (SheetDensity, f64) {
+    let spacing = duration / f64::from(columns.max(1));
+    (SheetDensity::for_spacing(spacing), spacing)
+}
+
 #[allow(clippy::too_many_arguments)]
 /// Build the reviewer prompt for one candidate.
 pub(crate) fn judge_prompt(
@@ -274,6 +313,18 @@ pub(crate) fn judge_prompt(
         .map(|column| format!("{:.1}s", duration * column as f64 / columns as f64))
         .collect::<Vec<_>>()
         .join(", ");
+    let (density, spacing) = sheet_density(duration, columns);
+    let density_policy = match density {
+        SheetDensity::Dense => {
+            "Adjacent columns are close enough to confirm visible changes, but each cell is still one sample."
+        }
+        SheetDensity::Moderate => {
+            "Use the transcript phrase timestamps for precise cuts; do not infer unseen action between cells."
+        }
+        SheetDensity::Sparse => {
+            "Sampling is sparse: prefer longer holds, cut on transcript phrase boundaries or a clear change between adjacent columns, and do not guess an in-between instant."
+        }
+    };
     let transcript = phrases(candidate)
         .iter()
         .map(|phrase| format!("[{:.1}-{:.1}s] {}", phrase.start, phrase.end, phrase.text))
@@ -292,21 +343,22 @@ pub(crate) fn judge_prompt(
         )
     };
 
-    let min_spans = if duration > 8.0 {
+    let min_spans = if duration > 8.0 && numbers.len() > 1 {
         format!(
-            "This moment is {duration:.0}s: return at least {} contiguous spans covering the whole moment (no single span for the whole clip) when more than one camera is judged. ",
-            (duration / 8.0).ceil() as usize
+            "This moment is {duration:.1}s: return at least {} contiguous spans covering the whole moment when more than one camera is judged and the material changes (never collapse a multicam moment to one camera), keeping each span on a complete phrase. ",
+            (duration / 10.0).ceil().max(2.0) as usize
         )
     } else {
         String::new()
     };
+    let density_name = density.name();
     let mut prompt = String::new();
     let _ = write!(
         prompt,
         "You are a live vision-switching director editing a clip. The image has one row per camera (top to bottom: {cam_list}); left-to-right is time across a {duration:.0}s moment: \"{}\". \
          {live}\
          Measured brightness per camera over this span: {brightness}. \
-         Sheet columns are at clip-relative times [{column_times}] (column c = duration * c / {columns}, starting at the first frame). Measured work coverage: {work}. \
+         Sheet columns are at clip-relative times [{column_times}] (column c = duration * c / {columns}, starting at the first frame). The image has {columns} still samples about {spacing:.1}s apart ({density_name} sampling) — it is a contact sheet, not continuous video, so never infer unseen motion between stills. {density_policy} Measured work coverage: {work}. \
          Measured material coverage (higher usually means a closer shot): {coverage}. \
          {roles}\
          Read the speech semantically: detailed handwork words (fold, cut, clip, fringe, petal, stem) prefer the CLOSEST camera only when the wider overhead view cannot show the hands/action clearly; otherwise prefer the WIDER overhead work camera; layout/whole-table words (table, stack, place, tap, arrange, whole) prefer the WIDER overhead camera. \
@@ -317,6 +369,7 @@ pub(crate) fn judge_prompt(
          Also avoid CAM {face_cam} holds where the speaking host is looking off to the side (at the monitor beside the camera — visible in the sheet) while talking generally; prefer a work camera for that span. \
          Camera roles: if one row is a tighter close-up of the hands and another is a wide/overhead view of the table, prefer the wide/overhead view when it clearly shows the ongoing hands-on work; use the close-up selectively for a detail beat the overhead cannot show (a hand out of frame or a very fine tool), then return to the overhead or the speaker at a pause. Do not hold the tight close-up across unrelated narration. \
          When a camera's brightness is UNSTABLE, weigh that against what it shows. \
+         Cut policy: cut only at transcript phrase boundaries or where adjacent columns clearly show a camera/visibility change; hold a camera through one continuous phrase, keep spans at least 2.0s unless the beat is genuinely shorter, and avoid rapid A-B-A camera flapping. \
          {keep_live} {min_spans}\
          {human}\
          Return ONLY JSON, no explanation: {{\"best_cam\":N,\"confidence\":0-1,\"reason\":string,\"reject_flags\":[],\"speaker_side\":\"left\"|\"right\"|\"center\"|null,\"spans\":[{{\"start\":S,\"end\":E,\"cam\":N,\"reason\":string}}]}} \
