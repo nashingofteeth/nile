@@ -1,5 +1,5 @@
 kind: ticket
-status: active
+status: done
 area: transitions
 branch: feat/transition-type-form
 parent:
@@ -72,20 +72,42 @@ all changes atomically and using the same action/model path as CLI/`:cmd`.
 
 ## Acceptance
 
-- [ ] Core can change an existing transition's kind (and dip color) in place,
+- [x] Core can change an existing transition's kind (and dip color) in place,
       with or without a simultaneous length/rate change, as one undo entry
       preserving id, sides, rates, effects and owners; invariants and
       undo/redo round-trip pass.
-- [ ] Existing kind is preserved by retime-only operations (CLI and TUI);
+- [x] Existing kind is preserved by retime-only operations (CLI and TUI);
       explicit kind changes it; kind-only keeps duration; adding with omitted
       kind/length still defaults to dissolve/12 frames; invalid dip colors are
       refused before mutation.
-- [ ] `Action::Transition`/`:transition`/CLI/`:cmd` share the semantics and
+- [x] `Action::Transition`/`:transition`/CLI/`:cmd` share the semantics and
       wire/parity tests cover the shape (compatibility note recorded if any).
-- [ ] The TUI transition menu opened on a blend edits kind, dip color, frames
+- [x] The TUI transition menu opened on a blend edits kind, dip color, frames
       and rate percent in place, with documented controls, hints, render and
       key tests; no delete/re-add is needed and errors keep the form open.
-- [ ] Docs are updated and full `scripts/check.sh` passes with review findings
+- [x] Docs are updated and full `scripts/check.sh` passes with review findings
       fixed.
 
 ## Outcome
+
+Implemented on `feat/transition-type-form` (2026-12-21). Core adds
+`edit_transition_on` (kind and/or length in one batch) with
+`set_transition_kind_on` / `retime_transition_on` wrappers; kind-only preserves
+the id, duration, sides, rates, effects and owners and works on
+transition-only spans. `Action::Transition` now carries optional `kind` and
+`len`: explicit kind changes an existing blend, omitted kind/length keeps its
+values, and a new blend defaults to dissolve/12 frames. Wire compatibility:
+old JSON payloads with explicit `kind`/`len` decode and re-serialize
+unchanged; omitted fields serialize absent (`skip_serializing_if`). No
+project/history schema bump.
+
+The TUI transition menu edits type, dip color, frames and rate percent in
+place (`x`/`X` open on frames, `r` opens on rate; Tab/arrows move rows,
+Left/Right or `t` cycle type, color accepts white/black/#rrggbb with white
+default and current-color prefill, Ctrl-u clears, Enter applies one action,
+Esc cancels). Invalid colors and frames+rate conflict keep the form open with
+playhead/model unchanged. CLI help parity snapshots were recaptured. Tests:
+`edit::tests::blend_kind`, `action::tests::run::transition`,
+`action::tests::wire`, `crates/nle-cli/tests/behaviour_preview.rs`
+(`a_transition_kind_edits_in_place_and_keeps_length`), and TUI
+`transition_form`/render tests.
