@@ -1,7 +1,7 @@
 kind: ticket
-status: proposed
+status: active
 area: crop-keyframes
-branch:
+branch: feat/effect-value-nudge
 parent:
 blocked-by:
 
