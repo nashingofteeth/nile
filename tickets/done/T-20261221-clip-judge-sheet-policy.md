@@ -1,5 +1,5 @@
 kind: ticket
-status: active
+status: done
 area: tooling
 branch: feat/clip-judge-sheet-policy
 parent:
@@ -45,4 +45,21 @@ rapid A-B-A switches instead of holding continuous phrases.
 
 ## Outcome
 
-Pending.
+Closed on `feat/clip-judge-sheet-policy` (commits `f2c31b8c`, `647aedf2`, the
+main merge and this close):
+
+- `647aedf2`: `judge_prompt` computes `SheetDensity` and spacing from the
+  clock duration and sheet columns, states dense/moderate/sparse sampling
+  (stills, never continuous video; never infer unseen motion) and adds a
+  density-specific note (sparse sheets prefer longer holds and phrase-anchored
+  cuts). The cut policy asks for phrase-boundary/visible-change cuts, >=2 s
+  spans and no A-B-A flapping; long multicam moments floor at
+  `ceil(duration/10)` spans (min 2) and only when multiple cameras are judged.
+- `judge_policy_tests.rs` pins density thresholds, prompt wording, the 10 s
+  span floor and single-camera behavior; `docs/experts/clip.md` documents the
+  policy. Focused clip-expert tests, clippy and full
+  `CHECK_SKIP_INSTALL=1 scripts/check.sh` passed: **4,330 passed, 0 failed**
+  (budgets/standards/boundaries green).
+- Not done: no live default-model Amaranth regeneration or migration of the
+  actual v30 project; `nile sheet` default columns remain 3 (explicit
+  `--judge-columns` contract unchanged).
