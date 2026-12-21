@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use serde_json::Value;
 
-use nle_core::time::frames_to_seconds;
+use nle_core::time::{frames_to_seconds, whole_frames};
 use nle_core::timeline::{Clip, Gap, Segment, Timeline, TrackKind};
 use nle_core::{MediaPart, Project, Seconds};
 use nle_ffmpeg::probe;
@@ -47,6 +47,7 @@ pub(crate) struct AtemImport<'a> {
     pub maps: &'a [String],
     pub fps: Option<&'a str>,
     pub audio: Option<&'a Path>,
+    pub no_audio: bool,
     pub append: bool,
     pub track: Option<usize>,
     pub size: Option<&'a str>,
@@ -277,11 +278,13 @@ fn import_atem_work(args: AtemImport<'_>) -> Result<CommandReport> {
         &mut notes,
     )?;
 
+    let audio = resolve_audio(args.audio, args.no_audio, show_dir);
     add_audio_track(
         &mut project,
         &mut timeline,
         &mut next_clip,
-        args.audio,
+        &audio,
+        fps,
         &mut notes,
     )?;
     let append_offset = if args.append {
@@ -333,39 +336,144 @@ fn import_atem_work(args: AtemImport<'_>) -> Result<CommandReport> {
     Ok(report)
 }
 
-/// Optional programme audio: one clip from 0 to the timeline end (or the
-/// file's own length, whichever is shorter).
+/// Programme audio for the import: `--audio` wins, `--no-audio` disables the
+/// default, otherwise the show's MIC 1 stems beside the log in part order
+/// (empty when there are none: video only).
+fn resolve_audio(explicit: Option<&Path>, no_audio: bool, show_dir: &Path) -> Vec<PathBuf> {
+    if no_audio {
+        return Vec::new();
+    }
+    match explicit {
+        Some(path) => vec![path.to_path_buf()],
+        None => discover_mic_1_stems(show_dir),
+    }
+}
+
+/// The show's MIC 1 stems: non-hidden `*.wav` files in `Audio Source Files/`
+/// beside the log whose stem ends in `MIC 1` (part 1) or `MIC 1 <part>`, so
+/// `MIC 10` and copies never match. Sorted by part number (first path wins a
+/// duplicate part), then filename. No directory or no match is video only.
+fn discover_mic_1_stems(show_dir: &Path) -> Vec<PathBuf> {
+    let mut parts: Vec<(u32, PathBuf)> = std::fs::read_dir(show_dir.join("Audio Source Files"))
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| entry.ok().map(|e| e.path()))
+        .filter(|path| path.is_file() && !is_hidden(path) && is_wav(path))
+        .filter_map(|path| mic_1_part(&path).map(|part| (part, path)))
+        .collect();
+    parts.sort();
+    parts.dedup_by_key(|(part, _)| *part);
+    parts.into_iter().map(|(_, path)| path).collect()
+}
+
+/// The part number when the stem ends in `MIC 1` (part 1) or `MIC 1 <digits>`;
+/// any other trailing token (a copy suffix, another name) is not a part.
+fn mic_1_part(path: &Path) -> Option<u32> {
+    let tokens = stem_tokens(path)?;
+    let n = tokens.len();
+    if n >= 3 && tokens[n - 3] == "mic" && tokens[n - 2] == "1" {
+        return tokens[n - 1].parse().ok();
+    }
+    (n >= 2 && tokens[n - 2] == "mic" && tokens[n - 1] == "1").then_some(1)
+}
+
+fn is_hidden(path: &Path) -> bool {
+    path.file_name()
+        .is_some_and(|name| name.to_string_lossy().starts_with('.'))
+}
+
+fn is_wav(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("wav"))
+}
+
+fn stem_tokens(path: &Path) -> Option<Vec<String>> {
+    let stem = path.file_stem()?.to_str()?;
+    Some(
+        // Parentheses stay attached, so a copy tag like `(1)` is one non-part
+        // token rather than the digit `1`.
+        stem.split(|c: char| !c.is_alphanumeric() && c != '(' && c != ')')
+            .filter(|token| !token.is_empty())
+            .map(str::to_ascii_lowercase)
+            .collect(),
+    )
+}
+
+/// Programme audio: one clip per stem laid back-to-back from 0 until the
+/// timeline ends. Each clip length is snapped to whole timeline frames before
+/// the next stem is placed, so part boundaries stay frame-exact and match the
+/// save-time clamp; the last clip is trimmed to the time left, stems past the
+/// end are not pooled, and a short sequence warns with the last placed stem.
 fn add_audio_track(
     project: &mut Project,
     timeline: &mut Timeline,
     next_clip: &mut u32,
-    audio: Option<&Path>,
+    audio: &[PathBuf],
+    fps: Seconds,
     notes: &mut Vec<String>,
 ) -> Result<()> {
-    let Some(audio) = audio else {
+    if audio.is_empty() {
         return Ok(());
-    };
-    let canonical = audio
-        .canonicalize()
-        .with_context(|| format!("{} not found", audio.display()))?;
-    let report = probe(&canonical)?;
-    let (asset, _) = project.add_asset(canonical, report)?;
-    let duration = project.asset(asset).and_then(|a| a.duration());
-    let end = timeline.end();
-    let end = duration.map_or(end, |d| if d < end { d } else { end });
+    }
+    let timeline_end = timeline.end();
     let track = timeline.add_track(TrackKind::Audio);
-    timeline.tracks[track]
-        .segments
-        .push(Segment::Clip(Clip::new(
-            take_clip(next_clip)?,
-            asset,
-            Seconds::from_integer(0),
-            end,
-        )));
-    if duration.is_some_and(|d| d < timeline.end()) {
-        notes.push("warning: --audio is shorter than the timeline; the tail is silent".into());
+    let mut at = Seconds::from_integer(0);
+    let mut last_label = String::from("MIC 1 audio");
+    for path in audio {
+        if at >= timeline_end {
+            break;
+        }
+        let canonical = path
+            .canonicalize()
+            .with_context(|| format!("{} not found", path.display()))?;
+        let report = probe(&canonical)?;
+        let duration = report.duration();
+        let remaining = timeline_end - at;
+        let available = duration.map_or(remaining, |d| if d < remaining { d } else { remaining });
+        let Some(len) = snap_to_frames(available, duration, remaining, fps) else {
+            continue;
+        };
+        let (asset, _) = project.add_asset(canonical, report)?;
+        timeline.tracks[track]
+            .segments
+            .push(Segment::Clip(Clip::new(
+                take_clip(next_clip)?,
+                asset,
+                Seconds::from_integer(0),
+                len,
+            )));
+        at += len;
+        last_label = path.file_name().map_or_else(
+            || path.display().to_string(),
+            |n| n.to_string_lossy().into_owned(),
+        );
+    }
+    if at < timeline_end {
+        notes.push(format!(
+            "warning: {last_label} is shorter than the timeline; the tail is silent"
+        ));
     }
     Ok(())
+}
+
+/// Snap a clip's length onto the frame grid with `clamp_to_media`'s rounding
+/// (half away from zero), stepping one frame down when rounding up would run
+/// past the media or the time left. `None` when not even one frame fits.
+fn snap_to_frames(
+    available: Seconds,
+    media: Option<Seconds>,
+    remaining: Seconds,
+    fps: Seconds,
+) -> Option<Seconds> {
+    let frames = whole_frames(available, fps)?;
+    let fits = |n: i64| {
+        frames_to_seconds(n, fps)
+            .is_some_and(|len| len <= remaining && media.is_none_or(|d| len <= d))
+    };
+    let frames = if fits(frames) { frames } else { frames - 1 };
+    (frames > 0)
+        .then(|| frames_to_seconds(frames, fps))
+        .flatten()
 }
 
 fn push_clip(timeline: &mut Timeline, clip: Clip) {
