@@ -108,7 +108,10 @@ pub fn secs_f64(t: &Seconds) -> f64 {
 /// `Rational64` cross-multiply two `i64`s into an overflow (a debug panic, a
 /// silent wrap in release); an unrepresentable count means the grid is finer
 /// than any position this timeline can encode, so callers leave the value be.
-pub(crate) fn whole_frames(span: Seconds, fps: Seconds) -> Option<i64> {
+/// `span` in whole frames at `fps`, rounded half away from zero, or `None`
+/// when the grid is finer than `Ratio<i64>` can encode. The clamp paths and
+/// importers share this so an imported boundary and its save-time clamp agree.
+pub fn whole_frames(span: Seconds, fps: Seconds) -> Option<i64> {
     let num = i128::from(*span.numer()) * i128::from(*fps.numer());
     let den = i128::from(*span.denom()) * i128::from(*fps.denom());
     if den == 0 {

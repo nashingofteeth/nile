@@ -274,7 +274,7 @@ nile import-atem 261123_Amaranth.drp      # ATEM live-edit .drp log (same JSON l
 # supplies ISOs/part lengths; --map NAME=PATH overrides a source. Audio: the
 # log dir's Audio Source Files MIC 1 parts (01, 02, ...; not MIC 10 or copies)
 # land back to back on one new track (none = video only); --audio FILE overrides, --no-audio skips.
-# --append/--track/--size as above (append keeps --size/fps, conflicts refused; no video asset needs --size).
+# --append/--track/--size as above (append keeps --size/fps, conflicts refused; without video, --size is the canvas).
 nile detect-edits edit.mov [--list]
 nile detect-edits edit.mov --append --track 2
 # One clip per detected shot; black spans become gaps. Tune with

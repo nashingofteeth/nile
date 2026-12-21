@@ -282,11 +282,128 @@ fn import_atem_accepts_single_part_and_case_variants() {
 }
 
 #[test]
+fn import_atem_numeric_copy_suffix_is_not_a_part() {
+    let s = Sandbox::new();
+    atem_media(&s);
+    s.write("show.jsonl", ATEM_LOG);
+    // `(1)` tokenizes as one parenthesized token, not the digit 1.
+    audio_stem(&s, "show MIC 1 (1).wav");
+    audio_stem(&s, "show MIC 1 01.wav");
+    audio_stem_from(&s, "show MIC 1 02.wav", "red.mp4");
+    s.ok(&["import-atem", "show.jsonl", "--media", ".", "--fps", "30"]);
+    let project = project_json(&s);
+    let tracks = project["sequences"][0]["timeline"]["tracks"]
+        .as_array()
+        .unwrap();
+    let clips: Vec<&serde_json::Value> = tracks[1]["segments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|seg| &seg["Clip"])
+        .collect();
+    assert_eq!(clips.len(), 2, "the (1) copy is not a part");
+    for (clip, want) in clips.iter().zip(["show MIC 1 01.wav", "show MIC 1 02.wav"]) {
+        let asset = clip["asset"].as_u64().unwrap() as usize;
+        let path = project["media"][asset - 1]["path"].as_str().unwrap();
+        assert!(path.ends_with(want), "{path}");
+    }
+    assert!(
+        project["media"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|m| !m["path"].as_str().unwrap().contains("(1)")),
+        "the copy was never pooled"
+    );
+}
+
+#[test]
+fn import_atem_trims_a_part_longer_than_the_remaining_timeline() {
+    let s = Sandbox::new();
+    atem_media(&s);
+    s.write("show.jsonl", ATEM_LOG);
+    audio_stem_from(&s, "show MIC 1 01.wav", "red.mp4"); // 5 s
+    audio_stem_from(&s, "show MIC 1 02.wav", "red.mp4"); // 5 s, only 2 s left
+    let out = s.run(&["import-atem", "show.jsonl", "--media", ".", "--fps", "30"]);
+    let text = merged(&out);
+    assert!(out.status.success(), "{text}");
+    assert!(!text.contains("shorter than the timeline"), "{text}");
+    let project = project_json(&s);
+    let tracks = project["sequences"][0]["timeline"]["tracks"]
+        .as_array()
+        .unwrap();
+    let outs: Vec<&str> = tracks[1]["segments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|seg| seg["Clip"]["asset_out"].as_str().unwrap())
+        .collect();
+    assert_eq!(outs, vec!["5/1", "2/1"], "part 02 is trimmed to 2 s");
+}
+
+#[test]
+fn import_atem_duplicate_part_numbers_keep_the_first_path() {
+    let s = Sandbox::new();
+    atem_media(&s);
+    s.write("show.jsonl", ATEM_LOG);
+    audio_stem(&s, "show MIC 1 01.wav"); // 2 s; `01` sorts before `1`
+    audio_stem_from(&s, "show MIC 1 1.wav", "red.mp4"); // 5 s, same part 1
+    s.ok(&["import-atem", "show.jsonl", "--media", ".", "--fps", "30"]);
+    let project = project_json(&s);
+    let tracks = project["sequences"][0]["timeline"]["tracks"]
+        .as_array()
+        .unwrap();
+    let clips = tracks[1]["segments"].as_array().unwrap();
+    assert_eq!(clips.len(), 1, "one clip per part number");
+    let asset = clips[0]["Clip"]["asset"].as_u64().unwrap() as usize;
+    let path = project["media"][asset - 1]["path"].as_str().unwrap();
+    assert!(path.ends_with("show MIC 1 01.wav"), "{path}");
+    assert!(
+        project["media"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|m| !m["path"].as_str().unwrap().ends_with(" 1.wav")),
+        "the duplicate part was never pooled"
+    );
+}
+
+#[test]
+fn import_atem_snaps_part_boundaries_to_whole_frames() {
+    let s = Sandbox::new();
+    atem_media(&s);
+    s.write("show.jsonl", ATEM_LOG);
+    audio_stem_from(&s, "show MIC 1 01.wav", "blue.mp4"); // 5.005 s -> 150 frames
+    audio_stem(&s, "show MIC 1 02.wav"); // 2 s -> 60 frames
+    let out = s.run(&["import-atem", "show.jsonl", "--media", ".", "--fps", "30"]);
+    let text = merged(&out);
+    assert!(out.status.success(), "{text}");
+    assert!(!text.contains("shorter than the timeline"), "{text}");
+    assert!(!text.contains("clip #"), "no save-time clamp note: {text}");
+    let project = project_json(&s);
+    let tracks = project["sequences"][0]["timeline"]["tracks"]
+        .as_array()
+        .unwrap();
+    let outs: Vec<&str> = tracks[1]["segments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|seg| seg["Clip"]["asset_out"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        outs,
+        vec!["5/1", "2/1"],
+        "part 02 starts on the 150-frame boundary"
+    );
+}
+
+#[test]
 fn import_atem_append_auto_mic_1_reuses_audio_track() {
     let s = Sandbox::new();
     atem_media(&s);
     s.write("show.jsonl", ATEM_LOG);
     audio_stem(&s, "show MIC 1 01.wav");
+    audio_stem_from(&s, "show MIC 1 02.wav", "red.mp4");
     s.local_base();
     s.ok(&["track", "add", "audio"]);
     s.ok(&["import-atem", "show.jsonl", "--media", ".", "--append"]);
@@ -297,12 +414,21 @@ fn import_atem_append_auto_mic_1_reuses_audio_track() {
         .unwrap();
     assert_eq!(tracks.len(), 2, "the existing audio track was reused");
     assert_eq!(tracks[1]["kind"], "Audio");
-    assert!(
-        tracks[1]["segments"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|seg| seg.get("Clip").is_some()),
-        "the auto-picked stem landed on the existing audio track"
-    );
+    let clips: Vec<&serde_json::Value> = tracks[1]["segments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|seg| seg.get("Clip"))
+        .collect();
+    assert_eq!(clips.len(), 2, "both parts landed on the existing track");
+    let outs: Vec<&str> = clips
+        .iter()
+        .map(|clip| clip["asset_out"].as_str().unwrap())
+        .collect();
+    assert_eq!(outs, vec!["2/1", "5/1"], "part order and lengths are kept");
+    for (clip, want) in clips.iter().zip(["show MIC 1 01.wav", "show MIC 1 02.wav"]) {
+        let asset = clip["asset"].as_u64().unwrap() as usize;
+        let path = project["media"][asset - 1]["path"].as_str().unwrap();
+        assert!(path.ends_with(want), "{path}");
+    }
 }

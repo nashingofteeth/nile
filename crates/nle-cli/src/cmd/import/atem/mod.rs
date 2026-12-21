@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use serde_json::Value;
 
-use nle_core::time::frames_to_seconds;
+use nle_core::time::{frames_to_seconds, whole_frames};
 use nle_core::timeline::{Clip, Gap, Segment, Timeline, TrackKind};
 use nle_core::{MediaPart, Project, Seconds};
 use nle_ffmpeg::probe;
@@ -284,6 +284,7 @@ fn import_atem_work(args: AtemImport<'_>) -> Result<CommandReport> {
         &mut timeline,
         &mut next_clip,
         &audio,
+        fps,
         &mut notes,
     )?;
     let append_offset = if args.append {
@@ -389,7 +390,9 @@ fn is_wav(path: &Path) -> bool {
 fn stem_tokens(path: &Path) -> Option<Vec<String>> {
     let stem = path.file_stem()?.to_str()?;
     Some(
-        stem.split(|c: char| !c.is_alphanumeric())
+        // Parentheses stay attached, so a copy tag like `(1)` is one non-part
+        // token rather than the digit `1`.
+        stem.split(|c: char| !c.is_alphanumeric() && c != '(' && c != ')')
             .filter(|token| !token.is_empty())
             .map(str::to_ascii_lowercase)
             .collect(),
@@ -397,13 +400,16 @@ fn stem_tokens(path: &Path) -> Option<Vec<String>> {
 }
 
 /// Programme audio: one clip per stem laid back-to-back from 0 until the
-/// timeline ends (a stem longer than the time left is trimmed to fit). Stems
-/// past the end are not pooled; a short sequence warns that the tail is silent.
+/// timeline ends. Each clip length is snapped to whole timeline frames before
+/// the next stem is placed, so part boundaries stay frame-exact and match the
+/// save-time clamp; the last clip is trimmed to the time left, stems past the
+/// end are not pooled, and a short sequence warns with the last placed stem.
 fn add_audio_track(
     project: &mut Project,
     timeline: &mut Timeline,
     next_clip: &mut u32,
     audio: &[PathBuf],
+    fps: Seconds,
     notes: &mut Vec<String>,
 ) -> Result<()> {
     if audio.is_empty() {
@@ -424,10 +430,10 @@ fn add_audio_track(
         let (asset, _) = project.add_asset(canonical, report)?;
         let duration = project.asset(asset).and_then(|a| a.duration());
         let remaining = timeline_end - at;
-        let len = duration.map_or(remaining, |d| if d < remaining { d } else { remaining });
-        if len <= Seconds::from_integer(0) {
+        let available = duration.map_or(remaining, |d| if d < remaining { d } else { remaining });
+        let Some(len) = snap_to_frames(available, duration, remaining, fps) else {
             continue;
-        }
+        };
         timeline.tracks[track]
             .segments
             .push(Segment::Clip(Clip::new(
@@ -448,6 +454,26 @@ fn add_audio_track(
         ));
     }
     Ok(())
+}
+
+/// Snap a clip's length onto the frame grid with `clamp_to_media`'s rounding
+/// (half away from zero), stepping one frame down when rounding up would run
+/// past the media or the time left. `None` when not even one frame fits.
+fn snap_to_frames(
+    available: Seconds,
+    media: Option<Seconds>,
+    remaining: Seconds,
+    fps: Seconds,
+) -> Option<Seconds> {
+    let frames = whole_frames(available, fps)?;
+    let fits = |n: i64| {
+        frames_to_seconds(n, fps)
+            .is_some_and(|len| len <= remaining && media.is_none_or(|d| len <= d))
+    };
+    let frames = if fits(frames) { frames } else { frames - 1 };
+    (frames > 0)
+        .then(|| frames_to_seconds(frames, fps))
+        .flatten()
 }
 
 fn push_clip(timeline: &mut Timeline, clip: Clip) {
