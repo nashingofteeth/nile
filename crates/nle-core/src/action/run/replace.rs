@@ -174,15 +174,28 @@ fn overlaps_transition(track: &crate::timeline::Track, start: Seconds, end: Seco
 }
 
 fn reserved_ids(segments: &[Segment]) -> HashSet<u32> {
-    segments
-        .iter()
-        .filter_map(|segment| match segment {
-            Segment::Clip(c) if c.id != 0 && c.id != u32::MAX => Some(c.id),
-            Segment::Transition(t) if t.id != 0 && t.id != u32::MAX => Some(t.id),
-            Segment::Text(t) if t.id != 0 && t.id != u32::MAX => Some(t.id),
-            _ => None,
-        })
-        .collect()
+    let mut out = HashSet::new();
+    for segment in segments {
+        let mut reserve = |id: u32| {
+            if id != 0 && id != u32::MAX {
+                out.insert(id);
+            }
+        };
+        match segment {
+            Segment::Clip(c) => reserve(c.id),
+            Segment::Transition(t) => {
+                reserve(t.id);
+                for side in [&t.a, &t.b] {
+                    if let Some(owner) = side.owner() {
+                        reserve(owner);
+                    }
+                }
+            }
+            Segment::Text(t) => reserve(t.id),
+            Segment::Gap(_) => {}
+        }
+    }
+    out
 }
 
 /// Run `Action::AnnotationRetarget`.

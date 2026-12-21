@@ -509,6 +509,7 @@ fn hostile_transition_side_does_not_panic() {
             src_in: Seconds::new(1, big),
             src_out: Seconds::new(big - 1, big),
             effects: Vec::new(),
+            owner: None,
         },
         b: TransitionSource::Black,
     });

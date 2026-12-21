@@ -563,3 +563,21 @@ fn a_malformed_dip_color_refuses_load_without_panicking() {
     assert!(!text.contains("panicked"), "{text}");
     assert!(text.contains("invalid project file"), "{text}");
 }
+
+/// A full-fade span keeps the consumed clip id addressable, and lifting the
+/// span retires that id: a later effect addressed to it must refuse cleanly
+/// rather than panic or retarget another segment.
+#[test]
+fn a_full_fade_owner_id_is_stale_after_the_span_is_lifted() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&["delete", "--clip", "2"]); // red, gap 2-4, blue
+    s.ok(&["transition", "fade", "--at", "2", "--frames", "60"]);
+    s.ok(&["effect", "eq", "--clip", "1", "--brightness", "0.2"]);
+    s.ok(&["delete", "--from-seg", "0", "--to-seg", "0", "--lift"]);
+
+    let err = s.err(&["effect", "eq", "--clip", "1", "--brightness", "0.3"]);
+    assert!(err.contains("clip #1 not found"), "{err}");
+    assert!(!err.contains("panicked"), "{err}");
+    s.assert_loads("stale full-fade owner id", "");
+}

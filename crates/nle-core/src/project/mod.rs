@@ -65,8 +65,9 @@ pub use track_no::TrackNo;
 /// v28 adds `Segment::Text` (rendered titles on video tracks, with a typed style);
 /// v29 generalizes effect keyframes (`Keyframe<P>` + per-effect `origin` for
 /// every effect kind, not just `Crop`); v30 carries the dip transition's color
-/// in `TransitionKind::Dip`; v31 adds `eq` temperature/tint/highlights/shadows.
-pub const PROJECT_VERSION: u32 = 31;
+/// in `TransitionKind::Dip`; v31 adds `eq` temperature/tint/highlights/shadows;
+/// v32 keeps a consumed clip's id on a full-fade `TransitionSource::Clip`.
+pub const PROJECT_VERSION: u32 = 32;
 
 /// Validate a sequence frame rate: positive and small enough that a
 /// full-length timeline's frame count still fits `i64`.
@@ -103,7 +104,7 @@ pub enum ProjectError {
     #[error(
         "project version {0} is not supported (this build reads v{expected}); \
          back up the file and either rebuild it or run `nile project migrate` \
-         (v25/v26/v28/v29/v30 files become v31; a v27 file is rebuild-only; a pre-v34 \
+         (v25/v26/v28/v29/v30/v31 files become v32; a v27 file is rebuild-only; a pre-v35 \
          history sidecar is backed up and reset)",
         expected = PROJECT_VERSION
     )]

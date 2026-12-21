@@ -201,12 +201,14 @@ fn a_span_window_never_cuts_a_transition() {
                 src_in: secs(0),
                 src_out: secs(2),
                 effects: Vec::new(),
+                owner: None,
             },
             b: TransitionSource::Clip {
                 asset: high,
                 src_in: secs(2),
                 src_out: secs(4),
                 effects: Vec::new(),
+                owner: None,
             },
         }),
         clip(4, high, secs(7), secs(20)),
@@ -375,6 +377,7 @@ fn a_transition_slice_seeks_into_the_whole_proxy() {
             src_in: secs(0),
             src_out: secs(1),
             effects: Vec::new(),
+            owner: None,
         },
         b: TransitionSource::Black,
     })];
@@ -501,12 +504,14 @@ fn a_playhead_inside_a_blend_is_a_transition() {
             src_in: secs(0),
             src_out: secs(2),
             effects: Vec::new(),
+            owner: None,
         },
         b: TransitionSource::Clip {
             asset: 1,
             src_in: secs(2),
             src_out: secs(4),
             effects: Vec::new(),
+            owner: None,
         },
     })];
     assert!(crate::preview::in_transition(&p, secs(1)));

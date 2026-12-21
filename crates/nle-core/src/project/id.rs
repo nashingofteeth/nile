@@ -100,11 +100,20 @@ impl Project {
         next_id(
             "clip",
             self.timeline.tracks.iter().flat_map(|t| {
-                t.segments.iter().filter_map(|s| match s {
-                    Segment::Clip(c) => Some(c.id),
-                    Segment::Transition(t) => Some(t.id),
-                    Segment::Text(t) => Some(t.id),
-                    Segment::Gap(_) => None,
+                t.segments.iter().flat_map(|s| match s {
+                    Segment::Clip(c) => vec![c.id],
+                    Segment::Transition(t) => {
+                        let mut ids = vec![t.id];
+                        if let Some(owner) = t.a.owner() {
+                            ids.push(owner);
+                        }
+                        if let Some(owner) = t.b.owner() {
+                            ids.push(owner);
+                        }
+                        ids
+                    }
+                    Segment::Text(t) => vec![t.id],
+                    Segment::Gap(_) => Vec::new(),
                 })
             }),
         )

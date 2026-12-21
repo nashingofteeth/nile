@@ -18,12 +18,14 @@ fn dissolve_project(frames: i64, kind: TransitionKind) -> Project {
             src_in: seconds(2),
             src_out: seconds(2) + dur,
             effects: Vec::new(),
+            owner: None,
         },
         b: TransitionSource::Clip {
             asset,
             src_in: seconds(5) - dur,
             src_out: seconds(5),
             effects: Vec::new(),
+            owner: None,
         },
     };
     p.timeline.video_track_mut().unwrap().segments = vec![
@@ -104,12 +106,14 @@ fn dissolve_on_both_ends_extends_both_sides_of_the_middle_clip() {
             src_in: a_in,
             src_out: a_in + dur,
             effects: Vec::new(),
+            owner: None,
         },
         b: TransitionSource::Clip {
             asset,
             src_in: b_in,
             src_out: b_in + dur,
             effects: Vec::new(),
+            owner: None,
         },
     };
     p.timeline.video_track_mut().unwrap().segments = vec![
@@ -224,12 +228,14 @@ fn dissolve_on_durationless_media_available_range_covers_handles() {
             src_in: seconds(2),
             src_out: seconds(2) + dur,
             effects: Vec::new(),
+            owner: None,
         },
         b: TransitionSource::Clip {
             asset,
             src_in: seconds(5) - dur,
             src_out: seconds(5),
             effects: Vec::new(),
+            owner: None,
         },
     };
     p.timeline.video_track_mut().unwrap().segments = vec![
@@ -278,6 +284,7 @@ fn dissolve_with_negative_right_preroll_stays_lossy() {
         src_in: Seconds::new(-1, 10),
         src_out: Seconds::new(2, 5),
         effects: Vec::new(),
+        owner: None,
     };
     let Segment::Clip(right) = &mut segments[2] else {
         panic!("expected right clip");

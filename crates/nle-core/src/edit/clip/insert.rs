@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 use crate::project::Project;
 use crate::time::{Seconds, checked_sub};
-use crate::timeline::{Gap, MAX_TIMELINE_SECONDS, Segment, Track};
+use crate::timeline::{Gap, MAX_TIMELINE_SECONDS, Segment, Track, TransitionSource};
 
 use super::super::util::{
     at_least_a_frame, merge_pair, replace_with_many, secs_f64, snap, split_sides, stamp, track_at,
@@ -575,11 +575,20 @@ fn fresh_payload(
         .tracks
         .iter()
         .flat_map(|track| &track.segments)
-        .filter_map(|segment| match segment {
-            Segment::Clip(c) => Some(c.id),
-            Segment::Transition(t) => Some(t.id),
-            Segment::Text(t) => Some(t.id),
-            Segment::Gap(_) => None,
+        .flat_map(|segment| match segment {
+            Segment::Clip(c) => vec![c.id],
+            Segment::Transition(t) => {
+                let mut ids = vec![t.id];
+                if let Some(owner) = t.a.owner() {
+                    ids.push(owner);
+                }
+                if let Some(owner) = t.b.owner() {
+                    ids.push(owner);
+                }
+                ids
+            }
+            Segment::Text(t) => vec![t.id],
+            Segment::Gap(_) => Vec::new(),
         })
         .collect();
     let resolve = |id: u32,
@@ -614,7 +623,16 @@ fn fresh_payload(
         let mut segment = segment.clone();
         match &mut segment {
             Segment::Clip(c) => c.id = resolve(c.id, &mut used, next)?,
-            Segment::Transition(t) => t.id = resolve(t.id, &mut used, next)?,
+            Segment::Transition(t) => {
+                t.id = resolve(t.id, &mut used, next)?;
+                for side in [&mut t.a, &mut t.b] {
+                    if let TransitionSource::Clip { owner, .. } = side
+                        && let Some(owner) = owner
+                    {
+                        *owner = resolve(*owner, &mut used, next)?;
+                    }
+                }
+            }
             Segment::Text(t) => t.id = resolve(t.id, &mut used, next)?,
             Segment::Gap(_) => {}
         }

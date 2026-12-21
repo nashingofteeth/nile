@@ -38,8 +38,9 @@ pub fn paste_ripple(
 }
 
 /// The pasted piece for a clipboard segment: a clip takes a fresh id, a
-/// gap just carries its duration.
-pub(super) fn pasted_piece(snapshot: &Segment, new_id: u32) -> Segment {
+/// gap just carries its duration. A full-fade transition also takes a fresh
+/// `owner_id` for the consumed clip id it carries.
+pub(super) fn pasted_piece(snapshot: &Segment, new_id: u32, owner_id: Option<u32>) -> Segment {
     match snapshot {
         Segment::Clip(c) => Segment::Clip(Clip {
             id: new_id,
@@ -52,10 +53,24 @@ pub(super) fn pasted_piece(snapshot: &Segment, new_id: u32) -> Segment {
         Segment::Gap(g) => Segment::Gap(Gap {
             duration: g.duration,
         }),
-        Segment::Transition(t) => Segment::Transition(Transition {
-            id: new_id,
-            ..t.clone()
-        }),
+        Segment::Transition(t) => {
+            let mut tr = Transition {
+                id: new_id,
+                ..t.clone()
+            };
+            if let Some(owner_id) = owner_id {
+                for side in [&mut tr.a, &mut tr.b] {
+                    if let TransitionSource::Clip {
+                        owner: owner @ Some(_),
+                        ..
+                    } = side
+                    {
+                        *owner = Some(owner_id);
+                    }
+                }
+            }
+            Segment::Transition(tr)
+        }
         Segment::Text(t) => Segment::Text(crate::timeline::TextSegment {
             id: new_id,
             ..t.clone()
@@ -73,15 +88,20 @@ fn pasted_with_id(
         Segment::Gap(_) => Ok((snapshot.clone(), None)),
         Segment::Clip(c) => {
             let id = ids.take_or_explicit(c.id)?;
-            Ok((pasted_piece(snapshot, id), Some(id)))
+            Ok((pasted_piece(snapshot, id, None), Some(id)))
         }
         Segment::Transition(t) => {
             let id = ids.take_or_explicit(t.id)?;
-            Ok((pasted_piece(snapshot, id), Some(id)))
+            let owner = [&t.a, &t.b]
+                .into_iter()
+                .find_map(|side| side.owner())
+                .map(|old| ids.take_or_explicit(old))
+                .transpose()?;
+            Ok((pasted_piece(snapshot, id, owner), Some(id)))
         }
         Segment::Text(t) => {
             let id = ids.take_or_explicit(t.id)?;
-            Ok((pasted_piece(snapshot, id), Some(id)))
+            Ok((pasted_piece(snapshot, id, None), Some(id)))
         }
     }
 }
@@ -144,6 +164,7 @@ pub(super) fn reanchor_pasted_blend(
             src_out: checked_add(&neighbour.asset_out, &span)
                 .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?,
             effects: neighbour.effects.clone(),
+            owner: None,
         }
     } else {
         // The right neighbour's pre-roll: `src_out` is its in.
@@ -153,6 +174,7 @@ pub(super) fn reanchor_pasted_blend(
                 .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?,
             src_out: neighbour.asset_in,
             effects: neighbour.effects.clone(),
+            owner: None,
         }
     };
     let next = if left {

@@ -131,6 +131,7 @@ fn set_speed_refuses_hostile_transition_bounds_instead_of_panicking() {
                 src_in: Seconds::new(1, big - 1),
                 src_out: Seconds::new(big / 2 + 1, big),
                 effects: Vec::new(),
+                owner: None,
             },
         }),
         Segment::Clip(Clip {
@@ -172,6 +173,7 @@ fn set_speed_refuses_hostile_fps_with_a_blend_instead_of_panicking() {
                 src_in: Seconds::from_integer(0),
                 src_out: Seconds::new(1, 3),
                 effects: Vec::new(),
+                owner: None,
             },
         }),
         Segment::Clip(Clip {

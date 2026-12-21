@@ -728,3 +728,70 @@ fn split_all_cuts_every_track_in_one_step() {
         "and the audio track"
     );
 }
+
+/// A full-clip fade replaces the clip segment with a transition-only span
+/// that keeps the consumed id: a clip-relative note still resolves, and
+/// effect edits addressed by that id reach the fade side. Undo restores the
+/// clip and its place as a clip segment. A sequence marker has no clip to lose.
+#[test]
+fn a_full_fade_keeps_a_clip_relative_note_and_undo_restores_the_clip() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&["annotation", "add", "pin", "--timeline", "--at", "1"]);
+    s.ok(&[
+        "annotation",
+        "add",
+        "--marker",
+        "keep",
+        "--timeline",
+        "--at",
+        "1",
+    ]);
+    s.ok(&["delete", "--clip", "2"]); // red, gap 2-4, blue
+
+    let message = s.ok(&["transition", "fade", "--at", "2", "--frames", "60"]);
+    assert!(!message.contains("dropped annotation"), "{message}");
+    let listing = s.ok(&["annotation", "ls"]);
+    assert!(
+        listing.contains("pin"),
+        "the clip-relative note survives the fade: {listing}"
+    );
+    assert!(
+        listing.contains("keep"),
+        "the sequence marker survives: {listing}"
+    );
+
+    // The consumed id still addresses the fade side for an effect edit.
+    s.ok(&["effect", "eq", "--clip", "1", "--brightness", "0.2"]);
+    let project: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project JSON");
+    let segments = project["sequences"][0]["timeline"]["tracks"][0]["segments"]
+        .as_array()
+        .expect("segments");
+    assert!(
+        segments[0]
+            .get("Transition")
+            .and_then(|t| t["a"]["Clip"].get("owner"))
+            .is_some_and(|id| id == 1),
+        "the transition side owns the consumed clip id: {segments:?}"
+    );
+
+    s.ok(&["undo"]);
+    s.ok(&["undo"]);
+    let listing = s.ok(&["annotation", "ls"]);
+    assert!(
+        listing.contains("pin"),
+        "both undos keep the note: {listing}"
+    );
+    let project: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project JSON");
+    let segments = project["sequences"][0]["timeline"]["tracks"][0]["segments"]
+        .as_array()
+        .expect("segments");
+    assert!(
+        segments
+            .iter()
+            .any(|s| s.get("Clip").is_some_and(|c| c["id"] == 1)),
+        "and its clip: {segments:?}"
+    );
+}

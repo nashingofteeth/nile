@@ -1,12 +1,14 @@
 # nile — landed history
 
-Milestone-by-milestone record, moved out of `PLAN.md` on 2026-12-09. The
-forward roadmap is `PLAN.md`; this file keeps the measurements and the
-acceptance notes that should not be lost.
+Milestone-by-milestone record, moved out of `PLAN.md` on 2026-12-09. The forward roadmap is `PLAN.md`; this file keeps the measurements and the acceptance notes that should not be lost.
 
 ## Releases
 
 Release tags start at `v0.2.0` (2026-12-14), cut from the audit-remediation and close-out merge with project v27/history v30/protocol v6. Tags live on `main` and are immutable. SemVer `0.x`: minor for schema/protocol/CLI breaks, patch for fixes; `nile --version` prints product plus independent schema versions.
+
+## Full-fade clip identity (2026-12-20)
+
+`T-20261213-full-fade-clip-identity` keeps a consumed clip's id on the full-fade `TransitionSource::Clip` side as `owner` (project v32 / history v35), retiring the id while the span lives so effects, annotations and `dd` keep the same addressing; `nile project migrate` converts v25/v26/v28/v29/v30/v31→v32 (old full-fade spans gain fresh owner ids) and resets pre-v35 history.
 
 ## Eq color controls (2026-12-19)
 
@@ -14,7 +16,7 @@ Release tags start at `v0.2.0` (2026-12-14), cut from the audit-remediation and 
 
 ## Text titles and the keyed-effect stack (2026-12-15)
 
-`T-20261210-text-tool` added `Segment::Text` (project v28 / history v31) and `T-20261215-keyed-effect-stack` generalized keyframes and crop into one canvas-space stack compiler (project v29 / history v32); `nile project migrate` converts v25/v26/v28/v29/v30→v31 and resets pre-v34 history.
+`T-20261210-text-tool` added `Segment::Text` (project v28 / history v31) and `T-20261215-keyed-effect-stack` generalized keyframes and crop into one canvas-space stack compiler (project v29 / history v32); `nile project migrate` converts v25/v26/v28/v29/v30/v31→v32 and resets pre-v35 history.
 
 ## Colored dip transitions (2026-12-17)
 

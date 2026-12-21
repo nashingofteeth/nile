@@ -356,6 +356,7 @@ fn a_gap_edge_trim_beside_a_stale_blend_syncs_the_removed_span() {
             src_in: Seconds::from_integer(2),
             src_out: Seconds::from_integer(3),
             effects: Vec::new(),
+            owner: None,
         },
         b: TransitionSource::Black,
     };

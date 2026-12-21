@@ -157,6 +157,7 @@ impl SideCheck<'_> {
             src_in,
             src_out,
             effects,
+            owner,
         } = side
         else {
             if let Some(clip) = neighbour_clip {
@@ -167,6 +168,12 @@ impl SideCheck<'_> {
             }
             return Ok(());
         };
+        // An owned full-fade span has no live neighbour to match, even when an
+        // unrelated clip starts immediately after it. Validation already
+        // checked the owner id is unique and belongs to a black-sided fade.
+        if owner.is_some() && other_black {
+            return Ok(());
+        }
         let Some(clip) = neighbour_clip else {
             // Only a black-sided fade may consume a clip whole
             // (`transition_only_span`). A clip↔clip blend moved across a gap keeps

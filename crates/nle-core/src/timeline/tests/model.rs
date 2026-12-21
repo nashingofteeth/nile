@@ -166,6 +166,7 @@ fn validate_rejects_bad_transitions() {
         src_in: Seconds::from_integer(in_),
         src_out: Seconds::from_integer(out),
         effects: Vec::new(),
+        owner: None,
     };
     let mut t = Timeline::new();
 

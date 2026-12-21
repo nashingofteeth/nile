@@ -251,6 +251,7 @@ fn a_transition_id_colliding_with_a_clip_refuses_load() {
                 src_in: Seconds::from_integer(0),
                 src_out: Seconds::from_integer(1),
                 effects: Vec::new(),
+                owner: None,
             },
             b: TransitionSource::Black,
         }));
@@ -403,6 +404,7 @@ fn a_dip_transition_round_trips_and_a_malformed_color_refuses_load() {
                 src_in: Seconds::from_integer(0),
                 src_out: Seconds::from_integer(1),
                 effects: Vec::new(),
+                owner: None,
             },
             b: TransitionSource::Black,
         }));
@@ -442,4 +444,17 @@ fn a_dip_transition_round_trips_and_a_malformed_color_refuses_load() {
         matches!(Project::load(&bad), Err(ProjectError::Json(_))),
         "a malformed hand-edited color refuses on load"
     );
+}
+
+#[test]
+fn a_v31_file_is_rejected_after_the_full_fade_owner_bump() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nile.json");
+    let mut value = serde_json::to_value(Project::new()).unwrap();
+    value["version"] = serde_json::json!(31);
+    std::fs::write(&path, serde_json::to_string(&value).unwrap()).unwrap();
+    assert!(matches!(
+        Project::load(&path),
+        Err(ProjectError::Version(31))
+    ));
 }

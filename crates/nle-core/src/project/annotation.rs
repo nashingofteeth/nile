@@ -41,17 +41,14 @@ impl Project {
         self.annotations.iter().find(|a| a.id == id)
     }
 
-    /// The clip with `id` in `sequence`, across every track.
-    pub(super) fn sequence_clip(&self, sequence: u32, id: u32) -> Option<&crate::timeline::Clip> {
-        self.sequence(sequence)?
-            .timeline
-            .tracks
-            .iter()
-            .flat_map(|track| &track.segments)
-            .find_map(|segment| match segment {
-                crate::timeline::Segment::Clip(clip) if clip.id == id => Some(clip),
-                _ => None,
-            })
+    /// The pooled asset and source span addressed by clip `id` in `sequence`,
+    /// across every track, including a full-fade span that consumed it.
+    pub(super) fn sequence_clip_span(
+        &self,
+        sequence: u32,
+        id: u32,
+    ) -> Option<(u32, Seconds, Seconds)> {
+        crate::timeline::clip_source_span(&self.sequence(sequence)?.timeline.tracks, id)
     }
 
     /// A timeline anchor's absolute span in `sequence`, or `None` for a

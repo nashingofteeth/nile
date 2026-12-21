@@ -119,6 +119,7 @@ fn transition_seg(id: u32, dur: Seconds, a_out: Seconds) -> Segment {
             src_in: Seconds::from_integer(0),
             src_out: a_out,
             effects: Vec::new(),
+            owner: None,
         },
         b: TransitionSource::Black,
     })

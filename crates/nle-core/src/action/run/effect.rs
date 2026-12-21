@@ -57,11 +57,14 @@ pub(super) fn effect_key(
         .track(ti)
         .ok_or(EditError::TrackNotFound(ti))?;
     let si = tr
-        .clip_or_text_index(clip)
+        .clip_addressed_index(clip)
         .ok_or(EditError::ClipNotFound(clip))?;
     let Segment::Clip(c) = &tr.segments[si] else {
         return match &tr.segments[si] {
             Segment::Text(_) => Err(EditError::TextEffects),
+            Segment::Transition(t) if t.a.owner() == Some(clip) || t.b.owner() == Some(clip) => {
+                Err(EditError::KeyedCropTransition(clip))
+            }
             _ => Err(EditError::ClipNotFound(clip)),
         };
     };

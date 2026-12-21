@@ -28,7 +28,7 @@ pub(super) fn resolve_track(
             .timeline
             .tracks
             .iter()
-            .position(|t| t.clip_or_text_index(id).is_some())
+            .position(|t| t.clip_addressed_index(id).is_some())
             .ok_or(EditError::ClipNotFound(id)),
         _ => {
             if project.timeline.track(track).is_none() {

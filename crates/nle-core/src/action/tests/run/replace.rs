@@ -410,12 +410,14 @@ fn replace_range_refuses_invalid_or_duplicate_transition_side_effects() {
                 src_in: Seconds::from_integer(0),
                 src_out: Seconds::from_integer(1),
                 effects,
+                owner: None,
             },
             b: TransitionSource::Clip {
                 asset,
                 src_in: Seconds::from_integer(0),
                 src_out: Seconds::from_integer(1),
                 effects: Vec::new(),
+                owner: None,
             },
         })
     };
@@ -621,12 +623,14 @@ fn replace_range_rejects_a_transition_payload_at_its_edge() {
             src_in: Seconds::from_integer(0),
             src_out: Seconds::from_integer(1),
             effects: Vec::new(),
+            owner: None,
         },
         b: TransitionSource::Clip {
             asset,
             src_in: Seconds::from_integer(0),
             src_out: Seconds::from_integer(1),
             effects: Vec::new(),
+            owner: None,
         },
     });
     let before = doc.project().clone();

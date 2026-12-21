@@ -124,6 +124,22 @@ impl Track {
         })
     }
 
+    /// Index of the transition-only span whose `TransitionSource::Clip` side
+    /// consumed `id` whole, if any. This is how id-addressed effects keep
+    /// reaching a clip after a full fade replaced its segment.
+    pub fn clip_owner_index(&self, id: u32) -> Option<usize> {
+        self.segments.iter().position(|s| match s {
+            Segment::Transition(t) => t.a.owner() == Some(id) || t.b.owner() == Some(id),
+            _ => false,
+        })
+    }
+
+    /// Index of a clip/text id or a full-fade span owned by that id.
+    pub fn clip_addressed_index(&self, id: u32) -> Option<usize> {
+        self.clip_or_text_index(id)
+            .or_else(|| self.clip_owner_index(id))
+    }
+
     /// Index of any id-bearing segment (clip, transition, or text) with the
     /// given id — the id space is shared per sequence.
     pub fn segment_id_index(&self, id: u32) -> Option<usize> {

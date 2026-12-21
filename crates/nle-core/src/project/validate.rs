@@ -12,7 +12,9 @@ use super::{Asset, Project, ProjectError, SequenceOrigin, check_sequence_fps};
 use crate::annotation::{Anchor, Annotation, AnnotationKind, SourceRef};
 use crate::expect::Expectation;
 use crate::time::{Seconds, format_seconds};
-use crate::timeline::{Segment, TextSegment, TimelineError, TrackKind, TransitionSource};
+use crate::timeline::{
+    Segment, TextSegment, TimelineError, TrackKind, Transition, TransitionSource,
+};
 
 impl Project {
     /// Structural sanity of the whole project.
@@ -97,7 +99,7 @@ impl Project {
             // validation O(segments) on load, save and every history apply.
             let mut segment_ids = HashSet::new();
             for track in &sequence.timeline.tracks {
-                for seg in &track.segments {
+                for (si, seg) in track.segments.iter().enumerate() {
                     match seg {
                         Segment::Gap(_) => {}
                         Segment::Clip(clip) => {
@@ -123,26 +125,15 @@ impl Project {
                         // export's xfade reads `[input:v]`, so an audio-only side
                         // would only fail inside ffmpeg.
                         Segment::Transition(tr) => {
-                            // Clips and transitions share one segment id
-                            // space (`next_clip_id`), so both report `clip`.
-                            id_has_room("clip", tr.id)?;
-                            if !segment_ids.insert(tr.id) {
-                                return Err(ProjectError::SegmentDuplicate(sequence.id, tr.id));
-                            }
-                            for side in [&tr.a, &tr.b] {
-                                if let Some(asset_id) = side.asset() {
-                                    let asset = self.pooled(asset_id)?;
-                                    if asset.wrong_kind(TrackKind::Video).is_some() {
-                                        return Err(ProjectError::Asset(
-                                            asset_id,
-                                            format!(
-                                                "{} has no video stream — a transition side needs picture",
-                                                asset.path.display()
-                                            ),
-                                        ));
-                                    }
-                                }
-                            }
+                            let prev = si.checked_sub(1).and_then(|i| track.segments.get(i));
+                            let next = track.segments.get(si + 1);
+                            self.validate_transition_segment(
+                                sequence.id,
+                                tr,
+                                prev,
+                                next,
+                                &mut segment_ids,
+                            )?;
                         }
                     }
                 }
@@ -150,6 +141,65 @@ impl Project {
         }
         if annotations {
             self.validate_annotations()?;
+        }
+        Ok(())
+    }
+
+    fn validate_transition_segment(
+        &self,
+        sequence_id: u32,
+        tr: &Transition,
+        prev: Option<&Segment>,
+        next: Option<&Segment>,
+        segment_ids: &mut HashSet<u32>,
+    ) -> Result<(), ProjectError> {
+        // Clips and transitions share one segment id space (`next_clip_id`),
+        // so both report `clip`.
+        id_has_room("clip", tr.id)?;
+        if !segment_ids.insert(tr.id) {
+            return Err(ProjectError::SegmentDuplicate(sequence_id, tr.id));
+        }
+        let transition_only = tr.is_transition_only(prev, next);
+        for side in [&tr.a, &tr.b] {
+            let TransitionSource::Clip {
+                asset: asset_id,
+                owner,
+                ..
+            } = side
+            else {
+                continue;
+            };
+            match (transition_only, owner) {
+                (true, Some(owner)) => {
+                    id_has_room("clip", *owner)?;
+                    if !segment_ids.insert(*owner) {
+                        return Err(ProjectError::SegmentDuplicate(sequence_id, *owner));
+                    }
+                }
+                (true, None) => {
+                    return Err(ProjectError::Timeline(TimelineError::Corrupt(format!(
+                        "transition #{}: full-fade span is missing the consumed clip id",
+                        tr.id
+                    ))));
+                }
+                (false, Some(_)) => {
+                    return Err(ProjectError::Timeline(TimelineError::Corrupt(format!(
+                        "transition #{}: only a full-fade span may own a clip id",
+                        tr.id
+                    ))));
+                }
+                (false, None) => {}
+            }
+            let asset = self.pooled(*asset_id)?;
+            if asset.wrong_kind(TrackKind::Video).is_some() {
+                return Err(ProjectError::Asset(
+                    *asset_id,
+                    format!(
+                        "{} has no video stream — a transition side needs picture",
+                        asset.path.display()
+                    ),
+                ));
+            }
         }
         Ok(())
     }
@@ -351,8 +401,8 @@ impl Project {
             Anchor::Timeline { start, end } => {
                 let points = [(start, false), (end, start != end)];
                 for (point, closed) in points {
-                    let clip = self
-                        .sequence_clip(annotation.sequence, point.clip)
+                    let (_, asset_in, asset_out) = self
+                        .sequence_clip_span(annotation.sequence, point.clip)
                         .ok_or_else(|| {
                             ProjectError::Annotation(
                                 annotation.id,
@@ -365,11 +415,11 @@ impl Project {
                             )
                         })?;
                     let inside = if closed {
-                        point.source <= clip.asset_out
+                        point.source <= asset_out
                     } else {
-                        point.source < clip.asset_out
+                        point.source < asset_out
                     };
-                    if point.source < clip.asset_in || !inside {
+                    if point.source < asset_in || !inside {
                         return Err(ProjectError::Annotation(
                             annotation.id,
                             format!(

@@ -96,6 +96,7 @@ fn composite_plan_mixes_a_black_side_over_a_lower_clip() {
             src_in: Seconds::from_integer(0),
             src_out: Seconds::from_integer(1),
             effects: Vec::new(),
+            owner: None,
         },
         b: TransitionSource::Black,
     })];
@@ -675,6 +676,7 @@ fn a_dip_black_side_over_a_lower_clip_stays_a_segment_proxy() {
             src_in: Seconds::from_integer(0),
             src_out: Seconds::from_integer(1),
             effects: Vec::new(),
+            owner: None,
         },
         b: TransitionSource::Black,
     })];

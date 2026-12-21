@@ -183,6 +183,7 @@ fn a_transition_payload_is_reachable_from_the_timeline() {
             src_in: s(0),
             src_out: s(1),
             effects: Vec::new(),
+            owner: None,
         },
         b: TransitionSource::Black,
     });

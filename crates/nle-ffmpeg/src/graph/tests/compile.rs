@@ -21,6 +21,7 @@ fn a_transition_on_an_audio_track_is_refused() {
             src_in: Seconds::from_integer(0),
             src_out: Seconds::from_integer(1),
             effects: Vec::new(),
+            owner: None,
         },
         b: TransitionSource::Black,
     })];
@@ -45,6 +46,7 @@ fn a_hostile_transition_side_rate_is_refused_before_rendering() {
                 src_in: Seconds::new(1, big),
                 src_out: Seconds::new(big - 1, big),
                 effects: Vec::new(),
+                owner: None,
             },
             b: TransitionSource::Black,
         }),
@@ -398,12 +400,14 @@ fn transition_composes_with_xfade_and_acrossfade() {
                 src_in: Seconds::from_integer(2),
                 src_out: Seconds::from_integer(3),
                 effects: Vec::new(),
+                owner: None,
             },
             b: TransitionSource::Clip {
                 asset: a,
                 src_in: Seconds::from_integer(0),
                 src_out: Seconds::from_integer(1),
                 effects: Vec::new(),
+                owner: None,
             },
         }),
         clip(2, 1, 3),
@@ -482,12 +486,14 @@ fn a_tracks_only_transition_does_not_read_camera_audio() {
                 src_in: Seconds::from_integer(2),
                 src_out: Seconds::from_integer(3),
                 effects: Vec::new(),
+                owner: None,
             },
             b: TransitionSource::Clip {
                 asset: a,
                 src_in: Seconds::from_integer(0),
                 src_out: Seconds::from_integer(1),
                 effects: Vec::new(),
+                owner: None,
             },
         }),
         Segment::Clip(Clip {
@@ -540,6 +546,7 @@ fn an_upper_black_transition_reveals_a_lower_segment() {
                     src_in: Seconds::from_integer(0),
                     src_out: Seconds::from_integer(1),
                     effects: Vec::new(),
+                    owner: None,
                 },
             }),
             Segment::Clip(Clip::new(
@@ -594,6 +601,7 @@ fn a_dip_compiles_as_two_frame_exact_halves_through_its_color() {
         src_in: Seconds::new(i, 30),
         src_out: Seconds::new(i + 30, 30),
         effects: Vec::new(),
+        owner: None,
     };
     let dip = |dur: Seconds| {
         Segment::Transition(Transition {
@@ -662,6 +670,7 @@ fn a_one_frame_dip_is_the_solid_color_frame() {
             src_in: Seconds::from_integer(0),
             src_out: Seconds::new(1, 30),
             effects: Vec::new(),
+            owner: None,
         },
         b: TransitionSource::Black,
     })];
@@ -700,6 +709,7 @@ fn a_dip_on_an_upper_track_over_picture_stays_opaque() {
                 src_in: Seconds::from_integer(0),
                 src_out: Seconds::from_integer(1),
                 effects: Vec::new(),
+                owner: None,
             },
         }),
         Segment::Clip(Clip::new(

@@ -40,12 +40,14 @@ fn project() -> Project {
                     src_in: Seconds::from_integer(2),
                     src_out: Seconds::from_integer(3),
                     effects: Vec::new(),
+                    owner: None,
                 },
                 b: TransitionSource::Clip {
                     asset: a,
                     src_in: Seconds::from_integer(0),
                     src_out: Seconds::from_integer(1),
                     effects: Vec::new(),
+                    owner: None,
                 },
             }),
             Segment::Clip(Clip::new(
@@ -453,12 +455,14 @@ fn blend(id: u32, a: u32, dur: Seconds) -> Segment {
             src_in: Seconds::from_integer(0),
             src_out: Seconds::from_integer(1),
             effects: Vec::new(),
+            owner: None,
         },
         b: TransitionSource::Clip {
             asset: a,
             src_in: Seconds::from_integer(1),
             src_out: Seconds::from_integer(2),
             effects: Vec::new(),
+            owner: None,
         },
     })
 }

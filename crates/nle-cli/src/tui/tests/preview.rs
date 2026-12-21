@@ -544,12 +544,14 @@ fn a_still_skips_a_blend() {
             src_in: Seconds::from_integer(0),
             src_out: Seconds::from_integer(2),
             effects: Vec::new(),
+            owner: None,
         },
         b: TransitionSource::Clip {
             asset: 1,
             src_in: Seconds::from_integer(2),
             src_out: Seconds::from_integer(4),
             effects: Vec::new(),
+            owner: None,
         },
     })];
     let mut app = App::new(p, temp_project_path("still-blend"));

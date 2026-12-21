@@ -605,12 +605,14 @@ mod tests {
                 src_in: Seconds::from_integer(0),
                 src_out: Seconds::from_integer(1),
                 effects: Vec::new(),
+                owner: None,
             },
             b: TransitionSource::Clip {
                 asset: 2,
                 src_in: Seconds::from_integer(2),
                 src_out: Seconds::from_integer(3),
                 effects: Vec::new(),
+                owner: None,
             },
         });
         let project = project(vec![track(vec![transition])]);

@@ -223,6 +223,7 @@ fn trim_blend_out_sides(
             asset,
             src_in,
             effects,
+            owner,
             ..
         } => {
             let prev = prev.ok_or(EditError::NoClipSide)?;
@@ -235,6 +236,7 @@ fn trim_blend_out_sides(
                 src_in: *src_in,
                 src_out,
                 effects: effects.clone(),
+                owner: *owner,
             }
         }
     };
@@ -244,6 +246,7 @@ fn trim_blend_out_sides(
             asset,
             src_in,
             effects,
+            owner,
             ..
         } => {
             let next = next.ok_or(EditError::NoClipSide)?;
@@ -265,6 +268,7 @@ fn trim_blend_out_sides(
                 src_in: *src_in,
                 src_out: next_in,
                 effects: effects.clone(),
+                owner: *owner,
             }
         }
     };
@@ -290,6 +294,7 @@ fn trim_blend_in_sides(
             asset,
             src_out,
             effects,
+            owner,
             ..
         } => {
             let prev = prev.ok_or(EditError::NoClipSide)?;
@@ -311,6 +316,7 @@ fn trim_blend_in_sides(
                 src_in: prev_out,
                 src_out: *src_out,
                 effects: effects.clone(),
+                owner: *owner,
             }
         }
     };
@@ -320,6 +326,7 @@ fn trim_blend_in_sides(
             asset,
             src_out,
             effects,
+            owner,
             ..
         } => {
             let next = next.ok_or(EditError::NoClipSide)?;
@@ -332,6 +339,7 @@ fn trim_blend_in_sides(
                 src_in,
                 src_out: *src_out,
                 effects: effects.clone(),
+                owner: *owner,
             }
         }
     };
@@ -347,7 +355,13 @@ fn tracked_ripple_side(
     out: bool,
     after: &Clip,
 ) -> Result<Option<TransitionSource>, EditError> {
-    let TransitionSource::Clip { asset, effects, .. } = side else {
+    let TransitionSource::Clip {
+        asset,
+        effects,
+        owner,
+        ..
+    } = side
+    else {
         return Ok(None);
     };
     let rate = side
@@ -361,6 +375,7 @@ fn tracked_ripple_side(
             src_out: checked_add(&after.asset_out, &span)
                 .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?,
             effects: effects.clone(),
+            owner: *owner,
         }
     } else {
         TransitionSource::Clip {
@@ -369,6 +384,7 @@ fn tracked_ripple_side(
                 .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?,
             src_out: after.asset_in,
             effects: effects.clone(),
+            owner: *owner,
         }
     };
     Ok(Some(tracked))

@@ -390,3 +390,45 @@ fn a_dip_color_round_trips_through_the_sidecar_and_undo() {
         "redo restores the dip and its color"
     );
 }
+
+#[test]
+fn a_v34_sidecar_is_refused_after_the_v35_bump() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v34.json");
+    std::fs::write(&path, r#"{"version":34,"stacks":{}}"#).unwrap();
+    let err = Histories::load(&path).unwrap_err().to_string();
+    assert!(err.contains("history version 34"), "{err}");
+    assert!(!err.contains("missing field"), "{err}");
+}
+
+#[test]
+fn a_full_fade_owner_survives_the_sidecar_and_redo() {
+    let mut p = fixture();
+    let batch = crate::edit::add_transition(
+        &p,
+        0,
+        2.0,
+        TransitionKind::FadeBlack,
+        Seconds::from_integer(2),
+    )
+    .unwrap();
+    let mut h = History::default();
+    h.apply(&mut p, batch, 0).unwrap();
+    h.undo(&mut p).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nle.history.json");
+    save(&h, &path);
+
+    let mut loaded = load(&path);
+    let mut q = p.clone();
+    loaded.redo(&mut q).unwrap();
+    let Segment::Transition(t) = &q.timeline.video_track().unwrap().segments[0] else {
+        panic!("redo restores the transition-only span")
+    };
+    assert!(
+        matches!(&t.a, TransitionSource::Clip { owner: Some(1), .. }),
+        "the owner survives the sidecar and redo: {t:?}"
+    );
+    loaded.undo(&mut q).unwrap();
+    assert_eq!(clip_ids(&q), vec![1, 2], "undo restores the consumed clip");
+}

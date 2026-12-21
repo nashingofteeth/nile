@@ -36,6 +36,7 @@ fn gap_project() -> Project {
                 src_in: Seconds::from_integer(0),
                 src_out: Seconds::from_integer(1),
                 effects: Vec::new(),
+                owner: None,
             },
         }),
         clip(3, a, 1, 2),

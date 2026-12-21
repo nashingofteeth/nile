@@ -23,6 +23,7 @@ fn clip_side(asset: u32, src_in: i64, src_out: i64, effects: Vec<Effect>) -> Tra
         src_in: Seconds::from_integer(src_in),
         src_out: Seconds::from_integer(src_out),
         effects,
+        owner: None,
     }
 }
 
@@ -130,6 +131,12 @@ fn verifier_rejects_seeded_violations() {
             TransitionSource::Black,
             clip_side(1, 1, 2, Vec::new()),
         ),
+        Segment::Clip(Clip::new(
+            3,
+            1,
+            Seconds::from_integer(0),
+            Seconds::from_integer(2),
+        )),
     ]);
     let err = p.invariants().expect_err("black beside clip must fail");
     assert!(err.to_string().contains("black beside clip"), "{err}");

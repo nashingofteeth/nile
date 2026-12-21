@@ -10,7 +10,7 @@ use crate::edit::TimelineShift;
 use crate::expect::Expectation;
 use crate::provenance::Provenance;
 use crate::time::{Seconds, checked_add, checked_sub, rational_ser};
-use crate::timeline::{Clip, Segment, Track};
+use crate::timeline::{Segment, Track};
 
 /// A note or marker attached to a project sequence.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -302,6 +302,15 @@ pub(crate) fn reanchor_timeline(
     (kept, warnings)
 }
 
+#[derive(Clone, Copy)]
+struct ClipSpan {
+    id: u32,
+    asset: u32,
+    asset_in: Seconds,
+    asset_out: Seconds,
+    duration: Seconds,
+}
+
 fn resolve_point(
     point: &ClipPoint,
     before: &[Track],
@@ -327,7 +336,7 @@ fn resolve_point(
     // fallback this far keeps a duplicate take elsewhere (another track, or
     // later on the same track) from silently stealing the note.
     let old_start = before[track_index].start_of(segment_index);
-    let old_end = old_start + old.duration();
+    let old_end = old_start + old.duration;
     let track = after.get(track_index)?;
     let mut candidates = track
         .segments
@@ -359,13 +368,49 @@ fn inside(source: Seconds, start: Seconds, end: Seconds, closed: bool) -> bool {
     source >= start && if closed { source <= end } else { source < end }
 }
 
-fn find_clip(tracks: &[Track], id: u32) -> Option<(usize, usize, &Clip)> {
+fn find_clip(tracks: &[Track], id: u32) -> Option<(usize, usize, ClipSpan)> {
     for (track_index, track) in tracks.iter().enumerate() {
         for (segment_index, segment) in track.segments.iter().enumerate() {
-            if let Segment::Clip(clip) = segment
-                && clip.id == id
-            {
-                return Some((track_index, segment_index, clip));
+            match segment {
+                Segment::Clip(clip) if clip.id == id => {
+                    return Some((
+                        track_index,
+                        segment_index,
+                        ClipSpan {
+                            id: clip.id,
+                            asset: clip.asset,
+                            asset_in: clip.asset_in,
+                            asset_out: clip.asset_out,
+                            duration: clip.duration(),
+                        },
+                    ));
+                }
+                Segment::Transition(t) => {
+                    for side in [&t.a, &t.b] {
+                        if let crate::timeline::TransitionSource::Clip {
+                            asset,
+                            src_in,
+                            src_out,
+                            owner: Some(owner),
+                            ..
+                        } = side
+                            && *owner == id
+                        {
+                            return Some((
+                                track_index,
+                                segment_index,
+                                ClipSpan {
+                                    id: *owner,
+                                    asset: *asset,
+                                    asset_in: *src_in,
+                                    asset_out: *src_out,
+                                    duration: t.dur,
+                                },
+                            ));
+                        }
+                    }
+                }
+                _ => {}
             }
         }
     }

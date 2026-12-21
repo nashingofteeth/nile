@@ -108,6 +108,7 @@ fn asset_usage_counts_transition_sources() {
                 src_in: Seconds::from_integer(0),
                 src_out: Seconds::from_integer(1),
                 effects: Vec::new(),
+                owner: None,
             },
             b: TransitionSource::Black,
         }));
