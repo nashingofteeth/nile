@@ -40,29 +40,41 @@ timeline end; copies such as `MIC 1 (copy).wav` are not parts and are ignored.
 ## Outcome
 
 Landed on `feat/atem-auto-mic-audio` on top of `d6880c3a`: claim `105f5fd2`,
-feature `6a9881cf`, ticket close on top.
+feature `6a9881cf`, close `78492821`, review fix `1313859e`.
 
 - `mic_1_part` accepts stems ending in `MIC 1` (part 1) or `MIC 1 <digits>`
-  (that part); copies (`MIC 1 (copy).wav`) and `MIC 10 …` are not parts.
-  Stems sort by `(part, path)`, duplicate part numbers keep the first path.
-- `add_audio_track` takes the stem list, adds one audio track and pushes one
-  clip per stem (source in 0) back to back from 0 while `at < timeline_end`;
-  the last clip is trimmed to the timeline end, stems past the end are not
-  pooled, and a short sequence warns with the last placed stem's name.
-- Tests: `behaviour_atem_audio.rs` stays at 6 tests, now covering concat
-  order and trim, ignored copy and part past the end, short multi-part
-  warning, lone part 02, case/punctuation/no-part-number variants,
-  `--audio`/`--no-audio`, append reuse and video-only near misses.
-- Docs: `docs/cli.md` and `docs/pitfalls/atem.md` describe the part shape and
-  back-to-back placement.
+  (that part); parentheses stay attached when tokenizing, so `MIC 10 …`,
+  `MIC 1 (copy).wav` and `MIC 1 (1).wav` are not parts. Stems sort by
+  `(part, path)`, duplicate part numbers keep the first path.
+- `add_audio_track` takes the stem list and the timeline fps, adds one audio
+  track and pushes one clip per stem (source in 0) back to back from 0 while
+  `at < timeline_end`. Each length is snapped to whole timeline frames with
+  `whole_frames` (now public in `nle_core::time`, shared with the clamp)
+  before `at` advances, stepping one frame down when rounding up would pass
+  the media or the time left; the last clip is trimmed to the time left,
+  stems past the end are not pooled, and a short sequence warns with the last
+  placed stem's name.
+- Tests: `behaviour_atem_audio.rs` has 10 tests: concat order and trim,
+  ignored copy and part past the end, short multi-part warning, lone part 02,
+  case/punctuation/no-part-number variants, `(1)` copy suffix, duplicate part
+  keeps first path, part longer than the remaining timeline, frame snapping
+  with no clamp note, `--audio`/`--no-audio`, multi-part append order and
+  reuse, video-only near misses.
+- Docs/help: `docs/cli.md` and `docs/pitfalls/atem.md` describe the part shape
+  and back-to-back placement; `--audio`/`--no-audio` help names the parts and
+  parity goldens are recaptured.
 - Smoke: scratch copy of the Solstice log with symlinked Video ISO Files and
-  test stems (2 s `01`, 5 s `02`, plus a `(copy)`) imported V1 37 / V2 18
-  segments and A1 with clips 0–2 s and 0–5 s on assets 4 and 5; the copy was
-  ignored and the tail warning named `show MIC 1 02.wav`.
+  test stems (`(1)` 2 s, `01` blue.mp4 5.005 s, `02` red.mp4 5 s) imported V1
+  37 / V2 18 segments and A1 clips 0–5 s on `01` and 0–5 s on `02`; the copy
+  was ignored, no clamp note was printed, and the tail warning named `02`.
 - Residual risk: parts are laid end to end by part number, not aligned to the
   log's per-part start timecodes; if a stem runs longer than its video part,
   later stems shift late by that difference. Single-stem shows are unchanged.
-- Gate: `CHECK_SKIP_INSTALL=1 scripts/check.sh` passed on the branch:
-  `tests (default): 3416 passed, 0 failed, 0 ignored`;
-  `tests (headless): 862 passed, 0 failed, 0 ignored`;
-  `test totals: 4278 passed, 0 failed, 0 ignored`.
+- Review findings fixed before close: F01.1 `(1)` copy parsed as a part,
+  F02.1 frame-snapped boundaries and warning consistency, F03.1 guard gaps
+  (numeric copy, duplicate part, longer-than-remaining trim, frame snap,
+  multi-part append), F04.1 `--size` doc wording and help text.
+- Gate: `CHECK_SKIP_INSTALL=1 scripts/check.sh` passed after `1313859e`:
+  `tests (default): 3420 passed, 0 failed, 0 ignored`;
+  `tests (headless): 866 passed, 0 failed, 0 ignored`;
+  `test totals: 4286 passed, 0 failed, 0 ignored`.
