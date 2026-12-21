@@ -103,12 +103,13 @@ pub fn secs_f64(t: &Seconds) -> f64 {
     *t.numer() as f64 / *t.denom() as f64
 }
 
-/// Whole frames in `span` at `fps`, rounded, or `None` when that count does
-/// not fit `i64`. The i128 product keeps `span * fps` exact instead of letting
+/// Whole frames in `span` at `fps`, rounded half away from zero, or `None`
+/// when that count does not fit `i64` or the grid is finer than `Ratio<i64>`
+/// can encode. The i128 product keeps `span * fps` exact instead of letting
 /// `Rational64` cross-multiply two `i64`s into an overflow (a debug panic, a
-/// silent wrap in release); an unrepresentable count means the grid is finer
-/// than any position this timeline can encode, so callers leave the value be.
-pub(crate) fn whole_frames(span: Seconds, fps: Seconds) -> Option<i64> {
+/// silent wrap in release). The clamp paths and importers share this so an
+/// imported boundary and its save-time clamp agree.
+pub fn whole_frames(span: Seconds, fps: Seconds) -> Option<i64> {
     let num = i128::from(*span.numer()) * i128::from(*fps.numer());
     let den = i128::from(*span.denom()) * i128::from(*fps.denom());
     if den == 0 {

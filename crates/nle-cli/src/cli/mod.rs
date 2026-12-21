@@ -704,9 +704,13 @@ pub(crate) enum Cmd {
         /// Frame rate (default: manifest timelineFps or header videoMode)
         #[arg(long, value_name = "RATE")]
         fps: Option<String>,
-        /// Programme audio for a new audio track
+        /// Programme audio for a new audio track (default: the log's
+        /// Audio Source Files MIC 1 parts, concatenated in part order)
         #[arg(long, value_name = "FILE")]
         audio: Option<PathBuf>,
+        /// Video only: skip the default MIC 1 stems
+        #[arg(long, conflicts_with = "audio")]
+        no_audio: bool,
         /// Append to the existing project instead of replacing it
         #[arg(long, conflicts_with = "force")]
         append: bool,

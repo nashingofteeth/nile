@@ -617,6 +617,7 @@ fn select_inner(
     let mut constraints = Constraints {
         max_clips: command.max_clips,
         composite: !command.no_composite,
+        drop_pauses: command.drop_pauses,
         ..Constraints::default()
     };
     if let Some(value) = &command.min_dur {

@@ -698,7 +698,8 @@ Options:
       --manifest <FILE>  clipgen manifest.json (ISOs and part lengths)
       --map <NAME=PATH>  Override a source: NAME=PATH (repeatable)
       --fps <RATE>       Frame rate (default: manifest timelineFps or header videoMode)
-      --audio <FILE>     Programme audio for a new audio track
+      --audio <FILE>     Programme audio for a new audio track (default: the log's Audio Source Files MIC 1 parts, concatenated in part order)
+      --no-audio         Video only: skip the default MIC 1 stems
       --append           Append to the existing project instead of replacing it
       --track <N>        Video track to append to (1-based; default: first video track)
       --size <WxH>       Output size override: WxH (e.g. 1280x720)

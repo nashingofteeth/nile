@@ -677,3 +677,124 @@ fn jsonl_ingest_and_a_fixture_miner_produce_a_selection() {
     assert_eq!(selection["models"]["reviewer"], "fixture-reviewer");
     assert_eq!(selection["review_note"], "ranked 2 -> 1");
 }
+
+#[test]
+fn drop_pauses_trims_reaction_lead_in_and_splices_the_internal_gap() {
+    let show = common::Show::new_long();
+    let root = show.root();
+    let transcript = root.join("pauses.jsonl");
+    std::fs::write(
+        &transcript,
+        concat!(
+            r#"{"start":0.0,"end":1.0,"text":"This is great to learn.","words":[{"w":"This","start":0.0,"end":0.2},{"w":"is","start":0.2,"end":0.4},{"w":"great","start":0.4,"end":0.6},{"w":"to","start":0.6,"end":0.8},{"w":"learn.","start":0.8,"end":1.0}]}"#,
+            "\n",
+            r#"{"start":1.1,"end":2.0,"text":"It is.","words":[{"w":"It","start":1.1,"end":1.5},{"w":"is.","start":1.5,"end":2.0}]}"#,
+            "\n",
+            r#"{"start":2.0,"end":8.0,"text":"So fold the strip and keep the edges even.","words":[{"w":"So","start":2.0,"end":2.4},{"w":"fold","start":2.4,"end":3.0},{"w":"the","start":3.0,"end":3.5},{"w":"strip","start":3.5,"end":4.2},{"w":"and","start":4.2,"end":4.8},{"w":"keep","start":4.8,"end":5.5},{"w":"the","start":5.5,"end":6.0},{"w":"edges","start":6.0,"end":6.8},{"w":"even.","start":6.8,"end":8.0}]}"#,
+            "\n",
+            r#"{"start":12.0,"end":19.0,"text":"Then brush the fringe down gently.","words":[{"w":"Then","start":12.0,"end":12.5},{"w":"brush","start":12.5,"end":13.5},{"w":"the","start":13.5,"end":14.0},{"w":"fringe","start":14.0,"end":15.5},{"w":"down","start":15.5,"end":17.0},{"w":"gently.","start":17.0,"end":19.0}]}"#,
+            "\n",
+        ),
+    )
+    .expect("write pauses.jsonl");
+    let seed = clipgen(
+        &[
+            "seed",
+            "--project",
+            root.to_str().expect("utf-8"),
+            "--manifest",
+            manifest().to_str().expect("utf-8 manifest"),
+            "--jsonl",
+            transcript.to_str().expect("utf-8"),
+            "--asset",
+            "cam_a.mp4",
+        ],
+        root,
+    );
+    assert!(
+        seed.status.success(),
+        "seed: {}",
+        String::from_utf8_lossy(&seed.stderr)
+    );
+    let mined = root.join("mined-pauses.json");
+    std::fs::write(
+        &mined,
+        serde_json::to_vec_pretty(&serde_json::json!({
+            "chunks": [{
+                "clips": [{
+                    "start": 0,
+                    "end": 19,
+                    "quote": "So fold the strip and keep the edges even. Then brush the fringe down gently.",
+                    "reason": "fold then brush"
+                }],
+                "model": "fixture"
+            }]
+        }))
+        .expect("json"),
+    )
+    .expect("write mined-pauses.json");
+    let select = clipgen(
+        &[
+            "select",
+            "--project",
+            root.to_str().expect("utf-8"),
+            "--manifest",
+            manifest().to_str().expect("utf-8 manifest"),
+            "--asset",
+            "cam_a.mp4",
+            "--miner",
+            "fixture",
+            "--miner-fixture",
+            mined.to_str().expect("utf-8"),
+            "--min-dur",
+            "8",
+            "--max-dur",
+            "60",
+            "--pad",
+            "1.5",
+            "--drop-pauses",
+            "--output",
+            "selections/pauses.json",
+        ],
+        root,
+    );
+    assert!(
+        select.status.success(),
+        "select: {}",
+        String::from_utf8_lossy(&select.stderr)
+    );
+    let selection: Value = serde_json::from_slice(
+        &std::fs::read(root.join("experts/clip/selections/pauses.json")).expect("selection file"),
+    )
+    .expect("selection json");
+    assert_eq!(selection["clips"].as_array().expect("clips").len(), 1);
+    assert_eq!(selection["constraints"]["drop_pauses"], Value::Bool(true));
+    assert_eq!(selection["clips"][0]["start"], "2/1");
+    let moments = selection["clips"][0]["moments"]
+        .as_array()
+        .expect("composite moments");
+    assert_eq!(moments.len(), 2, "{selection}");
+    assert_eq!(moments[0]["start"], "2/1");
+    assert_eq!(moments[0]["end"], "8/1");
+    assert_eq!(moments[1]["start"], "12/1");
+    assert_eq!(moments[1]["end"], "20/1");
+
+    let conflict = clipgen(
+        &[
+            "select",
+            "--project",
+            root.to_str().expect("utf-8"),
+            "--manifest",
+            manifest().to_str().expect("utf-8 manifest"),
+            "--asset",
+            "cam_a.mp4",
+            "--drop-pauses",
+            "--no-composite",
+        ],
+        root,
+    );
+    assert!(
+        !conflict.status.success(),
+        "--drop-pauses cannot produce without composites"
+    );
+}
