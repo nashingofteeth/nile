@@ -427,13 +427,13 @@ fn add_audio_track(
             .canonicalize()
             .with_context(|| format!("{} not found", path.display()))?;
         let report = probe(&canonical)?;
-        let (asset, _) = project.add_asset(canonical, report)?;
-        let duration = project.asset(asset).and_then(|a| a.duration());
+        let duration = report.duration();
         let remaining = timeline_end - at;
         let available = duration.map_or(remaining, |d| if d < remaining { d } else { remaining });
         let Some(len) = snap_to_frames(available, duration, remaining, fps) else {
             continue;
         };
+        let (asset, _) = project.add_asset(canonical, report)?;
         timeline.tracks[track]
             .segments
             .push(Segment::Clip(Clip::new(
