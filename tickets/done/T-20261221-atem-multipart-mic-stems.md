@@ -40,7 +40,8 @@ timeline end; copies such as `MIC 1 (copy).wav` are not parts and are ignored.
 ## Outcome
 
 Landed on `feat/atem-auto-mic-audio` on top of `d6880c3a`: claim `105f5fd2`,
-feature `6a9881cf`, close `78492821`, review fix `1313859e`.
+feature `6a9881cf`, close `78492821`, review fix `1313859e`, delta nits
+`9cb6bad7`.
 
 - `mic_1_part` accepts stems ending in `MIC 1` (part 1) or `MIC 1 <digits>`
   (that part); parentheses stay attached when tokenizing, so `MIC 10 …`,
@@ -74,7 +75,11 @@ feature `6a9881cf`, close `78492821`, review fix `1313859e`.
   F02.1 frame-snapped boundaries and warning consistency, F03.1 guard gaps
   (numeric copy, duplicate part, longer-than-remaining trim, frame snap,
   multi-part append), F04.1 `--size` doc wording and help text.
-- Gate: `CHECK_SKIP_INSTALL=1 scripts/check.sh` passed after `1313859e`:
+- Delta review nits fixed in `9cb6bad7`: `whole_frames` doc merged into one
+  comment; duration read from the probe report and snapped before `add_asset`
+  so a sub-frame stem is never pooled; docs say the audio track is reused
+  with `--append`.
+- Gate: `CHECK_SKIP_INSTALL=1 scripts/check.sh` passed after `9cb6bad7`:
   `tests (default): 3420 passed, 0 failed, 0 ignored`;
   `tests (headless): 866 passed, 0 failed, 0 ignored`;
   `test totals: 4286 passed, 0 failed, 0 ignored`.
