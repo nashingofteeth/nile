@@ -1,5 +1,5 @@
 kind: ticket
-status: active
+status: done
 area: crop-keyframes
 branch: feat/effect-value-nudge
 parent:
