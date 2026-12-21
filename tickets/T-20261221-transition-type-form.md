@@ -1,7 +1,7 @@
 kind: ticket
-status: proposed
+status: active
 area: transitions
-branch:
+branch: feat/transition-type-form
 parent:
 blocked-by:
 
