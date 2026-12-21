@@ -1,5 +1,5 @@
 kind: ticket
-status: active
+status: done
 area: tooling
 branch: feat/clip-first-draft-framing
 parent:
@@ -64,3 +64,35 @@ showed three systemic first-draft failures:
    Amaranth plan using the default model (no model override).
 
 ## Outcome
+
+Closed on `feat/clip-first-draft-framing` (commits `5cbb7c05`, `598bf7e0`,
+`c88809f8` and this close):
+
+- `598bf7e0`: speaker map scores `mouth_motion` and `mar` per turn per speaker
+  with a shared range, uses each speaker's own consistency/margin for
+  confidence, no longer forces a second speaker opposite, resolves same-seat
+  claims by strongest evidence, and leaves low-confidence maps non-steering;
+  unsteered face spans move to visible work. Work crops target a balanced
+  work zone (one vote per active hand cluster plus vivid, pale fallback only),
+  use centered median lookahead with settled first keys, hold in the middle
+  60% and suppress reversals longer. Face spans split at 1.5 s silences
+  (ignoring <0.5 s fragments) to visible work; non-contiguous composite
+  splices switch the shorter side's camera when both sides repeat a camera.
+- `c88809f8`: docs updated for the new seat evidence, work-zone target and
+  silent-piece/splice behavior.
+- Focused `cargo test -p clip-expert`: 416 lib + all integration batteries
+  passed; clippy `-p clip-expert --all-targets -D warnings` clean. Full
+  `CHECK_SKIP_INSTALL=1 scripts/check.sh` exit 0 on `598bf7e0` tree:
+  **4,283 passed, 0 failed** (3,427 default + 856 headless), all budgets,
+  standards, boundaries and docs checks green.
+- Scratch Amaranth v32 migration + default-model (`opencode-go/deepseek-v4.1-flash`,
+  no model override) plan of all five clips succeeded. The new speaker map
+  reports `speaker_0->right` at confidence `0.32` (below floor), so face
+  spans are re-angled to work; previously right-heavy crop centers at flagged
+  notes moved from 70–83% toward 44–61%. Deterministic first-draft fixture
+  replay also confirmed no same-camera composite splice when both sides
+  repeat.
+- Not done: judge prompt/sheet-density changes and Slice 4 selection
+  tightening; the live Amaranth project was not modified (still v30, scratch
+  eval only). Its speaker map needs a pin if face-camera shots are wanted
+  until the mouth evidence separates cleanly.
