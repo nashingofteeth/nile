@@ -807,3 +807,6 @@ fn a_composite_with_the_wrong_number_of_sheets_is_refused() {
         "{error}"
     );
 }
+
+#[path = "judge_policy_tests.rs"]
+mod policy;
