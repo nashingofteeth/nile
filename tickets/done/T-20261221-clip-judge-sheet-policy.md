@@ -57,8 +57,11 @@ main merge and this close):
   `ceil(duration/10)` spans (min 2) and only when multiple cameras are judged.
 - `judge_policy_tests.rs` pins density thresholds, prompt wording, the 10 s
   span floor and single-camera behavior; `docs/experts/clip.md` documents the
-  policy. Focused clip-expert tests, clippy and full
-  `CHECK_SKIP_INSTALL=1 scripts/check.sh` passed: **4,330 passed, 0 failed**
+  policy. Review hardening `e20b4d86` pins the 2.5/6.0 s boundaries and
+  dense/moderate wording, prints fractional moments consistently, and
+  documents the thresholds and `>8 s`/more-than-one-judged-camera gate.
+  Focused clip-expert tests, clippy and full
+  `CHECK_SKIP_INSTALL=1 scripts/check.sh` passed: **4,332 passed, 0 failed**
   (budgets/standards/boundaries green).
 - Not done: no live default-model Amaranth regeneration or migration of the
   actual v30 project; `nile sheet` default columns remain 3 (explicit
