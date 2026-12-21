@@ -11,7 +11,7 @@ use crate::mpv::Mpv;
 use super::super::super::actions::run_action;
 use super::super::super::helpers::{clip_by_id, clip_location};
 use super::super::super::state::{
-    EffectKeysState, FieldKind, FxField, FxForm, FxState, KeyframeForm,
+    EffectKeysState, FieldKind, FxField, FxForm, FxState, KeyframeForm, Nudge,
 };
 use super::super::super::{App, Mode};
 use super::{EffectKeyRow, effect_key_rows, set_key_rows};
@@ -54,6 +54,7 @@ pub(crate) fn open_key_form(
         format_seconds(&local_time),
         FieldKind::Float,
         Some('t'),
+        Some(Nudge::Time),
     )];
     fields.extend(param_fields(&params));
     let form_kind = key_form_kind(params.kind());
@@ -86,53 +87,52 @@ pub(crate) fn open_key_form(
 }
 
 /// One form field: the prior value is the blank-field fallback.
-fn field(label: &'static str, previous: String, kind: FieldKind, key: Option<char>) -> FxField {
+fn field(
+    label: &'static str,
+    previous: String,
+    kind: FieldKind,
+    key: Option<char>,
+    nudge: Option<Nudge>,
+) -> FxField {
     FxField {
         label,
         value: String::new(),
         previous: Some(previous),
         kind,
         key,
+        nudge,
+        nudged: false,
     }
 }
 
 /// The kind-specific parameter fields for a key form, in canonical order.
 fn param_fields(params: &EffectKeyParams) -> Vec<FxField> {
+    let pct = |min, max| Some(Nudge::percent(min, max));
+    let eq_unit = |min, max| Some(Nudge::fixed(0.05, 0.25, min, max));
+    let float = |label, previous: f64, key, nudge| {
+        field(
+            label,
+            format!("{previous}"),
+            FieldKind::Float,
+            Some(key),
+            nudge,
+        )
+    };
     let mut fields = Vec::new();
     match params {
         EffectKeyParams::Crop { x, y, w, h } => {
-            fields.push(field("x %", format!("{x}"), FieldKind::Float, Some('x')));
-            fields.push(field("y %", format!("{y}"), FieldKind::Float, Some('y')));
-            fields.push(field(
-                "width %",
-                format!("{w}"),
-                FieldKind::Float,
-                Some('w'),
-            ));
-            fields.push(field(
-                "height %",
-                format!("{h}"),
-                FieldKind::Float,
-                Some('h'),
-            ));
+            fields.push(float("x %", *x, 'x', pct(0.0, 100.0)));
+            fields.push(float("y %", *y, 'y', pct(0.0, 100.0)));
+            fields.push(float("width %", *w, 'w', pct(1.0, 100.0)));
+            fields.push(float("height %", *h, 'h', pct(1.0, 100.0)));
         }
         EffectKeyParams::Scale { w, h } => {
-            fields.push(field(
-                "width %",
-                format!("{w}"),
-                FieldKind::Float,
-                Some('w'),
-            ));
-            fields.push(field(
-                "height %",
-                format!("{h}"),
-                FieldKind::Float,
-                Some('h'),
-            ));
+            fields.push(float("width %", *w, 'w', pct(1.0, 1000.0)));
+            fields.push(float("height %", *h, 'h', pct(1.0, 1000.0)));
         }
         EffectKeyParams::Offset { x, y } => {
-            fields.push(field("x %", format!("{x}"), FieldKind::Float, Some('x')));
-            fields.push(field("y %", format!("{y}"), FieldKind::Float, Some('y')));
+            fields.push(float("x %", *x, 'x', pct(-100.0, 100.0)));
+            fields.push(float("y %", *y, 'y', pct(-100.0, 100.0)));
         }
         EffectKeyParams::Eq {
             brightness,
@@ -143,51 +143,21 @@ fn param_fields(params: &EffectKeyParams) -> Vec<FxField> {
             highlights,
             shadows,
         } => {
-            fields.push(field(
-                "brightness",
-                format!("{brightness}"),
-                FieldKind::Float,
-                Some('b'),
-            ));
-            fields.push(field(
-                "contrast",
-                format!("{contrast}"),
-                FieldKind::Float,
-                Some('c'),
-            ));
-            fields.push(field(
-                "saturation",
-                format!("{saturation}"),
-                FieldKind::Float,
-                Some('s'),
-            ));
-            fields.push(field(
+            fields.push(float("brightness", *brightness, 'b', eq_unit(-1.0, 1.0)));
+            fields.push(float("contrast", *contrast, 'c', eq_unit(-1000.0, 1000.0)));
+            fields.push(float("saturation", *saturation, 's', eq_unit(0.0, 3.0)));
+            fields.push(float(
                 "temperature K",
-                format!("{temperature}"),
-                FieldKind::Float,
-                Some('k'),
+                *temperature,
+                'k',
+                Some(Nudge::fixed(100.0, 1000.0, 1000.0, 40000.0)),
             ));
-            fields.push(field(
-                "tint",
-                format!("{tint}"),
-                FieldKind::Float,
-                Some('i'),
-            ));
-            fields.push(field(
-                "highlights",
-                format!("{highlights}"),
-                FieldKind::Float,
-                Some('h'),
-            ));
-            fields.push(field(
-                "shadows",
-                format!("{shadows}"),
-                FieldKind::Float,
-                Some('d'),
-            ));
+            fields.push(float("tint", *tint, 'i', eq_unit(-1.0, 1.0)));
+            fields.push(float("highlights", *highlights, 'h', eq_unit(-1.0, 1.0)));
+            fields.push(float("shadows", *shadows, 'd', eq_unit(-1.0, 1.0)));
         }
         EffectKeyParams::Lut { path } => {
-            fields.push(field("path", path.clone(), FieldKind::Path, None));
+            fields.push(field("path", path.clone(), FieldKind::Path, None, None));
         }
     }
     fields
@@ -206,7 +176,11 @@ fn key_form_kind(kind: &str) -> &'static str {
 
 /// Parse the effect-key form: time plus the kind's own parameters, validated
 /// through the shared CLI parser so both front-ends agree on bounds/defaults.
-fn parse_key_fields(kind: &str, form: &FxForm) -> Result<(f64, EffectKeyParams), String> {
+fn parse_key_fields(
+    kind: &str,
+    form: &FxForm,
+    snap_crop_height: bool,
+) -> Result<(f64, EffectKeyParams), String> {
     let value = |i: usize| form.fields.get(i).map_or("", FxField::effective);
     let parse = |i: usize, what: &str| -> Result<f64, String> {
         value(i)
@@ -251,7 +225,7 @@ fn parse_key_fields(kind: &str, form: &FxForm) -> Result<(f64, EffectKeyParams),
     };
     let effect = effect_from_args(kind, args).map_err(|e| e.to_string())?;
     let mut params = EffectKeyParams::from_effect(&effect);
-    if let EffectKeyParams::Crop { y, h, .. } = &params {
+    if snap_crop_height && let EffectKeyParams::Crop { y, h, .. } = &params {
         let snapped = (CropWindow {
             x: 0.0,
             y: *y,
@@ -284,7 +258,18 @@ pub(crate) fn apply_effect_key_form(app: &mut App, player: &dyn Mpv, form: &FxFo
     let kind = effect.kind();
     let origin = effect.origin();
     let duration = clip.duration();
-    let (time, params) = match parse_key_fields(kind, form) {
+    // A blank existing form or a staged nudge keeps the nudged crop-key
+    // height; explicit typed geometry (or a new key without a height nudge)
+    // still snaps to the authoring rungs.
+    let crop_height_nudged = kind == "crop" && form.fields.get(4).is_some_and(|f| f.nudged);
+    let crop_typed = kind == "crop"
+        && [1, 2, 3, 4].into_iter().any(|i| {
+            form.fields
+                .get(i)
+                .is_some_and(|f| !f.nudged && !f.value.trim().is_empty())
+        });
+    let snap_crop_height = !crop_height_nudged && (kf.existing_at.is_none() || crop_typed);
+    let (time, params) = match parse_key_fields(kind, form, snap_crop_height) {
         Ok(v) => v,
         Err(msg) => {
             app.fail(&msg);

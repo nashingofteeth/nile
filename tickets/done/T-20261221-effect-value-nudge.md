@@ -1,7 +1,7 @@
 kind: ticket
-status: proposed
+status: done
 area: crop-keyframes
-branch:
+branch: feat/effect-value-nudge
 parent:
 blocked-by:
 
@@ -65,16 +65,29 @@ ticket (`T-20261221-transition-type-form`).
 
 ## Acceptance
 
-- [ ] `←`/`→` nudge the focused numeric effect/keyframe field by the approved
+- [x] `←`/`→` nudge the focused numeric effect/keyframe field by the approved
       small step; Shift/Ctrl uses the approved coarse step; focus keys and
       typed text (including `-`) behave as before.
-- [ ] Existing effect and keyframe forms apply nudges live through the shared
+- [x] Existing effect and keyframe forms apply nudges live through the shared
       action path, stay open/focused, update the monitor/proxy, format cleanly,
       clamp at bounds, honor scale aspect lock, and produce one undo entry per
       effective nudge (no entry at a bound); Enter/Esc semantics match above.
-- [ ] New-effect/new-key forms keep staged nudges until Enter; path fields
+- [x] New-effect/new-key forms keep staged nudges until Enter; path fields
       ignore Left/Right.
-- [ ] Tests, hints/render checks and docs are updated; full gate passes and
+- [x] Tests, hints/render checks and docs are updated; full gate passes and
       review findings are fixed.
 
 ## Outcome
+
+Implemented on `feat/effect-value-nudge` (2026-12-21). Numeric effect and
+effect-key fields expose `Nudge` metadata; pure `nudge_param` computes
+clamped, cleanly formatted updates for crop, scale (aspect-locked), offset,
+eq (including temperature) and key time, with `←`/`→` and Shift/Ctrl coarse
+steps in the shared form handler. Existing effect and key forms apply live via
+`Action::AddEffect` with one undo entry per effective press (no entry at a
+bound) while staying open/focused; new forms stage until Enter. Existing and
+staged new crop-key height nudges keep the nudged value; typed geometry still
+snaps to rungs. Hints and docs list the controls and the typed-vs-nudged
+crop-key height rule. Review fixes tracked nudge-origin on fields so staged
+new-key height nudges survive Enter. Tests: `tui::tests::fx_nudge` and
+`tui::tests::fx_nudge_keys` (22 tests).

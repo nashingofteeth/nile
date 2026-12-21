@@ -183,11 +183,11 @@ nile effect rm --clip 3 [--index N]
 nile effect clear --clip 3
 ```
 
-Effects are rendered at export; the monitor plays a cached proxy for clips
-with effects, speed changes, transitions, or a picture size that differs from
-the sequence. Every unmuted audio-bearing track gets a cached peak waveform
-row directly beneath it (the active track is brighter). Effects compose in
-list order; crop, scale and offset are percentages, every kind may carry keyframes; `eq` adds keyframeable temperature (1000–40000 K, neutral 6500), tint (±1, positive magenta), highlights and shadows (±1, neutral 0); neutral controls emit no extra filters (`docs/pitfalls/crop-keyframes.md`).
+Effects are rendered at export; the monitor plays a cached proxy for clips with effects, speed changes, transitions, or a picture size that differs from the sequence.
+In the TUI, `←`/`→` nudge the focused numeric field of an open effect or effect-key form (Shift/Ctrl = coarse): eq 0.05/0.25 (temperature 100/1000 K),
+crop/scale/offset 1%/10%, key time one frame/one second. Existing rows apply live as one undo entry per effective press; new rows stage until Enter, and `Esc`
+closes without reverting live nudges. Every unmuted audio-bearing track gets a cached peak waveform row directly beneath it (the active track is brighter).
+Effects compose in list order; crop, scale and offset are percentages, every kind may carry keyframes; `eq` adds keyframeable temperature (1000–40000 K, neutral 6500), tint (±1, positive magenta), highlights and shadows (±1, neutral 0); neutral controls emit no extra filters (`docs/pitfalls/crop-keyframes.md`).
 
 ## Action batches
 

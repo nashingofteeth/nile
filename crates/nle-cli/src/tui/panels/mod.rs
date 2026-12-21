@@ -360,10 +360,10 @@ pub(crate) fn hints_for(app: &App) -> Vec<&'static str> {
             let mut hints = form_hint(form.kind).to_vec();
             if form.keyframe.is_some() {
                 hints.push("letters jump · tab/↑↓ field · enter applies");
-                hints.push("ctrl-u clears · esc cancels");
+                hints.push("←/→ nudge · shift/ctrl coarse · ctrl-u clears · esc closes");
             } else {
                 hints.push("letters jump · tab/↑↓ field · space toggles lock · enter applies");
-                hints.push("ctrl-u clears · esc cancels");
+                hints.push("←/→ nudge · shift/ctrl coarse · ctrl-u clears · esc closes");
             }
             return hints;
         }
