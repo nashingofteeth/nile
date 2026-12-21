@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::miner::RawClip;
 use crate::transcript::{
     Line, PhraseOptions, full_quote, pad_sentence_start, phrase_end_near, quote_coverage_windows,
-    snap_end, snap_start,
+    snap_end, snap_start, trim_lead_in,
 };
 
 /// The payload schema of a selection file.
@@ -35,6 +35,13 @@ pub struct Constraints {
     pub pad: Seconds,
     /// Whether the miner may join non-contiguous moments.
     pub composite: bool,
+    /// Split internal pauses of 1.5 s or more out of selected windows.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub drop_pauses: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 impl Default for Constraints {
@@ -45,6 +52,7 @@ impl Default for Constraints {
             max_dur: Seconds::from_integer(60),
             pad: Seconds::new(3, 2),
             composite: true,
+            drop_pauses: false,
         }
     }
 }
@@ -344,6 +352,7 @@ pub fn finalize(
     for mut clip in candidates {
         if clip.moments.is_empty() {
             clip.start = pad_sentence_start(words, (clip.start - constraints.pad).max(zero));
+            clip.start = trim_lead_in(words, clip.start, clip.end);
             clip.end += constraints.pad;
         } else {
             let last = clip.moments.len() - 1;
@@ -351,6 +360,7 @@ pub fn finalize(
                 if index == 0 {
                     moment.start =
                         pad_sentence_start(words, (moment.start - constraints.pad).max(zero));
+                    moment.start = trim_lead_in(words, moment.start, moment.end);
                 }
                 if index == last {
                     moment.end += constraints.pad;
@@ -385,6 +395,9 @@ pub fn finalize(
                     clip.end = duration;
                 }
             }
+        }
+        if constraints.drop_pauses && constraints.composite {
+            split_internal_pauses(&mut clip, words);
         }
         if clip.end <= clip.start {
             continue;
@@ -452,6 +465,105 @@ pub fn finalize(
         clip.score = 1.0 - index as f64 * 0.05;
     }
     kept
+}
+
+/// Split any selected span at internal pauses, converting the clip into a
+/// composite of the spoken pieces. Outer window padding is kept; a split is
+/// skipped unless every resulting piece is at least four seconds.
+fn split_internal_pauses(clip: &mut SelectedClip, words: &[Word]) {
+    let spans = clip.span_moments();
+    let mut windows: Vec<(Seconds, Seconds, String)> = Vec::new();
+    let mut changed = false;
+    for (start, end) in spans {
+        if let Some(pieces) = pause_pieces(start, end, words) {
+            changed = true;
+            for (piece_start, piece_end) in pieces {
+                windows.push((
+                    piece_start,
+                    piece_end,
+                    words_span_text(words, piece_start, piece_end),
+                ));
+            }
+        } else {
+            windows.push((start, end, words_span_text(words, start, end)));
+        }
+    }
+    if !changed || windows.len() < 2 {
+        return;
+    }
+    clip.moments = windows
+        .iter()
+        .map(|(start, end, quote)| SelectedMoment {
+            start: *start,
+            end: *end,
+            quote: quote.clone(),
+        })
+        .collect();
+    clip.start = windows[0].0;
+    clip.end = windows[windows.len() - 1].1;
+}
+
+fn pause_pieces(start: Seconds, end: Seconds, words: &[Word]) -> Option<Vec<(Seconds, Seconds)>> {
+    let threshold = Seconds::new(3, 2);
+    let min_piece = Seconds::from_integer(4);
+    let mut inside: Vec<&Word> = words
+        .iter()
+        .filter(|word| {
+            word.end > start
+                && word.start < end
+                && word.end > word.start
+                && !word.text.trim().is_empty()
+        })
+        .collect();
+    if inside.len() < 2 {
+        return None;
+    }
+    inside.sort_by(|left, right| {
+        (&left.start, &left.end, &left.text).cmp(&(&right.start, &right.end, &right.text))
+    });
+    let mut groups: Vec<(Seconds, Seconds)> = Vec::new();
+    for word in inside {
+        match groups.last_mut() {
+            Some((_, group_end)) if word.start - *group_end < threshold => {
+                if word.end > *group_end {
+                    *group_end = word.end;
+                }
+            }
+            _ => groups.push((word.start, word.end)),
+        }
+    }
+    if groups.len() < 2 {
+        return None;
+    }
+    let count = groups.len();
+    let mut windows = Vec::with_capacity(count);
+    for (index, (first_start, last_end)) in groups.into_iter().enumerate() {
+        let piece_start = if index == 0 { start } else { first_start };
+        let piece_end = if index + 1 == count { end } else { last_end };
+        windows.push((piece_start, piece_end));
+    }
+    if windows
+        .iter()
+        .any(|(piece_start, piece_end)| *piece_end - *piece_start < min_piece)
+    {
+        return None;
+    }
+    Some(windows)
+}
+
+fn words_span_text(words: &[Word], start: Seconds, end: Seconds) -> String {
+    let mut inside: Vec<&Word> = words
+        .iter()
+        .filter(|word| word.end > start && word.start < end && !word.text.trim().is_empty())
+        .collect();
+    inside.sort_by(|left, right| {
+        (&left.start, &left.end, &left.text).cmp(&(&right.start, &right.end, &right.text))
+    });
+    inside
+        .iter()
+        .map(|word| word.text.trim())
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 fn overlaps(a: &SelectedClip, b: &SelectedClip, tolerance: Seconds) -> bool {

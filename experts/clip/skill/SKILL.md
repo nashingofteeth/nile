@@ -11,8 +11,10 @@ renders or submits jobs.
 
 - **Mining** (`clipgen select`): derive whisper-style lines from stored words,
   annotate silence, split into overlapping chunks, ask a miner (`opencode run`
-  or a recorded fixture) for candidates, normalize/gate them, optionally ask a
-  reviewer to rank/veto, then write `selections/selection.json`.
+  or a recorded fixture) for candidates, normalize/gate them, trim reaction
+  lead-ins and optionally drop internal 1.5 s+ pauses into composite moments
+  (`--drop-pauses`), optionally ask a reviewer to rank/veto, then write
+  `selections/selection.json`.
 - **Deterministic fallback** (`--no-selection`): pick the longest contiguous
   transcript run and pad/clamp it.
 - **Feedback** (`clipgen feedback`): convert note/marker annotations into

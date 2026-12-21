@@ -266,7 +266,7 @@ fn build_ask(request: &SelectRequest, chunk: &str, index: usize, total: usize) -
         "You select short shareable clips from a live craft-show transcript.".to_string(),
         format!("SHOW GOAL: {}", request.prompt),
         format!(
-            "RULES: each clip must OPEN with a clear instruction or complete thought — reject openings like \"And ...\", \"So this is ...\", or a pronoun without antecedent. Each clip must be self-contained (understandable without the rest of the show). Cohesion beats length: a complete 30s idea beats 50s with filler — but use the full {}-{}s when the material sustains it. Silences are marked [silence Ns]: never span one inside a moment — end the moment before it or start the next after it. END each clip at the last ON-TOPIC sentence: cut trailing previews (\"next we'll...\"), fumbling, and off-topic remarks. Keep each quote under 200 characters. Transcript timestamps are TOTAL SECONDS in square brackets (e.g. [704.2]); return start/end in those same seconds — never MM:SS and never decimal minutes.",
+            "RULES: each clip must OPEN with a clear instruction or complete thought — reject filler/reaction lead-ins (\"Okay, so...\", \"This is great...\", \"It is.\", \"And ...\") and pronoun openings without antecedent; begin at the first substantive sentence. Each clip must be self-contained (understandable without the rest of the show). Cohesion beats length: a complete 30s idea beats 50s with filler — but use the full {}-{}s when the material sustains it. Silences are marked [silence Ns]: never span one inside a moment — end the moment before it or start the next after it. END each clip at the last ON-TOPIC sentence: cut trailing previews (\"next we'll...\"), fumbling, and off-topic remarks. Keep each quote under 200 characters. Transcript timestamps are TOTAL SECONDS in square brackets (e.g. [704.2]); return start/end in those same seconds — never MM:SS and never decimal minutes.",
             format_seconds(&constraints.min_dur),
             format_seconds(&constraints.max_dur)
         ),
@@ -426,6 +426,7 @@ mod tests {
                 max_dur: Seconds::from_integer(60),
                 pad: Seconds::from_integer(0),
                 composite: false,
+                drop_pauses: false,
             },
             chunk_size: 10_000,
             chunk_overlap: 0,
@@ -667,5 +668,21 @@ mod tests {
         // Two words each: the lower asset id breaks the tie.
         let tie = [c, b];
         assert_eq!(pick_transcript(&tie).map(|t| t.asset), Some(2));
+    }
+    #[test]
+    fn the_miner_prompt_rejects_filler_and_reaction_lead_ins() {
+        let request = SelectRequest::default();
+        let ask = build_ask(&request, "[0.0] hi", 0, 1);
+        assert!(ask.contains("reject filler/reaction lead-ins"), "{ask}");
+        assert!(
+            ask.contains("\"Okay, so...\"")
+                && ask.contains("\"This is great...\"")
+                && ask.contains("\"It is.\""),
+            "{ask}"
+        );
+        assert!(
+            ask.contains("begin at the first substantive sentence"),
+            "{ask}"
+        );
     }
 }
