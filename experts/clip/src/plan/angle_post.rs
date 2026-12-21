@@ -8,6 +8,7 @@ use crate::candidate::{Candidate, SelectOptions};
 use crate::error::Error;
 use crate::frames::FrameSet;
 use crate::plan::read_frames;
+use crate::visual::{PerCam, read_per_cam};
 
 /// Choose another covering camera when a non-contiguous composite splice
 /// holds the same camera on both sides; the shorter adjacent span changes so
@@ -19,6 +20,7 @@ pub(crate) fn reconcile_splice(
     boundary: usize,
     options: &SelectOptions,
     frames: &FrameSet,
+    per_cam: &PerCam,
 ) {
     let previous = &out[boundary - 1];
     let next = &out[boundary];
@@ -43,13 +45,16 @@ pub(crate) fn reconcile_splice(
     let covering: std::collections::BTreeMap<u32, u32> =
         crate::judge::camera_assets(project, origin, &span_candidate, false)
             .into_iter()
-            .filter(|(_, asset)| {
-                project
-                    .media
-                    .iter()
-                    .find(|media| media.id == *asset)
-                    .and_then(|media| media.duration())
-                    .is_some_and(|duration| duration >= span.end)
+            .filter(|(cam, asset)| {
+                (options.judge_cams.is_empty() || options.judge_cams.contains(cam))
+                    && (per_cam.is_empty()
+                        || (per_cam.contains_key(cam) && crate::variety::cam_usable(per_cam, *cam)))
+                    && project
+                        .media
+                        .iter()
+                        .find(|media| media.id == *asset)
+                        .and_then(|media| media.duration())
+                        .is_some_and(|duration| duration >= span.end)
             })
             .collect();
     let mut candidates: Vec<(u32, u32)> = covering
@@ -120,6 +125,62 @@ pub(crate) fn reconcile_splice(
         .unwrap_or_else(|| format!("asset {asset}"));
     out[index].asset = asset;
     out[index].asset_name = name;
+}
+
+/// Reconcile non-contiguous moment boundaries in an already-built composite
+/// angle list using preloaded frames/scores.
+pub(crate) fn reconcile_composite_splices_with(
+    project: &Project,
+    candidate: &Candidate,
+    mut angles: Vec<AngleSpan>,
+    options: &SelectOptions,
+    frames: &FrameSet,
+    per_cam: &PerCam,
+) -> Vec<AngleSpan> {
+    for pair in candidate.moments.windows(2) {
+        let (previous_moment, next_moment) = (&pair[0], &pair[1]);
+        if next_moment.start <= previous_moment.end {
+            continue;
+        }
+        let boundary = angles
+            .windows(2)
+            .position(|pair| {
+                pair[0].end == previous_moment.end && pair[1].start == next_moment.start
+            })
+            .map(|index| index + 1);
+        if let Some(boundary) = boundary {
+            reconcile_splice(
+                project,
+                candidate,
+                &mut angles,
+                boundary,
+                options,
+                frames,
+                per_cam,
+            );
+        }
+    }
+    angles
+}
+
+/// Read the optional frames/scores and reconcile a composite's splices.
+pub(crate) fn reconcile_composite_splices(
+    project: &Project,
+    candidate: &Candidate,
+    angles: Vec<AngleSpan>,
+    options: &SelectOptions,
+) -> Result<Vec<AngleSpan>, Error> {
+    let frames = match &options.frames {
+        Some(path) => read_frames(path)?,
+        None => FrameSet::new(),
+    };
+    let per_cam = match &options.per_cam {
+        Some(path) => read_per_cam(path)?,
+        None => PerCam::new(),
+    };
+    Ok(reconcile_composite_splices_with(
+        project, candidate, angles, options, &frames, &per_cam,
+    ))
 }
 
 /// Re-angle face-camera spans to visible work when the speaker-side map is

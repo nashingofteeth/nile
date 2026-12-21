@@ -186,12 +186,15 @@ run picker only when no selection exists or `--no-selection` is passed.
   that shows material, face holds where every visible face looks off-camera
   re-angle to a work camera, a
   face-camera span moves its silent pieces (with `--turns`: gaps of at least
-  1.5 s; speech fragments under 0.5 s are ignored) to a work camera showing
-  visible work; without turns it checks median landmark MAR, then mouth
-  motion over the span, and a work cutaway opening on an empty frame shifts
-  to the first visible work frame (`--face-cam` defaults 1). A span with no sampled rows or no
-  face-activity samples is left as planned: a gap is missing data, not an
-  empty shot.
+  1.5 s split and speech fragments under 0.5 s are ignored) to a work camera
+  showing visible work; without turns it checks median landmark MAR, then
+  mouth motion over the span, and a work cutaway opening on an empty frame
+  shifts to the first visible work frame (`--face-cam` defaults 1). A span
+  with no sampled rows for the face camera is left as planned: a gap is
+  missing data, not an empty shot. Without `--turns`, a span with no
+  face-activity samples (or fewer than three) is also left as planned; with
+  `--turns`, speech turns alone decide speech/silence even when face activity
+  is absent.
 
 - `nile sheet --asset ID --start T --end T [--cams 1,2] [--columns N]
   [--width PX] [--height PX] [--cam CAM=FILE] [--timestamps] --out IMAGE`
@@ -511,7 +514,9 @@ deterministic annotation path, not clipgen's mpv flag watcher.
   Keys are rebuilt per pasted span from that span's camera rows; face turns
   apply only to the face camera. On a non-contiguous composite moment splice
   the shorter neighbouring span switches to another covering camera (visible
-  work first) when both sides share a camera, avoiding a same-shot jumpcut. Rows that carry only luma/activity
+  work first, restricted to `--judge-cams` and scored usable cameras when
+  given) when both sides share a camera, avoiding a same-shot jumpcut. Rows
+  that carry only luma/activity
   (no `vivid`/`material`/`subject`, faces or `luma3`) do not drive the visual
   backstops: absent data is not an empty shot, and re-angling every work span
   to the face camera would collapse a judged multicam plan to one shot. `--out`/`--sheet` are workspace-relative;

@@ -727,6 +727,61 @@ fn a_composite_splice_does_not_repeat_the_same_camera() {
 
 #[cfg(unix)]
 #[test]
+fn a_composite_splice_respects_judge_cams_and_scores() {
+    let first = tempfile::tempdir().expect("first dir");
+    let second = tempfile::tempdir().expect("second dir");
+    let mut candidate = candidate();
+    candidate.start = Seconds::from_integer(10);
+    candidate.end = Seconds::from_integer(25);
+    candidate.moments = vec![
+        crate::candidate::CandidateMoment {
+            start: Seconds::from_integer(10),
+            end: Seconds::from_integer(15),
+        },
+        crate::candidate::CandidateMoment {
+            start: Seconds::from_integer(20),
+            end: Seconds::from_integer(25),
+        },
+    ];
+    let options = SelectOptions {
+        angles: true,
+        judge_cams: vec![1],
+        moment_judges: vec![
+            fake_judge(first.path(), r#"{"best_cam":1}"#),
+            fake_judge(second.path(), r#"{"best_cam":1}"#),
+        ],
+        ..SelectOptions::default()
+    };
+    let spans = crate::plan::planned_angles(&project(), &candidate, &options).expect("plan");
+    assert_eq!(spans.len(), 2, "{spans:?}");
+    assert_eq!(spans[1].asset, 1, "a splice cannot escape --judge-cams");
+
+    let scores = tempfile::tempdir().expect("scores dir");
+    let path = scores.path().join("per-cam.json");
+    std::fs::write(
+        &path,
+        r#"{"per_cam":{"3":{"score":0.8,"sharp":300.0,"luma":100.0,"frames_with_face":0,"frames":10,"motion":1.0}}}"#,
+    )
+    .expect("scores");
+    let options = SelectOptions {
+        angles: true,
+        per_cam: Some(path),
+        moment_judges: vec![
+            fake_judge(first.path(), r#"{"best_cam":1}"#),
+            fake_judge(second.path(), r#"{"best_cam":1}"#),
+        ],
+        ..SelectOptions::default()
+    };
+    let spans = crate::plan::planned_angles(&project(), &candidate, &options).expect("plan");
+    assert_eq!(spans.len(), 2, "{spans:?}");
+    assert_eq!(
+        spans[1].asset, 3,
+        "a splice picks only a scored usable camera: {spans:?}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
 fn a_composite_with_the_wrong_number_of_sheets_is_refused() {
     let dir = tempfile::tempdir().expect("dir");
     let options = SelectOptions {

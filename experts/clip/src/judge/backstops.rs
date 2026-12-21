@@ -377,14 +377,14 @@ fn clipped_speech(speech: &[(Seconds, Seconds)], start_s: f64, end_s: f64) -> Ve
         .filter_map(|(turn_start, turn_end)| {
             let from = nle_core::secs_f64(turn_start).max(start_s);
             let to = nle_core::secs_f64(turn_end).min(end_s);
-            (to > from).then_some((from, to))
+            (to - from >= MIN_SPEECH_CUT).then_some((from, to))
         })
         .collect();
     windows.sort_by(|left, right| left.0.total_cmp(&right.0));
     let mut merged: Vec<(f64, f64)> = Vec::new();
     for (from, to) in windows {
         if let Some(last) = merged.last_mut()
-            && from <= last.1 + MIN_SILENCE_CUT
+            && from < last.1 + MIN_SILENCE_CUT
         {
             last.1 = last.1.max(to);
         } else {
@@ -462,10 +462,7 @@ fn speaker_activity(
             out.push((start, end, original));
             continue;
         }
-        let active: Vec<(f64, f64)> = clipped_speech(speech, start_s, end_s)
-            .into_iter()
-            .filter(|(from, to)| to - from >= MIN_SPEECH_CUT)
-            .collect();
+        let active = clipped_speech(speech, start_s, end_s);
         if active.is_empty() {
             let work = work_alternate(frames, cams, face_cam, work_cams, start_s, end_s)
                 .unwrap_or(original);
@@ -578,29 +575,48 @@ pub(crate) fn apply_backstops(
     if frames.is_empty() {
         return spans;
     }
-    let bright = brightness_avoid(spans.clone(), frames, cams, per_cam);
-    let work = work_visibility(spans.clone(), frames, cams, face_cam, work_cams);
-    let gaze = gaze_avoid(spans.clone(), frames, cams, per_cam, face_cam, work_cams);
-    let layered: Vec<(Seconds, Seconds, u32)> = spans
-        .into_iter()
-        .zip(bright)
-        .zip(work)
-        .zip(gaze)
-        .map(
-            |((((start, end, original), (_, _, bright)), (_, _, work)), (_, _, gaze))| {
-                let asset = if gaze != original {
-                    gaze
-                } else if work != original {
-                    work
-                } else {
-                    bright
-                };
-                (start, end, asset)
-            },
-        )
-        .collect();
-    let activity = speaker_activity(layered, frames, cams, face_cam, work_cams, speech);
-    cut_in_gate(activity, frames, cams, work_cams)
+    let original = spans.clone();
+    let bright = brightness_avoid(original.clone(), frames, cams, per_cam);
+    let work = work_visibility(original.clone(), frames, cams, face_cam, work_cams);
+    let gaze = gaze_avoid(original.clone(), frames, cams, per_cam, face_cam, work_cams);
+    let mut out: Vec<(Seconds, Seconds, u32)> = Vec::new();
+    for (index, (start, end, asset)) in original.into_iter().enumerate() {
+        let bright_asset = bright[index].2;
+        let work_asset = work[index].2;
+        let gaze_asset = gaze[index].2;
+        if gaze_asset != asset {
+            out.push((start, end, gaze_asset));
+            continue;
+        }
+        // Activity is a splitting pass: run it on the original span so it
+        // sees the speech/silence shape, then merge its pieces with the
+        // already-layered camera choices by the documented precedence
+        // (gaze > activity > work > brightness).
+        let pieces = speaker_activity(
+            vec![(start, end, asset)],
+            frames,
+            cams,
+            face_cam,
+            work_cams,
+            speech,
+        );
+        let face_span = cam_for_asset(cams, asset) == Some(face_cam);
+        for (piece_start, piece_end, activity_asset) in pieces {
+            let chosen = if activity_asset != asset {
+                activity_asset
+            } else if face_span && !speech.is_empty() {
+                // Turns explicitly keep active speech on the face camera;
+                // brightness must not trade those turns for a steady view.
+                asset
+            } else if work_asset != asset {
+                work_asset
+            } else {
+                bright_asset
+            };
+            out.push((piece_start, piece_end, chosen));
+        }
+    }
+    cut_in_gate(out, frames, cams, work_cams)
 }
 
 #[cfg(test)]

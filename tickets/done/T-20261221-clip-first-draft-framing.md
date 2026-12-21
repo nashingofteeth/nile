@@ -96,3 +96,8 @@ Closed on `feat/clip-first-draft-framing` (commits `5cbb7c05`, `598bf7e0`,
   tightening; the live Amaranth project was not modified (still v30, scratch
   eval only). Its speaker map needs a pin if face-camera shots are wanted
   until the mouth evidence separates cleanly.
+- Review hardening on the same branch: activity precedence keeps speech turns
+  and visible work ahead of brightness; composite splices honor `--judge-cams`
+  and scored usable cameras and also reconcile on the program-cut fallback;
+  crop-path tests pin all four timings; integration tests cover same-direction
+  and Amaranth-like noisy seats; docs and `PLAN.md` are current.

@@ -758,3 +758,6 @@ fn a_silent_tail_stays_when_no_work_camera_is_visible() {
         "no visible work view means keep the face span: {spans:?}"
     );
 }
+
+#[path = "backstops_framing_tests.rs"]
+mod framing;

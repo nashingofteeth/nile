@@ -40,7 +40,7 @@ fn crop_key_at(seconds: f64, x: f64, base: CropWindow) -> CropKey {
 ///
 /// `samples` are `(source_seconds, subject_x)` pairs, `smoothed` matches them
 /// in order.  The window starts centred on the first sample; it holds while
-/// the subject stays in the middle half of the crop, and every move uses a
+/// the subject stays in the middle 60% of the crop, and every move uses a
 /// one-second-ish hold/ramp with [`WORK_DEADBAND`], [`WORK_SETTLE`],
 /// [`WORK_HOLD`], [`WORK_SAFE_MARGIN`] and [`WORK_REVERSE_SETTLE`].
 pub(crate) fn work_path_keys(

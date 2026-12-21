@@ -7,7 +7,8 @@ milestone history is in `docs/history.md`; this file is the forward roadmap.
 the build refuses); sidecar v35 (history v35). The schema pair
 (project v32 / history v35) is recorded in `docs/history.md`.
 
-**Next up:** `T-20261213-full-fade-clip-identity` is implemented on
+**Next up:** clip first-draft framing landed (`T-20261221-clip-first-draft-framing`); remaining slices are judge
+prompt/sheet-density and selection tightening. `T-20261213-full-fade-clip-identity` is implemented on
 `feat/full-fade-clip-identity`: a consumed clip's id stays on the full-fade
 transition side as `owner`, so effects, annotations and `dd` keep addressing it.
 The text tool,

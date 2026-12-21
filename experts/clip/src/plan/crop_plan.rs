@@ -262,8 +262,9 @@ const FACE_CUT_SETTLE: f64 = 0.5;
 /// without a centroid or outside the candidate are ignored.
 ///
 /// Gesturing hands are the noisiest signal in a close-up; targets are
-/// median-filtered over five samples, then the constrained path optimizer in
-/// [`super::crop_path`] holds inside a safe band, absorbs drift and short
+/// median-filtered over a centered five-sample window with two-sample
+/// lookahead (three samples at the head), then the constrained path optimizer
+/// in [`super::crop_path`] holds inside a safe band, absorbs drift and short
 /// oscillations, and ramps only on sustained moves.
 #[cfg(test)]
 pub(crate) fn motion_keys(

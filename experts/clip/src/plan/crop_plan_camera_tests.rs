@@ -787,3 +787,6 @@ fn a_noisy_first_sample_does_not_start_the_crop_off_target() {
         "the head uses a stable lookahead target, not the first sample: {keys:?}"
     );
 }
+
+#[path = "crop_path_budget_tests.rs"]
+mod path_budget;
