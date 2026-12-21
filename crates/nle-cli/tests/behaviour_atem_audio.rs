@@ -19,11 +19,15 @@ fn atem_media(s: &Sandbox) {
     }
 }
 
-/// Put the 2 s audio fixture under the show's `Audio Source Files/` name.
+/// Put a fixture under the show's `Audio Source Files/` name (2 s audio).
 fn audio_stem(s: &Sandbox, name: &str) {
+    audio_stem_from(s, name, "audio_only.m4a");
+}
+
+fn audio_stem_from(s: &Sandbox, name: &str, from: &str) {
     let dir = s.path().join("Audio Source Files");
     fs::create_dir_all(&dir).unwrap();
-    fs::copy(s.file("audio_only.m4a"), dir.join(name)).expect("copy stem");
+    fs::copy(s.file(from), dir.join(name)).expect("copy stem");
 }
 
 fn project_json(s: &Sandbox) -> serde_json::Value {
@@ -164,42 +168,109 @@ fn import_atem_audio_flag_overrides_mic_1_and_no_audio_skips_it() {
 }
 
 #[test]
-fn import_atem_prefers_canonical_mic_1_over_copies_and_later_parts() {
+fn import_atem_concatenates_mic_1_parts_in_part_order() {
     let s = Sandbox::new();
     atem_media(&s);
     s.write("show.jsonl", ATEM_LOG);
-    // `(` sorts before `0` bytewise, so only the canonical rank saves `01`.
+    // A copy is not a part; 02 is a 5 s stem (red.mp4) filling 2..7 s; 03
+    // starts past the 7 s timeline and must not be pooled.
     audio_stem(&s, "show MIC 1 (copy).wav");
-    audio_stem(&s, "show MIC 1 02.wav");
     audio_stem(&s, "show MIC 1 01.wav");
-    s.ok(&["import-atem", "show.jsonl", "--media", ".", "--fps", "30"]);
+    audio_stem_from(&s, "show MIC 1 02.wav", "red.mp4");
+    audio_stem(&s, "show MIC 1 03.wav");
+    let out = s.run(&["import-atem", "show.jsonl", "--media", ".", "--fps", "30"]);
+    let text = merged(&out);
+    assert!(out.status.success(), "{text}");
+    assert!(!text.contains("shorter than the timeline"), "{text}");
+
     let project = project_json(&s);
     let tracks = project["sequences"][0]["timeline"]["tracks"]
         .as_array()
         .unwrap();
-    let path = audio_asset_path(&project, &tracks[1]);
-    assert!(path.ends_with("show MIC 1 01.wav"), "{path}");
+    assert_eq!(tracks.len(), 2, "all parts share one audio track");
+    assert_eq!(tracks[1]["kind"], "Audio");
+    let clips: Vec<&serde_json::Value> = tracks[1]["segments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|seg| &seg["Clip"])
+        .collect();
+    assert_eq!(clips.len(), 2, "parts 01 and 02; the copy and 03 are out");
+    for (clip, want) in clips.iter().zip(["show MIC 1 01.wav", "show MIC 1 02.wav"]) {
+        let asset = clip["asset"].as_u64().unwrap() as usize;
+        let path = project["media"][asset - 1]["path"].as_str().unwrap();
+        assert!(path.ends_with(want), "{path}");
+        assert_eq!(clip["asset_in"], "0/1", "each part starts at its own 0");
+    }
+    assert_eq!(clips[0]["asset_out"], "2/1");
+    assert_eq!(clips[1]["asset_out"], "5/1");
+    let pooled: Vec<&str> = project["media"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["path"].as_str().unwrap())
+        .collect();
+    assert!(
+        pooled
+            .iter()
+            .all(|p| !p.contains("(copy)") && !p.contains(" 03.wav")),
+        "{pooled:?}"
+    );
 
-    // Without a canonical name, the first sorted match still counts.
+    // A short multi-part sequence warns with the last placed stem's name.
+    let s = Sandbox::new();
+    atem_media(&s);
+    s.write("show.jsonl", ATEM_LOG);
+    audio_stem(&s, "show MIC 1 01.wav");
+    audio_stem(&s, "show MIC 1 02.wav");
+    let out = s.run(&["import-atem", "show.jsonl", "--media", ".", "--fps", "30"]);
+    let text = merged(&out);
+    assert!(
+        text.contains("show MIC 1 02.wav is shorter than the timeline"),
+        "{text}"
+    );
+    let project = project_json(&s);
+    let tracks = project["sequences"][0]["timeline"]["tracks"]
+        .as_array()
+        .unwrap();
+    let out_points: Vec<&str> = tracks[1]["segments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|seg| seg["Clip"]["asset_out"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        out_points,
+        vec!["2/1", "2/1"],
+        "the 2 s parts sit back to back"
+    );
+}
+
+#[test]
+fn import_atem_accepts_single_part_and_case_variants() {
+    // A lone part 02 is still the first (only) stem.
     let s = Sandbox::new();
     atem_media(&s);
     s.write("show.jsonl", ATEM_LOG);
     audio_stem(&s, "show MIC 1 02.wav");
-    s.ok(&["import-atem", "show.jsonl", "--media", ".", "--fps", "30"]);
+    let out = s.run(&["import-atem", "show.jsonl", "--media", ".", "--fps", "30"]);
+    let text = merged(&out);
+    assert!(
+        text.contains("show MIC 1 02.wav is shorter than the timeline"),
+        "{text}"
+    );
     let project = project_json(&s);
     let tracks = project["sequences"][0]["timeline"]["tracks"]
         .as_array()
         .unwrap();
     assert_eq!(tracks[1]["kind"], "Audio");
     assert!(audio_asset_path(&project, &tracks[1]).ends_with("show MIC 1 02.wav"));
-}
 
-#[test]
-fn import_atem_accepts_case_and_punctuation_variants_of_mic_1() {
+    // Case-insensitive extension, punctuation separators, no part number.
     let s = Sandbox::new();
     atem_media(&s);
     s.write("show.jsonl", ATEM_LOG);
-    audio_stem(&s, "show_MIC-1_01.WAV");
+    audio_stem(&s, "show_MIC-1.WAV");
     s.ok(&["import-atem", "show.jsonl", "--media", ".", "--fps", "30"]);
     let project = project_json(&s);
     let tracks = project["sequences"][0]["timeline"]["tracks"]
@@ -207,7 +278,7 @@ fn import_atem_accepts_case_and_punctuation_variants_of_mic_1() {
         .unwrap();
     assert_eq!(tracks.len(), 2);
     assert_eq!(tracks[1]["kind"], "Audio");
-    assert!(audio_asset_path(&project, &tracks[1]).ends_with("show_MIC-1_01.WAV"));
+    assert!(audio_asset_path(&project, &tracks[1]).ends_with("show_MIC-1.WAV"));
 }
 
 #[test]

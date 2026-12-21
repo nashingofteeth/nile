@@ -283,7 +283,7 @@ fn import_atem_work(args: AtemImport<'_>) -> Result<CommandReport> {
         &mut project,
         &mut timeline,
         &mut next_clip,
-        audio.as_deref(),
+        &audio,
         &mut notes,
     )?;
     let append_offset = if args.append {
@@ -336,35 +336,44 @@ fn import_atem_work(args: AtemImport<'_>) -> Result<CommandReport> {
 }
 
 /// Programme audio for the import: `--audio` wins, `--no-audio` disables the
-/// default, otherwise the show's MIC 1 stem beside the log (video only when
-/// there is none).
-fn resolve_audio(explicit: Option<&Path>, no_audio: bool, show_dir: &Path) -> Option<PathBuf> {
+/// default, otherwise the show's MIC 1 stems beside the log in part order
+/// (empty when there are none: video only).
+fn resolve_audio(explicit: Option<&Path>, no_audio: bool, show_dir: &Path) -> Vec<PathBuf> {
     if no_audio {
-        return None;
+        return Vec::new();
     }
     match explicit {
-        Some(path) => Some(path.to_path_buf()),
-        None => discover_mic_1(show_dir),
+        Some(path) => vec![path.to_path_buf()],
+        None => discover_mic_1_stems(show_dir),
     }
 }
 
-/// The show's MIC 1 stem: a non-hidden `*.wav` in `Audio Source Files/` beside
-/// the log whose name has `MIC` then `1` as whole tokens (so `MIC 10` never
-/// matches). The canonical `MIC 1` / `MIC 1 01` ending wins over copies and
-/// later parts, then filename order. No directory or no match means a
-/// video-only import.
-fn discover_mic_1(show_dir: &Path) -> Option<PathBuf> {
-    let mut matches: Vec<PathBuf> = std::fs::read_dir(show_dir.join("Audio Source Files"))
-        .ok()?
+/// The show's MIC 1 stems: non-hidden `*.wav` files in `Audio Source Files/`
+/// beside the log whose stem ends in `MIC 1` (part 1) or `MIC 1 <part>`, so
+/// `MIC 10` and copies never match. Sorted by part number (first path wins a
+/// duplicate part), then filename. No directory or no match is video only.
+fn discover_mic_1_stems(show_dir: &Path) -> Vec<PathBuf> {
+    let mut parts: Vec<(u32, PathBuf)> = std::fs::read_dir(show_dir.join("Audio Source Files"))
+        .into_iter()
+        .flatten()
         .filter_map(|entry| entry.ok().map(|e| e.path()))
         .filter(|path| path.is_file() && !is_hidden(path) && is_wav(path))
-        .filter(|path| stem_tokens(path).is_some_and(|t| has_mic_1_pair(&t)))
+        .filter_map(|path| mic_1_part(&path).map(|part| (part, path)))
         .collect();
-    matches.sort_by_key(|path| {
-        let canonical = stem_tokens(path).is_some_and(|t| is_canonical_mic_1(&t));
-        (!canonical, path.clone())
-    });
-    matches.into_iter().next()
+    parts.sort();
+    parts.dedup_by_key(|(part, _)| *part);
+    parts.into_iter().map(|(_, path)| path).collect()
+}
+
+/// The part number when the stem ends in `MIC 1` (part 1) or `MIC 1 <digits>`;
+/// any other trailing token (a copy suffix, another name) is not a part.
+fn mic_1_part(path: &Path) -> Option<u32> {
+    let tokens = stem_tokens(path)?;
+    let n = tokens.len();
+    if n >= 3 && tokens[n - 3] == "mic" && tokens[n - 2] == "1" {
+        return tokens[n - 1].parse().ok();
+    }
+    (n >= 2 && tokens[n - 2] == "mic" && tokens[n - 1] == "1").then_some(1)
 }
 
 fn is_hidden(path: &Path) -> bool {
@@ -387,55 +396,55 @@ fn stem_tokens(path: &Path) -> Option<Vec<String>> {
     )
 }
 
-fn has_mic_1_pair(tokens: &[String]) -> bool {
-    tokens
-        .windows(2)
-        .any(|pair| pair[0] == "mic" && pair[1] == "1")
-}
-
-/// A stem ending in `MIC 1` or its first part `MIC 1 01`.
-fn is_canonical_mic_1(tokens: &[String]) -> bool {
-    let n = tokens.len();
-    (n >= 2 && tokens[n - 2] == "mic" && tokens[n - 1] == "1")
-        || (n >= 3 && tokens[n - 3] == "mic" && tokens[n - 2] == "1" && tokens[n - 1] == "01")
-}
-
-/// Optional programme audio: one clip from 0 to the timeline end (or the
-/// file's own length, whichever is shorter).
+/// Programme audio: one clip per stem laid back-to-back from 0 until the
+/// timeline ends (a stem longer than the time left is trimmed to fit). Stems
+/// past the end are not pooled; a short sequence warns that the tail is silent.
 fn add_audio_track(
     project: &mut Project,
     timeline: &mut Timeline,
     next_clip: &mut u32,
-    audio: Option<&Path>,
+    audio: &[PathBuf],
     notes: &mut Vec<String>,
 ) -> Result<()> {
-    let Some(audio) = audio else {
+    if audio.is_empty() {
         return Ok(());
-    };
-    let canonical = audio
-        .canonicalize()
-        .with_context(|| format!("{} not found", audio.display()))?;
-    let report = probe(&canonical)?;
-    let (asset, _) = project.add_asset(canonical, report)?;
-    let duration = project.asset(asset).and_then(|a| a.duration());
-    let end = timeline.end();
-    let end = duration.map_or(end, |d| if d < end { d } else { end });
+    }
+    let timeline_end = timeline.end();
     let track = timeline.add_track(TrackKind::Audio);
-    timeline.tracks[track]
-        .segments
-        .push(Segment::Clip(Clip::new(
-            take_clip(next_clip)?,
-            asset,
-            Seconds::from_integer(0),
-            end,
-        )));
-    if duration.is_some_and(|d| d < timeline.end()) {
-        let label = audio.file_name().map_or_else(
-            || audio.display().to_string(),
+    let mut at = Seconds::from_integer(0);
+    let mut last_label = String::from("MIC 1 audio");
+    for path in audio {
+        if at >= timeline_end {
+            break;
+        }
+        let canonical = path
+            .canonicalize()
+            .with_context(|| format!("{} not found", path.display()))?;
+        let report = probe(&canonical)?;
+        let (asset, _) = project.add_asset(canonical, report)?;
+        let duration = project.asset(asset).and_then(|a| a.duration());
+        let remaining = timeline_end - at;
+        let len = duration.map_or(remaining, |d| if d < remaining { d } else { remaining });
+        if len <= Seconds::from_integer(0) {
+            continue;
+        }
+        timeline.tracks[track]
+            .segments
+            .push(Segment::Clip(Clip::new(
+                take_clip(next_clip)?,
+                asset,
+                Seconds::from_integer(0),
+                len,
+            )));
+        at += len;
+        last_label = path.file_name().map_or_else(
+            || path.display().to_string(),
             |n| n.to_string_lossy().into_owned(),
         );
+    }
+    if at < timeline_end {
         notes.push(format!(
-            "warning: {label} is shorter than the timeline; the tail is silent"
+            "warning: {last_label} is shorter than the timeline; the tail is silent"
         ));
     }
     Ok(())
