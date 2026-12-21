@@ -47,6 +47,7 @@ pub(crate) struct AtemImport<'a> {
     pub maps: &'a [String],
     pub fps: Option<&'a str>,
     pub audio: Option<&'a Path>,
+    pub no_audio: bool,
     pub append: bool,
     pub track: Option<usize>,
     pub size: Option<&'a str>,
@@ -277,11 +278,12 @@ fn import_atem_work(args: AtemImport<'_>) -> Result<CommandReport> {
         &mut notes,
     )?;
 
+    let audio = resolve_audio(args.audio, args.no_audio, show_dir);
     add_audio_track(
         &mut project,
         &mut timeline,
         &mut next_clip,
-        args.audio,
+        audio.as_deref(),
         &mut notes,
     )?;
     let append_offset = if args.append {
@@ -333,6 +335,56 @@ fn import_atem_work(args: AtemImport<'_>) -> Result<CommandReport> {
     Ok(report)
 }
 
+/// Programme audio for the import: `--audio` wins, `--no-audio` disables the
+/// default, otherwise the show's MIC 1 stem beside the log (video only when
+/// there is none).
+fn resolve_audio(explicit: Option<&Path>, no_audio: bool, show_dir: &Path) -> Option<PathBuf> {
+    if no_audio {
+        return None;
+    }
+    match explicit {
+        Some(path) => Some(path.to_path_buf()),
+        None => discover_mic_1(show_dir),
+    }
+}
+
+/// First `*.wav` in `Audio Source Files/` beside the log whose name has `MIC`
+/// followed by `1` as whole tokens, so `MIC 10` and hidden `._*` files never
+/// match. Missing directory or no match means a video-only import.
+fn discover_mic_1(show_dir: &Path) -> Option<PathBuf> {
+    let mut matches: Vec<PathBuf> = std::fs::read_dir(show_dir.join("Audio Source Files"))
+        .ok()?
+        .filter_map(|entry| entry.ok().map(|e| e.path()))
+        .filter(|path| path.is_file())
+        .filter(|path| {
+            !path
+                .file_name()
+                .is_some_and(|n| n.to_string_lossy().starts_with('.'))
+        })
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("wav"))
+        })
+        .filter(|path| stem_has_mic_1(path))
+        .collect();
+    matches.sort();
+    matches.into_iter().next()
+}
+
+fn stem_has_mic_1(path: &Path) -> bool {
+    let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
+        return false;
+    };
+    let tokens: Vec<String> = stem
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|token| !token.is_empty())
+        .map(str::to_ascii_lowercase)
+        .collect();
+    tokens
+        .windows(2)
+        .any(|pair| pair[0] == "mic" && pair[1] == "1")
+}
+
 /// Optional programme audio: one clip from 0 to the timeline end (or the
 /// file's own length, whichever is shorter).
 fn add_audio_track(
@@ -363,7 +415,13 @@ fn add_audio_track(
             end,
         )));
     if duration.is_some_and(|d| d < timeline.end()) {
-        notes.push("warning: --audio is shorter than the timeline; the tail is silent".into());
+        let label = audio.file_name().map_or_else(
+            || audio.display().to_string(),
+            |n| n.to_string_lossy().into_owned(),
+        );
+        notes.push(format!(
+            "warning: {label} is shorter than the timeline; the tail is silent"
+        ));
     }
     Ok(())
 }
