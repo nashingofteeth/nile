@@ -345,7 +345,7 @@ pub(crate) fn judge_prompt(
 
     let min_spans = if duration > 8.0 && numbers.len() > 1 {
         format!(
-            "This moment is {duration:.0}s: return at least {} contiguous spans covering the whole moment when more than one camera is judged and the material changes (never collapse a multicam moment to one camera), keeping each span on a complete phrase. ",
+            "This moment is {duration:.1}s: return at least {} contiguous spans covering the whole moment when more than one camera is judged and the material changes (never collapse a multicam moment to one camera), keeping each span on a complete phrase. ",
             (duration / 10.0).ceil().max(2.0) as usize
         )
     } else {

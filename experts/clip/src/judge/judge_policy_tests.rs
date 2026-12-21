@@ -22,7 +22,10 @@ fn sheet_density_classifies_the_sampling_interval() {
     assert_eq!(sheet_density(10.0, 5).0, SheetDensity::Dense);
     assert_eq!(sheet_density(15.0, 5).0, SheetDensity::Moderate);
     assert_eq!(sheet_density(35.0, 3).0, SheetDensity::Sparse);
+    assert_eq!(sheet_density(10.0, 4).0, SheetDensity::Dense);
     assert!((sheet_density(10.0, 4).1 - 2.5).abs() < 1e-9);
+    assert_eq!(sheet_density(30.0, 5).0, SheetDensity::Moderate);
+    assert_eq!(sheet_density(30.1, 5).0, SheetDensity::Sparse);
 }
 
 #[test]
@@ -81,5 +84,62 @@ fn a_single_judged_camera_is_not_forced_to_multi_span() {
     assert!(
         !prompt.contains("return at least"),
         "one judged camera needs no artificial cut floor: {prompt}"
+    );
+}
+
+#[test]
+fn prompt_states_dense_sheet_wording_and_moderate_boundary() {
+    let dense = prompt_for(10, 20, 10);
+    assert!(
+        dense.contains("10 still samples about 1.0s apart (dense sampling)"),
+        "{dense}"
+    );
+    assert!(
+        dense.contains(
+            "Adjacent columns are close enough to confirm visible changes, but each cell is still one sample."
+        ),
+        "{dense}"
+    );
+    let moderate = prompt_for(10, 40, 5);
+    assert!(
+        moderate.contains("5 still samples about 6.0s apart (moderate sampling)"),
+        "{moderate}"
+    );
+    assert!(
+        moderate.contains(
+            "Use the transcript phrase timestamps for precise cuts; do not infer unseen action between cells."
+        ),
+        "{moderate}"
+    );
+    let sparse = prompt_for(10, 41, 5);
+    assert!(
+        sparse.contains("5 still samples about 6.2s apart (sparse sampling)"),
+        "{sparse}"
+    );
+    assert!(
+        sparse.contains("Sampling is sparse: prefer longer holds"),
+        "{sparse}"
+    );
+}
+
+#[test]
+fn fractional_duration_is_printed_consistently_with_the_span_floor() {
+    let mut clip = candidate();
+    clip.start = Seconds::from_integer(0);
+    clip.end = Seconds::new(201, 10);
+    let prompt = judge_prompt(
+        &project(),
+        &clip,
+        &per_cam(),
+        &FrameSet::new(),
+        1,
+        [2, 3],
+        &[],
+        &[],
+        3,
+    );
+    assert!(
+        prompt.contains("This moment is 20.1s: return at least 3 contiguous spans"),
+        "{prompt}"
     );
 }
