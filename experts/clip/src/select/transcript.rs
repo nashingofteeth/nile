@@ -149,6 +149,210 @@ pub fn pad_sentence_start(words: &[Word], t: Seconds) -> Seconds {
         .map_or(t, |sentence| sentence.start)
 }
 
+/// Trim leading conversational filler/reaction sentences from a clip window.
+///
+/// A miner can open a clip on a reaction or backchannel before the actual
+/// instruction ("This is great to learn how to fringe. It is. So we're going
+/// to take our strip…"). Finalization has already padded the window, so this
+/// walks whole sentences from the padded start and advances to the next
+/// sentence while the opening is only filler/reaction. If every remaining
+/// sentence is a lead-in (or there is only one), the window stays put rather
+/// than becoming empty.
+pub fn trim_lead_in(words: &[Word], start: Seconds, end: Seconds) -> Seconds {
+    if words.is_empty() || end <= start {
+        return start;
+    }
+    let inside: Vec<Sentence> = sentences_from_words(words)
+        .into_iter()
+        .filter(|sentence| sentence.end > start && sentence.start < end)
+        .collect();
+    if inside.len() < 2 {
+        return start;
+    }
+    let keep = inside.iter().position(|sentence| {
+        let text = sentence_text(words, *sentence);
+        !is_lead_in_sentence(&text)
+    });
+    match keep {
+        Some(index) if index > 0 && inside[index].start > start => inside[index].start,
+        _ => start,
+    }
+}
+
+/// A lead-in sentence is a short filler/backchannel or an evaluative reaction
+/// ("That's great.", "I love how that looks."), never an instruction such as
+/// "I like to brush the fringe down" or "This glue dries clear".
+fn is_lead_in_sentence(text: &str) -> bool {
+    let tokens: Vec<String> = text
+        .split(|c: char| !(c.is_alphanumeric() || c == '\''))
+        .filter(|token| !token.is_empty())
+        .map(str::to_ascii_lowercase)
+        .collect();
+    if tokens.is_empty() {
+        return false;
+    }
+    const FILLER: &[&str] = &[
+        "okay",
+        "ok",
+        "all",
+        "right",
+        "alright",
+        "so",
+        "and",
+        "well",
+        "yeah",
+        "yes",
+        "no",
+        "nope",
+        "uh",
+        "um",
+        "hmm",
+        "mm",
+        "it",
+        "is",
+        "that",
+        "this",
+        "that's",
+        "it's",
+        "not",
+        "anymore",
+        "exactly",
+        "sure",
+        "oh",
+        "ah",
+        "wow",
+        "cool",
+        "nice",
+        "great",
+        "good",
+        "got",
+        "thank",
+        "thanks",
+        "you",
+        "too",
+        "very",
+        "much",
+        "lot",
+        "of",
+        "course",
+        "absolutely",
+        "totally",
+        "really",
+        "just",
+        "then",
+        "now",
+        "everybody",
+        "everyone",
+        "hi",
+        "hello",
+        "bye",
+    ];
+    if tokens.iter().all(|token| FILLER.contains(&token.as_str())) {
+        return true;
+    }
+    const EVALUATIVE: &[&str] = &[
+        "great",
+        "good",
+        "awesome",
+        "amazing",
+        "cool",
+        "nice",
+        "wonderful",
+        "beautiful",
+        "pretty",
+        "fun",
+        "helpful",
+        "useful",
+        "interesting",
+        "exciting",
+        "fantastic",
+        "lovely",
+        "perfect",
+        "important",
+        "impressive",
+        "brilliant",
+        "delicious",
+        "incredible",
+        "favorite",
+        "favourite",
+        "wow",
+    ];
+    const DEGREE: &[&str] = &[
+        "so",
+        "really",
+        "very",
+        "pretty",
+        "just",
+        "absolutely",
+        "totally",
+        "such",
+    ];
+    const OPENERS: &[&[&str]] = &[
+        &["this", "is"],
+        &["this", "was"],
+        &["that", "is"],
+        &["that", "was"],
+        &["that's"],
+        &["it", "is"],
+        &["it's"],
+        &["what", "a"],
+    ];
+    let evaluative_reaction = OPENERS.iter().any(|opener| {
+        if tokens.len() <= opener.len()
+            || !tokens
+                .iter()
+                .zip(opener.iter())
+                .all(|(token, word)| token == word)
+        {
+            return false;
+        }
+        let rest = &tokens[opener.len()..];
+        let tail = match rest {
+            [first, tail @ ..] if EVALUATIVE.contains(&first.as_str()) => tail,
+            [degree, second, tail @ ..]
+                if DEGREE.contains(&degree.as_str()) && EVALUATIVE.contains(&second.as_str()) =>
+            {
+                tail
+            }
+            _ => return false,
+        };
+        tail.is_empty()
+            || matches!(
+                tail.first().map(String::as_str),
+                Some("to" | "for" | "that")
+            )
+    });
+    let joined = tokens.join(" ");
+    let affection_reaction = [
+        "i love ",
+        "i really love ",
+        "i just love ",
+        "i like how ",
+        "i like this",
+        "i like that",
+        "i like it",
+    ]
+    .iter()
+    .any(|prefix| joined.starts_with(prefix));
+    evaluative_reaction || affection_reaction
+}
+
+fn sentence_text(words: &[Word], sentence: Sentence) -> String {
+    let mut inside: Vec<&Word> = words
+        .iter()
+        .filter(|word| word.start >= sentence.start && word.end <= sentence.end)
+        .collect();
+    inside.sort_by(|left, right| {
+        (&left.start, &left.end, &left.text).cmp(&(&right.start, &right.end, &right.text))
+    });
+    inside
+        .iter()
+        .map(|word| word.text.trim())
+        .filter(|text| !text.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// Miner context: `[12.3] text` lines with `[silence 2.0s]` marks between them.
 ///
 /// Total seconds, never `MM:SS`: on a show over an hour the clock form made the
@@ -729,3 +933,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "transcript_lead_in_tests.rs"]
+mod lead_in_tests;

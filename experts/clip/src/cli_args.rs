@@ -55,6 +55,9 @@ pub(crate) struct SelectCommand {
     /// Do not join non-contiguous moments
     #[arg(long)]
     pub(crate) no_composite: bool,
+    /// Split internal pauses of 1.5 s or more out of selected windows
+    #[arg(long, conflicts_with = "no_composite")]
+    pub(crate) drop_pauses: bool,
     /// Ignore cached chunk replies
     #[arg(long)]
     pub(crate) no_cache: bool,
@@ -371,6 +374,7 @@ impl SelectCommand {
             reviewer_model: None,
             reviewer_timeout: 240,
             no_composite: false,
+            drop_pauses: false,
             no_cache: false,
             asset: None,
             output: None,

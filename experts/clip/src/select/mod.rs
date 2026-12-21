@@ -30,7 +30,7 @@ use nle_expert_kit::{ArtifactStore, fingerprint};
 use self::miner::{MineReply, MineRequest, Miner};
 use self::selection::{
     Constraints, Models, SELECTION_SCHEMA, SelectedClip, Selection, SelectionSource, finalize,
-    normalize_candidate,
+    normalize_candidate, tighten_candidates,
 };
 use self::transcript::{annotate_transcript, chunk_text, transcript_lines};
 use crate::error::Error;
@@ -177,6 +177,8 @@ pub fn select_words(
         )));
     }
 
+    tighten_candidates(&mut normalized, words, &request.constraints);
+
     let mut review_model = "off".to_string();
     let mut review_before = None;
     let mut review_error = None;
@@ -266,7 +268,7 @@ fn build_ask(request: &SelectRequest, chunk: &str, index: usize, total: usize) -
         "You select short shareable clips from a live craft-show transcript.".to_string(),
         format!("SHOW GOAL: {}", request.prompt),
         format!(
-            "RULES: each clip must OPEN with a clear instruction or complete thought — reject openings like \"And ...\", \"So this is ...\", or a pronoun without antecedent. Each clip must be self-contained (understandable without the rest of the show). Cohesion beats length: a complete 30s idea beats 50s with filler — but use the full {}-{}s when the material sustains it. Silences are marked [silence Ns]: never span one inside a moment — end the moment before it or start the next after it. END each clip at the last ON-TOPIC sentence: cut trailing previews (\"next we'll...\"), fumbling, and off-topic remarks. Keep each quote under 200 characters. Transcript timestamps are TOTAL SECONDS in square brackets (e.g. [704.2]); return start/end in those same seconds — never MM:SS and never decimal minutes.",
+            "RULES: each clip must OPEN with a clear instruction or complete thought — reject filler/reaction lead-ins (\"Okay, so...\", \"This is great...\", \"It is.\", \"And ...\") and pronoun openings without antecedent; begin at the first substantive sentence. Each clip must be self-contained (understandable without the rest of the show). Cohesion beats length: a complete 30s idea beats 50s with filler — but use the full {}-{}s when the material sustains it. Silences are marked [silence Ns]: never span one inside a moment — end the moment before it or start the next after it. END each clip at the last ON-TOPIC sentence: cut trailing previews (\"next we'll...\"), fumbling, and off-topic remarks. Keep each quote under 200 characters. Transcript timestamps are TOTAL SECONDS in square brackets (e.g. [704.2]); return start/end in those same seconds — never MM:SS and never decimal minutes.",
             format_seconds(&constraints.min_dur),
             format_seconds(&constraints.max_dur)
         ),
@@ -426,6 +428,7 @@ mod tests {
                 max_dur: Seconds::from_integer(60),
                 pad: Seconds::from_integer(0),
                 composite: false,
+                drop_pauses: false,
             },
             chunk_size: 10_000,
             chunk_overlap: 0,
@@ -667,5 +670,123 @@ mod tests {
         // Two words each: the lower asset id breaks the tie.
         let tie = [c, b];
         assert_eq!(pick_transcript(&tie).map(|t| t.asset), Some(2));
+    }
+    #[test]
+    fn the_miner_prompt_rejects_filler_and_reaction_lead_ins() {
+        let request = SelectRequest::default();
+        let ask = build_ask(&request, "[0.0] hi", 0, 1);
+        assert!(ask.contains("reject filler/reaction lead-ins"), "{ask}");
+        assert!(
+            ask.contains("\"Okay, so...\"")
+                && ask.contains("\"This is great...\"")
+                && ask.contains("\"It is.\""),
+            "{ask}"
+        );
+        assert!(
+            ask.contains("begin at the first substantive sentence"),
+            "{ask}"
+        );
+    }
+    struct PoolReviewer {
+        seen: String,
+        calls: usize,
+    }
+
+    impl Reviewer for PoolReviewer {
+        fn review(&mut self, request: &crate::review::ReviewRequest) -> Result<ReviewReply, Error> {
+            self.calls += 1;
+            self.seen = request.ask.clone();
+            Ok(ReviewReply {
+                ranking: vec![Verdict {
+                    id: "0".into(),
+                    keep: true,
+                    reason: "kept".into(),
+                }],
+                model: "fixture".into(),
+                ..ReviewReply::default()
+            })
+        }
+    }
+
+    #[test]
+    fn a_reviewer_sees_trimmed_and_split_candidates() {
+        let words = vec![
+            word("This", 0, 1),
+            word("is", 1, 2),
+            word("great", 2, 3),
+            word("to", 3, 4),
+            word("learn.", 4, 5),
+            word("So", 6, 7),
+            word("fold", 7, 8),
+            word("the", 8, 9),
+            word("strip.", 9, 10),
+            word("Then", 14, 15),
+            word("brush", 15, 16),
+            word("the", 16, 17),
+            word("fringe.", 17, 18),
+            word("Next", 24, 25),
+            word("cut.", 25, 26),
+        ];
+        let (mut request, mut miner) = scripted(
+            words.clone(),
+            vec![MineReply {
+                clips: vec![
+                    RawClip {
+                        start: Some(crate::miner::ModelTime(Seconds::from_integer(0))),
+                        end: Some(crate::miner::ModelTime(Seconds::from_integer(18))),
+                        ..RawClip::default()
+                    },
+                    RawClip {
+                        start: Some(crate::miner::ModelTime(Seconds::from_integer(24))),
+                        end: Some(crate::miner::ModelTime(Seconds::from_integer(26))),
+                        ..RawClip::default()
+                    },
+                ],
+                model: "fixture".into(),
+                ..MineReply::default()
+            }],
+        );
+        request.constraints = Constraints {
+            max_clips: 1,
+            min_dur: Seconds::from_integer(4),
+            max_dur: Seconds::from_integer(60),
+            pad: Seconds::from_integer(0),
+            composite: true,
+            drop_pauses: true,
+        };
+        let mut reviewer = PoolReviewer {
+            seen: String::new(),
+            calls: 0,
+        };
+        let selection = select_words(
+            &source(),
+            &words,
+            &request,
+            &mut miner,
+            Some(&mut reviewer),
+            None,
+        )
+        .expect("a tightened selection");
+        assert_eq!(reviewer.calls, 1);
+        assert!(
+            !reviewer.seen.contains("This is great"),
+            "lead-in is gone before review: {}",
+            reviewer.seen
+        );
+        assert!(
+            !reviewer.seen.contains("dead air inside"),
+            "the internal pause is split before review: {}",
+            reviewer.seen
+        );
+        assert!(
+            reviewer
+                .seen
+                .contains("COMPOSITE of 2 moments: 6.0->10.0 + 14.0->18.0"),
+            "{}",
+            reviewer.seen
+        );
+        assert_eq!(selection.clips.len(), 1);
+        assert_eq!(selection.clips[0].moments.len(), 2);
+        assert_eq!(selection.clips[0].start, Seconds::from_integer(6));
     }
 }

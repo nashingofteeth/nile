@@ -41,6 +41,7 @@ fn constraints(composite: bool) -> Constraints {
         max_dur: Seconds::from_integer(60),
         pad: Seconds::from_integer(0),
         composite,
+        drop_pauses: false,
     }
 }
 

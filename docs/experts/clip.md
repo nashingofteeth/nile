@@ -15,7 +15,9 @@ run picker only when no selection exists or `--no-selection` is passed.
   sentence on a boundary is visible to at least one call.
 - The miner is `opencode run` with `--format json --title clipgen select
   [--model M] --agent general -- <prompt>`; the prompt tells it not to use
-  tools and to answer with `{"clips":[...]}`. The
+  tools, rejects filler/reaction lead-ins ("Okay, so…", "This is great…",
+  "It is.", "And …") and asks it to open on the first substantive instruction,
+  and to answer with `{"clips":[...]}`. The
   reviewer uses the same pinned agent; neither passes `--archived`, so their
   sessions are visible. A chunk's reply is cached
   in the expert workspace under `cache/select/`, keyed by the miner label and
@@ -28,9 +30,12 @@ run picker only when no selection exists or `--no-selection` is passed.
   `--no-composite` refuses multi-moment output. `finalize` pads only outer
   edges (a padded start that lands inside a spoken sentence expands back to
   that sentence's head instead of opening mid-thought; the deterministic
-  picker applies the same guard), rechecks the minimum after an asset clamp,
-  drops overlapping candidates, caps the list, sorts by time and assigns
-  `clip_01` ids. With
+  picker applies the same guard), then trims leading reaction/filler sentences
+  back to the first substantive sentence; rechecks the minimum after an asset
+  clamp, drops overlapping candidates, caps the list, sorts by time and assigns
+  `clip_01` ids. `--drop-pauses` (refused with `--no-composite`) splits a span
+  at internal pauses of at least 1.5 s into composite moments, keeping outer
+  padding and skipping any split that would leave a piece under 4 s. With
   composites allowed, a composite that overlaps a kept single wins when it
   brings a moment outside that single (the narrative join outranks the single
   it reuses); a composite wholly inside a single is still dropped. A

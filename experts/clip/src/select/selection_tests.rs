@@ -189,6 +189,7 @@ fn finalize_pads_outer_edges_drops_overlap_and_assigns_ids() {
         max_dur: Seconds::from_integer(60),
         pad: Seconds::from_integer(1),
         composite: false,
+        drop_pauses: false,
     };
     let clip = |start: i64, end: i64| SelectedClip {
         id: String::new(),
@@ -369,4 +370,154 @@ fn selection_round_trips_with_exact_times() {
         serde_json::from_str::<Selection>(&json).expect("parse"),
         selection
     );
+}
+
+fn timed_word(text: &str, start: (i64, i64), end: (i64, i64)) -> Word {
+    Word {
+        text: text.into(),
+        start: Seconds::new(start.0, start.1),
+        end: Seconds::new(end.0, end.1),
+    }
+}
+
+fn single_clip(start: i64, end: i64) -> SelectedClip {
+    SelectedClip {
+        id: String::new(),
+        start: Seconds::from_integer(start),
+        end: Seconds::from_integer(end),
+        quote: "q".into(),
+        reason: "r".into(),
+        moments: Vec::new(),
+        score: 0.0,
+        approved: false,
+    }
+}
+
+#[test]
+fn finalize_trims_a_reaction_lead_in_after_padding() {
+    let words = vec![
+        timed_word("This", (10, 1), (103, 10)),
+        timed_word("is", (103, 10), (106, 10)),
+        timed_word("great", (106, 10), (11, 1)),
+        timed_word("to", (11, 1), (112, 10)),
+        timed_word("learn.", (112, 10), (12, 1)),
+        timed_word("It", (121, 10), (124, 10)),
+        timed_word("is.", (124, 10), (13, 1)),
+        timed_word("So", (14, 1), (144, 10)),
+        timed_word("we", (144, 10), (148, 10)),
+        timed_word("fold.", (148, 10), (16, 1)),
+    ];
+    let constraints = Constraints {
+        max_clips: 1,
+        min_dur: Seconds::from_integer(2),
+        max_dur: Seconds::from_integer(60),
+        pad: Seconds::from_integer(1),
+        composite: false,
+        drop_pauses: false,
+    };
+    let kept = finalize(vec![single_clip(10, 16)], &constraints, None, &words);
+    assert_eq!(kept.len(), 1);
+    assert_eq!(
+        kept[0].start,
+        Seconds::from_integer(14),
+        "padding that lands in the reaction is trimmed to the instruction"
+    );
+    assert_eq!(kept[0].end, Seconds::from_integer(17));
+}
+
+#[test]
+fn finalize_keeps_an_instruction_opening_after_padding() {
+    let words = vec![
+        timed_word("Fold", (10, 1), (11, 1)),
+        timed_word("the", (11, 1), (12, 1)),
+        timed_word("strip.", (12, 1), (14, 1)),
+    ];
+    let constraints = Constraints {
+        max_clips: 1,
+        min_dur: Seconds::from_integer(2),
+        max_dur: Seconds::from_integer(60),
+        pad: Seconds::from_integer(1),
+        composite: false,
+        drop_pauses: false,
+    };
+    let kept = finalize(vec![single_clip(10, 14)], &constraints, None, &words);
+    assert_eq!(kept.len(), 1);
+    assert_eq!(
+        kept[0].start,
+        Seconds::from_integer(9),
+        "the ordinary pad stays when the opening is substantive"
+    );
+    assert_eq!(kept[0].end, Seconds::from_integer(15));
+}
+
+#[test]
+fn finalize_drop_pauses_splits_an_internal_gap_into_moments() {
+    let words = vec![
+        timed_word("Open", (0, 1), (2, 1)),
+        timed_word("fold", (2, 1), (5, 1)),
+        timed_word("Finish", (9, 1), (11, 1)),
+        timed_word("glue", (11, 1), (14, 1)),
+    ];
+    let mut constraints = Constraints {
+        max_clips: 1,
+        min_dur: Seconds::from_integer(8),
+        max_dur: Seconds::from_integer(60),
+        pad: Seconds::from_integer(0),
+        composite: true,
+        drop_pauses: true,
+    };
+    let kept = finalize(vec![single_clip(0, 14)], &constraints, None, &words);
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].moments.len(), 2, "{:?}", kept[0]);
+    assert_eq!(kept[0].moments[0].start, Seconds::from_integer(0));
+    assert_eq!(kept[0].moments[0].end, Seconds::from_integer(5));
+    assert_eq!(kept[0].moments[1].start, Seconds::from_integer(9));
+    assert_eq!(kept[0].moments[1].end, Seconds::from_integer(14));
+    assert_eq!(kept[0].duration(), Seconds::from_integer(10));
+    assert_eq!(kept[0].moments[0].quote, "Open fold");
+    assert_eq!(kept[0].moments[1].quote, "Finish glue");
+
+    constraints.drop_pauses = false;
+    let kept = finalize(vec![single_clip(0, 14)], &constraints, None, &words);
+    assert_eq!(kept.len(), 1);
+    assert!(kept[0].moments.is_empty(), "pauses stay unless requested");
+    assert_eq!(kept[0].duration(), Seconds::from_integer(14));
+}
+
+#[test]
+fn finalize_drop_pauses_skips_a_split_leaving_a_short_piece() {
+    let words = vec![
+        timed_word("Open", (0, 1), (2, 1)),
+        timed_word("fold", (2, 1), (5, 1)),
+        timed_word("Short", (9, 1), (10, 1)),
+        timed_word("tail", (10, 1), (11, 1)),
+    ];
+    let constraints = Constraints {
+        max_clips: 1,
+        min_dur: Seconds::from_integer(8),
+        max_dur: Seconds::from_integer(60),
+        pad: Seconds::from_integer(0),
+        composite: true,
+        drop_pauses: true,
+    };
+    let kept = finalize(vec![single_clip(0, 11)], &constraints, None, &words);
+    assert_eq!(kept.len(), 1);
+    assert!(kept[0].moments.is_empty(), "a 2 s tail is not a moment");
+    assert_eq!(kept[0].duration(), Seconds::from_integer(11));
+}
+
+#[test]
+fn drop_pauses_constraint_round_trips_only_when_enabled() {
+    let on = Constraints {
+        drop_pauses: true,
+        ..Constraints::default()
+    };
+    let json = serde_json::to_string(&on).expect("serialize");
+    assert!(json.contains("\"drop_pauses\":true"), "{json}");
+    assert_eq!(
+        serde_json::from_str::<Constraints>(&json).expect("parse"),
+        on
+    );
+    let off = serde_json::to_string(&Constraints::default()).expect("serialize");
+    assert!(!off.contains("drop_pauses"), "{off}");
 }
