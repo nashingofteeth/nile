@@ -1,26 +1,28 @@
 //! The effects panel's keys and forms: one form per effect kind, a sticky
-//! scale aspect lock, and the one-field transition length form.
+//! scale aspect lock, and the transition menu.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use nle_core::action::{EffectArgs, effect_from_args};
 use nle_core::timeline::{Effect, TrackKind, TransitionKind};
-use nle_core::{Action, DEFAULT_TRANSITION_FRAMES, EditError, TransitionLen, edit, secs_f64};
+use nle_core::{Action, DEFAULT_TRANSITION_FRAMES, EditError, TransitionLen};
 
 use crate::mpv::Mpv;
 
 use super::super::actions::run_action;
 use super::super::keys::{do_redo, do_undo};
 use super::super::{
-    App, FieldKind, FxField, FxForm, FxState, Mode, Nudge, TransitionForm, clamp_fx_sel,
-    clip_by_id, clip_ending_at, clip_under, fx_state, fx_state_mut, set_fx_form, set_fx_sel,
+    App, FieldKind, FxField, FxForm, FxState, Mode, Nudge, clamp_fx_sel, clip_by_id,
+    clip_ending_at, clip_under, fx_state, fx_state_mut, set_fx_form, set_fx_sel,
 };
 
 mod nudge;
 mod nudge_apply;
+mod transition;
 #[cfg(test)]
 pub(crate) use nudge::{NudgeRequest, ParamUpdate, clean_text, nudge_param};
 pub(crate) use nudge_apply::nudge_form;
+pub(crate) use transition::{open_transition_form, transition_form_key, transition_target};
 /// `x` — open the effects panel on the clip under the playhead (or the clip
 /// ending there, so `xx` works at a clip|gap cut). Effects are video filters,
 /// so an audio clip gets the model's own refusal.
@@ -47,102 +49,6 @@ pub(crate) fn open_fx(app: &mut App) {
         form: None,
     });
     app.set_message("effects");
-}
-
-/// The blend at the playhead on the active track: id, start, kind, frames.
-pub(crate) fn transition_target(app: &App) -> Option<(u32, f64, TransitionKind, i64)> {
-    let fps = app.project.fps?;
-    let (_, tr, start) = edit::transition_at(&app.project, app.active(), app.playhead)
-        .ok()
-        .flatten()?;
-    let frames = (tr.dur * fps).round().to_integer();
-    Some((tr.id, secs_f64(&start), tr.kind, frames))
-}
-
-/// Open the transition length form, optionally pre-filled with a count.
-pub(crate) fn open_transition_form(app: &mut App, prefill: Option<i64>) {
-    let Some((id, start, kind, current)) = transition_target(app) else {
-        app.set_message("move the playhead onto a transition to change its length");
-        return;
-    };
-    app.mode = Mode::Transition(TransitionForm {
-        id,
-        start,
-        kind,
-        frames: prefill.map(|n| n.to_string()).unwrap_or_default(),
-        current,
-    });
-    // The form's keys live in `hints_for`; the message only names the target.
-    app.set_message(&format!("transition #{id}"));
-}
-
-/// Transition form keys: digits edit the frame count; enter applies.
-pub(crate) fn transition_form_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
-    match key.code {
-        KeyCode::Esc => {
-            app.mode = Mode::Normal;
-            app.set_message("timeline");
-        }
-        KeyCode::Enter => apply_transition_form(app, player),
-        KeyCode::Backspace => {
-            if let Mode::Transition(f) = &mut app.mode {
-                f.frames.pop();
-            }
-        }
-        KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-            if let Mode::Transition(f) = &mut app.mode {
-                f.frames.clear();
-            }
-        }
-        KeyCode::Char(c) if c.is_ascii_digit() => {
-            if let Mode::Transition(f) = &mut app.mode {
-                f.frames.push(c);
-            }
-        }
-        _ => {}
-    }
-}
-
-pub(crate) fn apply_transition_form(app: &mut App, player: &dyn Mpv) {
-    let Some(form) = (match &app.mode {
-        Mode::Transition(f) => Some(f.clone()),
-        _ => None,
-    }) else {
-        return;
-    };
-    let text = form.frames.trim();
-    let frames = if text.is_empty() {
-        form.current
-    } else {
-        match text.parse::<i64>() {
-            Ok(n) => n,
-            Err(_) => {
-                app.fail("frames must be a whole number");
-                return;
-            }
-        }
-    };
-    if frames < 1 {
-        app.fail("frames must be at least 1");
-        return;
-    }
-    if frames == form.current {
-        app.mode = Mode::Normal;
-        app.set_message(&format!("transition #{} unchanged", form.id));
-        return;
-    }
-    if run_action(
-        app,
-        player,
-        &Action::Transition {
-            track: app.active(),
-            at: form.start,
-            kind: form.kind,
-            len: TransitionLen::Frames(frames),
-        },
-    ) {
-        app.mode = Mode::Normal;
-    }
 }
 
 /// Close the panel. Unlike the pool it hasn't moved the monitor, so there is
@@ -653,8 +559,8 @@ pub(crate) fn add_transition(app: &mut App, player: &dyn Mpv, frames: Option<i64
         &Action::Transition {
             track: app.active(),
             at: app.playhead,
-            kind: TransitionKind::Dissolve,
-            len,
+            kind: Some(TransitionKind::Dissolve),
+            len: Some(len),
         },
     )
 }
@@ -743,7 +649,7 @@ pub(crate) fn fx_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
         // transition and exits the panel (a failure keeps it open to retry).
         KeyCode::Char('x') => {
             if transition_target(app).is_some() {
-                open_transition_form(app, None);
+                open_transition_form(app, None, None);
             } else if add_transition(app, player, None) {
                 app.mode = Mode::Normal;
             }

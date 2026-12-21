@@ -168,12 +168,12 @@ fn random_action(project: &Project, rng: &mut Rng) -> Action {
         6 => Action::Transition {
             track: 0,
             at,
-            kind: if rng.bool() {
+            kind: Some(if rng.bool() {
                 TransitionKind::Dissolve
             } else {
                 TransitionKind::FadeBlack
-            },
-            len: TransitionLen::Frames((rng.pick(14) + 2) as i64),
+            }),
+            len: Some(TransitionLen::Frames((rng.pick(14) + 2) as i64)),
         },
         7 => Action::TrimIn {
             track: 0,

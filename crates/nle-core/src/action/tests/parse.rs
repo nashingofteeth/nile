@@ -64,14 +64,23 @@ fn range_flags_are_paired_and_exclusive() {
 }
 
 #[test]
-fn transition_defaults_to_twelve_frames() {
+fn transition_omits_kind_and_length_for_the_action_to_default_or_keep() {
     assert_eq!(
         parse("transition --at 3", &defaults()),
         Ok(Action::Transition {
             track: 5,
             at: 3.0,
-            kind: TransitionKind::Dissolve,
-            len: TransitionLen::Frames(DEFAULT_TRANSITION_FRAMES),
+            kind: None,
+            len: None,
+        })
+    );
+    assert_eq!(
+        parse("transition dissolve --at 3 --frames 12", &defaults()),
+        Ok(Action::Transition {
+            track: 5,
+            at: 3.0,
+            kind: Some(TransitionKind::Dissolve),
+            len: Some(TransitionLen::Frames(DEFAULT_TRANSITION_FRAMES)),
         })
     );
 }

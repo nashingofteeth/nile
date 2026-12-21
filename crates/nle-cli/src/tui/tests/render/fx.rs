@@ -55,8 +55,12 @@ fn the_transition_form_renders_current_frames() {
         id: 4,
         start: 2.0,
         kind: TransitionKind::Dissolve,
+        current_kind: TransitionKind::Dissolve,
+        color: "white".into(),
         frames: "15".into(),
+        rate: String::new(),
         current: 30,
+        focus: TransitionFocus::Frames,
     });
     let mut term = Terminal::new(TestBackend::new(60, 8)).unwrap();
     term.draw(|f| render_transition_form(f, f.area(), &app))
@@ -67,8 +71,54 @@ fn the_transition_form_renders_current_frames() {
         .collect::<Vec<_>>()
         .join("\n");
     assert!(text.contains("transition #4"), "{text}");
+    assert!(text.contains("type") && text.contains("dissolve"), "{text}");
+    assert!(text.contains("color") && text.contains("—"), "{text}");
     assert!(text.contains("frames"), "{text}");
-    assert!(text.contains("was 30"), "{text}");
+    assert!(text.contains("15") && text.contains("was 30"), "{text}");
+    assert!(
+        text.contains("rate %") && text.contains("was 100"),
+        "{text}"
+    );
+}
+
+#[test]
+fn the_transition_form_renders_dip_color_and_focused_row() {
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+    let mut app = App::new(asset_project(), temp_project_path("t"));
+    let kind = TransitionKind::Dip {
+        color: nle_core::timeline::Rgb {
+            r: 0x12,
+            g: 0xab,
+            b: 0xff,
+        },
+    };
+    app.mode = Mode::Transition(TransitionForm {
+        id: 7,
+        start: 2.0,
+        kind,
+        current_kind: kind,
+        color: "#12abff".into(),
+        frames: String::new(),
+        rate: "50".into(),
+        current: 30,
+        focus: TransitionFocus::Color,
+    });
+    let mut term = Terminal::new(TestBackend::new(80, 8)).unwrap();
+    term.draw(|f| render_transition_form(f, f.area(), &app))
+        .unwrap();
+    let buf = term.backend().buffer().clone();
+    let text: String = (0..8u16)
+        .map(|y| (0..80u16).map(|x| buf[(x, y)].symbol()).collect::<String>())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(text.contains("transition #7"), "{text}");
+    assert!(text.contains("dip"), "{text}");
+    assert!(
+        text.contains("#12abff▏"),
+        "focused color shows cursor: {text}"
+    );
+    assert!(text.contains("rate %") && text.contains("50"), "{text}");
 }
 
 /// The crop form renders its fields and its only key hints inside the info

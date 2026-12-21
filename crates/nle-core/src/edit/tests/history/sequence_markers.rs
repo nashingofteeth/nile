@@ -372,8 +372,8 @@ fn a_clip_clip_transition_shifts_markers_around_the_seam() {
         &Action::Transition {
             track: 0,
             at: 2.0,
-            kind: TransitionKind::Dissolve,
-            len: TransitionLen::Frames(15),
+            kind: Some(TransitionKind::Dissolve),
+            len: Some(TransitionLen::Frames(15)),
         },
         2.0,
     )
@@ -409,8 +409,8 @@ fn retiming_a_clip_clip_transition_shifts_and_restores_markers() {
         &Action::Transition {
             track: 0,
             at: 2.0,
-            kind: TransitionKind::Dissolve,
-            len: TransitionLen::Frames(15),
+            kind: Some(TransitionKind::Dissolve),
+            len: Some(TransitionLen::Frames(15)),
         },
         2.0,
     )
@@ -428,8 +428,8 @@ fn retiming_a_clip_clip_transition_shifts_and_restores_markers() {
         &Action::Transition {
             track: 0,
             at: 2.0,
-            kind: TransitionKind::Dissolve,
-            len: TransitionLen::Frames(30),
+            kind: Some(TransitionKind::Dissolve),
+            len: Some(TransitionLen::Frames(30)),
         },
         2.0,
     )
@@ -648,8 +648,8 @@ fn shrinking_a_clip_clip_transition_inserts_markers_at_the_old_blend_end() {
         &Action::Transition {
             track: 0,
             at: 2.0,
-            kind: TransitionKind::Dissolve,
-            len: TransitionLen::Frames(30),
+            kind: Some(TransitionKind::Dissolve),
+            len: Some(TransitionLen::Frames(30)),
         },
         2.0,
     )
@@ -666,8 +666,8 @@ fn shrinking_a_clip_clip_transition_inserts_markers_at_the_old_blend_end() {
         &Action::Transition {
             track: 0,
             at: 2.0,
-            kind: TransitionKind::Dissolve,
-            len: TransitionLen::Frames(15),
+            kind: Some(TransitionKind::Dissolve),
+            len: Some(TransitionLen::Frames(15)),
         },
         2.0,
     )

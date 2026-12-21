@@ -470,17 +470,21 @@ pub enum Action {
         /// Ripple the extension instead of absorbing neighbours.
         ripple: bool,
     },
-    /// Add a transition at a boundary (`x`, `:transition`). On an existing
-    /// blend the same command retimes it (frames/dur, or a `Percent` rate).
+    /// Add a transition at a boundary (`x`, `:transition`), or edit an
+    /// existing blend's kind and/or length. Omitted `kind` keeps an existing
+    /// blend's kind and defaults a new blend to dissolve; omitted `len` keeps
+    /// an existing blend's duration and defaults a new blend to 12 frames.
     Transition {
         /// 0-based track index.
         track: usize,
         /// Timeline position of the boundary, in seconds.
         at: f64,
-        /// Visual blend kind.
-        kind: TransitionKind,
-        /// How long the blend is, or its retime rate.
-        len: TransitionLen,
+        /// Visual blend kind; `None` keeps/defaults.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        kind: Option<TransitionKind>,
+        /// How long the blend is, a retime rate, or `None` to keep/default.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        len: Option<TransitionLen>,
     },
     /// Append an effect to a clip (`:effect`), or replace the one at `index`
     /// (the effects panel's edit gesture).
@@ -676,10 +680,10 @@ action_table! {
     16 => Action::Transition { .. } => Action::Transition {
         track: 0,
         at: 2.0,
-        kind: TransitionKind::Dip {
+        kind: Some(TransitionKind::Dip {
             color: crate::timeline::Rgb::WHITE,
-        },
-        len: TransitionLen::Frames(12),
+        }),
+        len: Some(TransitionLen::Frames(12)),
     },
     17 => Action::AddEffect { .. } => Action::AddEffect {
         track: 0,
@@ -802,8 +806,8 @@ pub use run::{run_action, track_label};
 pub use parse::{
     AnnotationAddArgs, BOOL_FLAGS, EFFECT_USAGE, EffectArgs, ExpectArgs, Flags,
     OPTIONAL_BOOL_FLAGS, ParseDefaults, ParseError, SHORT_FLAGS, SpeedPercent, TRACK_USAGE,
-    annotation_add, effect_from_args, expect_from_args, normalize_time_ranges, parse, parse_ease,
-    parse_speed_percent, parse_time_ranges, parse_tokens, split_args,
+    annotation_add, effect_from_args, expect_from_args, normalize_time_ranges, parse,
+    parse_dip_color, parse_ease, parse_speed_percent, parse_time_ranges, parse_tokens, split_args,
 };
 pub use register::{
     REGISTER_VERSION, Register, RegisterEntry, load_register, load_register_without_migration,

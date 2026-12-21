@@ -535,8 +535,8 @@ fn replace_range_refuses_a_range_that_overlaps_a_transition() {
             &Action::Transition {
                 track: 0,
                 at: 4.0,
-                kind: TransitionKind::Dissolve,
-                len: crate::action::TransitionLen::Frames(30),
+                kind: Some(TransitionKind::Dissolve),
+                len: Some(crate::action::TransitionLen::Frames(30)),
             },
             0.0,
         )

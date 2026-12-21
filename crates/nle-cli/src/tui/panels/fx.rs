@@ -1,4 +1,4 @@
-//! The effects panel, its per-kind form, and the transition length form.
+//! The effects panel, its per-kind form, and the transition menu.
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -6,7 +6,7 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Paragraph, Wrap};
 
-use super::super::{App, FieldKind, FxForm, Mode, fx_clip, fx_state};
+use super::super::{App, FieldKind, FxForm, Mode, TransitionFocus, fx_clip, fx_state};
 use super::hints_for;
 /// The effects panel takes over the info pane: one row per effect, in the
 /// order they apply at export. Adding asks for the values in a labelled form
@@ -180,6 +180,45 @@ pub(crate) fn render_fx_form(f: &mut Frame, area: Rect, form: &FxForm, hints: &[
     f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: true }), area);
 }
 
+fn transition_kind_label(kind: nle_core::timeline::TransitionKind) -> &'static str {
+    match kind {
+        nle_core::timeline::TransitionKind::Dissolve => "dissolve",
+        nle_core::timeline::TransitionKind::FadeBlack => "fade",
+        nle_core::timeline::TransitionKind::Dip { .. } => "dip",
+    }
+}
+
+fn transition_color_label(kind: nle_core::timeline::TransitionKind) -> String {
+    match kind {
+        nle_core::timeline::TransitionKind::Dip { color } => format!("#{}", color.hex()),
+        _ => "—".to_string(),
+    }
+}
+
+fn transition_row(
+    label: &str,
+    shown: String,
+    focused: bool,
+    previous: Option<String>,
+) -> Line<'static> {
+    let style = if focused {
+        Style::default().fg(Color::Black).bg(Color::Cyan)
+    } else {
+        Style::default()
+    };
+    let mut spans = vec![
+        Span::styled(format!("{label:<11}"), Style::default().fg(Color::DarkGray)),
+        Span::styled(format!("[{shown}]"), style),
+    ];
+    if let Some(previous) = previous {
+        spans.push(Span::styled(
+            format!("  was {previous}"),
+            Style::default().fg(Color::DarkGray),
+        ));
+    }
+    Line::from(spans)
+}
+
 pub(crate) fn render_transition_form(f: &mut Frame, area: Rect, app: &App) {
     let Mode::Transition(form) = &app.mode else {
         return;
@@ -187,24 +226,51 @@ pub(crate) fn render_transition_form(f: &mut Frame, area: Rect, app: &App) {
     let block = Block::bordered().title(format!(" transition #{} ", form.id));
     let inner = block.inner(area);
     f.render_widget(block, area);
-    let shown = if form.frames.is_empty() {
-        "▏".to_string()
-    } else {
-        format!("{}▏", form.frames)
+    let text_input = |text: &str, focused: bool| {
+        if text.is_empty() {
+            if focused {
+                "▏".to_string()
+            } else {
+                "…".to_string()
+            }
+        } else if focused {
+            format!("{text}▏")
+        } else {
+            text.to_string()
+        }
     };
-    let lines = vec![Line::from(vec![
-        Span::styled(
-            format!("{:<11}", "frames"),
-            Style::default().fg(Color::DarkGray),
+    let focused = |row: TransitionFocus| form.focus == row;
+    let is_dip = matches!(form.kind, nle_core::timeline::TransitionKind::Dip { .. });
+    let color_shown = if is_dip {
+        text_input(&form.color, focused(TransitionFocus::Color))
+    } else {
+        "—".to_string()
+    };
+    let lines = vec![
+        transition_row(
+            "type",
+            transition_kind_label(form.kind).to_string(),
+            focused(TransitionFocus::Type),
+            Some(transition_kind_label(form.current_kind).to_string()),
         ),
-        Span::styled(
-            format!("[{shown}]"),
-            Style::default().fg(Color::Black).bg(Color::Cyan),
+        transition_row(
+            "color",
+            color_shown,
+            focused(TransitionFocus::Color),
+            Some(transition_color_label(form.current_kind)),
         ),
-        Span::styled(
-            format!("  was {}", form.current),
-            Style::default().fg(Color::DarkGray),
+        transition_row(
+            "frames",
+            text_input(&form.frames, focused(TransitionFocus::Frames)),
+            focused(TransitionFocus::Frames),
+            Some(form.current.to_string()),
         ),
-    ])];
+        transition_row(
+            "rate %",
+            text_input(&form.rate, focused(TransitionFocus::Rate)),
+            focused(TransitionFocus::Rate),
+            Some("100".to_string()),
+        ),
+    ];
     f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: true }), inner);
 }

@@ -58,7 +58,7 @@ pub(crate) use run::{dump_with_dir, enable_live_monitor};
 use state::{
     CheckMark, EffectKeysState, ExtendState, FieldKind, FxField, FxForm, FxState, HistoryState,
     IntentsState, JobsState, MarkersState, Nudge, Pending, PoolMarks, PoolState, SequencesState,
-    SettingsState, TransitionForm, VisualState,
+    SettingsState, TransitionFocus, TransitionForm, VisualState,
 };
 
 use motion::{TimelineView, Viewport, fmt_timecode, gap_under, secs, snap_to_cut, snap_to_frame};

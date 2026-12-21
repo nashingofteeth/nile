@@ -62,8 +62,8 @@ fn a_transition_action_crosses_the_wire() {
         actions: vec![Action::Transition {
             track: 0,
             at: 4.0,
-            kind: TransitionKind::Dissolve,
-            len: TransitionLen::Frames(12),
+            kind: Some(TransitionKind::Dissolve),
+            len: Some(TransitionLen::Frames(12)),
         }],
         from: None,
     };

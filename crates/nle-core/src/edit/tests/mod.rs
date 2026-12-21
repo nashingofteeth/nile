@@ -11,6 +11,7 @@ use crate::timeline::{
 };
 
 mod blend_dip;
+mod blend_kind;
 mod blend_speed;
 mod blend_trim;
 mod clamp;

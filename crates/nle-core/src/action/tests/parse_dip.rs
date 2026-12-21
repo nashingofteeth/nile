@@ -9,7 +9,7 @@ fn dip_defaults_to_white_and_accepts_named_or_hex_colors() {
         }
         match parse(&spec, &defaults()) {
             Ok(Action::Transition {
-                kind: TransitionKind::Dip { color },
+                kind: Some(TransitionKind::Dip { color }),
                 ..
             }) => Ok(color),
             other => other.map(|a| panic!("unexpected action {a:?}")),

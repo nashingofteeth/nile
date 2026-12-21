@@ -95,6 +95,8 @@ pub(crate) fn render(f: &mut Frame, app: &App) {
         } else {
             full_min.min(height.saturating_sub(1))
         }
+    } else if matches!(app.mode, Mode::Transition(_)) {
+        6
     } else {
         3
     };
@@ -351,8 +353,8 @@ pub(crate) fn hints_for(app: &App) -> Vec<&'static str> {
     }
     if matches!(app.mode, Mode::Transition(_)) {
         return vec![
-            "transition length — frames, then enter (blank keeps it)",
-            "digits edit · ctrl-u clears · esc cancels",
+            "transition — type, dip color, frames or rate %, then enter",
+            "tab/↑↓ row · ←/→ or t type · digits/hex edit · ctrl-u clears · esc cancels",
         ];
     }
     if is_fx(app) {

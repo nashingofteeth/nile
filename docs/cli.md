@@ -149,7 +149,7 @@ nile yank --from-seg 0 --to-seg 1
 nile paste --range --at 5
 nile extend --clip 3 --edge out --to 8
 nile speed 3 50                           # clip #3 at 50%
-nile transition --at 3 --frames 20       # dissolve|fade|dip [--color white|black|#rrggbb]
+nile transition --at 3 --frames 20       # new: dissolve/fade/dip [--color C]; existing: omit kind/len to keep
 nile undo / nile redo
 nile history [--sequence N] [--limit N]   # read-only undo/redo log
 nile purge-stumps
@@ -188,6 +188,7 @@ In the TUI, `←`/`→` nudge the focused numeric field of an open effect or eff
 crop/scale/offset 1%/10%, key time one frame/one second. Existing rows apply live as one undo entry per effective press; new rows stage until Enter, and `Esc`
 closes without reverting live nudges. Every unmuted audio-bearing track gets a cached peak waveform row directly beneath it (the active track is brighter).
 Effects compose in list order; crop, scale and offset are percentages, every kind may carry keyframes; `eq` adds keyframeable temperature (1000–40000 K, neutral 6500), tint (±1, positive magenta), highlights and shadows (±1, neutral 0); neutral controls emit no extra filters (`docs/pitfalls/crop-keyframes.md`).
+Transition edits (`nile transition` / `:transition`): an explicit kind changes the existing blend in place, omitted kind or length keeps its current values, and a new blend defaults to dissolve/12 frames; the TUI menu (`x`/`X`, `r` on a blend) edits type, dip color, frames or rate percent in one undo step (`docs/pitfalls/transitions.md`).
 
 ## Action batches
 

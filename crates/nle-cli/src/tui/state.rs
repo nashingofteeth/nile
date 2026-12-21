@@ -155,16 +155,55 @@ pub(crate) struct CheckMark {
     pub start: f64,
 }
 
-/// A one-field transition length form, opened by `x`/`X` when the playhead
-/// is inside a blend. `frames` is the typed text (blank = keep `current`).
+/// Which row of the transition menu is focused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TransitionFocus {
+    Type,
+    Color,
+    Frames,
+    Rate,
+}
+
+impl TransitionFocus {
+    pub(crate) fn next(self) -> Self {
+        match self {
+            Self::Type => Self::Color,
+            Self::Color => Self::Frames,
+            Self::Frames => Self::Rate,
+            Self::Rate => Self::Rate,
+        }
+    }
+
+    pub(crate) fn prev(self) -> Self {
+        match self {
+            Self::Type => Self::Type,
+            Self::Color => Self::Type,
+            Self::Frames => Self::Color,
+            Self::Rate => Self::Frames,
+        }
+    }
+}
+
+/// The single transition menu: staged type/dip color plus typed frames or
+/// rate percent. Blank frames and rate keep the current duration; type changes
+/// alone keep it too.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct TransitionForm {
     pub id: u32,
     /// The blend's start (the action targets it).
     pub start: f64,
+    /// Selected (possibly changed) kind and dip color.
     pub kind: TransitionKind,
+    /// Applied kind/color, for "was" rendering and no-op detection.
+    pub current_kind: TransitionKind,
+    /// Dip color text (`white`, `black`, `#rrggbb`); only used for dip.
+    pub color: String,
+    /// Frames text (blank = keep current); pre-filled by a count.
     pub frames: String,
+    /// Rate percent text (blank = keep current); `50` doubles it.
+    pub rate: String,
     pub current: i64,
+    pub focus: TransitionFocus,
 }
 
 /// Effects-panel state: the clip whose effects are listed, the row under the

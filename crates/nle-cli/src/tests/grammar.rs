@@ -861,7 +861,7 @@ fn clap_spellings_map_to_their_values() {
         Action::Transition { kind, .. } => {
             assert_eq!(
                 kind,
-                nle_core::TransitionKind::FadeBlack,
+                Some(nle_core::TransitionKind::FadeBlack),
                 "fade is FadeBlack"
             );
         }
