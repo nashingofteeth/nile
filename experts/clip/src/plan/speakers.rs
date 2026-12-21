@@ -131,6 +131,27 @@ pub struct SpeakerMap {
     pub manual: BTreeMap<String, Side>,
 }
 
+/// Use this much normalized activity margin to trust a turn's side.
+const VOTE_MARGIN: f64 = 0.01;
+/// Normalized left/right margin that counts as full evidence confidence.
+const EVIDENCE_MARGIN: f64 = 0.20;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Metric {
+    Motion,
+    Mar,
+}
+
+impl Metric {
+    fn value(self, face: &crate::frames::Face) -> Option<f64> {
+        let value = match self {
+            Self::Motion => face.mouth_motion,
+            Self::Mar => face.mar,
+        };
+        value.filter(|value| value.is_finite())
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 struct Signal {
     t: f64,
@@ -139,12 +160,31 @@ struct Signal {
 }
 
 #[derive(Debug, Clone)]
-struct SpeakerStats {
+struct Evidence {
     speaker: String,
     spoken: f64,
-    votes: usize,
-    lean: f64,
+    observed: usize,
+    votes_left: usize,
+    votes_right: usize,
+    margin: f64,
+    confidence: f64,
     activity: f64,
+}
+
+impl Evidence {
+    fn side(&self) -> Side {
+        if self.votes_left > self.votes_right {
+            Side::Left
+        } else if self.votes_right > self.votes_left {
+            Side::Right
+        } else if self.margin > 0.0 {
+            Side::Left
+        } else if self.margin < 0.0 {
+            Side::Right
+        } else {
+            Side::Unknown
+        }
+    }
 }
 
 fn quantile(values: &[f64], p: f64, empty: f64) -> f64 {
@@ -159,6 +199,180 @@ fn assign(map: &mut BTreeMap<String, Side>, order: &mut Vec<String>, speaker: &s
     if map.insert(speaker.to_string(), side).is_none() {
         order.push(speaker.to_string());
     }
+}
+
+fn signals_for(frames: &FrameSet, metric: Metric) -> Vec<Signal> {
+    let mut signals = Vec::new();
+    for rows in frames.values() {
+        for frame in rows {
+            let Some(t) = frame.t.filter(|t| t.is_finite()) else {
+                continue;
+            };
+            let mut left: Option<f64> = None;
+            let mut right: Option<f64> = None;
+            for face in &frame.faces {
+                let Some(value) = metric.value(face) else {
+                    continue;
+                };
+                let Some(x) = face.x.filter(|x| x.is_finite()) else {
+                    continue;
+                };
+                if x < 0.5 {
+                    left = Some(left.map_or(value, |current| current.max(value)));
+                } else {
+                    right = Some(right.map_or(value, |current| current.max(value)));
+                }
+            }
+            if let (Some(left), Some(right)) = (left, right) {
+                signals.push(Signal { t, left, right });
+            }
+        }
+    }
+    signals.sort_by(|left, right| left.t.total_cmp(&right.t));
+    signals
+}
+
+fn metric_evidence(
+    speakers: &[String],
+    turns: &[Turn],
+    frames: &FrameSet,
+    metric: Metric,
+) -> Option<BTreeMap<String, Evidence>> {
+    let signals = signals_for(frames, metric);
+    if signals.len() < 2 {
+        return None;
+    }
+    let mut lefts: Vec<f64> = signals.iter().map(|signal| signal.left).collect();
+    let mut rights: Vec<f64> = signals.iter().map(|signal| signal.right).collect();
+    lefts.sort_by(f64::total_cmp);
+    rights.sort_by(f64::total_cmp);
+    let left_base = quantile(&lefts, 0.15, 0.0);
+    let right_base = quantile(&rights, 0.15, 0.0);
+    // One shared scale: a side's tiny noise range must not be normalized up
+    // to look like the other side's real speech activity.
+    let mut pooled: Vec<f64> = signals
+        .iter()
+        .flat_map(|signal| [signal.left, signal.right])
+        .collect();
+    pooled.sort_by(f64::total_cmp);
+    let range = (quantile(&pooled, 0.9, 1.0) - quantile(&pooled, 0.15, 0.0)).max(1e-3);
+    let mut out = BTreeMap::new();
+    for speaker in speakers {
+        let mut spoken = 0.0;
+        let mut observed = 0usize;
+        let mut votes_left = 0usize;
+        let mut votes_right = 0usize;
+        let mut margin_sum = 0.0;
+        let mut activity_sum = 0.0;
+        for turn in turns.iter().filter(|turn| &turn.speaker == speaker) {
+            spoken += turn.end - turn.start;
+            if turn.end - turn.start < 1.0 {
+                continue;
+            }
+            let window: Vec<&Signal> = signals
+                .iter()
+                .filter(|signal| signal.t >= turn.start - 0.5 && signal.t <= turn.end + 0.5)
+                .collect();
+            if window.len() < 2 {
+                continue;
+            }
+            let left = window
+                .iter()
+                .map(|signal| ((signal.left - left_base) / range).max(0.0))
+                .sum::<f64>()
+                / window.len() as f64;
+            let right = window
+                .iter()
+                .map(|signal| ((signal.right - right_base) / range).max(0.0))
+                .sum::<f64>()
+                / window.len() as f64;
+            observed += 1;
+            activity_sum += left.max(right);
+            let margin = left - right;
+            margin_sum += margin;
+            if margin > VOTE_MARGIN {
+                votes_left += 1;
+            } else if margin < -VOTE_MARGIN {
+                votes_right += 1;
+            }
+        }
+        let mean_margin = if observed > 0 {
+            margin_sum / observed as f64
+        } else {
+            0.0
+        };
+        let consistency = if observed > 0 {
+            votes_left.max(votes_right) as f64 / observed as f64
+        } else {
+            0.0
+        };
+        let confidence = consistency * (mean_margin.abs() / EVIDENCE_MARGIN).min(1.0);
+        out.insert(
+            speaker.clone(),
+            Evidence {
+                speaker: speaker.clone(),
+                spoken,
+                observed,
+                votes_left,
+                votes_right,
+                margin: mean_margin,
+                confidence,
+                activity: if observed > 0 {
+                    activity_sum / observed as f64
+                } else {
+                    0.0
+                },
+            },
+        );
+    }
+    Some(out)
+}
+
+fn strongest_evidence(
+    speakers: &[String],
+    turns: &[Turn],
+    frames: &FrameSet,
+) -> BTreeMap<String, Evidence> {
+    let mut best: BTreeMap<String, Evidence> = BTreeMap::new();
+    for metric in [Metric::Motion, Metric::Mar] {
+        let Some(metrics) = metric_evidence(speakers, turns, frames, metric) else {
+            continue;
+        };
+        for speaker in speakers {
+            let Some(candidate) = metrics.get(speaker) else {
+                continue;
+            };
+            let replace = best.get(speaker).is_none_or(|current| {
+                candidate.confidence > current.confidence + 1e-12
+                    || ((candidate.confidence - current.confidence).abs() <= 1e-12
+                        && (
+                            candidate.margin.abs(),
+                            candidate.observed,
+                            candidate.activity,
+                        ) > (current.margin.abs(), current.observed, current.activity))
+            });
+            if replace {
+                best.insert(speaker.clone(), candidate.clone());
+            }
+        }
+    }
+    for speaker in speakers {
+        best.entry(speaker.clone()).or_insert_with(|| Evidence {
+            speaker: speaker.clone(),
+            spoken: turns
+                .iter()
+                .filter(|turn| &turn.speaker == speaker)
+                .map(|turn| turn.end - turn.start)
+                .sum(),
+            observed: 0,
+            votes_left: 0,
+            votes_right: 0,
+            margin: 0.0,
+            confidence: 0.0,
+            activity: 0.0,
+        });
+    }
+    best
 }
 
 /// Build the speaker-to-side map.
@@ -187,119 +401,11 @@ pub fn speaker_side_map(
         };
     }
 
-    // Prefer lower-face mouth motion when the sidecar provides it: the 5->68
-    // mouth-aspect ratio produces false spikes on glasses/profile landmarks,
-    // while pixel motion in the mouth/jaw ROI is direct evidence of speech.
-    // Legacy rows without `mouth_motion` keep the MAR signal.
-    let use_motion = frames.values().flatten().any(|frame| {
-        frame
-            .faces
-            .iter()
-            .any(|face| face.mouth_motion.is_some_and(|value| value.is_finite()))
-    });
-    // Per-frame side signal: the strongest face on each side, only where both
-    // sides are visible. Averaging each side over a different set of frames
-    // (dropouts from glasses or profile poses) biases the margin.
-    let mut signals: Vec<Signal> = Vec::new();
-    for rows in frames.values() {
-        for frame in rows {
-            let Some(t) = frame.t.filter(|t| t.is_finite()) else {
-                continue;
-            };
-            let mut left: Option<f64> = None;
-            let mut right: Option<f64> = None;
-            for face in &frame.faces {
-                let signal = if use_motion {
-                    face.mouth_motion
-                } else {
-                    face.mar
-                };
-                let Some(value) = signal.filter(|value| value.is_finite()) else {
-                    continue;
-                };
-                let Some(x) = face.x.filter(|value| value.is_finite()) else {
-                    continue;
-                };
-                if x < 0.5 {
-                    left = Some(left.map_or(value, |current| current.max(value)));
-                } else {
-                    right = Some(right.map_or(value, |current| current.max(value)));
-                }
-            }
-            if let (Some(left), Some(right)) = (left, right) {
-                signals.push(Signal { t, left, right });
-            }
-        }
-    }
-
-    // Per-side baseline and range: a talking mouth rises above its rest.
-    let mut lefts: Vec<f64> = signals.iter().map(|signal| signal.left).collect();
-    let mut rights: Vec<f64> = signals.iter().map(|signal| signal.right).collect();
-    lefts.sort_by(f64::total_cmp);
-    rights.sort_by(f64::total_cmp);
-    let left_base = quantile(&lefts, 0.15, 0.0);
-    let right_base = quantile(&rights, 0.15, 0.0);
-    let left_range = (quantile(&lefts, 0.9, 1.0) - left_base).max(1e-3);
-    let right_range = (quantile(&rights, 0.9, 1.0) - right_base).max(1e-3);
-
-    // Mean baseline-normalized openness over a window; `None` when the window
-    // has no sampled frames, so unobserved turns are not counted as zeros.
-    let mean_norm = |left: bool, from: f64, to: f64| -> Option<f64> {
-        let (base, range) = if left {
-            (left_base, left_range)
-        } else {
-            (right_base, right_range)
-        };
-        let values: Vec<f64> = signals
-            .iter()
-            .filter(|signal| signal.t >= from - 0.5 && signal.t <= to + 0.5)
-            .map(|signal| {
-                let value = if left { signal.left } else { signal.right };
-                ((value - base) / range).max(0.0)
-            })
-            .collect();
-        (!values.is_empty()).then(|| values.iter().sum::<f64>() / values.len() as f64)
-    };
-
-    let mut per_speaker: Vec<SpeakerStats> = Vec::new();
-    for speaker in &speakers {
-        let mut sum_left = 0.0;
-        let mut sum_right = 0.0;
-        let mut votes = 0;
-        let mut spoken = 0.0;
-        for turn in turns.iter().filter(|turn| &turn.speaker == speaker) {
-            spoken += turn.end - turn.start;
-            if turn.end - turn.start < 1.0 {
-                continue;
-            }
-            let (Some(left), Some(right)) = (
-                mean_norm(true, turn.start, turn.end),
-                mean_norm(false, turn.start, turn.end),
-            ) else {
-                continue;
-            };
-            sum_left += left;
-            sum_right += right;
-            votes += 1;
-        }
-        let left = if votes > 0 {
-            sum_left / votes as f64
-        } else {
-            0.0
-        };
-        let right = if votes > 0 {
-            sum_right / votes as f64
-        } else {
-            0.0
-        };
-        per_speaker.push(SpeakerStats {
-            speaker: speaker.clone(),
-            spoken,
-            votes,
-            lean: if votes > 0 { 4.0 * (left - right) } else { 0.0 },
-            activity: left.max(right),
-        });
-    }
+    let evidence = strongest_evidence(&speakers, turns, frames);
+    let mut per_speaker: Vec<Evidence> = speakers
+        .iter()
+        .filter_map(|speaker| evidence.get(speaker).cloned())
+        .collect();
     if per_speaker.is_empty() {
         return SpeakerMap {
             side_map: BTreeMap::new(),
@@ -308,63 +414,68 @@ pub fn speaker_side_map(
             manual: manual.clone(),
         };
     }
-    per_speaker.sort_by(|a, b| b.spoken.total_cmp(&a.spoken));
+    per_speaker.sort_by(|left, right| right.spoken.total_cmp(&left.spoken));
 
-    let is_off =
-        |stats: &SpeakerStats| stats.votes > 0 && stats.activity < OFFSCREEN_ACTIVITY_FLOOR;
-    let is_unknown = |stats: &SpeakerStats| stats.votes == 0;
-    let on_screen: Vec<&SpeakerStats> = per_speaker
-        .iter()
-        .filter(|stats| !is_off(stats) && !is_unknown(stats))
-        .collect();
+    let mut auto: BTreeMap<String, Side> = BTreeMap::new();
+    let mut claims: BTreeMap<Side, Vec<(f64, f64, String)>> = BTreeMap::new();
+    for stats in &per_speaker {
+        let side = if stats.observed == 0 {
+            Side::Unknown
+        } else if stats.activity < OFFSCREEN_ACTIVITY_FLOOR {
+            Side::Off
+        } else {
+            let wanted = stats.side();
+            if wanted.is_pin() {
+                claims.entry(wanted).or_default().push((
+                    stats.confidence,
+                    stats.spoken,
+                    stats.speaker.clone(),
+                ));
+            }
+            wanted
+        };
+        auto.insert(stats.speaker.clone(), side);
+    }
+    // One speaker per seat: when two speakers' own evidence claims the same
+    // side, the stronger/dominant wins and the other is unknown rather than
+    // forced opposite.
+    let mut auto_confidences: Vec<f64> = Vec::new();
+    for (_, mut side_claims) in claims {
+        side_claims.sort_by(|left, right| {
+            right
+                .0
+                .total_cmp(&left.0)
+                .then(right.1.total_cmp(&left.1))
+                .then(left.2.cmp(&right.2))
+        });
+        if let Some((confidence, _, winner)) = side_claims.first() {
+            auto_confidences.push(*confidence);
+            for (_, _, loser) in side_claims.iter().skip(1) {
+                auto.insert(loser.clone(), Side::Unknown);
+            }
+            let _ = winner;
+        }
+    }
+    let confidence = if auto_confidences.is_empty() {
+        0.0
+    } else {
+        auto_confidences
+            .iter()
+            .copied()
+            .fold(f64::INFINITY, f64::min)
+            .clamp(0.0, 1.0)
+    };
+
     let mut map: BTreeMap<String, Side> = BTreeMap::new();
     let mut order: Vec<String> = Vec::new();
-    if on_screen.len() == 1 {
-        assign(
-            &mut map,
-            &mut order,
-            &on_screen[0].speaker,
-            if on_screen[0].lean >= 0.0 {
-                Side::Left
-            } else {
-                Side::Right
-            },
-        );
-    } else if on_screen.len() > 1 {
-        // Orient by the dominant on-screen speaker; the other main speaker is
-        // the other person, so it takes the opposite seat (one-to-one).
-        let dominant = on_screen[0];
-        let dominant_side = if dominant.lean >= 0.0 {
-            Side::Left
-        } else {
-            Side::Right
-        };
-        assign(&mut map, &mut order, &dominant.speaker, dominant_side);
-        let other_side = if dominant_side == Side::Left {
-            Side::Right
-        } else {
-            Side::Left
-        };
-        for stats in &on_screen[1..] {
-            assign(
-                &mut map,
-                &mut order,
-                &stats.speaker,
-                if stats.spoken >= dominant.spoken * 0.1 {
-                    other_side
-                } else if stats.lean >= 0.0 {
-                    Side::Left
-                } else {
-                    Side::Right
-                },
-            );
+    for stats in &per_speaker {
+        if let Some(side @ (Side::Left | Side::Right)) = auto.get(&stats.speaker).copied() {
+            assign(&mut map, &mut order, &stats.speaker, side);
         }
     }
     for stats in &per_speaker {
-        if is_off(stats) {
-            assign(&mut map, &mut order, &stats.speaker, Side::Off);
-        } else if is_unknown(stats) {
-            assign(&mut map, &mut order, &stats.speaker, Side::Unknown);
+        if let Some(side @ (Side::Off | Side::Unknown)) = auto.get(&stats.speaker).copied() {
+            assign(&mut map, &mut order, &stats.speaker, side);
         }
     }
 
@@ -379,27 +490,24 @@ pub fn speaker_side_map(
         applied.push(format!("{speaker}->{}", side.as_str()));
     }
 
-    let confidence = if on_screen.len() == 1 {
-        (on_screen[0].lean.abs() * 3.0).min(1.0)
-    } else if on_screen.len() > 1 {
-        ((on_screen[0].lean - on_screen[1].lean).abs() * 3.0).min(1.0)
-    } else {
-        0.0
-    };
     let basis = format!(
-        "{} (mouth activity, one-to-one{}, conf {confidence:.2})",
+        "{} (mouth activity{}, conf {confidence:.2})",
         order
             .iter()
-            .filter_map(|speaker| map.get(speaker).map(|side| (speaker, side)))
-            .map(|(speaker, side)| format!(
-                "{speaker}->{}{}",
-                side.as_str(),
-                if *side == Side::Unknown {
-                    " (no frames)"
+            .filter_map(|speaker| {
+                let side = *map.get(speaker)?;
+                let stats = evidence.get(speaker);
+                let note = if side == Side::Unknown {
+                    if stats.is_none_or(|stats| stats.observed == 0) {
+                        " (no frames)"
+                    } else {
+                        " (low evidence)"
+                    }
                 } else {
                     ""
-                }
-            ))
+                };
+                Some(format!("{speaker}->{}{note}", side.as_str()))
+            })
             .collect::<Vec<_>>()
             .join(", "),
         if applied.is_empty() { "" } else { ", manual" },
@@ -486,351 +594,5 @@ pub fn parse_pins(values: &[String]) -> Result<BTreeMap<String, Side>, Error> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::frames::{Face, Frame};
-
-    fn mar_frame(t: f64, left: f64, right: f64) -> Frame {
-        Frame {
-            t: Some(t),
-            faces: vec![
-                Face {
-                    x: Some(0.3),
-                    mar: Some(left),
-                    ..Face::default()
-                },
-                Face {
-                    x: Some(0.7),
-                    mar: Some(right),
-                    ..Face::default()
-                },
-            ],
-            ..Frame::default()
-        }
-    }
-
-    fn frames(rows: Vec<Frame>) -> FrameSet {
-        let mut set = FrameSet::new();
-        set.insert(1, rows);
-        set
-    }
-
-    fn turn(start: f64, end: f64, speaker: &str) -> Turn {
-        Turn {
-            start,
-            end,
-            speaker: speaker.into(),
-        }
-    }
-
-    #[test]
-    fn a_talking_left_mouth_maps_the_speaker_left() {
-        let rows = (0..8)
-            .map(|i| mar_frame(i as f64, if i % 2 == 0 { 0.05 } else { 0.30 }, 0.05))
-            .collect();
-        let map = speaker_side_map(
-            &[turn(0.0, 8.0, "speaker_0")],
-            &frames(rows),
-            &BTreeMap::new(),
-        );
-        assert_eq!(map.side_map["speaker_0"], Side::Left);
-        assert!(map.confidence >= CONFIDENCE_FLOOR, "{}", map.confidence);
-    }
-
-    #[test]
-    fn a_higher_baseline_does_not_flip_the_result() {
-        // The right face rests much higher but barely moves; the left mouth
-        // oscillates during the turn, so activity (not raw MAR) decides.
-        let rows = (0..40)
-            .map(|i| {
-                let t = i as f64 * 0.25;
-                let talking = (4.0..=12.0).contains(&t);
-                mar_frame(
-                    t,
-                    if talking {
-                        0.05 + (i % 2) as f64 * 0.15
-                    } else {
-                        0.03
-                    },
-                    0.20 + (i % 2) as f64 * 0.005,
-                )
-            })
-            .collect();
-        let map = speaker_side_map(
-            &[turn(4.0, 12.0, "speaker_0")],
-            &frames(rows),
-            &BTreeMap::new(),
-        );
-        assert_eq!(map.side_map["speaker_0"], Side::Left);
-    }
-
-    #[test]
-    fn unobserved_turns_do_not_dilute_confidence() {
-        let rows = (0..40)
-            .map(|i| {
-                let t = i as f64 * 0.25;
-                let talking = (4.0..=6.0).contains(&t);
-                mar_frame(t, if talking { 0.28 } else { 0.03 }, 0.05)
-            })
-            .collect();
-        let mut turns: Vec<Turn> = (0..30)
-            .map(|i| {
-                turn(
-                    1000.0 + i as f64 * 5.0,
-                    1003.0 + i as f64 * 5.0,
-                    "speaker_0",
-                )
-            })
-            .collect();
-        turns.push(turn(4.0, 6.0, "speaker_0"));
-        let map = speaker_side_map(&turns, &frames(rows), &BTreeMap::new());
-        assert_eq!(map.side_map["speaker_0"], Side::Left);
-        assert!(map.confidence >= CONFIDENCE_FLOOR, "{}", map.confidence);
-    }
-
-    #[test]
-    fn no_mouth_motion_is_off_screen_not_a_seat() {
-        let rows = (0..80)
-            .map(|i| {
-                let t = i as f64 * 0.25;
-                let talking = t <= 8.0;
-                mar_frame(t, if talking && i % 2 == 0 { 0.30 } else { 0.05 }, 0.05)
-            })
-            .collect();
-        let map = speaker_side_map(
-            &[turn(0.0, 8.0, "speaker_0"), turn(10.0, 18.0, "speaker_1")],
-            &frames(rows),
-            &BTreeMap::new(),
-        );
-        assert_eq!(map.side_map["speaker_0"], Side::Left);
-        assert_eq!(map.side_map["speaker_1"], Side::Off);
-    }
-
-    #[test]
-    fn an_off_screen_dominant_does_not_consume_a_seat() {
-        let rows = (0..120)
-            .map(|i| {
-                let t = i as f64 * 0.25;
-                let left = (14.0..=20.0).contains(&t);
-                let right = (22.0..=28.0).contains(&t);
-                mar_frame(
-                    t,
-                    if left && i % 2 == 0 { 0.30 } else { 0.05 },
-                    if right && i % 2 == 0 { 0.30 } else { 0.05 },
-                )
-            })
-            .collect();
-        let map = speaker_side_map(
-            &[
-                turn(0.0, 12.0, "speaker_0"),
-                turn(14.0, 20.0, "speaker_1"),
-                turn(22.0, 28.0, "speaker_2"),
-            ],
-            &frames(rows),
-            &BTreeMap::new(),
-        );
-        assert_eq!(map.side_map["speaker_0"], Side::Off);
-        let seats: BTreeMap<Side, ()> = [map.side_map["speaker_1"], map.side_map["speaker_2"]]
-            .into_iter()
-            .map(|side| (side, ()))
-            .collect();
-        assert!(seats.contains_key(&Side::Left) && seats.contains_key(&Side::Right));
-        assert!(
-            map.basis.starts_with("speaker_1->"),
-            "assignment order follows speaking order: {}",
-            map.basis
-        );
-    }
-
-    #[test]
-    fn a_full_manual_map_is_trusted_and_a_partial_pin_keeps_auto_confidence() {
-        let rows: Vec<Frame> = (0..40)
-            .map(|i| {
-                mar_frame(
-                    i as f64 * 0.25,
-                    if i % 2 == 0 { 0.05 } else { 0.3 },
-                    if i % 2 == 0 { 0.05 } else { 0.3 },
-                )
-            })
-            .collect();
-        let turns = [turn(0.0, 5.0, "speaker_0"), turn(5.0, 10.0, "speaker_1")];
-        let auto = speaker_side_map(&turns, &frames(rows.clone()), &BTreeMap::new());
-        assert!(auto.confidence < CONFIDENCE_FLOOR, "{}", auto.confidence);
-
-        let mut partial_pins = BTreeMap::new();
-        partial_pins.insert("speaker_0".to_string(), Side::Left);
-        let partial = speaker_side_map(&turns, &frames(rows), &partial_pins);
-        assert_eq!(partial.side_map["speaker_0"], Side::Left);
-        assert_eq!(partial.confidence, auto.confidence);
-
-        let mut full_pins = BTreeMap::new();
-        full_pins.insert("speaker_0".to_string(), Side::Left);
-        full_pins.insert("speaker_1".to_string(), Side::Right);
-        let full = speaker_side_map(&turns, &frames(vec![]), &full_pins);
-        assert_eq!(full.confidence, 1.0);
-        assert_eq!(full.basis, "manual mapping");
-        assert_eq!(full.side_map["speaker_1"], Side::Right);
-    }
-
-    #[test]
-    fn mouth_motion_wins_even_when_mar_points_to_the_wrong_side() {
-        let rows: Vec<Frame> = (0..60)
-            .map(|i| {
-                let t = i as f64 * 0.25;
-                let talking = (4.0..=10.0).contains(&t);
-                Frame {
-                    t: Some(t),
-                    faces: vec![
-                        Face {
-                            x: Some(0.3),
-                            mar: Some(if talking { 0.02 } else { 0.10 }),
-                            mouth_motion: Some(if talking { 12.0 } else { 0.5 }),
-                            ..Face::default()
-                        },
-                        Face {
-                            x: Some(0.7),
-                            mar: Some(if talking { 0.30 } else { 0.02 }),
-                            mouth_motion: Some(if talking { 0.4 } else { 0.5 }),
-                            ..Face::default()
-                        },
-                    ],
-                    ..Frame::default()
-                }
-            })
-            .collect();
-        let map = speaker_side_map(
-            &[turn(4.0, 10.0, "speaker_0")],
-            &frames(rows),
-            &BTreeMap::new(),
-        );
-        assert_eq!(map.side_map["speaker_0"], Side::Left);
-        assert!(
-            map.confidence >= CONFIDENCE_FLOOR,
-            "motion contrast carries confidence: {}",
-            map.confidence
-        );
-    }
-
-    #[test]
-    fn mouth_motion_maps_the_right_seat() {
-        let rows: Vec<Frame> = (0..60)
-            .map(|i| {
-                let t = i as f64 * 0.25;
-                let talking = (4.0..=10.0).contains(&t);
-                Frame {
-                    t: Some(t),
-                    faces: vec![
-                        Face {
-                            x: Some(0.3),
-                            mar: Some(if talking { 0.25 } else { 0.02 }),
-                            mouth_motion: Some(if talking { 0.3 } else { 0.4 }),
-                            ..Face::default()
-                        },
-                        Face {
-                            x: Some(0.7),
-                            mar: Some(if talking { 0.02 } else { 0.10 }),
-                            mouth_motion: Some(if talking { 14.0 } else { 0.4 }),
-                            ..Face::default()
-                        },
-                    ],
-                    ..Frame::default()
-                }
-            })
-            .collect();
-        let map = speaker_side_map(
-            &[turn(4.0, 10.0, "speaker_0")],
-            &frames(rows),
-            &BTreeMap::new(),
-        );
-        assert_eq!(map.side_map["speaker_0"], Side::Right);
-    }
-
-    #[test]
-    fn no_sampled_frames_is_unknown() {
-        let map = speaker_side_map(
-            &[turn(30.0, 40.0, "speaker_2")],
-            &frames(vec![]),
-            &BTreeMap::new(),
-        );
-        assert_eq!(map.side_map["speaker_2"], Side::Unknown);
-        assert_eq!(map.confidence, 0.0);
-    }
-
-    #[test]
-    fn dominant_side_uses_overlap_and_the_confidence_floor() {
-        let mut pins = BTreeMap::new();
-        pins.insert("speaker_0".to_string(), Side::Left);
-        pins.insert("speaker_1".to_string(), Side::Right);
-        let map = speaker_side_map(&[turn(0.0, 10.0, "speaker_0")], &frames(vec![]), &pins);
-        assert_eq!(
-            dominant_side(&[turn(0.0, 10.0, "speaker_0")], &map, 2.0, 4.0),
-            Some(Side::Left)
-        );
-        let low = SpeakerMap {
-            side_map: map.side_map.clone(),
-            confidence: 0.4,
-            basis: String::new(),
-            manual: BTreeMap::new(),
-        };
-        assert_eq!(
-            dominant_side(&[turn(0.0, 10.0, "speaker_0")], &low, 2.0, 4.0),
-            None
-        );
-    }
-
-    #[test]
-    fn dominant_side_sums_speaking_time_per_speaker() {
-        let mut pins = BTreeMap::new();
-        pins.insert("speaker_0".to_string(), Side::Left);
-        pins.insert("speaker_1".to_string(), Side::Right);
-        let map = speaker_side_map(&[turn(0.0, 7.0, "speaker_0")], &frames(vec![]), &pins);
-        // Two short speaker_0 turns total 4 s; one speaker_1 turn is 3 s.
-        assert_eq!(
-            dominant_side(
-                &[
-                    turn(0.0, 2.0, "speaker_0"),
-                    turn(2.0, 4.0, "speaker_0"),
-                    turn(4.0, 7.0, "speaker_1"),
-                ],
-                &map,
-                0.0,
-                7.0
-            ),
-            Some(Side::Left)
-        );
-    }
-
-    #[test]
-    fn pins_parse_and_reject_bad_values() {
-        let pins = parse_pins(&[
-            "speaker_0=left".into(),
-            "speaker_1 = RIGHT ".into(),
-            "speaker_2=auto".into(),
-        ])
-        .expect("pins");
-        assert_eq!(pins["speaker_0"], Side::Left);
-        assert_eq!(pins["speaker_1"], Side::Right);
-        assert!(!pins.contains_key("speaker_2"));
-        assert!(parse_pins(&["speaker_0".into()]).is_err());
-        assert!(parse_pins(&["=left".into()]).is_err());
-        assert!(parse_pins(&["speaker_0=sideways".into()]).is_err());
-    }
-
-    #[test]
-    fn read_turns_accepts_an_array_or_jsonl() {
-        let dir = tempfile::tempdir().expect("temp dir");
-        let array = dir.path().join("array.json");
-        std::fs::write(&array, r#"[{"start":0,"end":1,"speaker":"speaker_0"}]"#).expect("array");
-        assert_eq!(
-            read_turns(&array).expect("array turns"),
-            vec![turn(0.0, 1.0, "speaker_0")]
-        );
-        let jsonl = dir.path().join("turns.jsonl");
-        std::fs::write(
-            &jsonl,
-            "{\"start\":0,\"end\":1,\"speaker\":\"speaker_0\"}\n\n{\"start\":1,\"end\":2,\"speaker\":\"speaker_1\"}\n",
-        )
-        .expect("jsonl");
-        assert_eq!(read_turns(&jsonl).expect("jsonl turns").len(), 2);
-    }
-}
+#[path = "speakers_tests.rs"]
+mod tests;

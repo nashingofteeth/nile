@@ -689,6 +689,44 @@ fn a_composite_judges_each_moment_with_its_own_sheet() {
 
 #[cfg(unix)]
 #[test]
+fn a_composite_splice_does_not_repeat_the_same_camera() {
+    let first = tempfile::tempdir().expect("first dir");
+    let second = tempfile::tempdir().expect("second dir");
+    let options = SelectOptions {
+        angles: true,
+        moment_judges: vec![
+            fake_judge(first.path(), r#"{"best_cam":1}"#),
+            fake_judge(second.path(), r#"{"best_cam":1}"#),
+        ],
+        ..SelectOptions::default()
+    };
+    let mut candidate = candidate();
+    candidate.start = Seconds::from_integer(10);
+    candidate.end = Seconds::from_integer(25);
+    candidate.moments = vec![
+        crate::candidate::CandidateMoment {
+            start: Seconds::from_integer(10),
+            end: Seconds::from_integer(15),
+        },
+        crate::candidate::CandidateMoment {
+            start: Seconds::from_integer(20),
+            end: Seconds::from_integer(25),
+        },
+    ];
+    let spans = crate::plan::planned_angles(&project(), &candidate, &options).expect("plan");
+    assert_eq!(spans.len(), 2, "{spans:?}");
+    assert_ne!(
+        spans[0].asset, spans[1].asset,
+        "a non-contiguous splice must not jumpcut on the same camera: {spans:?}"
+    );
+    assert_eq!(
+        spans[1].asset, 2,
+        "the equal-length later span moves to CAM 2"
+    );
+}
+
+#[cfg(unix)]
+#[test]
 fn a_composite_with_the_wrong_number_of_sheets_is_refused() {
     let dir = tempfile::tempdir().expect("dir");
     let options = SelectOptions {

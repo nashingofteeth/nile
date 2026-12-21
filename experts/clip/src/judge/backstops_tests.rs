@@ -657,3 +657,104 @@ fn a_listener_looking_off_camera_does_not_reangle_the_speaker() {
         "one centered face keeps the shot; the listener's gaze is not the subject"
     );
 }
+
+#[test]
+fn a_silent_tail_moves_to_work_while_speech_keeps_the_face_camera() {
+    let mut frames = FrameSet::new();
+    frames.insert(
+        1,
+        (0..12)
+            .map(|t| mouth_frame(1, t as f64, Some(14.0), None))
+            .collect(),
+    );
+    frames.insert(2, (0..12).map(|t| visible_work(t as f64)).collect());
+    let speech = [(Seconds::from_integer(0), Seconds::from_integer(2))];
+    let spans = speaker_activity(vec![span(0, 6, 1)], &frames, &cams(), 1, [2, 3], &speech);
+    assert_eq!(
+        spans,
+        vec![span(0, 2, 1), span(2, 6, 2)],
+        "only the speech part stays on the face camera: {spans:?}"
+    );
+}
+
+#[test]
+fn a_mid_speech_span_splits_silent_head_and_tail() {
+    let mut frames = FrameSet::new();
+    frames.insert(
+        1,
+        (0..12)
+            .map(|t| mouth_frame(1, t as f64, Some(14.0), None))
+            .collect(),
+    );
+    frames.insert(2, (0..12).map(|t| visible_work(t as f64)).collect());
+    let speech = [(Seconds::from_integer(3), Seconds::from_integer(5))];
+    let spans = speaker_activity(vec![span(0, 8, 1)], &frames, &cams(), 1, [2, 3], &speech);
+    assert_eq!(
+        spans,
+        vec![span(0, 3, 2), span(3, 5, 1), span(5, 8, 2)],
+        "silent head and tail move to visible work: {spans:?}"
+    );
+}
+
+#[test]
+fn a_short_silent_gap_does_not_flicker_the_face_camera() {
+    let mut frames = FrameSet::new();
+    frames.insert(
+        1,
+        (0..12)
+            .map(|t| mouth_frame(1, t as f64, Some(14.0), None))
+            .collect(),
+    );
+    frames.insert(2, (0..12).map(|t| visible_work(t as f64)).collect());
+    let speech = [
+        (Seconds::from_integer(0), Seconds::from_integer(4)),
+        (Seconds::new(24, 5), Seconds::from_integer(8)),
+    ];
+    let spans = speaker_activity(vec![span(0, 8, 1)], &frames, &cams(), 1, [2, 3], &speech);
+    assert_eq!(
+        spans,
+        vec![span(0, 8, 1)],
+        "a 0.8 s gap stays on the face camera: {spans:?}"
+    );
+}
+
+#[test]
+fn a_tiny_speech_fragment_does_not_create_a_face_flash() {
+    let mut frames = FrameSet::new();
+    frames.insert(
+        1,
+        (0..12)
+            .map(|t| mouth_frame(1, t as f64, Some(14.0), None))
+            .collect(),
+    );
+    frames.insert(2, (0..12).map(|t| visible_work(t as f64)).collect());
+    let speech = [
+        (Seconds::from_integer(0), Seconds::from_integer(2)),
+        (Seconds::new(39, 5), Seconds::from_integer(8)),
+    ];
+    let spans = speaker_activity(vec![span(0, 8, 1)], &frames, &cams(), 1, [2, 3], &speech);
+    assert_eq!(
+        spans,
+        vec![span(0, 2, 1), span(2, 8, 2)],
+        "a 0.2 s speech fragment stays on work: {spans:?}"
+    );
+}
+
+#[test]
+fn a_silent_tail_stays_when_no_work_camera_is_visible() {
+    let mut frames = FrameSet::new();
+    frames.insert(
+        1,
+        (0..12)
+            .map(|t| mouth_frame(1, t as f64, Some(14.0), None))
+            .collect(),
+    );
+    frames.insert(2, (0..12).map(|t| frame(2, t as f64)).collect());
+    let speech = [(Seconds::from_integer(0), Seconds::from_integer(2))];
+    let spans = speaker_activity(vec![span(0, 6, 1)], &frames, &cams(), 1, [2, 3], &speech);
+    assert_eq!(
+        spans,
+        vec![span(0, 6, 1)],
+        "no visible work view means keep the face span: {spans:?}"
+    );
+}

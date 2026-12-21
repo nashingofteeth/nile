@@ -341,8 +341,62 @@ fn face_motion(face: &crate::frames::Face) -> Option<f64> {
     face.mouth_motion.filter(|value| value.is_finite())
 }
 
-/// Move a silent face-camera span to the work camera that actually shows the
-/// action; keep it when there is no activity evidence or no usable work view.
+/// Silence shorter than this stays on the face camera instead of flickering.
+const MIN_SILENCE_CUT: f64 = 1.5;
+/// A speech fragment shorter than this is a backchannel, not a face cut.
+const MIN_SPEECH_CUT: f64 = 0.5;
+
+/// Pick the visible work camera for one source window, if any is usable.
+pub(crate) fn work_alternate(
+    frames: &FrameSet,
+    cams: &BTreeMap<u32, u32>,
+    face_cam: u32,
+    work_cams: [u32; 2],
+    start_s: f64,
+    end_s: f64,
+) -> Option<u32> {
+    work_cams
+        .iter()
+        .copied()
+        .filter(|candidate| *candidate != face_cam)
+        .filter_map(|candidate| {
+            let work_asset = *cams.get(&candidate)?;
+            let rows = frames.get(&candidate)?;
+            let (presence, frac, _, usable) = work_quality(rows, start_s, end_s, sharp_ref(rows))?;
+            usable.then_some((work_asset, presence * frac))
+        })
+        .max_by(|left, right| left.1.total_cmp(&right.1))
+        .map(|(work_asset, _)| work_asset)
+}
+
+/// Clip speech intervals to the span, merging overlaps and tiny gaps so a
+/// short diarizer pause does not flicker the camera.
+fn clipped_speech(speech: &[(Seconds, Seconds)], start_s: f64, end_s: f64) -> Vec<(f64, f64)> {
+    let mut windows: Vec<(f64, f64)> = speech
+        .iter()
+        .filter_map(|(turn_start, turn_end)| {
+            let from = nle_core::secs_f64(turn_start).max(start_s);
+            let to = nle_core::secs_f64(turn_end).min(end_s);
+            (to > from).then_some((from, to))
+        })
+        .collect();
+    windows.sort_by(|left, right| left.0.total_cmp(&right.0));
+    let mut merged: Vec<(f64, f64)> = Vec::new();
+    for (from, to) in windows {
+        if let Some(last) = merged.last_mut()
+            && from <= last.1 + MIN_SILENCE_CUT
+        {
+            last.1 = last.1.max(to);
+        } else {
+            merged.push((from, to));
+        }
+    }
+    merged
+}
+
+/// Move silent face-camera pieces to the work camera that actually shows the
+/// action; keep speech turns on the face camera. With no speech data, fall
+/// back to the legacy whole-span MAR/mouth-motion activity check.
 fn speaker_activity(
     spans: Vec<(Seconds, Seconds, u32)>,
     frames: &FrameSet,
@@ -352,61 +406,44 @@ fn speaker_activity(
     speech: &[(Seconds, Seconds)],
 ) -> Vec<(Seconds, Seconds, u32)> {
     let mut out = Vec::with_capacity(spans.len());
-    for (start, end, asset) in spans {
-        let Some(cam) = cam_for_asset(cams, asset) else {
-            out.push((start, end, asset));
+    for (start, end, original) in spans {
+        let Some(original_cam) = cam_for_asset(cams, original) else {
+            out.push((start, end, original));
             continue;
         };
-        if cam != face_cam {
-            out.push((start, end, asset));
+        if original_cam != face_cam {
+            out.push((start, end, original));
             continue;
         }
-        let Some(rows) = frames.get(&cam) else {
-            out.push((start, end, asset));
+        let Some(rows) = frames.get(&face_cam).map(Vec::as_slice) else {
+            out.push((start, end, original));
             continue;
         };
         let start_s = nle_core::secs_f64(&start);
         let end_s = nle_core::secs_f64(&end);
-        let in_span =
-            |row: &&Frame| at(row).is_some_and(|t| t >= start_s - 0.3 && t <= end_s + 0.3);
-        let span_rows: Vec<&Frame> = rows.iter().filter(in_span).collect();
-        let silent =
-            if !speech.is_empty() {
-                let overlap: f64 = speech
+        if speech.is_empty() {
+            let in_span =
+                |row: &&Frame| at(row).is_some_and(|t| t >= start_s - 0.3 && t <= end_s + 0.3);
+            let span_rows: Vec<&Frame> = rows.iter().filter(in_span).collect();
+            // Legacy frames without turns: prefer landmark MAR, then fall
+            // back to mouth_motion when MAR is absent.
+            let has_mar = span_rows.iter().any(|row| {
+                row.faces
                     .iter()
-                    .map(|(turn_start, turn_end)| {
-                        let turn_start = nle_core::secs_f64(turn_start);
-                        let turn_end = nle_core::secs_f64(turn_end);
-                        (end_s.min(turn_end) - start_s.max(turn_start)).max(0.0)
-                    })
-                    .sum();
-                let duration = (end_s - start_s).max(1e-9);
-                overlap < 0.25 || overlap / duration < 0.25
-            } else {
-                // Legacy frames without turns: prefer the landmark MAR (less
-                // noisy for absolute silence than face-box pixel motion), then
-                // fall back to mouth_motion when MAR is absent.
-                let has_mar = span_rows.iter().any(|row| {
-                    row.faces
-                        .iter()
-                        .any(|face| face.mar.is_some_and(|value| value.is_finite()))
-                });
-                let signal = if has_mar { face_mar } else { face_motion };
-                let mut samples = Vec::new();
-                for row in &span_rows {
-                    if let Some(value) = row.faces.iter().filter_map(signal).fold(
-                        None,
-                        |best: Option<f64>, value| {
-                            Some(best.map_or(value, |current| current.max(value)))
-                        },
-                    ) {
+                    .any(|face| face.mar.is_some_and(|value| value.is_finite()))
+            });
+            let signal = if has_mar { face_mar } else { face_motion };
+            let mut samples = Vec::new();
+            for row in &span_rows {
+                for face in &row.faces {
+                    if let Some(value) = signal(face) {
                         samples.push(value);
                     }
                 }
-                if samples.len() < 3 {
-                    out.push((start, end, asset));
-                    continue;
-                }
+            }
+            let silent = if samples.len() < 3 {
+                false
+            } else {
                 let floor = if has_mar {
                     FACE_SPEECH_MAR
                 } else {
@@ -414,29 +451,62 @@ fn speaker_activity(
                 };
                 !median(samples).is_some_and(|value| value >= floor)
             };
-        if !silent {
-            out.push((start, end, asset));
+            if silent
+                && let Some(work_asset) =
+                    work_alternate(frames, cams, face_cam, work_cams, start_s, end_s)
+                && work_asset != original
+            {
+                out.push((start, end, work_asset));
+                continue;
+            }
+            out.push((start, end, original));
             continue;
         }
-        let alternate = work_cams
-            .iter()
-            .copied()
-            .filter(|candidate| *candidate != face_cam)
-            .filter_map(|candidate| {
-                let work_asset = *cams.get(&candidate)?;
-                let rows = frames.get(&candidate)?;
-                let (presence, frac, _, usable) =
-                    work_quality(rows, start_s, end_s, sharp_ref(rows))?;
-                usable.then_some((work_asset, presence * frac))
-            })
-            .max_by(|left, right| left.1.total_cmp(&right.1))
-            .map(|(work_asset, _)| work_asset);
-        out.push(match alternate {
-            Some(work_asset) if work_asset != asset => (start, end, work_asset),
-            _ => (start, end, asset),
-        });
+        let active: Vec<(f64, f64)> = clipped_speech(speech, start_s, end_s)
+            .into_iter()
+            .filter(|(from, to)| to - from >= MIN_SPEECH_CUT)
+            .collect();
+        if active.is_empty() {
+            let work = work_alternate(frames, cams, face_cam, work_cams, start_s, end_s)
+                .unwrap_or(original);
+            out.push((start, end, work));
+            continue;
+        }
+        let push_silence = |out: &mut Vec<(Seconds, Seconds, u32)>, from: f64, to: f64| {
+            if to <= from {
+                return;
+            }
+            let asset = if to - from >= MIN_SILENCE_CUT {
+                work_alternate(frames, cams, face_cam, work_cams, from, to).unwrap_or(original)
+            } else {
+                original
+            };
+            out.push((secs(from), secs(to), asset));
+        };
+        let mut cursor = start_s;
+        for (from, to) in active {
+            if from > cursor {
+                push_silence(&mut out, cursor, from);
+            }
+            out.push((secs(from), secs(to), original));
+            cursor = to;
+        }
+        if end_s > cursor {
+            push_silence(&mut out, cursor, end_s);
+        }
     }
-    out
+    let mut merged: Vec<(Seconds, Seconds, u32)> = Vec::with_capacity(out.len());
+    for (start, end, asset) in out {
+        if let Some(last) = merged.last_mut()
+            && last.2 == asset
+            && last.1 == start
+        {
+            last.1 = end;
+        } else {
+            merged.push((start, end, asset));
+        }
+    }
+    merged
 }
 
 /// Do not open a work cutaway on an empty frame; shift to the work's arrival.
@@ -511,22 +581,15 @@ pub(crate) fn apply_backstops(
     let bright = brightness_avoid(spans.clone(), frames, cams, per_cam);
     let work = work_visibility(spans.clone(), frames, cams, face_cam, work_cams);
     let gaze = gaze_avoid(spans.clone(), frames, cams, per_cam, face_cam, work_cams);
-    let activity = speaker_activity(spans.clone(), frames, cams, face_cam, work_cams, speech);
     let layered: Vec<(Seconds, Seconds, u32)> = spans
         .into_iter()
         .zip(bright)
         .zip(work)
         .zip(gaze)
-        .zip(activity)
         .map(
-            |(
-                ((((start, end, original), (_, _, bright)), (_, _, work)), (_, _, gaze)),
-                (_, _, activity),
-            )| {
+            |((((start, end, original), (_, _, bright)), (_, _, work)), (_, _, gaze))| {
                 let asset = if gaze != original {
                     gaze
-                } else if activity != original {
-                    activity
                 } else if work != original {
                     work
                 } else {
@@ -536,7 +599,8 @@ pub(crate) fn apply_backstops(
             },
         )
         .collect();
-    cut_in_gate(layered, frames, cams, work_cams)
+    let activity = speaker_activity(layered, frames, cams, face_cam, work_cams, speech);
+    cut_in_gate(activity, frames, cams, work_cams)
 }
 
 #[cfg(test)]

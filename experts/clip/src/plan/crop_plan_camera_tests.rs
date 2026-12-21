@@ -2,7 +2,7 @@ use super::*;
 use crate::frames::{Frame, FrameSet, Point};
 
 #[test]
-fn the_moving_side_wins_on_a_work_camera() {
+fn two_hand_clusters_center_the_work_between_them() {
     use crate::frames::Point;
     let mut frames = FrameSet::new();
     frames.insert(
@@ -43,13 +43,13 @@ fn the_moving_side_wins_on_a_work_camera() {
     );
     let base = CropWindow::portrait_9x16(1920, 1080);
     assert!(
-        (keys.last().expect("tail").x - (80.0 - base.w / 2.0)).abs() < 0.5,
-        "the moving right hand drives the crop: {keys:?}"
+        (keys.last().expect("tail").x - (50.0 - base.w / 2.0)).abs() < 0.5,
+        "the moving right hand does not outvote the left hand cluster: {keys:?}"
     );
 }
 
 #[test]
-fn a_close_up_follows_the_cluster_nearest_the_action() {
+fn a_close_up_centers_the_work_between_the_hands() {
     let mut frames = FrameSet::new();
     frames.insert(
         3,
@@ -99,8 +99,8 @@ fn a_close_up_follows_the_cluster_nearest_the_action() {
     );
     let base = CropWindow::portrait_9x16(1920, 1080);
     assert!(
-        (keys.last().expect("tail").x - (20.0 - base.w / 2.0)).abs() < 0.5,
-        "the cluster nearest the action wins over the seat lock and a vivid speck: {keys:?}"
+        (keys.last().expect("tail").x - (50.0 - base.w / 2.0)).abs() < 0.5,
+        "the two hand clusters center the work and a vivid speck is ignored: {keys:?}"
     );
 }
 
@@ -496,11 +496,11 @@ fn material_center_wins_over_motion() {
 }
 
 #[test]
-fn a_work_lock_follows_the_action_when_the_locked_cluster_fades() {
+fn a_work_camera_centers_both_clusters_until_one_fades() {
     let mut frames = FrameSet::new();
     frames.insert(
         2,
-        (0..12)
+        (0..20)
             .map(|index| {
                 let right_phase = index < 6;
                 Frame {
@@ -514,7 +514,7 @@ fn a_work_lock_follows_the_action_when_the_locked_cluster_fades() {
                     material_right: Some(Point {
                         x: Some(0.8),
                         y: Some(0.5),
-                        frac: Some(if right_phase { 0.10 } else { 0.008 }),
+                        frac: Some(if right_phase { 0.10 } else { 0.004 }),
                     }),
                     motion: Some(Point {
                         x: Some(if right_phase { 0.8 } else { 0.22 }),
@@ -533,18 +533,18 @@ fn a_work_lock_follows_the_action_when_the_locked_cluster_fades() {
         &[],
         crate::candidate::CropTarget::Material,
         Seconds::from_integer(0),
-        Seconds::from_integer(6),
+        Seconds::from_integer(10),
         1920,
         1080,
     );
     let base = CropWindow::portrait_9x16(1920, 1080);
     assert!(
-        keys.last().expect("tail").x < 20.0,
-        "locked right while visible, then left when its material fades: {keys:?}"
+        (keys[0].x - (50.0 - base.w / 2.0)).abs() < 0.5,
+        "both hand clusters frame the work zone: {keys:?}"
     );
     assert!(
         (keys.last().expect("tail").x - (20.0 - base.w / 2.0)).abs() < 0.5,
-        "the window follows the cluster nearest the action: {keys:?}"
+        "after the right cluster fades the left work area holds the frame: {keys:?}"
     );
 }
 
@@ -749,5 +749,41 @@ fn a_sustained_reversal_still_follows_after_the_reversal_hold() {
     assert!(
         (keys.last().expect("tail").x - (25.0 - base.w / 2.0)).abs() < 0.5,
         "the reversal eventually reaches the left subject: {keys:?}"
+    );
+}
+
+#[test]
+fn a_noisy_first_sample_does_not_start_the_crop_off_target() {
+    let mut frames = FrameSet::new();
+    frames.insert(
+        2,
+        (0..20)
+            .map(|index| Frame {
+                cam: Some(2),
+                t: Some(index as f64 * 0.5),
+                material: Some(Point {
+                    x: Some(if index == 0 { 0.9 } else { 0.5 }),
+                    y: Some(0.5),
+                    frac: Some(0.2),
+                }),
+                ..Frame::default()
+            })
+            .collect(),
+    );
+    let keys = motion_keys_for(
+        &frames,
+        Some(2),
+        None,
+        &[],
+        crate::candidate::CropTarget::Material,
+        Seconds::from_integer(0),
+        Seconds::from_integer(10),
+        1920,
+        1080,
+    );
+    let base = CropWindow::portrait_9x16(1920, 1080);
+    assert!(
+        (keys[0].x - (50.0 - base.w / 2.0)).abs() < 0.5,
+        "the head uses a stable lookahead target, not the first sample: {keys:?}"
     );
 }
