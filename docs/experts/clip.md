@@ -81,31 +81,26 @@ run picker only when no selection exists or `--no-selection` is passed.
   piecewise-linearly with a bounded tolerance; the authored `Crop` keys remain
   the source of truth for `crop`, `crop-stable` and audit.
 - With `--turns FILE` (diarized `start`/`end`/`speaker` rows) and `--frames`
-  (faces carrying `mar`; `python/ml/visual_cv.py` emits it when the
-  68-landmark model is present, and its `nile frames` manifest supplies each
-  row's `t`), `plan`/`propose` build the speaker-to-side map and take the
-  side with the most speaking time in the candidate window. Above the
-  confidence floor a per-turn timeline pans the window seat by seat: each
-  boundary gets a hold key on the outgoing seat and a ramp key that arrives
-  on the newcomer's first frame, so the window stays on whoever is talking.
-  A short interjection returns to the still-open longer turn when it ends,
-  and a run of one seat coalesces; zero-length turns and turns overlapping
-  the window by less than 100 ms are ignored, and the longer turn owns a
-  shared start. Without a usable turn
-  timeline the dominant side still places a static window; when the product
-  has no usable faces, the seat for the candidate's `CAM n` places the
-  static window. Turns are on the mic/show clock; they map through the
-  asset's shared `group_start - file_start` part offset, or a group-less
-  program's unique base-clip `clip_start - asset_in` origin. Parts or
-  origins that disagree leave the crop unsteered rather than panning to the
-  wrong seat. `--subjects FILE` (from `clipgen
-  subjects`) supplies the show-level seats; without it they are derived from
-  the same `--frames`, so a clip-local sample gives clip-local seats.
-  `--speakers FILE` (the `clipgen speakers` map built on whole-show frames)
-  supplies the show-level speaker-to-side map; without it a short clip-local
-  sample can disagree with the show on a close MAR call. `--speaker-pin
-  SPK=SIDE` (repeatable) pins a side; off-screen/unknown speakers and low
-  confidence keep the centre or motion fallback.
+  (faces carrying `mar`/`mouth_motion`; `python/ml/visual_cv.py` emits them
+  and `nile frames` supplies each row's `t`), `plan`/`propose` score each
+  speaker's side per turn on both signals with one shared normalization
+  range. A speaker's own consistency/margin sets confidence; a weak second
+  speaker is never forced opposite, and duplicate seat claims keep only the
+  stronger evidence (the loser is `unknown`). Below the confidence floor the
+  face camera is not steered by seat: face spans re-angle to a covering work
+  camera showing visible work (or stay put without one). Above it a per-turn
+  timeline holds and pans the face window seat by seat: each boundary gets a
+  hold key on the outgoing seat and a ramp key arriving on the newcomer's
+  first frame. A short interjection returns to the still-open longer turn
+  when it ends, and a run of one seat coalesces; zero-length turns and turns
+  overlapping the window by under 100 ms are ignored, and the longer turn
+  owns a shared start. Without a usable turn timeline the dominant side
+  places a static window; turns map through the asset's shared
+  `group_start - file_start` part offset, or a group-less program's unique
+  base-clip `clip_start - asset_in` origin. Parts or origins that disagree
+  leave the crop unsteered. `--subjects FILE` supplies show-level seats (or
+  they are derived from `--frames`); `--speakers FILE` supplies the
+  show-level map; `--speaker-pin SPK=SIDE` pins a side.
   `scripts/clip-speaker-media.py` runs the whole path on a real show clip
   frames (sidecar `mar` -> `clipgen speakers`/`subjects`) and asserts the
   same-window map against a checked-in fixture recorded from the verified
@@ -190,11 +185,11 @@ run picker only when no selection exists or `--no-selection` is passed.
   steadiest covering camera, unusable work spans re-angle to a work camera
   that shows material, face holds where every visible face looks off-camera
   re-angle to a work camera, a
-  silent face-camera span moves to a work camera that actually shows visible
-  work (with `--turns`, silence means less than 25% of the span (or under 0.25 s) is diarized speech;
-  without turns it falls back to median landmark MAR, then mouth motion), and
-  a work cutaway opening on an empty frame shifts to the first visible work
-  frame (`--face-cam` defaults 1). A span with no sampled rows or no
+  face-camera span moves its silent pieces (with `--turns`: gaps of at least
+  1.5 s; speech fragments under 0.5 s are ignored) to a work camera showing
+  visible work; without turns it checks median landmark MAR, then mouth
+  motion over the span, and a work cutaway opening on an empty frame shifts
+  to the first visible work frame (`--face-cam` defaults 1). A span with no sampled rows or no
   face-activity samples is left as planned: a gap is missing data, not an
   empty shot.
 
@@ -488,8 +483,9 @@ deterministic annotation path, not clipgen's mpv flag watcher.
   work-region centroids (saturated objects; warm/skin columns for the hands;
   bright neutral workpieces such as white petals and paper). When faces are on, each face also carries
   `mouth_motion`: mean absolute luma change in the aligned lower-face
-  mouth/jaw ROI against the previous sampled frame, which `speakers` prefers
-  over noisy landmark MAR on glasses/profile faces. `--crop-analysis HASH` merges a fresh `subject_boxes`
+  mouth/jaw ROI against the previous sampled frame; `speakers` scores both
+  signals and keeps whichever separates that speaker's turns more
+  consistently. `--crop-analysis HASH` merges a fresh `subject_boxes`
   product's face boxes into `subject` rows at the sampled source times (the
   same product `plan --crop-analysis` votes on); a wrong kind, another asset
   or a stale product is refused. `plan --crop-motion
@@ -501,28 +497,21 @@ deterministic annotation path, not clipgen's mpv flag watcher.
     tracked subject box, or the detected face on the diarized speaker's side,
     for each turn and **cuts** at the turn boundary (a one-frame move). Hand
     gestures and the changed-pixel centroid cannot drag this camera.
-  - **Work cameras** (`--work-cams`, default 2,3): follow the work with a
-    dead-band and hysteresis: targets are median-filtered over five samples,
-    a drift under 4% of the source width is ignored, the smoothed subject may
-    wander inside the middle 50% of the current crop without a pan, a move
-    must persist 0.6 s (2 s when reversing the previous move's direction) and
-    moves are at least 1.2 s apart, then slide over 0.75 s. A measured
-    `subject` region outranks the hands; a close-up prefers the vivid work
-    object and the cluster nearest the motion; a pale region (`pale`,
-    covering at least 0.6% of the frame: white petals, paper, pale
-    workpieces) is a fallback behind hand material and vivid work because
-    static pale piles/backdrop can be misleading; the wide overhead keeps its
-    worker lock while that worker's
-    material cluster covers at least 1.5% of the frame, then follows the
-    cluster nearest the motion instead of panning to empty space on the old
-    side; `--crop-target motion` still follows the changed pixels explicitly.
+  - **Work cameras** (`--work-cams`, default 2,3): frame a balanced work
+    zone: each active hand cluster (left/right material at least 0.5% of the
+    frame) gets one vote regardless of area, a vivid work object (at least
+    3%) adds one, and pale material is only a fallback without hand/vivid
+    work. A measured `subject` region still outranks this zone. The target is
+    median-smoothed with two-sample lookahead so a shot starts on a stable
+    target; a drift under 4% of source width is ignored, the subject may
+    drift inside the middle 60% of the crop, a move persists 0.7 s (2.5 s
+    when reversing) and stays 1.5 s apart, then slides over 0.75 s.
+    `--crop-target motion` still follows changed pixels explicitly.
 
-  On a composite or an angle cut the keys are rebuilt per pasted span from
-  that span's own camera rows, so a close-up slides while a wide host shot
-  stays centred. Work cameras use their own per-span moving-hands lock;
-  diarized speaker turns apply only to the face camera (a former whole-clip
-  side lock let the close-up's clusters pull the overhead crop to the
-  speaker's seat). Rows that carry only luma/activity
+  Keys are rebuilt per pasted span from that span's camera rows; face turns
+  apply only to the face camera. On a non-contiguous composite moment splice
+  the shorter neighbouring span switches to another covering camera (visible
+  work first) when both sides share a camera, avoiding a same-shot jumpcut. Rows that carry only luma/activity
   (no `vivid`/`material`/`subject`, faces or `luma3`) do not drive the visual
   backstops: absent data is not an empty shot, and re-angling every work span
   to the face camera would collapse a judged multicam plan to one shot. `--out`/`--sheet` are workspace-relative;
@@ -558,14 +547,14 @@ deterministic annotation path, not clipgen's mpv flag watcher.
   sampling the ISO files stays external.
 
 - `clipgen speakers --frames FILE --turns FILE [--speaker-pin SPK=SIDE]` maps
-  each diarized speaker to `left`/`right`/`off`/`unknown` from mouth activity:
-  during a speaker's turns their side's mouth motion (the lower-face ROI pixel
-  change recorded by `clipgen cv`) rises above its resting level while the
-  listener's stays near rest; legacy rows without `mouth_motion` use the
-  landmark MAR signal, and only turns covered by sampled frames count. A fully
-  pinned map is trusted outright; a partial pin overlays the auto result
-  without inflating its confidence. Turns take a JSON array or JSONL (`start`,
-  `end`, `speaker`).
+  each diarized speaker to `left`/`right`/`off`/`unknown`: per-turn mouth
+  activity (`mouth_motion` and `mar`) is scored independently, and the more
+  consistent signal wins. Confidence is the weakest assigned auto speaker's
+  own consistency times normalized margin; weak/conflicting evidence stays
+  low-confidence (`unknown` seat when two speakers claim one side). A fully
+  pinned map is trusted outright; a partial pin overlays auto without
+  inflating confidence. Turns take a JSON array or JSONL (`start`, `end`,
+  `speaker`).
 
 ## Clip preflight
 
