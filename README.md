@@ -185,19 +185,15 @@ register, and `p` pastes it at the playhead. `V` narrows to one segment. The
 CLI expresses the same as `delete --from-seg A --to-seg B` (add `--lift` for
 the gap), `yank --from-seg A --to-seg B`, and `paste --range`.
 
-**Effects panel.** `j`/`k` select, `Enter` or `1`–`9` edits, `d` drops, `D`
-clears. Add crop/scale/eq/offset with `c`/`s`/`e`/`o`; LUTs are
-`:effect lut --path FILE` only for now. A blank field keeps the applied value,
-one effect per kind (adding a kind again edits it), and every kind can carry
-keyframes. On a keyed effect, `K` opens the **effect-key editor** (Enter on a
-keyed effect does too): its keyframes appear on the marker row as magenta
-diamonds (same quantizer as the playhead) while it is open, and all Normal
-motions keep working; `↑`/`↓` select a key (jumping the playhead to it),
-`←`/`→` move it ±1 frame (digits count: `3→` = 3 frames), Shift/Ctrl+`←`/`→`
-move ±1 s, `m` snaps it to the playhead, `Enter` edits clip-relative time and
-that effect's parameters, `a` adds a linear key at the playhead, `e` toggles
-linear/smoothstep ease, `x` deletes (keeping at least one key) and Esc/q
-returns to the effects panel. Collisions and leaving the clip refuse.
+**Effects panel.** `j`/`k` select, `Enter` or `1`–`9` edits, `d` drops, `D` clears. Add crop/scale/eq/offset with `c`/`s`/`e`/`o`; LUTs are `:effect lut --path FILE` only for now.
+A blank field keeps the applied value, one effect per kind (adding a kind again edits it), and every kind can carry keyframes. In an open effect or effect-key form,
+`←`/`→` nudge the focused numeric field and Shift/Ctrl uses the coarse step: eq 0.05/0.25 (temperature 100/1000 K), crop/scale/offset 1%/10%, key time 1 frame/1 s.
+Existing rows apply live through undo history (one entry per effective press; none at a bound) while the form stays open; new forms stage nudges until Enter.
+Values clamp cleanly to model bounds, scale's aspect lock mirrors the other axis, and paths or the lock toggle ignore Left/Right; Esc closes without reverting live changes.
+On a keyed effect, `K` opens the **effect-key editor** (Enter on a keyed effect does too): its keyframes appear on the marker row as magenta diamonds (same
+quantizer as the playhead) while open, and all Normal motions keep working; `↑`/`↓` select a key (jumping the playhead), `←`/`→` move it ±1 frame (digits count:
+`3→` = 3 frames), Shift/Ctrl+`←`/`→` move ±1 s, `m` snaps it to the playhead, `Enter` edits clip-relative time and that effect's parameters, `a` adds a linear key,
+`e` toggles linear/smoothstep ease, `x` deletes (keeping at least one key) and Esc/q returns to the effects panel. Collisions and leaving the clip refuse.
 
 **Text titles.** `:text add "Opening title" --at 1 --dur 2` adds a rendered
 text segment on a video track (the only TUI entry; there is no key); `:text
