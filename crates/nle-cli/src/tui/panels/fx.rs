@@ -74,7 +74,7 @@ pub(crate) fn form_hint(kind: &str) -> &'static [&'static str] {
     if kind == "crop key" {
         return &[
             "crop key window %; time is clip-relative seconds (0 = clip start)",
-            "x/y/w/h percentages; height snaps to the rung list",
+            "x/y/w/h percentages; typed height snaps to rungs, nudged height stays",
         ];
     }
     if kind == "lut key" {

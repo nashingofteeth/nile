@@ -85,7 +85,9 @@ clamped, cleanly formatted updates for crop, scale (aspect-locked), offset,
 eq (including temperature) and key time, with `←`/`→` and Shift/Ctrl coarse
 steps in the shared form handler. Existing effect and key forms apply live via
 `Action::AddEffect` with one undo entry per effective press (no entry at a
-bound) while staying open/focused; new forms stage until Enter. Blank Enter
-after a crop-key height nudge keeps the nudged value; typed geometry still
-snaps to rungs. Hints and docs list the controls. Tests:
-`tui::tests::fx_nudge` and `tui::tests::fx_nudge_keys` (18 tests).
+bound) while staying open/focused; new forms stage until Enter. Existing and
+staged new crop-key height nudges keep the nudged value; typed geometry still
+snaps to rungs. Hints and docs list the controls and the typed-vs-nudged
+crop-key height rule. Review fixes tracked nudge-origin on fields so staged
+new-key height nudges survive Enter. Tests: `tui::tests::fx_nudge` and
+`tui::tests::fx_nudge_keys` (22 tests).

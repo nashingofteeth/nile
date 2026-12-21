@@ -230,6 +230,9 @@ pub(crate) struct FxField {
     pub key: Option<char>,
     /// How `←`/`→` nudge this field; `None` for paths and toggles.
     pub nudge: Option<Nudge>,
+    /// The current staged value came from a nudge rather than typed text.
+    /// New crop-key forms keep a nudged height instead of snapping it.
+    pub nudged: bool,
 }
 
 /// The keyboard nudge shape of one numeric form field.

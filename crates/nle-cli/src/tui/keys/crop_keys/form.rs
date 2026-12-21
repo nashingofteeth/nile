@@ -101,6 +101,7 @@ fn field(
         kind,
         key,
         nudge,
+        nudged: false,
     }
 }
 
@@ -257,15 +258,17 @@ pub(crate) fn apply_effect_key_form(app: &mut App, player: &dyn Mpv, form: &FxFo
     let kind = effect.kind();
     let origin = effect.origin();
     let duration = clip.duration();
-    // A blank crop-key form after a live height nudge keeps that value;
-    // typed geometry (or a new key) still snaps to the authoring rungs.
+    // A blank existing form or a staged nudge keeps the nudged crop-key
+    // height; explicit typed geometry (or a new key without a height nudge)
+    // still snaps to the authoring rungs.
+    let crop_height_nudged = kind == "crop" && form.fields.get(4).is_some_and(|f| f.nudged);
     let crop_typed = kind == "crop"
         && [1, 2, 3, 4].into_iter().any(|i| {
             form.fields
                 .get(i)
-                .is_some_and(|f| !f.value.trim().is_empty())
+                .is_some_and(|f| !f.nudged && !f.value.trim().is_empty())
         });
-    let snap_crop_height = kf.existing_at.is_none() || crop_typed;
+    let snap_crop_height = !crop_height_nudged && (kf.existing_at.is_none() || crop_typed);
     let (time, params) = match parse_key_fields(kind, form, snap_crop_height) {
         Ok(v) => v,
         Err(msg) => {

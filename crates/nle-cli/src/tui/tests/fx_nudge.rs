@@ -35,6 +35,9 @@ fn ctrl_right() -> KeyEvent {
 fn ctrl_left() -> KeyEvent {
     left_with(KeyModifiers::CONTROL)
 }
+fn ctrl_r() -> KeyEvent {
+    KeyEvent::new(KeyCode::Char('r'), KeyModifiers::CONTROL)
+}
 
 pub(super) fn started(tag: &str, effects: Vec<Effect>) -> (App, FakeMpv) {
     let mut app = App::new(asset_project(), temp_project_path(tag));
@@ -660,4 +663,35 @@ fn form_hints_show_nudge_keys_and_esc_closes() {
     assert!(hints.contains("←/→ nudge"), "{hints}");
     assert!(hints.contains("shift/ctrl coarse"), "{hints}");
     assert!(hints.contains("esc closes"), "{hints}");
+}
+
+#[test]
+fn negative_typed_value_nudges_from_the_typed_number() {
+    let (mut app, fake) = started("fx-nudge-negative", vec![Effect::offset(0.0, 0.0)]);
+    handle_key(&mut app, &fake, key('x'));
+    handle_key(&mut app, &fake, enter());
+    let base_depth = app.project.depth();
+    for c in "-20".chars() {
+        handle_key(&mut app, &fake, key(c));
+    }
+    assert_eq!(edit_form(&app).fields[0].value, "-20");
+    handle_key(&mut app, &fake, right());
+    assert_eq!(eq_effect(&app), Effect::offset(-19.0, 0.0));
+    assert_eq!(edit_form(&app).fields[0].previous.as_deref(), Some("-19"));
+    assert_eq!(app.project.depth(), base_depth + 1);
+}
+
+#[test]
+fn live_nudge_redo_replays_the_press_after_undo() {
+    let (mut app, fake) = started("fx-nudge-redo", vec![Effect::eq(0.0, 1.0, 1.0)]);
+    handle_key(&mut app, &fake, key('x'));
+    handle_key(&mut app, &fake, enter());
+    handle_key(&mut app, &fake, right());
+    assert_eq!(eq_effect(&app), Effect::eq(0.05, 1.0, 1.0));
+    handle_key(&mut app, &fake, esc());
+    handle_key(&mut app, &fake, key('u'));
+    assert_eq!(eq_effect(&app), Effect::eq(0.0, 1.0, 1.0));
+    handle_key(&mut app, &fake, ctrl_r());
+    assert_eq!(eq_effect(&app), Effect::eq(0.05, 1.0, 1.0));
+    assert_eq!(app.project.depth(), 1);
 }

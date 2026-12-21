@@ -227,3 +227,51 @@ fn crop_key_height_nudge_is_not_snapped_back_by_a_blank_enter() {
     assert_eq!(keys[0].h, 81.0, "blank Enter keeps the nudged height");
     assert_eq!(app.project.depth(), base_depth + 1, "no extra history");
 }
+
+#[test]
+fn new_crop_key_height_nudge_survives_enter() {
+    let (mut app, fake) = started(
+        "fx-nudge-new-key-crop-height",
+        vec![Effect::Crop {
+            x: 0.0,
+            y: 0.0,
+            w: 100.0,
+            h: 80.0,
+            keys: vec![nle_core::timeline::CropKey::of(
+                Seconds::from_integer(0),
+                10.0,
+                0.0,
+                50.0,
+                80.0,
+                Ease::Linear,
+            )],
+            origin: Seconds::from_integer(0),
+        }],
+    );
+    open_key_form(&mut app, 1, 0, None, 0);
+    let base_depth = app.project.depth();
+    handle_key(&mut app, &fake, key('h'));
+    assert_eq!(edit_form(&app).focus, 4);
+    handle_key(&mut app, &fake, right());
+    let field = &edit_form(&app).fields[4];
+    assert_eq!(field.value, "81", "staged height is nudged");
+    assert!(field.nudged, "nudge origin is tracked");
+    assert_eq!(app.project.depth(), base_depth, "new key is staged");
+
+    handle_key(&mut app, &fake, enter());
+    assert!(matches!(app.mode, Mode::EffectKeys(_)), "{:?}", app.mode);
+    let Effect::Crop { keys, .. } = eq_effect(&app) else {
+        panic!("crop");
+    };
+    assert_eq!(keys.len(), 2);
+    assert_eq!(keys[1].h, 81.0, "new key keeps the nudged height");
+    assert_eq!(app.project.depth(), base_depth + 1);
+}
+
+#[test]
+fn crop_key_hint_matches_nudge_exception() {
+    let hint = super::super::panels::fx::form_hint("crop key").join(" ");
+    assert!(hint.contains("typed height snaps to rungs"), "{hint}");
+    assert!(hint.contains("nudged height stays"), "{hint}");
+    assert!(!hint.contains("height snaps to the rung list"), "{hint}");
+}

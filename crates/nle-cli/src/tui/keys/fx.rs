@@ -166,6 +166,7 @@ fn fx_field(
         kind,
         key,
         nudge,
+        nudged: false,
     }
 }
 
@@ -446,6 +447,7 @@ pub(crate) fn fx_edit_field(app: &mut App, f: impl FnOnce(&mut String)) {
         return;
     };
     f(&mut field.value);
+    field.nudged = false;
 }
 
 pub(crate) fn fx_move_focus(app: &mut App, delta: isize) {
@@ -503,6 +505,7 @@ pub(crate) fn fx_sync_aspect(app: &mut App, edited: usize) {
     };
     if let Some(other) = form.fields.get_mut(1 - edited) {
         other.value = fmt_percent(synced);
+        other.nudged = false;
     }
 }
 

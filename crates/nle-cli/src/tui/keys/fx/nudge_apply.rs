@@ -261,6 +261,7 @@ fn apply_field_updates(app: &mut App, updates: &[ParamUpdate], offset: usize) {
         if let Some(field) = form.fields.get_mut(offset + update.rel) {
             field.value.clear();
             field.previous = Some(update.text.clone());
+            field.nudged = false;
         }
     }
 }
@@ -590,6 +591,7 @@ fn apply_time_update(app: &mut App, text: String) {
     if let Some(field) = form.fields.first_mut() {
         field.value.clear();
         field.previous = Some(text);
+        field.nudged = false;
     }
 }
 
@@ -636,6 +638,7 @@ fn nudge_new_key_time(app: &mut App, form: &FxForm, dir: i8, coarse: bool) -> bo
         && let Some(field) = form.fields.first_mut()
     {
         field.value = text.clone();
+        field.nudged = true;
     }
     app.set_message(&format!("{kind} key at {text} s"));
     true
@@ -677,6 +680,7 @@ fn nudge_staged(app: &mut App, form: &FxForm, focus: usize, delta: f64, spec: Nu
         for update in &updates {
             if let Some(field) = form.fields.get_mut(offset + update.rel) {
                 field.value = update.text.clone();
+                field.nudged = true;
             }
         }
     }
