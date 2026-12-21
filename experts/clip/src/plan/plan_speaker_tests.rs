@@ -3,6 +3,7 @@
 use super::*;
 use crate::candidate::CandidateSource;
 use crate::crop_plan::CropHint;
+use crate::plan::angle_post::reangle_face_without_seat;
 use crate::speakers::Side;
 use crate::subjects::{Seats, Subjects};
 use nle_core::{Asset, MediaGroup, MediaPart, Project};
@@ -536,14 +537,75 @@ fn work_cameras_do_not_take_the_speaker_turns() {
         Seconds::from_integer(1),
         Side::Left,
     )];
-    let (side, segments) = crop_side_and_turns(3, 1, Some(Side::Left), Some(Side::Right), &turns);
-    assert_eq!(
-        side,
-        Some(Side::Right),
-        "a work camera keeps its hands lock"
-    );
+    let (side, segments) = crop_side_and_turns(3, 1, Some(Side::Left), &turns);
+    assert_eq!(side, None, "a work camera follows the balanced work zone");
     assert!(segments.is_empty(), "turns belong to the face camera");
-    let (side, segments) = crop_side_and_turns(1, 1, Some(Side::Left), Some(Side::Right), &turns);
+    let (side, segments) = crop_side_and_turns(1, 1, Some(Side::Left), &turns);
     assert_eq!(side, Some(Side::Left));
     assert_eq!(segments.len(), 1);
+}
+
+#[test]
+fn an_unconfident_speaker_map_reangles_face_spans_to_visible_work() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let frames = dir.path().join("frames.json");
+    let mut rows = Vec::new();
+    for i in 0..10 {
+        rows.push(format!(
+            r#"{{"cam":1,"t":{},"faces":[{{"x":0.35,"mar":0.05}},{{"x":0.7,"mar":0.05}}]}}"#,
+            10.0 + i as f64 * 0.5
+        ));
+        rows.push(format!(
+            r#"{{"cam":2,"t":{},"material":{{"x":0.5,"frac":0.05}}}}"#,
+            10.0 + i as f64 * 0.5
+        ));
+    }
+    std::fs::write(&frames, format!(r#"{{"frames":[{}]}}"#, rows.join(","))).expect("frames");
+    let options = SelectOptions {
+        angles: true,
+        frames: Some(frames),
+        face_cam: 1,
+        work_cams: [2, 3],
+        ..SelectOptions::default()
+    };
+    let angles = vec![AngleSpan {
+        asset: 1,
+        asset_name: "cam1.mp4".into(),
+        start: Seconds::from_integer(10),
+        end: Seconds::from_integer(15),
+    }];
+    let out = reangle_face_without_seat(&project(), &candidate(1, "cam1.mp4"), angles, &options)
+        .expect("re-angle");
+    assert_eq!(out[0].asset, 2, "unsteered face span moves to visible work");
+}
+
+#[test]
+fn an_unconfident_face_span_stays_when_work_is_not_visible() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let frames = dir.path().join("frames.json");
+    let mut rows = Vec::new();
+    for i in 0..10 {
+        rows.push(format!(
+            r#"{{"cam":1,"t":{},"faces":[{{"x":0.35,"mar":0.05}},{{"x":0.7,"mar":0.05}}]}}"#,
+            10.0 + i as f64 * 0.5
+        ));
+        rows.push(format!(r#"{{"cam":2,"t":{}}}"#, 10.0 + i as f64 * 0.5));
+    }
+    std::fs::write(&frames, format!(r#"{{"frames":[{}]}}"#, rows.join(","))).expect("frames");
+    let options = SelectOptions {
+        angles: true,
+        frames: Some(frames),
+        face_cam: 1,
+        work_cams: [2, 3],
+        ..SelectOptions::default()
+    };
+    let angles = vec![AngleSpan {
+        asset: 1,
+        asset_name: "cam1.mp4".into(),
+        start: Seconds::from_integer(10),
+        end: Seconds::from_integer(15),
+    }];
+    let out = reangle_face_without_seat(&project(), &candidate(1, "cam1.mp4"), angles, &options)
+        .expect("re-angle");
+    assert_eq!(out[0].asset, 1, "no visible work keeps the face span");
 }

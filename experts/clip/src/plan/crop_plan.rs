@@ -247,11 +247,6 @@ fn window_at_seat(base: CropWindow, seat: f64) -> CropWindow {
     out
 }
 
-/// The locked worker's material cluster must remain this visible, otherwise
-/// the wide shot follows the cluster nearest the action instead.
-const WORK_LOCK_MIN_FRAC: f64 = 0.015;
-/// A pale work region must cover this much of the frame to outrank hands.
-const WORK_PALE_MIN_FRAC: f64 = 0.006;
 /// A diarized turn shorter than this is a backchannel, not a reason to cut.
 const FACE_MIN_TURN: f64 = 0.4;
 /// Ignore face-tracking drift smaller than this share of the source width.
@@ -267,8 +262,9 @@ const FACE_CUT_SETTLE: f64 = 0.5;
 /// without a centroid or outside the candidate are ignored.
 ///
 /// Gesturing hands are the noisiest signal in a close-up; targets are
-/// median-filtered over five samples, then the constrained path optimizer in
-/// [`super::crop_path`] holds inside a safe band, absorbs drift and short
+/// median-filtered over a centered five-sample window with two-sample
+/// lookahead (three samples at the head), then the constrained path optimizer
+/// in [`super::crop_path`] holds inside a safe band, absorbs drift and short
 /// oscillations, and ramps only on sustained moves.
 #[cfg(test)]
 pub(crate) fn motion_keys(
@@ -291,12 +287,12 @@ pub(crate) fn motion_keys(
 }
 
 #[allow(clippy::too_many_arguments)]
-/// Motion keys for one source window (a monent of a composite or an angle).
+/// Motion keys for one source window (a moment of a composite or an angle).
 pub(crate) fn motion_keys_for(
     frames: &crate::frames::FrameSet,
     cam: Option<u32>,
-    side: Option<Side>,
-    segments: &[(Seconds, Seconds, Side)],
+    _side: Option<Side>,
+    _segments: &[(Seconds, Seconds, Side)],
     target: crate::candidate::CropTarget,
     window_start: Seconds,
     window_end: Seconds,
@@ -305,64 +301,11 @@ pub(crate) fn motion_keys_for(
 ) -> Vec<CropKey> {
     let start = secs_f64(&window_start);
     let end = secs_f64(&window_end);
-    // Work cameras lock onto the worker whose hands move most over the span;
-    // per-frame nearest-cluster picks flip between two people. The face
-    // camera keeps the per-turn speaker side instead.
-    let locked = if side.is_none() {
-        let mut left = 0.0;
-        let mut right = 0.0;
-        let rows: Vec<&crate::frames::Frame> = match cam {
-            Some(cam) => frames
-                .get(&cam)
-                .map(|rows| rows.iter().collect())
-                .unwrap_or_default(),
-            None => frames.values().flatten().collect(),
-        };
-        for row in rows {
-            let Some(t) = row.t else { continue };
-            if t < start || t > end {
-                continue;
-            }
-            let (Some(left_x), Some(right_x), Some(motion_x)) = (
-                row.material_left.as_ref().and_then(|point| point.x),
-                row.material_right.as_ref().and_then(|point| point.x),
-                row.motion.as_ref().and_then(|point| point.x),
-            ) else {
-                continue;
-            };
-            let weight = row
-                .motion
-                .as_ref()
-                .and_then(|point| point.frac)
-                .unwrap_or(0.0);
-            if (left_x - motion_x).abs() <= (right_x - motion_x).abs() {
-                left += weight;
-            } else {
-                right += weight;
-            }
-        }
-        if right > left * 1.2 {
-            Some(Side::Right)
-        } else if left > right * 1.2 {
-            Some(Side::Left)
-        } else {
-            None
-        }
-    } else {
-        None
-    };
     let mut best: Option<(u32, Vec<(f64, f64)>)> = None;
     for (camera, rows) in frames {
         if cam.is_some_and(|want| want != *camera) {
             continue;
         }
-        let close_up = {
-            let fracs: Vec<f64> = rows
-                .iter()
-                .filter_map(|row| row.material.as_ref().and_then(|point| point.frac))
-                .collect();
-            !fracs.is_empty() && fracs.iter().sum::<f64>() / fracs.len() as f64 > 0.08
-        };
         let samples: Vec<(f64, f64)> = rows
             .iter()
             .filter_map(|row| {
@@ -370,94 +313,19 @@ pub(crate) fn motion_keys_for(
                 if t < start || t > end {
                     return None;
                 }
-                // Follow the work itself: warm/material region first (hands
-                // and pale strips), then a vivid object, then the raw motion
-                // centroid as the last resort.
-                // Follow the speaker who is talking at this sample; the
-                // dominant side is only the fallback outside a mapped turn.
-                let turn_side = segments
-                    .iter()
-                    .find(|(start, end, _)| t >= secs_f64(start) && t < secs_f64(end))
-                    .map(|(_, _, side)| *side)
-                    .or(side);
                 let motion_x = row.motion.as_ref().and_then(|point| point.x);
-                // On a work camera follow the hands that are moving: pick
-                // the material cluster nearest the motion centroid. The
-                // speaker's side is only meaningful on the face camera.
-                let nearest = match (
-                    row.material_left.as_ref().and_then(|point| point.x),
-                    row.material_right.as_ref().and_then(|point| point.x),
-                    motion_x,
-                ) {
-                    (Some(left), Some(right), Some(motion)) => {
-                        if (left - motion).abs() <= (right - motion).abs() {
-                            row.material_left.as_ref()
-                        } else {
-                            row.material_right.as_ref()
-                        }
-                    }
-                    (Some(_), None, _) => row.material_left.as_ref(),
-                    (None, Some(_), _) => row.material_right.as_ref(),
-                    _ => row.material.as_ref(),
-                };
-                let effective = turn_side.or(locked);
-                // Keep the worker lock while that worker's material is still
-                // clearly in frame; when it fades out (frac near zero), follow
-                // the cluster nearest the motion instead of panning to empty
-                // space on the old side.
-                let locked_material = match effective {
-                    Some(side @ (Side::Left | Side::Right)) => {
-                        let point = if side == Side::Left {
-                            row.material_left.as_ref()
-                        } else {
-                            row.material_right.as_ref()
-                        };
-                        point.filter(|point| {
-                            point.x.is_some() && point.frac.unwrap_or(0.0) >= WORK_LOCK_MIN_FRAC
-                        })
-                    }
-                    _ => None,
-                };
-                let material = locked_material.or(nearest).or(row.material.as_ref());
-                // `vivid` is the saturated work object. A speck of colour is
-                // not a subject; require it to cover a little of the frame.
-                let vivid = row
-                    .vivid
-                    .as_ref()
-                    .filter(|point| point.frac.is_none_or(|frac| frac >= 0.02));
-                // Pale regions catch white petals/paper but also static pale
-                // piles or backdrop; keep them as a fallback behind hand
-                // material and saturated work, not an unconditional target.
-                let pale = row.pale.as_ref().filter(|point| {
-                    point.x.is_some() && point.frac.unwrap_or(0.0) >= WORK_PALE_MIN_FRAC
-                });
                 let subject_x = row.subject.as_ref().and_then(|point| point.x);
                 let x = if target == crate::candidate::CropTarget::Motion {
-                    // An explicit motion target still follows the changed
-                    // pixels; that is the historical "follow the action" mode.
+                    // An explicit motion target follows the changed pixels;
+                    // that is the historical "follow the action" mode.
                     motion_x
-                        .or_else(|| material.and_then(|point| point.x))
-                        .or_else(|| vivid.and_then(|point| point.x))
-                        .or_else(|| pale.and_then(|point| point.x))?
+                        .or_else(|| super::crop_zone::work_zone_x(row))
+                        .or_else(|| row.material.as_ref().and_then(|point| point.x))?
                 } else if let Some(x) = subject_x {
                     // A measured subject outranks the hand regions.
                     x
-                } else if close_up {
-                    // A close-up is already the hands/work: follow the cluster
-                    // nearest the action, not the overhead's worker lock and
-                    // not a stray vivid speck at the frame edge.
-                    nearest
-                        .and_then(|point| point.x)
-                        .or_else(|| vivid.and_then(|point| point.x))
-                        .or_else(|| material.and_then(|point| point.x))
-                        .or_else(|| pale.and_then(|point| point.x))
-                        .or(motion_x)?
                 } else {
-                    material
-                        .and_then(|point| point.x)
-                        .or_else(|| vivid.and_then(|point| point.x))
-                        .or_else(|| pale.and_then(|point| point.x))
-                        .or(motion_x)?
+                    super::crop_zone::work_zone_x(row).or(motion_x)?
                 };
                 x.is_finite().then_some((t, x.clamp(0.0, 1.0)))
             })
@@ -476,10 +344,8 @@ pub(crate) fn motion_keys_for(
         return Vec::new();
     }
     samples.sort_by(|a, b| a.0.total_cmp(&b.0));
-    // A median over five samples removes a single-frame hand wave without
-    // delaying a real, sustained move.
     let xs: Vec<f64> = samples.iter().map(|(_, x)| *x).collect();
-    let smoothed = median_filter(&xs, 2);
+    let smoothed = lookahead_median(&xs, 2);
     let base = CropWindow::portrait_9x16(width, height);
     super::crop_path::work_path_keys(&samples, &smoothed, base, start)
 }
@@ -692,6 +558,18 @@ fn crop_key_at(seconds: f64, x: f64, base: CropWindow) -> CropKey {
         base.h,
         Ease::Linear,
     )
+}
+
+/// Centered median with bounded lookahead so the first frames use a stable
+/// work-zone target instead of the first noisy sample.
+fn lookahead_median(values: &[f64], radius: usize) -> Vec<f64> {
+    (0..values.len())
+        .map(|index| {
+            let low = index.saturating_sub(radius);
+            let high = (index + radius + 1).min(values.len());
+            median(&values[low..high]).unwrap_or(values[index])
+        })
+        .collect()
 }
 
 /// Median of each sample's neighbourhood (inclusive), a robust smoother that

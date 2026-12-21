@@ -4,12 +4,14 @@
 //! and the sequence step is an `IntentSequence`; the kit sends both to nile,
 //! which owns the model writes and the undo batch.
 
+pub(crate) mod angle_post;
 pub(crate) mod angles;
 pub(crate) mod crop;
 pub(crate) mod crop_adjust;
 pub(crate) mod crop_notes;
 pub(crate) mod crop_path;
 pub(crate) mod crop_plan;
+pub(crate) mod crop_zone;
 pub(crate) mod pins;
 pub(crate) mod pins_apply;
 pub(crate) mod pins_remove;
@@ -351,17 +353,17 @@ pub fn plan(context: &mut ExpertContext, options: &SelectOptions) -> Result<Plan
                     "a composite needs one --judge-sheet per moment; pass one sheet per moment or omit it to follow the program cuts".into(),
                 ));
             }
-            let judged = planned_angles(&project, &candidate, options)?;
-            if judged.is_empty() {
-                crate::angles::program_angles(&project, &candidate)
-            } else {
-                judged
-            }
+            composite_angles(&project, &candidate, options)?
         } else {
             Vec::new()
         }
     } else {
         planned_angles(&project, &candidate, options)?
+    };
+    let angles = if options.turns.is_some() && hint.side.is_none() {
+        angle_post::reangle_face_without_seat(&project, &candidate, angles, options)?
+    } else {
+        angles
     };
     let angles = apply_camera_decisions(&project, angles, options.camera_decisions.as_deref())?;
     let motion_frames = if options.crop_motion && options.frames.is_some() {
@@ -387,49 +389,6 @@ pub fn plan(context: &mut ExpertContext, options: &SelectOptions) -> Result<Plan
     // or a subject-box product still takes precedence over motion.
     let speaker_side = hint.side;
     let speaker_segments = hint.segments.clone();
-    // The overhead work camera sees both workers; lock it to the hand-motion
-    // side across the candidate so the crop does not flip between them. Only
-    // the overhead camera contributes: the close-up's left/right clusters are
-    // fingers, not seats.
-    let work_side = {
-        let start = secs_f64(&candidate.start);
-        let end = secs_f64(&candidate.end);
-        let (mut left, mut right) = (0.0, 0.0);
-        for row in motion_frames
-            .get(&options.work_cams[0])
-            .into_iter()
-            .flatten()
-        {
-            let Some(t) = row.t else { continue };
-            if t < start || t > end {
-                continue;
-            }
-            let (Some(left_x), Some(right_x), Some(motion_x)) = (
-                row.material_left.as_ref().and_then(|point| point.x),
-                row.material_right.as_ref().and_then(|point| point.x),
-                row.motion.as_ref().and_then(|point| point.x),
-            ) else {
-                continue;
-            };
-            let weight = row
-                .motion
-                .as_ref()
-                .and_then(|point| point.frac)
-                .unwrap_or(0.0);
-            if (left_x - motion_x).abs() <= (right_x - motion_x).abs() {
-                left += weight;
-            } else {
-                right += weight;
-            }
-        }
-        if right > left * 1.05 {
-            Some(crate::speakers::Side::Right)
-        } else if left > right * 1.05 {
-            Some(crate::speakers::Side::Left)
-        } else {
-            None
-        }
-    };
     // One frame on the delivery grid makes a speaker change a straight cut
     // instead of a visible slide.
     let frame = project
@@ -503,7 +462,6 @@ pub fn plan(context: &mut ExpertContext, options: &SelectOptions) -> Result<Plan
                             cam,
                             options.face_cam,
                             speaker_side,
-                            work_side,
                             &speaker_segments,
                         );
                         let mut keys = if cam == options.face_cam {
@@ -608,6 +566,22 @@ fn active_speech(
 }
 
 /// Choose angle spans: judge fixture when present, deterministic fallback.
+/// Angle spans for a composite: judge each moment when sheets are given,
+/// otherwise follow the program cuts and reconcile repeated-camera splices.
+pub(crate) fn composite_angles(
+    project: &Project,
+    candidate: &Candidate,
+    options: &SelectOptions,
+) -> Result<Vec<AngleSpan>, Error> {
+    let judged = planned_angles(project, candidate, options)?;
+    if judged.is_empty() {
+        let program = crate::angles::program_angles(project, candidate);
+        angle_post::reconcile_composite_splices(project, candidate, program, options)
+    } else {
+        Ok(judged)
+    }
+}
+
 pub(crate) fn planned_angles(
     project: &Project,
     candidate: &Candidate,
@@ -629,7 +603,15 @@ pub(crate) fn planned_angles(
                 options.moment_judges.len()
             )));
         }
-        let mut out = Vec::new();
+        let per_cam = match &options.per_cam {
+            Some(path) => read_per_cam(path)?,
+            None => PerCam::new(),
+        };
+        let frames = match &options.frames {
+            Some(path) => read_frames(path)?,
+            None => FrameSet::new(),
+        };
+        let mut out: Vec<AngleSpan> = Vec::new();
         for (index, moment) in candidate.moments.iter().enumerate() {
             let mut span_candidate = candidate.clone();
             span_candidate.moments.clear();
@@ -652,7 +634,9 @@ pub(crate) fn planned_angles(
             }
             out.extend(judged);
         }
-        return Ok(out);
+        return Ok(angle_post::reconcile_composite_splices_with(
+            project, candidate, out, options, &frames, &per_cam,
+        ));
     }
     let per_cam = match &options.per_cam {
         Some(path) => read_per_cam(path)?,
@@ -805,6 +789,9 @@ pub use self::plan_build::{
     build_plan_with_crop, draft_for_plans, propose,
 };
 
+#[cfg(test)]
+#[path = "plan_splice_tests.rs"]
+mod splice_tests;
 #[cfg(test)]
 #[path = "plan_tests.rs"]
 mod tests;

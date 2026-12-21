@@ -13,17 +13,17 @@ use crate::crop::CropWindow;
 /// Ignore target drift smaller than this share of the source width.
 const WORK_DEADBAND: f64 = 4.0;
 /// A move must persist this long before the window follows it.
-const WORK_SETTLE: f64 = 0.6;
+const WORK_SETTLE: f64 = 0.7;
 /// Minimum time between two moves on a work camera.
-const WORK_HOLD: f64 = 1.2;
+const WORK_HOLD: f64 = 1.5;
 /// A move slides over this many seconds (the last key holds, then ramps).
 const WORK_RAMP: f64 = 0.75;
 /// Fraction of the crop width kept as a safe margin on each side: the
 /// smoothed subject can drift inside this band without causing a pan.
-const WORK_SAFE_MARGIN: f64 = 0.25;
+const WORK_SAFE_MARGIN: f64 = 0.20;
 /// Persistence required for a reversing move, so a short oscillation cannot
 /// flap the crop back and forth.
-const WORK_REVERSE_SETTLE: f64 = 2.0;
+const WORK_REVERSE_SETTLE: f64 = 2.5;
 
 fn crop_key_at(seconds: f64, x: f64, base: CropWindow) -> CropKey {
     CropKey::of(
@@ -40,7 +40,7 @@ fn crop_key_at(seconds: f64, x: f64, base: CropWindow) -> CropKey {
 ///
 /// `samples` are `(source_seconds, subject_x)` pairs, `smoothed` matches them
 /// in order.  The window starts centred on the first sample; it holds while
-/// the subject stays in the middle half of the crop, and every move uses a
+/// the subject stays in the middle 60% of the crop, and every move uses a
 /// one-second-ish hold/ramp with [`WORK_DEADBAND`], [`WORK_SETTLE`],
 /// [`WORK_HOLD`], [`WORK_SAFE_MARGIN`] and [`WORK_REVERSE_SETTLE`].
 pub(crate) fn work_path_keys(
