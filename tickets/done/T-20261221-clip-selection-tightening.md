@@ -47,8 +47,8 @@ pause as a composite.
 
 ## Outcome
 
-Closed on `feat/clip-selection-tightening` (commits `a83b1965`, `e3dc7df7`
-and this close):
+Closed on `feat/clip-selection-tightening` (commits `a83b1965`, `e3dc7df7`, the close and
+review hardening `9d3d0476`):
 
 - `e3dc7df7`: `finalize` trims padded starts past leading conservative
   filler/reaction sentences (`trim_lead_in`) to the first substantive
@@ -60,7 +60,7 @@ and this close):
   classification, finalization, constraint serialization and the CLI flow.
 - Focused `cargo test -p clip-expert` and clippy `--all-targets -D warnings`
   passed. Full `CHECK_SKIP_INSTALL=1 scripts/check.sh` exit 0:
-  **4,304 passed, 0 failed** (167 test binaries), budgets/standards/boundaries
+  **4,306 passed, 0 failed** (167 test binaries), budgets/standards/boundaries
   green.
 - Review hardening: evaluative reactions require the evaluative word at the
   predicate head (so "This is a good time to fold the strip." stays), and
