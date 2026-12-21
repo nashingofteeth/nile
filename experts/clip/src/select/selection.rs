@@ -501,6 +501,52 @@ fn split_internal_pauses(clip: &mut SelectedClip, words: &[Word]) {
         .collect();
     clip.start = windows[0].0;
     clip.end = windows[windows.len() - 1].1;
+    clip.quote = moments_quote(&clip.moments);
+}
+
+/// Tighten freshly normalized candidates before they reach the reviewer:
+/// trim reaction lead-ins and (when requested) split internal pauses so the
+/// reviewer sees the same clean ranges/quotes finalize will keep.
+pub(crate) fn tighten_candidates(
+    clips: &mut [SelectedClip],
+    words: &[Word],
+    constraints: &Constraints,
+) {
+    for clip in clips {
+        if clip.moments.is_empty() {
+            let trimmed = trim_lead_in(words, clip.start, clip.end);
+            if trimmed > clip.start {
+                clip.start = trimmed;
+                let quote = words_span_text(words, clip.start, clip.end);
+                if !quote.is_empty() {
+                    clip.quote = quote;
+                }
+            }
+        } else if let Some(first) = clip.moments.first_mut() {
+            let trimmed = trim_lead_in(words, first.start, first.end);
+            if trimmed > first.start {
+                first.start = trimmed;
+                let quote = words_span_text(words, first.start, first.end);
+                if !quote.is_empty() {
+                    first.quote = quote;
+                }
+                clip.start = trimmed;
+                clip.quote = moments_quote(&clip.moments);
+            }
+        }
+        if constraints.drop_pauses && constraints.composite {
+            split_internal_pauses(clip, words);
+        }
+    }
+}
+
+fn moments_quote(moments: &[SelectedMoment]) -> String {
+    moments
+        .iter()
+        .map(|moment| moment.quote.as_str())
+        .filter(|quote| !quote.is_empty())
+        .collect::<Vec<_>>()
+        .join(" … ")
 }
 
 fn pause_pieces(start: Seconds, end: Seconds, words: &[Word]) -> Option<Vec<(Seconds, Seconds)>> {

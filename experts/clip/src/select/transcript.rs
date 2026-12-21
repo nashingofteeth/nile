@@ -277,22 +277,52 @@ fn is_lead_in_sentence(text: &str) -> bool {
         "favourite",
         "wow",
     ];
+    const DEGREE: &[&str] = &[
+        "so",
+        "really",
+        "very",
+        "pretty",
+        "just",
+        "absolutely",
+        "totally",
+        "such",
+    ];
+    const OPENERS: &[&[&str]] = &[
+        &["this", "is"],
+        &["this", "was"],
+        &["that", "is"],
+        &["that", "was"],
+        &["that's"],
+        &["it", "is"],
+        &["it's"],
+        &["what", "a"],
+    ];
+    let evaluative_reaction = OPENERS.iter().any(|opener| {
+        if tokens.len() <= opener.len()
+            || !tokens
+                .iter()
+                .zip(opener.iter())
+                .all(|(token, word)| token == word)
+        {
+            return false;
+        }
+        let rest = &tokens[opener.len()..];
+        let tail = match rest {
+            [first, tail @ ..] if EVALUATIVE.contains(&first.as_str()) => tail,
+            [degree, second, tail @ ..]
+                if DEGREE.contains(&degree.as_str()) && EVALUATIVE.contains(&second.as_str()) =>
+            {
+                tail
+            }
+            _ => return false,
+        };
+        tail.is_empty()
+            || matches!(
+                tail.first().map(String::as_str),
+                Some("to" | "for" | "that")
+            )
+    });
     let joined = tokens.join(" ");
-    let evaluative_reaction = [
-        "this is ",
-        "this was ",
-        "that is ",
-        "that was ",
-        "that's ",
-        "it is ",
-        "it's ",
-        "what a ",
-    ]
-    .iter()
-    .any(|prefix| joined.starts_with(prefix))
-        && tokens
-            .iter()
-            .any(|token| EVALUATIVE.contains(&token.as_str()));
     let affection_reaction = [
         "i love ",
         "i really love ",

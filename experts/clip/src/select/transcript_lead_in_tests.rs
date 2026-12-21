@@ -69,3 +69,39 @@ fn an_all_lead_in_window_is_not_emptied() {
         Seconds::from_integer(1)
     );
 }
+
+#[test]
+fn an_instruction_with_an_evaluative_word_is_preserved() {
+    let words = vec![
+        word("This", (1, 1), (11, 10)),
+        word("is", (11, 10), (12, 5)),
+        word("a", (12, 5), (13, 1)),
+        word("good", (13, 1), (14, 1)),
+        word("time", (14, 1), (15, 1)),
+        word("to", (15, 1), (16, 1)),
+        word("fold.", (16, 1), (18, 1)),
+        word("Then", (18, 5), (19, 5)),
+        word("cut.", (19, 5), (21, 1)),
+    ];
+    assert_eq!(
+        trim_lead_in(&words, Seconds::from_integer(1), Seconds::from_integer(21)),
+        Seconds::from_integer(1),
+        "a good time to fold is an instruction, not a reaction"
+    );
+    let paper = vec![
+        word("That's", (1, 1), (12, 10)),
+        word("the", (12, 10), (13, 5)),
+        word("good", (13, 5), (14, 5)),
+        word("side", (14, 5), (15, 5)),
+        word("of", (15, 5), (16, 1)),
+        word("the", (16, 1), (17, 1)),
+        word("paper.", (17, 1), (19, 1)),
+        word("Fold", (19, 5), (21, 1)),
+        word("it.", (21, 1), (22, 1)),
+    ];
+    assert_eq!(
+        trim_lead_in(&paper, Seconds::from_integer(1), Seconds::from_integer(22)),
+        Seconds::from_integer(1),
+        "the good side of the paper is substantive"
+    );
+}

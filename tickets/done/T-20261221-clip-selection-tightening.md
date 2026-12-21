@@ -62,5 +62,9 @@ and this close):
   passed. Full `CHECK_SKIP_INSTALL=1 scripts/check.sh` exit 0:
   **4,304 passed, 0 failed** (167 test binaries), budgets/standards/boundaries
   green.
+- Review hardening: evaluative reactions require the evaluative word at the
+  predicate head (so "This is a good time to fold the strip." stays), and
+  normalized candidates are trimmed/split before `review_candidates` so the
+  reviewer never sees reaction lead-ins or dead air `--drop-pauses` removes.
 - Not done: live Amaranth re-mining; the actual Amaranth project remains
   untouched at v30.
