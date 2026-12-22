@@ -18,6 +18,7 @@ use crate::timeline::{
     checked_source_time,
 };
 
+mod adjustment;
 mod clamp;
 mod clip;
 mod effects;
@@ -32,6 +33,7 @@ mod util;
 pub(crate) use util::{raw_index_at, snap as snap_time};
 
 pub use crate::provenance::{Actor, Provenance};
+pub use adjustment::add_adjustment_on;
 pub(crate) use clamp::clamp_annotations;
 pub use clamp::{clamp_project, clamp_project_all, clamp_to_media, purge_stumps};
 pub(crate) use clip::removed_range_span;
@@ -90,8 +92,8 @@ pub const MAX_HISTORY: usize = 100;
 /// generalizes effect keyframes (`Atom` carries keyed effects of every kind);
 /// v33 carries the dip transition's color on `Atom::Transition`; v34 carries
 /// `eq` temperature/tint/highlights/shadows; v35 carries a full-fade
-/// transition side's consumed clip owner.
-pub const HISTORY_VERSION: u32 = 35;
+/// transition side's consumed clip owner; v36 adds `Atom::Adjustment`.
+pub const HISTORY_VERSION: u32 = 36;
 
 /// Why an edit could not be applied.
 #[derive(Debug, Error)]
@@ -320,6 +322,21 @@ pub enum EditError {
     /// No text segment at that target.
     #[error("no text segment at that target")]
     NoText,
+    /// Adjustment layers sit on video tracks only.
+    #[error("adjustment layers apply to video tracks — that track is audio")]
+    AdjustmentNeedsVideo,
+    /// The adjustment payload failed validation.
+    #[error("invalid adjustment: {0}")]
+    InvalidAdjustment(String),
+    /// Adjustment layers have no playback speed.
+    #[error("an adjustment layer has no speed")]
+    AdjustmentSpeed,
+    /// Transitions need two clips; an adjustment cannot be a blend side.
+    #[error("transitions can't touch an adjustment layer — blends need two clips")]
+    AdjustmentTransition,
+    /// Adjustment layers have no source material to extend.
+    #[error("an adjustment layer can't be extended — trim it instead")]
+    AdjustmentExtend,
     /// The timeline model rejected the change.
     #[error(transparent)]
     Timeline(#[from] TimelineError),
@@ -579,6 +596,9 @@ fn forward_compatible(
                     .is_some_and(|(x, y)| x == y)
         }
         (Segment::Text(a), Segment::Text(b)) => old_off == new_off && same_text(a, b),
+        (Segment::Adjustment(a), Segment::Adjustment(b)) => {
+            old_off == new_off && a.effects == b.effects
+        }
         (Segment::Transition(a), Segment::Transition(b)) => {
             old_off == new_off && same_transition(a, b)
         }

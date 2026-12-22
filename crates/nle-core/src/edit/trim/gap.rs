@@ -43,7 +43,10 @@ pub(super) fn shrink_gap_region(
         for seg in &segs[first..=last] {
             let g_dur = match seg {
                 Segment::Gap(g) => g.duration,
-                Segment::Clip(_) | Segment::Transition(_) | Segment::Text(_) => {
+                Segment::Clip(_)
+                | Segment::Transition(_)
+                | Segment::Text(_)
+                | Segment::Adjustment(_) => {
                     unreachable!("region is gaps")
                 }
             };
@@ -70,7 +73,10 @@ pub(super) fn shrink_gap_region(
         for k in (first..=last).rev() {
             let g = match &segs[k] {
                 Segment::Gap(g) => g.clone(),
-                Segment::Clip(_) | Segment::Transition(_) | Segment::Text(_) => {
+                Segment::Clip(_)
+                | Segment::Transition(_)
+                | Segment::Text(_)
+                | Segment::Adjustment(_) => {
                     unreachable!("region is gaps")
                 }
             };

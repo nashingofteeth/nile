@@ -143,6 +143,24 @@ pub(super) fn trim_in_at_on(
         );
     }
 
+    if let Segment::Adjustment(adjustment) = &track.segments[si] {
+        let delta = t - track.start_of(si);
+        if delta <= Seconds::from_integer(0) {
+            return Err(EditError::NothingToTrim(stamp(project, &t)));
+        }
+        return trim_adjustment_edge(
+            project,
+            track,
+            ti,
+            si,
+            adjustment,
+            adjustment.duration - delta,
+            delta,
+            true,
+            t,
+        );
+    }
+
     trim_gap_in_at_on(project, track, ti, t)
 }
 
@@ -310,6 +328,10 @@ pub(super) fn trim_out_at_on(
         return trim_text_edge(project, track, ti, si, text, new_len, trimmed, false, t);
     }
 
+    if let Segment::Adjustment(adjustment) = &track.segments[si] {
+        return trim_adjustment_out(project, track, ti, si, adjustment, t);
+    }
+
     // Gap region: the playhead trims the region's out-edge.
     let (ti, first, last, _rs, re) = gap_region_at(project, ti, &t)?;
     let delta = re - t;
@@ -382,6 +404,101 @@ fn trim_text_edge(
         index: si,
         before: Segment::Text(text.clone()),
         after: Segment::Text(after),
+    }];
+    let gap_index = if head {
+        si.checked_sub(1)
+    } else {
+        (si + 1 < track.segments.len()).then_some(si + 1)
+    };
+    let grew_gap =
+        gap_index.is_some_and(|gi| matches!(track.segments.get(gi), Some(Segment::Gap(_))));
+    if let Some(gi) = gap_index
+        && let Segment::Gap(g) = &track.segments[gi]
+    {
+        ops.push(EditOp::Replace {
+            track: ti,
+            index: gi,
+            before: Segment::Gap(g.clone()),
+            after: Segment::Gap(Gap {
+                duration: g.duration + trimmed,
+            }),
+        });
+    } else if let Some(g) = gap_piece(trimmed) {
+        ops.push(EditOp::Insert {
+            track: ti,
+            index: if head { si } else { si + 1 },
+            segment: g,
+        });
+    }
+    let desc = if head {
+        format!("trim in to {}", stamp(project, &t))
+    } else {
+        format!("trim out to {}", stamp(project, &t))
+    };
+    if grew_gap {
+        coalesce_gaps_in_batch(
+            project,
+            ti,
+            Batch {
+                ops,
+                desc,
+                ..Batch::default()
+            },
+        )
+    } else {
+        Ok(Batch {
+            ops,
+            desc,
+            ..Batch::default()
+        })
+    }
+}
+
+/// Trim an adjustment layer's out-edge to `t`, keeping key origins.
+fn trim_adjustment_out(
+    project: &Project,
+    track: &crate::timeline::Track,
+    ti: usize,
+    si: usize,
+    adjustment: &crate::timeline::AdjustmentSegment,
+    t: Seconds,
+) -> Result<Batch, EditError> {
+    let new_len = t - track.start_of(si);
+    if new_len <= Seconds::from_integer(0) || new_len >= adjustment.duration {
+        return Err(EditError::NothingToTrim(stamp(project, &t)));
+    }
+    let trimmed = adjustment.duration - new_len;
+    trim_adjustment_edge(
+        project, track, ti, si, adjustment, new_len, trimmed, false, t,
+    )
+}
+
+/// Replace an adjustment segment with one of `new_dur` and leave the `trimmed`
+/// span as a gap on the trimmed side; a head trim advances key origins so the
+/// surviving frames sample the same authored line.
+#[allow(clippy::too_many_arguments)]
+fn trim_adjustment_edge(
+    project: &Project,
+    track: &crate::timeline::Track,
+    ti: usize,
+    si: usize,
+    adjustment: &crate::timeline::AdjustmentSegment,
+    new_dur: Seconds,
+    trimmed: Seconds,
+    head: bool,
+    t: Seconds,
+) -> Result<Batch, EditError> {
+    at_least_a_frame(project, &new_dur)?;
+    let mut after = adjustment.clone();
+    after.duration = new_dur;
+    if head {
+        after.shift_key_origins(trimmed);
+    }
+    let mut ops = vec![EditOp::Replace {
+        track: ti,
+        index: si,
+        before: Segment::Adjustment(adjustment.clone()),
+        after: Segment::Adjustment(after),
     }];
     let gap_index = if head {
         si.checked_sub(1)

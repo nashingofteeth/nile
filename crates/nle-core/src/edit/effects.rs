@@ -275,6 +275,9 @@ pub fn add_effect_on(
                     ..Batch::default()
                 })
             }
+            Segment::Adjustment(a) => {
+                add_adjustment_effect(track, si, clip_id, before.clone(), a, effect)
+            }
             Segment::Text(_) => Err(EditError::TextEffects),
             _ => Err(EditError::ClipNotFound(clip_id)),
         };
@@ -310,6 +313,48 @@ pub fn add_effect_on(
     let ops = drop_unchanged_ops(ops);
     let desc = if ops.is_empty() {
         format!("effect on clip #{clip_id} unchanged")
+    } else {
+        desc
+    };
+    Ok(Batch {
+        ops,
+        desc,
+        ..Batch::default()
+    })
+}
+
+/// Add or replace an effect row on an adjustment layer (one per kind).
+fn add_adjustment_effect(
+    track: usize,
+    si: usize,
+    clip_id: u32,
+    before: Segment,
+    a: &crate::timeline::AdjustmentSegment,
+    effect: Effect,
+) -> Result<Batch, EditError> {
+    let kind = effect.kind();
+    if a.effects.iter().any(|e| e.kind() == kind && e.is_keyed()) && !effect.is_keyed() {
+        return Err(EditError::EffectKeysWouldBeLost(kind));
+    }
+    let mut after = a.clone();
+    let desc = match after.effects.iter().position(|e| e.kind() == kind) {
+        Some(i) => {
+            after.effects[i] = effect;
+            format!("edit {kind} on adjustment #{clip_id}")
+        }
+        None => {
+            after.effects.push(effect);
+            format!("effect on adjustment #{clip_id}")
+        }
+    };
+    let ops = drop_unchanged_ops(vec![EditOp::Replace {
+        track,
+        index: si,
+        before,
+        after: Segment::Adjustment(after),
+    }]);
+    let desc = if ops.is_empty() {
+        format!("effect on adjustment #{clip_id} unchanged")
     } else {
         desc
     };
@@ -369,6 +414,36 @@ pub fn replace_effect_on(
                     format!("effect on clip #{clip_id} unchanged")
                 } else {
                     format!("edit {kind} on clip #{clip_id}")
+                };
+                Ok(Batch {
+                    ops,
+                    desc,
+                    ..Batch::default()
+                })
+            }
+            Segment::Adjustment(a) => {
+                if index >= a.effects.len() {
+                    return Err(EditError::EffectNotFound(clip_id, index));
+                }
+                let kind = effect.kind();
+                if let Some(dup) = a.effects.iter().position(|e| e.kind() == kind)
+                    && dup != index
+                {
+                    return Err(EditError::DuplicateEffect(clip_id, kind));
+                }
+                let mut after = a.clone();
+                after.effects[index] = effect;
+                let kind = after.effects[index].kind();
+                let ops = drop_unchanged_ops(vec![EditOp::Replace {
+                    track,
+                    index: si,
+                    before,
+                    after: Segment::Adjustment(after),
+                }]);
+                let desc = if ops.is_empty() {
+                    format!("effect on adjustment #{clip_id} unchanged")
+                } else {
+                    format!("edit {kind} on adjustment #{clip_id}")
                 };
                 Ok(Batch {
                     ops,
@@ -458,6 +533,29 @@ pub fn remove_effect_on(
                     ..Batch::default()
                 })
             }
+            Segment::Adjustment(a) => {
+                let at = match index {
+                    Some(i) if i < a.effects.len() => i,
+                    Some(i) => return Err(EditError::EffectNotFound(clip_id, i)),
+                    None => a
+                        .effects
+                        .len()
+                        .checked_sub(1)
+                        .ok_or(EditError::NoEffects(clip_id))?,
+                };
+                let mut after = a.clone();
+                let removed = after.effects.remove(at);
+                Ok(Batch {
+                    ops: vec![EditOp::Replace {
+                        track,
+                        index: si,
+                        before,
+                        after: Segment::Adjustment(after),
+                    }],
+                    desc: format!("drop {} from adjustment #{clip_id}", removed.kind()),
+                    ..Batch::default()
+                })
+            }
             Segment::Text(_) => Err(EditError::TextEffects),
             _ => Err(EditError::ClipNotFound(clip_id)),
         };
@@ -516,6 +614,24 @@ pub fn clear_effects_on(project: &Project, track: usize, clip_id: u32) -> Result
                         after: Segment::Transition(after),
                     }],
                     desc: format!("clear {n} effect(s) from clip #{clip_id}"),
+                    ..Batch::default()
+                })
+            }
+            Segment::Adjustment(a) => {
+                if a.effects.is_empty() {
+                    return Err(EditError::NoEffects(clip_id));
+                }
+                let n = a.effects.len();
+                let mut after = a.clone();
+                after.effects.clear();
+                Ok(Batch {
+                    ops: vec![EditOp::Replace {
+                        track,
+                        index: si,
+                        before,
+                        after: Segment::Adjustment(after),
+                    }],
+                    desc: format!("clear {n} effect(s) from adjustment #{clip_id}"),
                     ..Batch::default()
                 })
             }

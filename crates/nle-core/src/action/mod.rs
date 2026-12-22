@@ -92,6 +92,17 @@ pub enum TextLen {
     Seconds(f64),
 }
 
+/// How long an adjustment layer is. `Seconds` resolves against the project's
+/// frame rate at run time, like `TextLen`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AdjustmentLen {
+    /// A whole number of project frames.
+    Frames(i64),
+    /// An absolute length in seconds, snapped to the frame grid at run time.
+    Seconds(f64),
+}
+
 /// How long a transition is or will be. `Percent` is a rate on an existing
 /// blend: 50 = twice as long, 200 = half as long (100 = unchanged).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -575,6 +586,16 @@ pub enum Action {
         /// The new style (replaces the old one wholesale).
         style: TextStyle,
     },
+    /// Add a transparent adjustment layer with an empty effect stack on a
+    /// video track (`:adjustment add`).
+    AddAdjustment {
+        /// 0-based track index.
+        track: usize,
+        /// Timeline position to insert the layer at, in seconds.
+        at: f64,
+        /// How long the layer runs.
+        len: AdjustmentLen,
+    },
     /// Step back one history entry (`u`, `:undo`).
     Undo,
     /// Re-apply the newest undone entry (`:redo`).
@@ -780,6 +801,11 @@ action_table! {
         })],
     },
     35 => Action::SplitAll { .. } => Action::SplitAll { at: 1.5 },
+    36 => Action::AddAdjustment { .. } => Action::AddAdjustment {
+        track: 0,
+        at: 1.0,
+        len: AdjustmentLen::Frames(30),
+    },
 }
 
 /// What running an action produced. `changed` tells the caller whether

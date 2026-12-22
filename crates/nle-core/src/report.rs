@@ -419,7 +419,7 @@ fn topmost_source(project: &Project, at: Seconds, until: Seconds) -> Option<Fram
             continue;
         };
         match &track.segments[index] {
-            Segment::Gap(_) => continue,
+            Segment::Gap(_) | Segment::Adjustment(_) => continue,
             // A transparent text lets the layer below show through; an opaque
             // title card is its own full-frame picture.
             Segment::Text(text) => {
@@ -470,7 +470,9 @@ fn side(source: &TransitionSource) -> Option<SourceSide> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::timeline::{Clip, Gap, Track, TrackKind, Transition, TransitionKind};
+    use crate::timeline::{
+        AdjustmentSegment, Clip, Effect, Gap, Track, TrackKind, Transition, TransitionKind,
+    };
 
     fn probe() -> crate::RawProbe {
         crate::testing::probe_video("10")
@@ -738,6 +740,46 @@ mod tests {
             RenderReport::load(&path),
             Err(ReportError::Invalid(_))
         ));
+    }
+
+    #[test]
+    fn an_adjustment_layer_is_transparent_for_report_source_mapping() {
+        let p = project(vec![
+            track(vec![clip(1, 1, 0, 2)]),
+            track(vec![
+                gap(1),
+                Segment::Adjustment(AdjustmentSegment {
+                    id: 9,
+                    duration: Seconds::from_integer(1),
+                    effects: vec![Effect::eq(0.2, 1.0, 0.0)],
+                }),
+                gap(1),
+            ]),
+        ]);
+        let report = RenderReport::build(&p, Path::new("out.mp4"), 60, None);
+        // The upper adjustment span is transparent in source mapping: frames
+        // still resolve to the lower clip's source frames.
+        assert_eq!(
+            report.locate(45),
+            Some(FrameLocation::Clip {
+                timeline: Seconds::new(3, 2),
+                clip: 1,
+                asset: 1,
+                source: Seconds::new(3, 2),
+            })
+        );
+        assert!(
+            matches!(
+                report
+                    .frame_map
+                    .iter()
+                    .find(|s| s.start_frame <= 45 && s.start_frame + s.frames > 45)
+                    .map(|s| &s.source),
+                Some(FrameSource::Clip { clip: 1, .. })
+            ),
+            "{:?}",
+            report.frame_map
+        );
     }
 
     #[test]

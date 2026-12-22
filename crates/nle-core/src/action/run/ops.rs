@@ -116,9 +116,12 @@ pub(super) fn arm(
     if let Target::Clip(id) = target {
         if let Some(t) = project.timeline.track(track)
             && let Some(i) = t.clip_or_text_index(id)
-            && matches!(t.segments[i], Segment::Text(_))
         {
-            return Err(EditError::TextExtend);
+            match t.segments[i] {
+                Segment::Text(_) => return Err(EditError::TextExtend),
+                Segment::Adjustment(_) => return Err(EditError::AdjustmentExtend),
+                _ => {}
+            }
         }
         return Ok(Armed::Clip { id, head });
     }
@@ -134,6 +137,7 @@ pub(super) fn arm(
         Segment::Transition(_) => Err(EditError::Transition),
         // Text has no source material to pull from (v1).
         Segment::Text(_) => Err(EditError::TextExtend),
+        Segment::Adjustment(_) => Err(EditError::AdjustmentExtend),
     }
 }
 
@@ -150,5 +154,6 @@ pub(super) fn yank_desc(project: &Project, seg: &Segment) -> String {
         },
         Segment::Transition(t) => format!("yanked transition #{}", t.id),
         Segment::Text(t) => format!("yanked text #{}", t.id),
+        Segment::Adjustment(a) => format!("yanked adjustment #{}", a.id),
     }
 }

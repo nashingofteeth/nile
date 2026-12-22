@@ -58,7 +58,7 @@ pub(super) fn trim_in_ripple_at_on(
 ) -> Result<Batch, EditError> {
     let on_clip = matches!(
         track_at(project, track)?.segments[si],
-        Segment::Clip(_) | Segment::Text(_)
+        Segment::Clip(_) | Segment::Text(_) | Segment::Adjustment(_)
     );
     // Ripple strips the leftover-gap ops, but only when the playhead is
     // on a clip/text (gap-region trims are inherently ripple and keep theirs).
@@ -114,7 +114,7 @@ pub(super) fn trim_out_ripple_at_on(
 ) -> Result<Batch, EditError> {
     let on_clip = matches!(
         track_at(project, track)?.segments[si],
-        Segment::Clip(_) | Segment::Text(_)
+        Segment::Clip(_) | Segment::Text(_) | Segment::Adjustment(_)
     );
     if on_clip && let Some(batch) = trim_beside_blend_on(project, track, si, t, true, true)? {
         return Ok(batch);

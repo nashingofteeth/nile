@@ -59,18 +59,18 @@ pub(super) fn effect_key(
     let si = tr
         .clip_addressed_index(clip)
         .ok_or(EditError::ClipNotFound(clip))?;
-    let Segment::Clip(c) = &tr.segments[si] else {
-        return match &tr.segments[si] {
-            Segment::Text(_) => Err(EditError::TextEffects),
-            Segment::Transition(t) if t.a.owner() == Some(clip) || t.b.owner() == Some(clip) => {
-                Err(EditError::KeyedCropTransition(clip))
-            }
-            _ => Err(EditError::ClipNotFound(clip)),
-        };
+    let (duration, effects) = match &tr.segments[si] {
+        Segment::Clip(c) => (c.duration(), &c.effects),
+        Segment::Adjustment(a) => (a.duration, &a.effects),
+        Segment::Text(_) => return Err(EditError::TextEffects),
+        Segment::Transition(t) if t.a.owner() == Some(clip) || t.b.owner() == Some(clip) => {
+            return Err(EditError::KeyedCropTransition(clip));
+        }
+        _ => return Err(EditError::ClipNotFound(clip)),
     };
     let start = tr.start_of(si);
     let at = grid_time(project.fps.as_ref(), at);
-    if at < start || at >= start + c.duration() {
+    if at < start || at >= start + duration {
         return Err(EditError::EffectKeyOutside(params.kind()));
     }
     // A keyed effect can't sit beside a blend, and that obstruction exists
@@ -78,18 +78,18 @@ pub(super) fn effect_key(
     // effect that would then be refused.
     let beside = (si > 0 && matches!(tr.segments[si - 1], Segment::Transition(_)))
         || (si + 1 < tr.segments.len() && matches!(tr.segments[si + 1], Segment::Transition(_)));
-    if beside {
+    if beside && matches!(tr.segments[si], Segment::Clip(_)) {
         return Err(EditError::KeyedCropTransition(clip));
     }
     let kind = params.kind();
-    let Some(pos) = c.effects.iter().position(|e| e.kind() == kind) else {
+    let Some(pos) = effects.iter().position(|e| e.kind() == kind) else {
         return Err(if kind == "crop" {
             EditError::NoCropEffect
         } else {
             EditError::InvalidEffect("add the effect before adding a key")
         });
     };
-    let mut effect = c.effects[pos].clone();
+    let mut effect = effects[pos].clone();
     let origin = effect.origin();
     // The playhead is local to the visible clip; keys live on the authored
     // line, which a split/trim-in shifts by `origin`. A head extension holds

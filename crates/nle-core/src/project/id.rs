@@ -113,6 +113,7 @@ impl Project {
                         ids
                     }
                     Segment::Text(t) => vec![t.id],
+                    Segment::Adjustment(a) => vec![a.id],
                     Segment::Gap(_) => Vec::new(),
                 })
             }),

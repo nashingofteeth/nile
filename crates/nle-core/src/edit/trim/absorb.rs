@@ -100,6 +100,30 @@ pub(in crate::edit) fn trim_or_absorb_head(
             });
             Ok(())
         }
+        Segment::Adjustment(adjustment) => {
+            let remainder = start + adjustment.duration - t;
+            if at_least_a_frame(project, &remainder).is_err() {
+                absorbed.push(format!("adjustment #{}", adjustment.id));
+                ops.push(EditOp::Remove {
+                    track: ti,
+                    index,
+                    segment: Segment::Adjustment(adjustment),
+                });
+                return Ok(());
+            }
+            let removed = t - start;
+            let mut after = adjustment.clone();
+            after.duration = remainder;
+            after.shift_key_origins(removed);
+            absorbed.push(format!("trimmed adjustment #{}", adjustment.id));
+            ops.push(EditOp::Replace {
+                track: ti,
+                index,
+                before: Segment::Adjustment(adjustment),
+                after: Segment::Adjustment(after),
+            });
+            Ok(())
+        }
     }
 }
 
@@ -189,6 +213,28 @@ pub(in crate::edit) fn trim_or_absorb_tail(
                 index,
                 before: Segment::Text(text),
                 after: Segment::Text(after),
+            });
+            Ok(())
+        }
+        Segment::Adjustment(adjustment) => {
+            let remainder = t - start;
+            if at_least_a_frame(project, &remainder).is_err() {
+                absorbed.push(format!("adjustment #{}", adjustment.id));
+                ops.push(EditOp::Remove {
+                    track: ti,
+                    index,
+                    segment: Segment::Adjustment(adjustment),
+                });
+                return Ok(());
+            }
+            let mut after = adjustment.clone();
+            after.duration = remainder;
+            absorbed.push(format!("trimmed adjustment #{}", adjustment.id));
+            ops.push(EditOp::Replace {
+                track: ti,
+                index,
+                before: Segment::Adjustment(adjustment),
+                after: Segment::Adjustment(after),
             });
             Ok(())
         }

@@ -5,9 +5,9 @@ use crate::provenance::{Actor, Provenance};
 use crate::testing::probe_report;
 use crate::time::Seconds;
 use crate::timeline::{
-    Clip, CropKey, Ease, Effect, EqKey, EqParams, Gap, Keyframe, LutKey, LutParams, OffsetKey,
-    OffsetParams, ScaleKey, ScaleParams, Segment, TextSegment, TextStyle, TrackKind, Transition,
-    TransitionKind, TransitionSource,
+    AdjustmentSegment, Clip, CropKey, Ease, Effect, EqKey, EqParams, Gap, Keyframe, LutKey,
+    LutParams, OffsetKey, OffsetParams, ScaleKey, ScaleParams, Segment, TextSegment, TextStyle,
+    TrackKind, Transition, TransitionKind, TransitionSource,
 };
 use serde_json::Value;
 
@@ -315,6 +315,36 @@ fn lossy_segments_and_effects_are_typed_and_strict_refuses() {
     let strict = export(&p, 1, Path::new("/"), &OtioExportOptions { strict: true })
         .expect_err("strict refuses lossy mappings");
     assert_eq!(strict, OtioExportError::Lossy(default.lossy));
+}
+
+#[test]
+fn an_adjustment_layer_exports_as_a_lossy_gap_with_a_warning() {
+    let mut p = fixture(seconds(30));
+    p.timeline.tracks[0].segments = vec![
+        Segment::Clip(Clip::new(1, 1, seconds(0), seconds(1))),
+        Segment::Adjustment(AdjustmentSegment {
+            id: 5,
+            duration: seconds(2),
+            effects: vec![Effect::eq(0.2, 1.0, 0.0)],
+        }),
+    ];
+    p.timeline.tracks[1].segments.clear();
+    let out = export(&p, 1, Path::new("/"), &OtioExportOptions::default()).expect("export");
+    assert_eq!(out.lossy.len(), 1, "{:?}", out.lossy);
+    assert_eq!(out.lossy[0].track, Some(0));
+    assert_eq!(out.lossy[0].segment, Some(5));
+    assert_eq!(out.lossy[0].kind, LossyKind::Adjustment);
+    let warning = out.lossy[0].to_string();
+    assert!(
+        warning.contains("adjustment #5 not exported (left as gap)"),
+        "{warning}"
+    );
+    let parsed = crate::otio::parse(&out.json).expect("parse");
+    assert_eq!(parsed.tracks[0].items.len(), 2);
+    assert!(matches!(parsed.tracks[0].items[1], crate::otio::OtioItem::Gap(d) if d == seconds(2)));
+    let strict = export(&p, 1, Path::new("/"), &OtioExportOptions { strict: true })
+        .expect_err("strict refuses adjustment gaps");
+    assert_eq!(strict, OtioExportError::Lossy(out.lossy));
 }
 
 #[test]

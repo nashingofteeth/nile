@@ -303,6 +303,7 @@ pub(super) fn segment_note(seg: &Segment) -> String {
         Segment::Clip(c) => format!("clip #{}", c.id),
         Segment::Transition(t) => format!("transition #{}", t.id),
         Segment::Text(t) => format!("text #{}", t.id),
+        Segment::Adjustment(a) => format!("adjustment #{}", a.id),
     }
 }
 
@@ -336,6 +337,9 @@ impl<'a> IdCursor<'a> {
                 }
                 Segment::Text(t) => {
                     used.insert(t.id);
+                }
+                Segment::Adjustment(a) => {
+                    used.insert(a.id);
                 }
                 Segment::Transition(t) => {
                     used.insert(t.id);

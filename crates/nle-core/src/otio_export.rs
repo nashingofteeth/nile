@@ -61,6 +61,8 @@ pub enum LossyKind {
     },
     /// A text segment, exported as a same-length gap placeholder.
     Text,
+    /// An adjustment layer, exported as a same-length lossy gap placeholder.
+    Adjustment,
     /// A transition that cannot map faithfully (FadeBlack, Dip, a black side, an
     /// edge/transition-only blend, or mismatched/non-contiguous neighbours),
     /// exported as a same-length gap placeholder.
@@ -90,6 +92,13 @@ impl std::fmt::Display for LossyFeature {
                     write!(f, "{where_}text #{id} not exported (left as gap)")
                 } else {
                     write!(f, "{where_}text not exported (left as gap)")
+                }
+            }
+            LossyKind::Adjustment => {
+                if let Some(id) = self.segment {
+                    write!(f, "{where_}adjustment #{id} not exported (left as gap)")
+                } else {
+                    write!(f, "{where_}adjustment not exported (left as gap)")
                 }
             }
             LossyKind::Transition => {
@@ -355,6 +364,15 @@ fn track_items(
                     kind: LossyKind::Text,
                 });
                 items.push(gap_json(text.duration, fps));
+                i += 1;
+            }
+            Segment::Adjustment(adjustment) => {
+                lossy.push(LossyFeature {
+                    track: Some(ti),
+                    segment: Some(adjustment.id),
+                    kind: LossyKind::Adjustment,
+                });
+                items.push(gap_json(adjustment.duration, fps));
                 i += 1;
             }
             Segment::Transition(tr) => {

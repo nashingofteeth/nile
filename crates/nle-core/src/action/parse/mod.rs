@@ -11,6 +11,7 @@ pub use effect::{EFFECT_USAGE, EffectArgs, effect_from_args, parse_ease};
 pub use media::TRACK_USAGE;
 pub use transition::parse_dip_color;
 
+mod adjustment;
 mod annotation;
 mod effect;
 mod gap;
@@ -387,6 +388,7 @@ fn parse_verb(verb: &str, f: &mut Flags, d: &ParseDefaults) -> Result<Action, Pa
         "effect" => effect::parse(f, d),
         "annotation" => annotation::parse(f, d),
         "text" => text::parse(f, d),
+        "adjustment" => adjustment::parse(f, d),
         "delete" | "del" => sequence::delete(f, d),
         "yank" => sequence::yank(f, d),
         "paste" => sequence::paste(f, d),

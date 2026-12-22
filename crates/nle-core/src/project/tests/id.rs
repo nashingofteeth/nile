@@ -31,7 +31,10 @@ fn clip_ids_are_fresh_across_inserts() {
         .iter()
         .filter_map(|s| match s {
             Segment::Clip(c) => Some(c.id),
-            Segment::Gap(_) | Segment::Transition(_) | Segment::Text(_) => None,
+            Segment::Gap(_)
+            | Segment::Transition(_)
+            | Segment::Text(_)
+            | Segment::Adjustment(_) => None,
         })
         .collect();
     assert_eq!(ids, vec![1, 2]);

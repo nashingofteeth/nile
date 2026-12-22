@@ -75,6 +75,10 @@ pub(super) fn pasted_piece(snapshot: &Segment, new_id: u32, owner_id: Option<u32
             id: new_id,
             ..t.clone()
         }),
+        Segment::Adjustment(a) => Segment::Adjustment(crate::timeline::AdjustmentSegment {
+            id: new_id,
+            ..a.clone()
+        }),
     }
 }
 
@@ -103,6 +107,10 @@ fn pasted_with_id(
             let id = ids.take_or_explicit(t.id)?;
             Ok((pasted_piece(snapshot, id, None), Some(id)))
         }
+        Segment::Adjustment(a) => {
+            let id = ids.take_or_explicit(a.id)?;
+            Ok((pasted_piece(snapshot, id, None), Some(id)))
+        }
     }
 }
 
@@ -116,6 +124,7 @@ fn inserted_label(snapshot: &Segment, payload_id: Option<u32>) -> String {
         Segment::Gap(_) => "gap inserted".to_string(),
         Segment::Transition(_) => "transition inserted".to_string(),
         Segment::Text(_) => "text inserted".to_string(),
+        Segment::Adjustment(_) => "adjustment inserted".to_string(),
     }
 }
 
@@ -324,6 +333,50 @@ fn reanchor_touching_blends(
     Ok(ops)
 }
 
+/// The surviving right tail of a split adjustment layer; records the trim
+/// note and advances key origins onto the paste end.
+fn adjustment_tail(
+    a: &crate::timeline::AdjustmentSegment,
+    off: Seconds,
+    id: u32,
+    notes: &mut Vec<String>,
+) -> Segment {
+    if off > Seconds::from_integer(0) {
+        notes.push(format!("trimmed adjustment #{}", a.id));
+    }
+    let mut tail = a.split_right_at(off);
+    tail.id = id;
+    Segment::Adjustment(tail)
+}
+
+/// Compose the left remainder, pasted piece and right remainder of a
+/// replace-paste, folding adjacent gaps at the seams.
+fn compose_pasted_pieces(
+    seg: &Segment,
+    left_ok: bool,
+    left_len: Seconds,
+    pasted: &Segment,
+    right: Option<Segment>,
+) -> Result<Vec<Segment>, EditError> {
+    let mut pieces: Vec<Segment> = Vec::new();
+    if left_ok {
+        match seg {
+            // The left neighbour was extended to the paste's start above; the
+            // transition itself is replaced by the payload.
+            Segment::Transition(_) => {}
+            Segment::Gap(_) => pieces.push(Segment::Gap(Gap { duration: left_len })),
+            Segment::Text(_) => return Err(EditError::TextSplit),
+            Segment::Clip(c) => pieces.push(Segment::Clip(c.split_left_at(left_len))),
+            Segment::Adjustment(a) => pieces.push(Segment::Adjustment(a.split_left_at(left_len))),
+        }
+    }
+    pieces.push(pasted.clone());
+    if let Some(r) = right {
+        pieces.push(r);
+    }
+    Ok(coalesce_paste_gaps(pieces))
+}
+
 /// Fold adjacent Gap pieces a replace-paste composed at a boundary.
 fn coalesce_paste_gaps(pieces: Vec<Segment>) -> Vec<Segment> {
     let mut merged: Vec<Segment> = Vec::with_capacity(pieces.len());
@@ -472,6 +525,14 @@ fn paste_on_mode(
                         tail.id = id;
                         Some(Segment::Clip(tail))
                     }
+                    Segment::Adjustment(a) => {
+                        let id = if ei == si && left_ok {
+                            ids.take()?
+                        } else {
+                            a.id
+                        };
+                        Some(adjustment_tail(a, off, id, &mut notes))
+                    }
                 }
             } else {
                 None
@@ -481,26 +542,8 @@ fn paste_on_mode(
     };
 
     // Compose the replacement for [t, t+dur): left remainder, paste,
-    // right remainder.
-    let mut pieces: Vec<Segment> = Vec::new();
-    if left_ok {
-        match &seg {
-            // The left neighbour was extended to the paste's start above; the
-            // transition itself is replaced by the payload.
-            Segment::Transition(_) => {}
-            Segment::Gap(_) => pieces.push(Segment::Gap(Gap { duration: left_len })),
-            Segment::Text(_) => return Err(EditError::TextSplit),
-            Segment::Clip(c) => pieces.push(Segment::Clip(c.split_left_at(left_len))),
-        }
-    }
-    pieces.push(pasted.clone());
-    if let Some(r) = right {
-        pieces.push(r);
-    }
-
-    // Coalesce adjacent gaps the paste produced (a pasted gap butting an
-    // existing one).
-    let pieces = coalesce_paste_gaps(pieces);
+    // right remainder, coalescing gaps at the seams.
+    let pieces = compose_pasted_pieces(&seg, left_ok, left_len, &pasted, right)?;
 
     blend_ops.extend(reanchor_touching_blends(
         project, track, ti, si, t, target, &pasted,
@@ -529,6 +572,34 @@ fn paste_on_mode(
         ..Batch::default()
     };
     planned(project, ti, batch)
+}
+
+/// Split an adjustment layer around a ripple paste at `head_len`, returning
+/// the pieces and the pasted id; the right half keeps the original id only
+/// when no left piece was kept.
+fn split_adjustment_for_paste(
+    project: &Project,
+    a: &crate::timeline::AdjustmentSegment,
+    t: Seconds,
+    seg_start: Seconds,
+    snapshot: &Segment,
+    ids: &mut IdCursor<'_>,
+) -> Result<(Vec<Segment>, Option<u32>), EditError> {
+    let head_len = checked_sub(&t, &seg_start).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+    let (head_ok, tail_ok) = split_sides(project, a.duration, head_len);
+    let mut pieces = Vec::new();
+    if head_ok {
+        pieces.push(Segment::Adjustment(a.split_left_at(head_len)));
+    }
+    let (pasted, payload_id) = pasted_with_id(ids, snapshot)?;
+    pieces.push(pasted);
+    if tail_ok {
+        let id = if head_ok { ids.take()? } else { a.id };
+        let mut tail = a.split_right_at(head_len);
+        tail.id = id;
+        pieces.push(Segment::Adjustment(tail));
+    }
+    Ok((pieces, payload_id))
 }
 
 /// `P` — ripple paste: insert the clipboard at the playhead, splitting
@@ -640,6 +711,9 @@ fn paste_ripple_on_mode(
                 pieces.push(Segment::Clip(tail));
             }
             (pieces, payload_id)
+        }
+        Segment::Adjustment(a) => {
+            split_adjustment_for_paste(project, a, t, seg_start, snapshot, &mut ids)?
         }
         Segment::Gap(g) => {
             // Guard the remainders like `paste_on` does: an off-grid gap start

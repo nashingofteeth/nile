@@ -15,6 +15,7 @@ use crate::timeline::Segment;
 use super::{Batch, EditOp};
 
 mod delete;
+mod delete_under;
 mod gap;
 mod insert;
 mod paste;
@@ -22,9 +23,12 @@ mod split;
 
 pub(crate) use delete::removed_range_span;
 pub use delete::{
-    delete_clip_by_id, delete_clip_by_id_on, delete_clip_ripple_by_id, delete_clip_ripple_by_id_on,
-    delete_range_on, delete_ripple, delete_ripple_on, delete_segment, delete_segment_on,
-    delete_under, delete_under_on,
+    delete_clip_by_id_on, delete_clip_ripple_by_id_on, delete_range_on, delete_ripple_on,
+    delete_segment_on,
+};
+pub use delete_under::{
+    delete_clip_by_id, delete_clip_ripple_by_id, delete_ripple, delete_segment, delete_under,
+    delete_under_on,
 };
 pub use gap::{insert_gap, insert_gap_on};
 pub use insert::{

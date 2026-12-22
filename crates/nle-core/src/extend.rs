@@ -167,6 +167,11 @@ fn resolve_armed_raw(project: &Project, t: f64, ti: usize) -> Result<(Armed, f64
                 Segment::Text(_) => {
                     return Err("a text segment can't be extended — trim it instead".to_string());
                 }
+                Segment::Adjustment(_) => {
+                    return Err(
+                        "an adjustment layer can't be extended — trim it instead".to_string()
+                    );
+                }
                 // A transition isn't material: the blend is part of the clip
                 // either side, so hop to the far side of it.
                 Segment::Transition(tr) => {
@@ -219,6 +224,11 @@ fn resolve_armed_raw(project: &Project, t: f64, ti: usize) -> Result<(Armed, f64
                 }
                 Segment::Text(_) => {
                     return Err("a text segment can't be extended — trim it instead".to_string());
+                }
+                Segment::Adjustment(_) => {
+                    return Err(
+                        "an adjustment layer can't be extended — trim it instead".to_string()
+                    );
                 }
                 _ => {}
             }

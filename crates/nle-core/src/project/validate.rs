@@ -13,7 +13,7 @@ use crate::annotation::{Anchor, Annotation, AnnotationKind, SourceRef};
 use crate::expect::Expectation;
 use crate::time::{Seconds, format_seconds};
 use crate::timeline::{
-    Segment, TextSegment, TimelineError, TrackKind, Transition, TransitionSource,
+    AdjustmentSegment, Segment, TextSegment, TimelineError, TrackKind, Transition, TransitionSource,
 };
 
 impl Project {
@@ -118,6 +118,9 @@ impl Project {
                         }
                         Segment::Text(text) => {
                             check_text_segment(sequence, text, &mut segment_ids)?;
+                        }
+                        Segment::Adjustment(adjustment) => {
+                            check_adjustment_segment(sequence, adjustment, &mut segment_ids)?;
                         }
                         // A transition owns its source spans too, so its assets
                         // must be pooled exactly like a clip's (`remove_asset`
@@ -260,7 +263,7 @@ impl Project {
                                 }
                             }
                         }
-                        Segment::Gap(_) | Segment::Text(_) => {}
+                        Segment::Gap(_) | Segment::Text(_) | Segment::Adjustment(_) => {}
                     }
                 }
             }
@@ -490,6 +493,35 @@ fn check_text_segment(
             return Err(ProjectError::Timeline(TimelineError::Corrupt(format!(
                 "text #{}: shorter than one frame",
                 text.id
+            ))));
+        }
+    }
+    Ok(())
+}
+
+/// Validate one adjustment segment: its id joins the shared segment id space,
+/// its duration/effects are valid, and it runs at least one frame.
+fn check_adjustment_segment(
+    sequence: &super::Sequence,
+    adjustment: &AdjustmentSegment,
+    segment_ids: &mut HashSet<u32>,
+) -> Result<(), ProjectError> {
+    id_has_room("clip", adjustment.id)?;
+    if !segment_ids.insert(adjustment.id) {
+        return Err(ProjectError::SegmentDuplicate(sequence.id, adjustment.id));
+    }
+    if let Some(why) = adjustment.validation_error() {
+        return Err(ProjectError::Timeline(TimelineError::Corrupt(format!(
+            "adjustment #{}: {why}",
+            adjustment.id
+        ))));
+    }
+    if let Some(fps) = sequence.fps {
+        let frame = Seconds::from_integer(1) / fps;
+        if adjustment.duration < frame {
+            return Err(ProjectError::Timeline(TimelineError::Corrupt(format!(
+                "adjustment #{}: shorter than one frame",
+                adjustment.id
             ))));
         }
     }
