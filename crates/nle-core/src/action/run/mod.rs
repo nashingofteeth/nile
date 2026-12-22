@@ -9,6 +9,7 @@ use crate::project::Project;
 use crate::time::{Seconds, format_seconds, frame_of, secs_f64};
 use crate::timeline::{Segment, TrackKind, TransitionSource};
 
+mod adjustment;
 mod annotations;
 mod effect;
 mod ops;
@@ -260,6 +261,9 @@ pub fn run_action(
         Action::AddText { .. } | Action::SetText { .. } => {
             text::run(project, history, action, from)
         }
+        Action::AddAdjustment { track, at, len } => {
+            adjustment::add(project, history, *track, *at, *len, from)
+        }
         Action::AnnotationRetarget { id, anchor } => {
             replace::retarget(project, history, *id, anchor, from)
         }
@@ -482,6 +486,23 @@ pub(super) fn validate_paste_segment(
             }
             if let Some(why) = text.validation_error() {
                 return Err(EditError::InvalidText(why));
+            }
+        }
+        Segment::Adjustment(adjustment) => {
+            if kind != TrackKind::Video {
+                return Err(EditError::AdjustmentNeedsVideo);
+            }
+            if let Some(why) = adjustment.validation_error() {
+                return Err(EditError::InvalidAdjustment(why));
+            }
+            let mut kinds = std::collections::HashSet::new();
+            for effect in &adjustment.effects {
+                if let Some(why) = effect.validation_error() {
+                    return Err(EditError::InvalidEffect(why));
+                }
+                if !kinds.insert(effect.kind()) {
+                    return Err(EditError::DuplicateEffect(adjustment.id, effect.kind()));
+                }
             }
         }
         Segment::Transition(transition) => {

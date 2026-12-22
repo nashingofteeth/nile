@@ -50,7 +50,7 @@ fn audible(project: &Project, segment: &Segment) -> bool {
         Segment::Transition(transition) => {
             side_has_audio(project, &transition.a) || side_has_audio(project, &transition.b)
         }
-        Segment::Gap(_) | Segment::Text(_) => false,
+        Segment::Gap(_) | Segment::Text(_) | Segment::Adjustment(_) => false,
     }
 }
 

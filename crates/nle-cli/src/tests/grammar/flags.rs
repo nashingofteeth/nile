@@ -37,6 +37,7 @@ fn every_action_verb_flag_is_pinned_on_its_own_verb() {
         "track",
         "annotation",
         "text",
+        "adjustment",
         "replace-range",
     ];
 

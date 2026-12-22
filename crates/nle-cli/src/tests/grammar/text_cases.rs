@@ -51,6 +51,16 @@ pub(super) const CASES: &[&[&str]] = &[
         "/tmp/f.ttf",
     ],
     &["text", "set", "Hi", "--seg", "1"],
+    &[
+        "adjustment",
+        "add",
+        "--at",
+        "2",
+        "--dur",
+        "1.5",
+        "--track",
+        "2",
+    ],
     // `transition dip` takes a typed color: named white/black or #rrggbb.
     &["transition", "dip", "--at", "3", "--color", "#12abff"],
     &["transition", "dip", "--at", "3", "--color=white"],

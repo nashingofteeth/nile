@@ -214,6 +214,14 @@ fn split_segment_at(
         Segment::Transition(_) => Err(EditError::Transition),
         // A text segment cannot be cut in two (v1).
         Segment::Text(_) => Err(EditError::TextSplit),
+        Segment::Adjustment(a) => {
+            at_least_a_frame(project, &offset)?;
+            at_least_a_frame(project, &(a.duration - offset))?;
+            let left = a.split_left_at(offset);
+            let mut right = a.split_right_at(offset);
+            right.id = take_id_avoiding(next_id, reserved)?;
+            Ok((Segment::Adjustment(left), Segment::Adjustment(right)))
+        }
     }
 }
 
@@ -371,6 +379,31 @@ fn insert_inside_segment(
     match &seg {
         Segment::Transition(_) => Err(EditError::PasteTransition),
         Segment::Text(_) => Err(EditError::TextSplit),
+        Segment::Adjustment(a) => {
+            let (head_ok, tail_ok) = split_sides(project, a.duration, offset);
+            if !head_ok {
+                return Ok((plain_insert(track, tr, si, payload, desc), seg_start));
+            }
+            if !tail_ok {
+                return Ok((
+                    plain_insert(track, tr, si + 1, payload, desc),
+                    seg_start + a.duration,
+                ));
+            }
+            let left = Segment::Adjustment(a.split_left_at(offset));
+            let mut right = a.split_right_at(offset);
+            right.id = take_id(next)?;
+            let right = Segment::Adjustment(right);
+            let mut pieces = vec![left];
+            pieces.extend(payload);
+            pieces.push(right);
+            let batch = Batch {
+                ops: replace_with_many(track, si, &seg, pieces),
+                desc: format!("{desc} (split adjustment #{})", a.id),
+                ..Batch::default()
+            };
+            Ok((batch, t))
+        }
         Segment::Gap(g) => {
             let (head_ok, tail_ok) = split_sides(project, g.duration, offset);
             if !head_ok {
@@ -588,6 +621,7 @@ fn fresh_payload(
                 ids
             }
             Segment::Text(t) => vec![t.id],
+            Segment::Adjustment(a) => vec![a.id],
             Segment::Gap(_) => Vec::new(),
         })
         .collect();
@@ -634,6 +668,7 @@ fn fresh_payload(
                 }
             }
             Segment::Text(t) => t.id = resolve(t.id, &mut used, next)?,
+            Segment::Adjustment(a) => a.id = resolve(a.id, &mut used, next)?,
             Segment::Gap(_) => {}
         }
         out.push(segment);

@@ -30,6 +30,7 @@ use crate::time::format_seconds;
     TooLong { /** The offending length. */ len: String, /** The limit, in seconds. */ limit: i64 },
 }
 
+mod adjustment;
 mod crop;
 mod effects;
 mod geometry;
@@ -38,6 +39,7 @@ mod model;
 mod text;
 mod track;
 
+pub use adjustment::AdjustmentSegment;
 #[cfg(test)]
 use crop::keyed_passes;
 pub use crop::{

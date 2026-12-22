@@ -13,25 +13,29 @@ use nle_core::timeline::Ease;
 
 use crate::tui::keys::crop_keys::effect_key_rows;
 
-use super::super::helpers::clip_by_id;
+use super::super::helpers::fx_target_by_id;
 use super::super::{App, Mode};
 
 pub(crate) fn render_effect_keys(f: &mut Frame, area: Rect, app: &App) {
     let Mode::EffectKeys(state) = &app.mode else {
         return;
     };
-    let clip = clip_by_id(&app.project, state.clip);
-    let title = match clip.and_then(|c| c.effects.get(state.effect).map(|e| (c.id, e.kind()))) {
-        Some((id, kind)) => format!(" {kind} keys → clip #{id} "),
+    let target = fx_target_by_id(&app.project, state.clip);
+    let title = match target.and_then(|t| {
+        t.effects
+            .get(state.effect)
+            .map(|e| (t.id, t.kind, e.kind()))
+    }) {
+        Some((id, target_kind, kind)) => format!(" {kind} keys → {target_kind} #{id} "),
         None => " effect keys ".to_string(),
     };
     let block = Block::bordered().title(title);
     let inner = block.inner(area);
     f.render_widget(block, area);
-    let Some(clip) = clip else {
+    let Some(target) = target else {
         return;
     };
-    let Some(effect) = clip.effects.get(state.effect) else {
+    let Some(effect) = target.effects.get(state.effect) else {
         return;
     };
     let rows = effect_key_rows(effect);

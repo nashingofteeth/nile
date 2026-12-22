@@ -102,7 +102,10 @@ impl Track {
         let i = self.index_at(t)?;
         match &self.segments[i] {
             Segment::Clip(c) => Some(c),
-            Segment::Gap(_) | Segment::Transition(_) | Segment::Text(_) => None,
+            Segment::Gap(_)
+            | Segment::Transition(_)
+            | Segment::Text(_)
+            | Segment::Adjustment(_) => None,
         }
     }
 
@@ -113,13 +116,14 @@ impl Track {
             .position(|s| matches!(s, Segment::Clip(c) if c.id == id))
     }
 
-    /// Index of the clip or text segment with the given id — the id set
-    /// `--clip N` addresses (transitions share the id space but are not
-    /// clip-targeted by id).
+    /// Index of the clip, text or adjustment segment with the given id — the
+    /// id set `--clip N` addresses (transitions share the id space but are
+    /// not clip-targeted by id).
     pub fn clip_or_text_index(&self, id: u32) -> Option<usize> {
         self.segments.iter().position(|s| match s {
             Segment::Clip(c) => c.id == id,
             Segment::Text(t) => t.id == id,
+            Segment::Adjustment(a) => a.id == id,
             Segment::Gap(_) | Segment::Transition(_) => false,
         })
     }
@@ -140,13 +144,14 @@ impl Track {
             .or_else(|| self.clip_owner_index(id))
     }
 
-    /// Index of any id-bearing segment (clip, transition, or text) with the
-    /// given id — the id space is shared per sequence.
+    /// Index of any id-bearing segment (clip, transition, text, or
+    /// adjustment) with the given id — the id space is shared per sequence.
     pub fn segment_id_index(&self, id: u32) -> Option<usize> {
         self.segments.iter().position(|s| match s {
             Segment::Clip(c) => c.id == id,
             Segment::Transition(t) => t.id == id,
             Segment::Text(t) => t.id == id,
+            Segment::Adjustment(a) => a.id == id,
             Segment::Gap(_) => false,
         })
     }
@@ -218,6 +223,17 @@ impl Timeline {
                             let mut t = t.clone();
                             t.duration = take_end - take_start;
                             segments.push(Segment::Text(t));
+                        }
+                        Segment::Adjustment(a) => {
+                            let mut a = a.clone();
+                            let offset = if take_start > acc {
+                                take_start - acc
+                            } else {
+                                Seconds::from_integer(0)
+                            };
+                            a.duration = take_end - take_start;
+                            a.shift_key_origins(offset);
+                            segments.push(Segment::Adjustment(a));
                         }
                     }
                 }
@@ -332,6 +348,14 @@ impl Timeline {
                             return Err(bad("a text is on an audio track"));
                         }
                         if let Some(why) = t.validation_error() {
+                            return Err(bad(&why));
+                        }
+                    }
+                    Segment::Adjustment(a) => {
+                        if track.kind != TrackKind::Video {
+                            return Err(bad("an adjustment layer is on an audio track"));
+                        }
+                        if let Some(why) = a.validation_error() {
                             return Err(bad(&why));
                         }
                     }

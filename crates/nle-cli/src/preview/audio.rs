@@ -186,6 +186,16 @@ pub(super) fn audio_hash_for(project: &Project, version: u64) -> u64 {
                         segs.push(AudioKeySeg::Gap(pair(&t.duration)));
                     }
                 }
+                TimelineSegment::Adjustment(a) => {
+                    // An adjustment layer is video-only/silent.
+                    if let Some(AudioKeySeg::Gap((n, d))) = segs.last_mut() {
+                        let total = Seconds::new(*n, *d) + a.duration;
+                        *n = *total.numer();
+                        *d = *total.denom();
+                    } else {
+                        segs.push(AudioKeySeg::Gap(pair(&a.duration)));
+                    }
+                }
                 TimelineSegment::Transition(t) => {
                     segs.push(AudioKeySeg::Transition {
                         kind: match t.kind {

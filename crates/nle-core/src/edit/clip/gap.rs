@@ -201,6 +201,7 @@ pub fn insert_gap_on(
         Segment::Transition(_) => Err(EditError::Transition),
         // A gap inside a text would need to split the text (v1 refuses).
         Segment::Text(_) => Err(EditError::TextSplit),
+        Segment::Adjustment(a) => split_adjustment_for_gap(project, ti, si, &seg, gap, a, off, t),
         // Over a gap: add to it.
         Segment::Gap(g) => {
             let grown = checked_add(&g.duration, &gap.duration())
@@ -245,4 +246,42 @@ pub fn insert_gap_on(
             planned(project, ti, batch)
         }
     }
+}
+
+/// Insert `gap` inside an adjustment layer: split around the cut, giving the
+/// right half a fresh id unless the insert lands at the head.
+#[allow(clippy::too_many_arguments)]
+fn split_adjustment_for_gap(
+    project: &Project,
+    ti: usize,
+    si: usize,
+    seg: &Segment,
+    gap: Segment,
+    a: &crate::timeline::AdjustmentSegment,
+    off: Seconds,
+    t: Seconds,
+) -> Result<Batch, EditError> {
+    let (head_ok, tail_ok) = split_sides(project, a.duration, off);
+    let mut next = project.next_clip_id().ok();
+    let mut pieces: Vec<Segment> = Vec::new();
+    if head_ok {
+        pieces.push(Segment::Adjustment(a.split_left_at(off)));
+    }
+    pieces.push(gap);
+    if tail_ok {
+        let id = if head_ok {
+            Project::take_clip_id(&mut next)?
+        } else {
+            a.id
+        };
+        let mut tail = a.split_right_at(off);
+        tail.id = id;
+        pieces.push(Segment::Adjustment(tail));
+    }
+    let batch = Batch {
+        ops: replace_with_many(ti, si, seg, pieces),
+        desc: format!("insert gap at {}", stamp(project, &t)),
+        ..Batch::default()
+    };
+    planned(project, ti, batch)
 }

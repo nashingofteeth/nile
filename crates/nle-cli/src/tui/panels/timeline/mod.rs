@@ -15,7 +15,7 @@ use nle_core::track_label;
 use nle_core::{Seconds, secs_f64};
 
 use super::super::motion::{Viewport, on_boundary, truncate_label};
-use super::super::{App, Mode, clip_by_id, clip_location, pool_strip_active, secs};
+use super::super::{App, Mode, clip_location, pool_strip_active, secs};
 use super::pool::render_pool_strip;
 
 /// Multi-track gutter width: three-char label (`v10`), sync marker, one pad.
@@ -206,7 +206,9 @@ pub(crate) fn track_has_audio(project: &Project, track: &Track) -> bool {
                     .and_then(|id| project.asset(id))
                     .is_some_and(|a| a.probe.has_audio())
             }),
-            TimelineSegment::Gap(_) | TimelineSegment::Text(_) => false,
+            TimelineSegment::Gap(_) | TimelineSegment::Text(_) | TimelineSegment::Adjustment(_) => {
+                false
+            }
         })
 }
 
@@ -221,7 +223,7 @@ pub(crate) fn track_has_video(project: &Project, track: &Track) -> bool {
                     .and_then(|id| project.asset(id))
                     .is_some_and(|a| a.probe.has_video())
             }),
-            TimelineSegment::Gap(_) => false,
+            TimelineSegment::Gap(_) | TimelineSegment::Adjustment(_) => false,
             TimelineSegment::Text(_) => true,
         })
 }
@@ -258,6 +260,7 @@ fn draw_filmstrip_rows(
     let gap_style = Style::default().fg(Color::Black).bg(Color::DarkGray);
     let trans_style = Style::default().fg(Color::Black).bg(Color::Magenta);
     let text_style = Style::default().fg(Color::Black).bg(Color::Green);
+    let adj_style = Style::default().fg(Color::Black).bg(Color::Yellow);
     let placeholder = Style::default().bg(Color::Rgb(0, 64, 64));
     let mut lines: Vec<Vec<(char, Style)>> = (0..rows)
         .map(|_| vec![(' ', gap_style); bar.width as usize])
@@ -293,6 +296,9 @@ fn draw_filmstrip_rows(
             }
             TimelineSegment::Text(t) => {
                 draw_text_band(&mut lines, x0..x1, &t.text, text_style);
+            }
+            TimelineSegment::Adjustment(a) => {
+                draw_text_band(&mut lines, x0..x1, &format!("adj #{}", a.id), adj_style);
             }
             TimelineSegment::Clip(c) => {
                 let key = FilmstripKey::new(c.asset, &c.asset_in, &c.asset_out);
@@ -332,26 +338,7 @@ fn draw_filmstrip_rows(
         }
     }
 
-    // Mirror the label row's hard cut dividers. A transition boundary is
-    // soft; the blend band itself already carries the boundary colour.
-    let mut cum = 0.0;
-    for (i, seg) in track.segments.iter().enumerate() {
-        let start = cum;
-        cum += secs(&seg.duration());
-        if i > 0 && start >= view.start - 1e-9 && start < view_end - 1e-9 {
-            let soft = matches!(seg, TimelineSegment::Transition(_))
-                || track
-                    .segments
-                    .get(i - 1)
-                    .is_some_and(|s| matches!(s, TimelineSegment::Transition(_)));
-            if !soft {
-                let x = view.col(start, bar.width) as usize;
-                for line in &mut lines {
-                    line[x] = ('▏', Style::default().fg(Color::DarkGray).bg(Color::Black));
-                }
-            }
-        }
-    }
+    draw_filmstrip_dividers(&mut lines, track, view, bar);
 
     let lines: Vec<Line> = lines
         .into_iter()
@@ -365,6 +352,35 @@ fn draw_filmstrip_rows(
         })
         .collect();
     f.render_widget(Paragraph::new(lines), bar);
+}
+
+/// Mirror the label row's hard cut dividers on the filmstrip rows; a
+/// transition boundary stays soft because the blend band carries its colour.
+fn draw_filmstrip_dividers(
+    lines: &mut [Vec<(char, Style)>],
+    track: &Track,
+    view: Viewport,
+    bar: Rect,
+) {
+    let view_end = view.start + view.span;
+    let mut cum = 0.0;
+    for (i, seg) in track.segments.iter().enumerate() {
+        let start = cum;
+        cum += secs(&seg.duration());
+        if i > 0 && start >= view.start - 1e-9 && start < view_end - 1e-9 {
+            let soft = matches!(seg, TimelineSegment::Transition(_))
+                || track
+                    .segments
+                    .get(i - 1)
+                    .is_some_and(|s| matches!(s, TimelineSegment::Transition(_)));
+            if !soft {
+                let x = view.col(start, bar.width) as usize;
+                for line in lines.iter_mut() {
+                    line[x] = ('▏', Style::default().fg(Color::DarkGray).bg(Color::Black));
+                }
+            }
+        }
+    }
 }
 
 /// A text segment draws its first line as a label band on the filmstrip row;
@@ -484,6 +500,16 @@ pub(crate) fn track_parts(
                     secs(&t.duration),
                     format!("\"{}\"", t.text.lines().next().unwrap_or("")),
                     Style::default().bg(Color::Green).fg(Color::Black),
+                    soft,
+                ),
+                TimelineSegment::Adjustment(a) => (
+                    secs(&a.duration),
+                    format!(
+                        "{}adj #{}",
+                        if a.effects.is_empty() { "" } else { "*" },
+                        a.id
+                    ),
+                    Style::default().bg(Color::Yellow).fg(Color::Black),
                     soft,
                 ),
                 TimelineSegment::Gap(g) => (secs(&g.duration), "gap".to_string(), gap_style, soft),

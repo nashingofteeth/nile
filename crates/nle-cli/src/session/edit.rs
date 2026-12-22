@@ -350,6 +350,7 @@ fn segment_id(segment: &nle_core::timeline::Segment) -> Option<u32> {
         nle_core::timeline::Segment::Clip(clip) => Some(clip.id),
         nle_core::timeline::Segment::Transition(transition) => Some(transition.id),
         nle_core::timeline::Segment::Text(text) => Some(text.id),
+        nle_core::timeline::Segment::Adjustment(adjustment) => Some(adjustment.id),
         nle_core::timeline::Segment::Gap(_) => None,
     }
 }

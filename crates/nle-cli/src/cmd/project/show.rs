@@ -179,14 +179,7 @@ pub(crate) fn show_report(project: &Project) -> String {
                 }
                 Segment::Text(t) => {
                     let end = cursor + t.duration;
-                    out += &format!(
-                        "      [{si}] text #{} \"{}\" {}–{} ({} bytes)\n",
-                        t.id,
-                        t.text.escape_debug(),
-                        format_seconds(&cursor),
-                        format_seconds(&end),
-                        t.text.len()
-                    );
+                    out += &text_report(si, t, &cursor, &end);
                     cursor = end;
                 }
                 Segment::Gap(g) => {
@@ -196,6 +189,11 @@ pub(crate) fn show_report(project: &Project) -> String {
                         format_seconds(&cursor),
                         format_seconds(&end)
                     );
+                    cursor = end;
+                }
+                Segment::Adjustment(adjustment) => {
+                    let end = cursor + adjustment.duration;
+                    out += &adjustment_report(si, adjustment, &cursor, &end);
                     cursor = end;
                 }
                 Segment::Clip(clip) => {
@@ -257,10 +255,59 @@ pub(crate) fn show_report(project: &Project) -> String {
     out
 }
 
-/// Clips and texts across the active timeline: "N clip(s)" unless text is
-/// present, then "N clip(s) + M text".
+/// One text segment's `show` line.
+fn text_report(
+    si: usize,
+    t: &nle_core::timeline::TextSegment,
+    start: &Seconds,
+    end: &Seconds,
+) -> String {
+    format!(
+        "      [{si}] text #{} \"{}\" {}–{} ({} bytes)\n",
+        t.id,
+        t.text.escape_debug(),
+        format_seconds(start),
+        format_seconds(end),
+        t.text.len()
+    )
+}
+
+/// One adjustment segment's `show` line: id, span, duration and effect list.
+fn adjustment_report(
+    si: usize,
+    adjustment: &nle_core::timeline::AdjustmentSegment,
+    start: &Seconds,
+    end: &Seconds,
+) -> String {
+    let fx = if adjustment.effects.is_empty() {
+        "fx: none".to_string()
+    } else {
+        let kinds: Vec<String> = adjustment
+            .effects
+            .iter()
+            .map(|e| {
+                if e.is_keyed() {
+                    format!("{} ({})", e.kind(), e.details())
+                } else {
+                    e.kind().to_string()
+                }
+            })
+            .collect();
+        format!("fx: {}", kinds.join(", "))
+    };
+    format!(
+        "      [{si}] ✦ adjustment #{} {}–{} (len {}) · {fx}\n",
+        adjustment.id,
+        format_seconds(start),
+        format_seconds(end),
+        format_seconds(&adjustment.duration)
+    )
+}
+
+/// Clips, texts and adjustment layers across the active timeline:
+/// "N clip(s)" plus any text/adjustment counts that are present.
 fn material_label(project: &Project) -> String {
-    let (mut clips, mut texts) = (0usize, 0usize);
+    let (mut clips, mut texts, mut adjustments) = (0usize, 0usize, 0usize);
     for segment in project
         .timeline
         .tracks
@@ -270,12 +317,16 @@ fn material_label(project: &Project) -> String {
         match segment {
             Segment::Clip(_) => clips += 1,
             Segment::Text(_) => texts += 1,
+            Segment::Adjustment(_) => adjustments += 1,
             _ => {}
         }
     }
-    if texts == 0 {
-        format!("{clips} clip(s)")
-    } else {
-        format!("{clips} clip(s) + {texts} text")
+    let mut label = format!("{clips} clip(s)");
+    if texts > 0 {
+        label += &format!(" + {texts} text");
     }
+    if adjustments > 0 {
+        label += &format!(" + {adjustments} adjustment");
+    }
+    label
 }

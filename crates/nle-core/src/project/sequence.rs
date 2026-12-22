@@ -272,7 +272,10 @@ impl Project {
         if self.fps.is_none() {
             let fps = segments.iter().find_map(|segment| match segment {
                 Segment::Clip(clip) => self.asset(clip.asset).and_then(|asset| asset.fps()),
-                Segment::Gap(_) | Segment::Transition(_) | Segment::Text(_) => None,
+                Segment::Gap(_)
+                | Segment::Transition(_)
+                | Segment::Text(_)
+                | Segment::Adjustment(_) => None,
             });
             if let Some(fps) = fps {
                 self.fps = Some(fps);
@@ -282,7 +285,10 @@ impl Project {
         if self.video.is_none() {
             let size = segments.iter().find_map(|segment| match segment {
                 Segment::Clip(clip) => self.asset(clip.asset).and_then(|asset| asset.video_size()),
-                Segment::Gap(_) | Segment::Transition(_) | Segment::Text(_) => None,
+                Segment::Gap(_)
+                | Segment::Transition(_)
+                | Segment::Text(_)
+                | Segment::Adjustment(_) => None,
             });
             if let Some((width, height)) = size {
                 self.video = Some(VideoSettings { width, height });

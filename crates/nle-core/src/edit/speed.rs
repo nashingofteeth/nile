@@ -243,6 +243,7 @@ pub fn set_speed_on(
     let c = match &tr.segments[si] {
         Segment::Clip(c) => c.clone(),
         Segment::Text(_) => return Err(EditError::TextSpeed),
+        Segment::Adjustment(_) => return Err(EditError::AdjustmentSpeed),
         Segment::Gap(_) | Segment::Transition(_) => return Err(EditError::ClipNotFound(clip_id)),
     };
 

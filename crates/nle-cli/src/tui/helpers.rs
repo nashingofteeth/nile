@@ -4,11 +4,23 @@
 //! ends at the statement; `FxState` is borrowed. That is what lets a handler
 //! hold `&mut App` while also touching `project`/`history`.
 
-use nle_core::timeline::Segment as TimelineSegment;
-use nle_core::{Clip, Project};
+use nle_core::timeline::{Effect, Segment as TimelineSegment};
+use nle_core::{Clip, Project, Seconds};
 
+use super::actions::grid_time;
 use super::motion::secs;
 use super::{App, FxForm, FxState, Mode};
+
+/// One effect-capable segment's view for the effects panel and keyframe
+/// editors: a media clip or a transparent adjustment layer, both addressed by
+/// their shared sequence-wide id.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct FxTarget<'a> {
+    pub(crate) id: u32,
+    pub(crate) kind: &'static str,
+    pub(crate) duration: Seconds,
+    pub(crate) effects: &'a [Effect],
+}
 
 /// Snapshot the pool's selected asset and preview clock for the next open.
 pub(crate) fn remember_pool(app: &mut App) {
@@ -29,16 +41,20 @@ pub(crate) fn is_effect_keys(app: &App) -> bool {
     matches!(app.mode, Mode::EffectKeys(_))
 }
 
-/// The clip's `(track, segment, timeline_start)` on the active sequence.
+/// The clip/adjustment's `(track, segment, timeline_start)` on the active
+/// sequence.
 pub(crate) fn clip_location(
     project: &Project,
     id: u32,
 ) -> Option<(usize, usize, nle_core::Seconds)> {
     for (ti, track) in project.timeline.tracks.iter().enumerate() {
         for (si, seg) in track.segments.iter().enumerate() {
-            if let TimelineSegment::Clip(c) = seg
-                && c.id == id
-            {
+            let matches_id = match seg {
+                TimelineSegment::Clip(c) => c.id == id,
+                TimelineSegment::Adjustment(a) => a.id == id,
+                _ => false,
+            };
+            if matches_id {
                 return Some((ti, si, track.start_of(si)));
             }
         }
@@ -147,12 +163,13 @@ pub(crate) fn set_fx_form(app: &mut App, form: Option<FxForm>) {
 /// Keep the cursor on a row after an edit shrank the list.
 pub(crate) fn clamp_fx_sel(app: &mut App) {
     let Some(st) = fx_state(app) else { return };
-    let n = fx_clip(app).map_or(0, |c| c.effects.len());
+    let n = fx_target(app).map_or(0, |t| t.effects.len());
     let sel = st.sel.min(n.saturating_sub(1));
     set_fx_sel(app, sel);
 }
 
 /// The clip with `id` on any track — clip ids are unique across the timeline.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn clip_by_id(project: &Project, id: u32) -> Option<&Clip> {
     project
         .timeline
@@ -165,9 +182,64 @@ pub(crate) fn clip_by_id(project: &Project, id: u32) -> Option<&Clip> {
         })
 }
 
-pub(crate) fn fx_clip(app: &App) -> Option<&Clip> {
+/// Resolve an effect-capable segment (media clip or adjustment layer) by its
+/// shared id on any track.
+pub(crate) fn fx_target_by_id(project: &Project, id: u32) -> Option<FxTarget<'_>> {
+    project
+        .timeline
+        .tracks
+        .iter()
+        .flat_map(|t| t.segments.iter())
+        .find_map(|seg| match seg {
+            TimelineSegment::Clip(c) if c.id == id => Some(FxTarget {
+                id: c.id,
+                kind: "clip",
+                duration: c.duration(),
+                effects: &c.effects,
+            }),
+            TimelineSegment::Adjustment(a) if a.id == id => Some(FxTarget {
+                id: a.id,
+                kind: "adjustment",
+                duration: a.duration,
+                effects: &a.effects,
+            }),
+            _ => None,
+        })
+}
+
+pub(crate) fn fx_target(app: &App) -> Option<FxTarget<'_>> {
     let st = fx_state(app)?;
-    clip_by_id(&app.project, st.clip)
+    fx_target_by_id(&app.project, st.clip)
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) fn fx_clip(app: &App) -> Option<FxTarget<'_>> {
+    fx_target(app)
+}
+
+/// The adjustment layer under `t` (or ending exactly there at a cut), the
+/// `x` panel's fallback target when no media clip is under the playhead.
+pub(crate) fn adjustment_under(
+    project: &Project,
+    t: f64,
+    ti: usize,
+) -> Option<&nle_core::timeline::AdjustmentSegment> {
+    let track = project.timeline.track(ti)?;
+    if let Some(si) = track.index_at(grid_time(project, t))
+        && let TimelineSegment::Adjustment(a) = &track.segments[si]
+    {
+        return Some(a);
+    }
+    let mut acc = 0.0;
+    for seg in &track.segments {
+        acc += secs(&seg.duration());
+        if (acc - t).abs() < 1e-6
+            && let TimelineSegment::Adjustment(a) = seg
+        {
+            return Some(a);
+        }
+    }
+    None
 }
 
 /// The clip ending exactly at `t` — the left neighbour at a cut whose right

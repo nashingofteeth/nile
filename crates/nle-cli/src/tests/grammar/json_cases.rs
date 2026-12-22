@@ -18,6 +18,16 @@ pub const SLOT_CASES: &[&[&str]] = &[
         "--segments",
         "'[{\"Gap\":{\"duration\":\"1/1\"}}]'",
     ],
+    &[
+        "adjustment",
+        "add",
+        "--at",
+        "1",
+        "--frames",
+        "30",
+        "--track",
+        "2",
+    ],
 ];
 
 /// Alternate spellings reused across slots; kept out of the one-per-slot sweep.

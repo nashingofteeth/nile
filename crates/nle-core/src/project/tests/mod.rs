@@ -101,6 +101,7 @@ fn provenance() -> Provenance {
     }
 }
 
+mod adjustment;
 mod annotation;
 mod asset;
 mod audio_source;

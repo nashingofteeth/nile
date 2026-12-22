@@ -34,6 +34,7 @@ Commands:
   action         Action batches: preview/apply protocol JSON or print the action catalog
   annotation     Notes, markers and render expectations
   text           Rendered text titles: add or edit a text segment on a video track
+  adjustment     Adjustment layers: transparent effect layers over the lower composite
   analysis       Analysis products stored beside the project: transcripts
   intent         Expert proposals: list, show, approve, skip, reject, apply
   transcribe     Transcribe audio through the Python ML sidecars (ASR + diarization)
@@ -126,6 +127,30 @@ Options:
       --in <TIME>       Source in-point (default: 0)
       --out <TIME>      Source out-point (default: end of file)
   -h, --help            Print help
+########## nile adjustment ##########
+Adjustment layers: transparent effect layers over the lower composite
+
+Usage: nile adjustment [OPTIONS] <COMMAND>
+
+Commands:
+  add   Add a transparent adjustment layer with an empty effect stack on a video track (ripples the track)
+  help  Print this message or the help of the given subcommand(s)
+
+Options:
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+  -h, --help            Print help
+########## nile adjustment add ##########
+Add a transparent adjustment layer with an empty effect stack on a video track (ripples the track)
+
+Usage: nile adjustment add [OPTIONS] --at <TIME>
+
+Options:
+      --at <TIME>        Timeline position (seconds or timecode)
+  -p, --project <FILE>   Project file (default: .nile/config.json, else nile.json)
+      --frames <FRAMES>  Length in frames
+      --dur <TIME>       Length as a time (alternative to --frames)
+      --track <TRACK>    Track number (1-based; default 1) [default: 1]
+  -h, --help             Print help
 ########## nile analysis ##########
 Analysis products stored beside the project: transcripts
 
@@ -1062,14 +1087,14 @@ Project-file maintenance (migrate old anchors/history)
 Usage: nile project [OPTIONS] <COMMAND>
 
 Commands:
-  migrate  Convert a v25/v26/v28/v29/v30/v31 project to v32 (anchors, sync default, effect keys/colours, fade owners)
+  migrate  Convert a v25/v26/v28/v29/v30/v31/v32 project to v33 (anchors, sync default, effect keys/colours, fade owners, adjustment layers)
   help     Print this message or the help of the given subcommand(s)
 
 Options:
   -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
   -h, --help            Print help
 ########## nile project migrate ##########
-Convert a v25/v26/v28/v29/v30/v31 project to v32 (anchors, sync default, effect keys/colours, fade owners)
+Convert a v25/v26/v28/v29/v30/v31/v32 project to v33 (anchors, sync default, effect keys/colours, fade owners, adjustment layers)
 
 Usage: nile project migrate [OPTIONS]
 

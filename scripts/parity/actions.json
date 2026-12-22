@@ -286,6 +286,14 @@
     {
       "action": "split_all",
       "at": 1.5
+    },
+    {
+      "action": "add_adjustment",
+      "at": 1.0,
+      "len": {
+        "frames": 30
+      },
+      "track": 0
     }
   ]
 }

@@ -1,7 +1,7 @@
 kind: ticket
-status: proposed
+status: done
 area: transitions
-branch:
+branch: feat/adjustment-layer
 parent:
 blocked-by:
 
@@ -112,24 +112,37 @@ nudging, effects panel and action/model path.
 
 ## Acceptance
 
-- [ ] `Segment::Adjustment` persists through project v33/history v36, rejects
+- [x] `Segment::Adjustment` persists through project v33/history v36, rejects
       old files, migrates explicitly from v32, validates ids/duration/effects
       and refuses audio tracks; existing projects without it are byte-identical.
-- [ ] `:adjustment add --at T (--dur T | --frames N) [--track N]` and the CLI
+- [x] `:adjustment add --at T (--dur T | --frames N) [--track N]` and the CLI
       verb create an empty adjustment layer; split/trim/ripple/delete/yank/
       paste/undo/redo work; speed/extend/same-track transition uses refuse
       cleanly; ids stay unique across segments.
-- [ ] Existing effect actions/panel/forms/keyframes/nudges address an adjustment
+- [x] Existing effect actions/panel/forms/keyframes/nudges address an adjustment
       layer by id and all effect kinds validate and round-trip, including
       keyframes and geometry on the output canvas.
-- [ ] Adjustment effects apply to the composite of lower video tracks over
+- [x] Adjustment effects apply to the composite of lower video tracks over
       their span in bottom→top order, honor multiple/stacked layers, keyed
       passes, gaps/mutes/base black, and do not affect tracks above or own
       track segments; report/OTIO/preview/proxy behavior is covered by tests.
-- [ ] TUI `x` effects editing, timeline render/hints and command-line creation
+- [x] TUI `x` effects editing, timeline render/hints and command-line creation
       are covered; docs (`README.md`, `docs/cli.md`,
       `docs/pitfalls/transitions.md`, `docs/history.md`) and version/help
       snapshots are updated; full `scripts/check.sh` passes and review findings
       are fixed.
 
 ## Outcome
+
+Implemented on `feat/adjustment-layer` from base `5fa920cf` in commits `d969b387` (core model/edit/actions), `86ef0f7e` (renderer/preview), `c047476c` (CLI/TUI/tests/docs), `fe51bf6b` (review fixes) and this ticket-closing commit:
+
+- Project v33 / history v36 add `AdjustmentSegment`/`Segment::Adjustment`/`Atom::Adjustment` with shared clip/transition/text ids, validation, invariants, explicit v32→v33 migration and pre-v36 history reset; audio-track and sub-frame cases refuse.
+- Lifecycle covers add, split (time-aligned keyed effects, fresh right id), trim (head key-origin shift), ripple/non-ripple delete, gaps, yank/paste, register, base sync, undo/redo; speed/extend/same-track transitions refuse with typed errors. Effects/keyframes/nudges address either target by shared id through the catalog, `--clip`, wire field and TUI `x`.
+- Any adjustment forces the multi-track graph: static stacks apply through `Effect::chain` and keyed stacks compile frame-aligned output-canvas passes spliced onto the accumulated lower composite (fps-pinned before upper overlays), with transparent stand-ins, mute/gap/base-black semantics and byte-identical no-adjustment export. Preview forces Mix composite spans/proxies, report skips adjustment layers, OTIO emits a lossy gap warning.
+- CLI `adjustment add` and TUI `:adjustment add` create empty-stack layers; timeline badge/style, info counts, hints/help, forms/keyframes/nudges and cut targeting cover adjustment layers. Docs and parity snapshots updated.
+
+Review: first pass found four findings (keyed pass frame-rate pin, stale migrate help/module doc, cut-target precedence); all fixed in `fe51bf6b` and the follow-up review at `fe51bf6b` returned no findings.
+
+Verification: `CHECK_SKIP_INSTALL=1 ./scripts/check.sh` on `fe51bf6b` passed budgets/standards/docs-paths/version/tickets guards, 17 + 47 Python script tests, clippy default+headless `-D warnings`, rustdoc `-D warnings`, **4,457 tests** (3,573 default + 884 headless; 0 failed/ignored), release build and demo pixel checks. Local shellcheck was unavailable and is left to CI.
+
+Deferred: the pre-existing keyed-clip stack path (`crates/nle-ffmpeg/src/graph/stack.rs`) has the same missing `fps` pin after `setpts` as the adjustment path inherited; left unchanged to preserve no-adjustment export byte-identity, worth a dedicated follow-up slice with an export-frame-count test.

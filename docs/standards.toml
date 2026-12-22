@@ -1489,7 +1489,7 @@ enforced_by = ["test:crates/nle-ffmpeg/src/graph/tests/effects.rs", "test:crates
 
 [[rule]]
 id = "PITFALLS.crop-keyframes.010"
-statement = "Compatibility: current project v32 / history v35; migrate converts v25/v26/v28/v29/v30/v31 to v32, resets pre-v35 history."
+statement = "Compatibility: current project v33 / history v36; migrate converts v25/v26/v28/v29/v30/v31/v32 to v33, resets pre-v36 history."
 kind = "enforced"
 doc = "docs/pitfalls/crop-keyframes.md#effect-keyframes"
 enforced_by = ["test:crates/nle-cli/src/cmd/project/migrate.rs", "test:crates/nle-cli/tests/hostile_text.rs", "test:crates/nle-core/src/project/tests/io.rs"]
@@ -2532,7 +2532,7 @@ enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs", "test:crat
 
 [[rule]]
 id = "PITFALLS.sequences.003"
-statement = "History sidecars are v35 (stacks keyed by id, plus grouped changes, media groups, annotations, timeline anchors, per-effect keyed stacks and..."
+statement = "History sidecars are v36 (stacks keyed by id, plus grouped changes, media groups, annotations, timeline anchors, per-effect keyed stacks and..."
 kind = "enforced"
 doc = "docs/pitfalls/sequences.md#one-active-sequence-one-undo-stack"
 enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs", "test:crates/nle-core/src/project/tests/sequence.rs", "test:crates/nle-core/src/document/tests/editing.rs", "test:crates/nle-core/src/edit/tests/history/sidecar.rs", "test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/nle-cli/tests/serve_sequence.rs", "test:crates/nle-cli/tests/serve_sequence_preset.rs", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs", "test:crates/nle-cli/src/tui/tests/command/sequence.rs", "test:crates/nle-cli/src/tui/tests/settings_panel.rs"]

@@ -698,3 +698,71 @@ fn a_dip_black_side_over_a_lower_clip_stays_a_segment_proxy() {
         other => panic!("an opaque dip must play as its own segment proxy, got {other:?}"),
     }
 }
+
+// An adjustment layer is transparent when picking the topmost picture, but an
+// adjustment span forces the rendered composite (Mix) so the monitor shows
+// the grade; muting the adjustment track removes both effects.
+#[test]
+fn an_adjustment_span_forces_a_mixed_composite_window() {
+    use nle_core::timeline::{AdjustmentSegment, Effect};
+    let secs = Seconds::from_integer;
+    let mut p = Project::new();
+    p.fps = Some(secs(30));
+    let (_low, _) = p
+        .add_asset("/media/low.mp4".into(), probe_report("10"))
+        .expect("asset");
+    p.timeline.tracks[0].segments = vec![seg_clip(1, 0, 4)];
+    let ti = p.timeline.add_track(nle_core::timeline::TrackKind::Video);
+    p.timeline.tracks[ti].segments = vec![
+        TimelineSegment::Gap(TimelineGap { duration: secs(1) }),
+        TimelineSegment::Adjustment(AdjustmentSegment {
+            id: 2,
+            duration: secs(2),
+            effects: vec![Effect::eq(0.0, 1.0, 0.0)],
+        }),
+        TimelineSegment::Gap(TimelineGap { duration: secs(1) }),
+    ];
+    let windows = composite_windows(&p).expect("windows");
+    assert_eq!(windows.len(), 3);
+    assert!(
+        matches!(windows[1].kind, WindowKind::Mix),
+        "the adjustment span is a composite: {:?}",
+        windows
+            .iter()
+            .map(|w| (&w.kind, w.start, w.end))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        composite_spans(&windows, &crate::preview::composite::transition_spans(&p)),
+        vec![(secs(1), secs(3))],
+        "the mix window becomes one composite span"
+    );
+    assert!(
+        matches!(
+            windows[0].kind,
+            WindowKind::Segment(TimelineSegment::Clip(_), _)
+        ) && matches!(
+            windows[2].kind,
+            WindowKind::Segment(TimelineSegment::Clip(_), _)
+        ),
+        "outside the span the lower clip plays raw"
+    );
+
+    // The layer remains transparent for picking: an unmuted adjustment over
+    // an empty base still composites (graded black); muting it turns the
+    // timeline back into gap/raw segments.
+    p.timeline.tracks[ti].muted = true;
+    let muted = composite_windows(&p).expect("windows");
+    assert!(
+        muted.iter().all(|w| !matches!(w.kind, WindowKind::Mix)),
+        "a muted adjustment contributes nothing: {:?}",
+        muted.iter().map(|w| &w.kind).collect::<Vec<_>>()
+    );
+    p.timeline.tracks[ti].muted = false;
+    p.timeline.tracks[0].segments = vec![TimelineSegment::Gap(TimelineGap { duration: secs(4) })];
+    let black = composite_windows(&p).expect("windows");
+    assert!(
+        matches!(black[1].kind, WindowKind::Mix),
+        "a base-black adjustment span still renders the grade"
+    );
+}

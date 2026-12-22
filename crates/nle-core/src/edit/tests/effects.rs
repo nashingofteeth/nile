@@ -518,7 +518,10 @@ fn edits_preserve_per_clip_effects() {
             .iter()
             .filter_map(|s| match s {
                 Segment::Clip(c) => Some(c.effects.clone()),
-                Segment::Gap(_) | Segment::Transition(_) | Segment::Text(_) => None,
+                Segment::Gap(_)
+                | Segment::Transition(_)
+                | Segment::Text(_)
+                | Segment::Adjustment(_) => None,
             })
             .collect::<Vec<Vec<Effect>>>()
     };

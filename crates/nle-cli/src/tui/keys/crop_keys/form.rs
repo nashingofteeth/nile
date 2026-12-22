@@ -9,7 +9,7 @@ use nle_core::timeline::{CropWindow, Ease};
 use crate::mpv::Mpv;
 
 use super::super::super::actions::run_action;
-use super::super::super::helpers::{clip_by_id, clip_location};
+use super::super::super::helpers::{clip_location, fx_target_by_id};
 use super::super::super::state::{
     EffectKeysState, FieldKind, FxField, FxForm, FxState, KeyframeForm, Nudge,
 };
@@ -27,10 +27,10 @@ pub(crate) fn open_key_form(
     let Some((_, _, start)) = clip_location(&app.project, clip) else {
         return;
     };
-    let Some(c) = clip_by_id(&app.project, clip) else {
+    let Some(target) = fx_target_by_id(&app.project, clip) else {
         return;
     };
-    let Some(effect_row) = c.effects.get(effect) else {
+    let Some(effect_row) = target.effects.get(effect) else {
         app.set_message("effect vanished");
         return;
     };
@@ -247,17 +247,17 @@ pub(crate) fn apply_effect_key_form(app: &mut App, player: &dyn Mpv, form: &FxFo
     let Some(kf) = &form.keyframe else {
         return false;
     };
-    let Some(clip) = clip_by_id(&app.project, kf.clip) else {
+    let Some(target) = fx_target_by_id(&app.project, kf.clip) else {
         app.fail("clip is gone");
         return false;
     };
-    let Some(effect) = clip.effects.get(kf.effect) else {
+    let Some(effect) = target.effects.get(kf.effect) else {
         app.fail("effect is gone");
         return false;
     };
     let kind = effect.kind();
     let origin = effect.origin();
-    let duration = clip.duration();
+    let duration = target.duration;
     // A blank existing form or a staged nudge keeps the nudged crop-key
     // height; explicit typed geometry (or a new key without a height nudge)
     // still snaps to the authoring rungs.
@@ -292,7 +292,7 @@ pub(crate) fn apply_effect_key_form(app: &mut App, player: &dyn Mpv, form: &FxFo
     // `local` and the existing keys shift with the line.
     let rebase = authored < Seconds::from_integer(0);
     let target_at = if rebase { local } else { authored };
-    let mut effect = clip.effects[kf.effect].clone();
+    let mut effect = target.effects[kf.effect].clone();
     let mut rows = effect_key_rows(&effect);
     if let Some(old) = kf.existing_at
         && let Ok(i) = rows.binary_search_by(|k| k.at.cmp(&old))
@@ -336,8 +336,8 @@ pub(crate) fn apply_effect_key_form(app: &mut App, player: &dyn Mpv, form: &FxFo
         },
     );
     if applied {
-        let sel = clip_by_id(&app.project, kf.clip)
-            .and_then(|c| c.effects.get(kf.effect))
+        let sel = fx_target_by_id(&app.project, kf.clip)
+            .and_then(|t| t.effects.get(kf.effect))
             .and_then(|effect| {
                 let rows = effect_key_rows(effect);
                 rows.binary_search_by(|k| k.at.cmp(&key.at)).ok()

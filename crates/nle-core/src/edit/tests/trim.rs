@@ -361,6 +361,7 @@ fn shape(p: &Project) -> Vec<(String, Seconds, Seconds)> {
                 Segment::Clip(c) => format!("clip #{}", c.id),
                 Segment::Transition(t) => format!("blend #{}", t.id),
                 Segment::Text(t) => format!("text #{}", t.id),
+                Segment::Adjustment(a) => format!("adjustment #{}", a.id),
             };
             let (at, dur) = (start, seg.duration());
             start += dur;

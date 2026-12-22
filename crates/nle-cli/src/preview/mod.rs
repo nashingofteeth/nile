@@ -87,6 +87,7 @@ pub fn has_material(project: &Project) -> bool {
                 TimelineSegment::Clip(_)
                     | TimelineSegment::Transition(_)
                     | TimelineSegment::Text(_)
+                    | TimelineSegment::Adjustment(_)
             )
         })
     })
@@ -219,6 +220,7 @@ pub fn segments(
             // `needs_proxy` covers transitions and text; keep a safe fallback.
             TimelineSegment::Transition(tr) => segs.push(Segment::Gap { length: tr.dur }),
             TimelineSegment::Text(t) => segs.push(Segment::Gap { length: t.duration }),
+            TimelineSegment::Adjustment(a) => segs.push(Segment::Gap { length: a.duration }),
         }
     }
     let tail = total - track.end();

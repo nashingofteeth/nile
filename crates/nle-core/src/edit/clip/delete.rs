@@ -8,109 +8,13 @@ use crate::time::{Seconds, checked_add, checked_div, checked_sub};
 use crate::timeline::{Clip, Gap, MAX_TIMELINE_SECONDS, Segment, Transition, TransitionSource};
 
 use super::super::transitions::transition_only_span;
-use super::super::util::{
-    merge_note, merge_pair, raw_index_at, replace_with_many, track_at, video_track_index,
-};
+use super::super::util::{merge_note, merge_pair, raw_index_at, replace_with_many, track_at};
 use super::super::{Batch, EditError, EditOp, RemovedSpan, planned, planned_removal};
-
-/// `dd` — delete under the playhead on the first video track, leaving a gap
-/// where a clip was.
-pub fn delete_under(project: &Project, playhead: f64) -> Result<Batch, EditError> {
-    delete_under_on(project, video_track_index(project)?, playhead)
-}
-
-/// `D` — ripple-delete under the playhead on the first video track.
-pub fn delete_ripple(project: &Project, playhead: f64) -> Result<Batch, EditError> {
-    delete_ripple_on(project, video_track_index(project)?, playhead)
-}
-
-/// `D` on a specific clip id on the first video track; followers slide left.
-pub fn delete_clip_ripple_by_id(project: &Project, clip_id: u32) -> Result<Batch, EditError> {
-    delete_clip_ripple_by_id_on(project, video_track_index(project)?, clip_id)
-}
-
-/// Delete the segment at `index` on the first video track; `ripple` removes it
-/// and slides followers, otherwise a clip leaves a gap behind.
-pub fn delete_segment(project: &Project, index: usize, ripple: bool) -> Result<Batch, EditError> {
-    delete_segment_on(project, video_track_index(project)?, index, ripple)
-}
-
-/// Delete a clip by id on the first video track, leaving a gap (dd semantics).
-pub fn delete_clip_by_id(project: &Project, clip_id: u32) -> Result<Batch, EditError> {
-    delete_clip_by_id_on(project, video_track_index(project)?, clip_id)
-}
-
-/// `dd` — delete what's under the playhead, leaving a gap where a clip
-/// was (the timeline end is preserved); a gap under the playhead is
-/// removed (shrinking the timeline); a transition is removed and hands the
-/// frames it had trimmed off its neighbours back to them.
-pub fn delete_under_on(project: &Project, track: usize, playhead: f64) -> Result<Batch, EditError> {
-    // Resolve the target from the *unsnapped* position: `--at 1.99` beside a
-    // cut at 2.0 must delete the left clip, not the one the rounding lands on.
-    let ti = track;
-    let tr = track_at(project, ti)?;
-    let si = raw_index_at(tr, playhead, true)?.ok_or(EditError::NoSegment)?;
-    let seg = track_at(project, ti)?.segments[si].clone();
-    match seg {
-        // Removing a transition gives its trimmed spans back to the
-        // neighbours (see `delete_transition_on`).
-        Segment::Transition(_) => delete_segment_ripple(project, ti, si),
-        Segment::Clip(c) => delete_segment_leaving_gap(
-            project,
-            ti,
-            si,
-            Segment::Clip(c),
-            "delete clip (gap left behind)".to_string(),
-        ),
-        Segment::Text(t) => delete_segment_leaving_gap(
-            project,
-            ti,
-            si,
-            Segment::Text(t),
-            "delete text (gap left behind)".to_string(),
-        ),
-        Segment::Gap(_) if near_transition(project, ti, si)? => {
-            // A gap beside a blend is one of its sides: ripple it away and
-            // remove the blend, restoring the other side.
-            delete_segment_ripple(project, ti, si)
-        }
-        Segment::Gap(g) => {
-            let mut ops = vec![EditOp::Remove {
-                track: ti,
-                index: si,
-                segment: Segment::Gap(g),
-            }];
-            let mut desc = "delete gap".to_string();
-            // The removal joins si-1 and si+1: merge them when seamless.
-            let segs = &track_at(project, ti)?.segments;
-            if si > 0
-                && si + 1 < segs.len()
-                && let Some(merged) = merge_pair(&segs[si - 1], &segs[si + 1])
-            {
-                desc += &format!(" ({})", merge_note(&segs[si - 1], &segs[si + 1]));
-                ops.push(EditOp::Replace {
-                    track: ti,
-                    index: si - 1,
-                    before: segs[si - 1].clone(),
-                    after: merged,
-                });
-                ops.push(EditOp::Remove {
-                    track: ti,
-                    index: si,
-                    segment: segs[si + 1].clone(),
-                });
-            }
-            let batch = Batch::new(ops, desc);
-            let start = track_at(project, ti)?.start_of(si);
-            planned_removal(project, ti, batch, Some(start))
-        }
-    }
-}
 
 /// Delete a clip with `dd` semantics: replace it with a gap, remove any
 /// adjacent transition, and restore the other side's borrowed length. With
 /// no adjacent transition this is the old gap-with-fusing path.
-fn delete_segment_leaving_gap(
+pub(super) fn delete_segment_leaving_gap(
     project: &Project,
     ti: usize,
     si: usize,
@@ -272,7 +176,7 @@ fn delete_plain_leaving_gap(
     Batch::new(ops, desc)
 }
 
-fn near_transition(project: &Project, ti: usize, si: usize) -> Result<bool, EditError> {
+pub(super) fn near_transition(project: &Project, ti: usize, si: usize) -> Result<bool, EditError> {
     let segs = &track_at(project, ti)?.segments;
     Ok((si > 0 && matches!(segs[si - 1], Segment::Transition(_)))
         || (si + 1 < segs.len() && matches!(segs[si + 1], Segment::Transition(_))))
@@ -561,6 +465,7 @@ pub(super) fn delete_segment_ripple(
     let mut desc = match seg {
         Segment::Clip(_) => "ripple delete".to_string(),
         Segment::Text(_) => "delete text (ripple)".to_string(),
+        Segment::Adjustment(_) => "delete adjustment (ripple)".to_string(),
         Segment::Gap(_) => "delete gap (ripple)".to_string(),
         Segment::Transition(_) => unreachable!("handled above"),
     };
@@ -600,18 +505,28 @@ pub fn delete_segment_on(
 ) -> Result<Batch, EditError> {
     let ti = track;
     match track_at(project, ti)?.segments.get(index) {
-        Some(Segment::Gap(_)) | Some(Segment::Clip(_)) | Some(Segment::Text(_)) if ripple => {
+        Some(Segment::Gap(_))
+        | Some(Segment::Clip(_))
+        | Some(Segment::Text(_))
+        | Some(Segment::Adjustment(_))
+            if ripple =>
+        {
             delete_segment_ripple(project, ti, index)
         }
         Some(Segment::Clip(c)) => delete_clip_by_id_on(project, ti, c.id),
-        Some(Segment::Text(t)) => {
-            let t = t.clone();
+        Some(Segment::Text(_)) | Some(Segment::Adjustment(_)) => {
+            let seg = track_at(project, ti)?.segments[index].clone();
+            let (kind, id) = match &seg {
+                Segment::Text(t) => ("text", t.id),
+                Segment::Adjustment(a) => ("adjustment", a.id),
+                _ => unreachable!(),
+            };
             delete_segment_leaving_gap(
                 project,
                 ti,
                 index,
-                Segment::Text(t.clone()),
-                format!("delete text #{} (gap left behind)", t.id),
+                seg,
+                format!("delete {kind} #{id} (gap left behind)"),
             )
         }
         Some(Segment::Gap(_)) => delete_segment_ripple(project, ti, index),
@@ -644,13 +559,20 @@ pub fn delete_clip_by_id_on(
             Segment::Clip(c),
             format!("delete clip #{clip_id} (gap left behind)"),
         ),
-        Segment::Text(t) => delete_segment_leaving_gap(
-            project,
-            ti,
-            si,
-            Segment::Text(t),
-            format!("delete text #{clip_id} (gap left behind)"),
-        ),
+        Segment::Text(_) | Segment::Adjustment(_) => {
+            let kind = if matches!(seg, Segment::Text(_)) {
+                "text"
+            } else {
+                "adjustment"
+            };
+            delete_segment_leaving_gap(
+                project,
+                ti,
+                si,
+                seg,
+                format!("delete {kind} #{clip_id} (gap left behind)"),
+            )
+        }
     }
 }
 

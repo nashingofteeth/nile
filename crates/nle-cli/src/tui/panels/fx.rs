@@ -6,7 +6,7 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Paragraph, Wrap};
 
-use super::super::{App, FieldKind, FxForm, Mode, TransitionFocus, fx_clip, fx_state};
+use super::super::{App, FieldKind, FxForm, Mode, TransitionFocus, fx_state, fx_target};
 use super::hints_for;
 /// The effects panel takes over the info pane: one row per effect, in the
 /// order they apply at export. Adding asks for the values in a labelled form
@@ -14,20 +14,20 @@ use super::hints_for;
 pub(crate) fn render_fx(f: &mut Frame, area: Rect, app: &App) {
     use ratatui::widgets::{List, ListItem, ListState, Paragraph};
     let st = fx_state(app);
-    let clip = fx_clip(app);
+    let target = fx_target(app);
     let form = st.and_then(|s| s.form.as_ref());
-    let title = match (clip, form) {
-        (Some(c), Some(f)) => {
+    let title = match (target, form) {
+        (Some(t), Some(f)) => {
             let verb = if f.editing.is_some() { "edit" } else { "new" };
-            format!(" {verb} {} → clip #{} ", f.kind, c.id)
+            format!(" {verb} {} → {} #{} ", f.kind, t.kind, t.id)
         }
-        (Some(c), None) => format!(" effects → clip #{} ", c.id),
+        (Some(t), None) => format!(" effects → {} #{} ", t.kind, t.id),
         (None, _) => " effects ".to_string(),
     };
     let block = Block::bordered().title(title);
     let inner = block.inner(area);
     f.render_widget(block, area);
-    let Some(clip) = clip else {
+    let Some(target) = target else {
         f.render_widget(
             Paragraph::new("the clip is gone").style(Style::default().fg(Color::DarkGray)),
             inner,
@@ -38,7 +38,7 @@ pub(crate) fn render_fx(f: &mut Frame, area: Rect, app: &App) {
         render_fx_form(f, inner, form, &hints_for(app));
         return;
     }
-    if clip.effects.is_empty() {
+    if target.effects.is_empty() {
         f.render_widget(
             Paragraph::new("no effects yet").style(Style::default().fg(Color::DarkGray)),
             inner,
@@ -46,7 +46,7 @@ pub(crate) fn render_fx(f: &mut Frame, area: Rect, app: &App) {
         return;
     }
     let sel = st.map(|s| s.sel);
-    let items: Vec<ListItem> = clip
+    let items: Vec<ListItem> = target
         .effects
         .iter()
         .enumerate()

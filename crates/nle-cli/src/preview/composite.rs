@@ -78,8 +78,15 @@ pub(super) fn composite_windows(project: &Project) -> Result<Vec<Window<'_>>, Pr
                 TimelineSegment::Clip(_)
                 | TimelineSegment::Transition(_)
                 | TimelineSegment::Text(_) => Some((vi, &t.segments[si], t.start_of(si))),
-                TimelineSegment::Gap(_) => None,
+                TimelineSegment::Gap(_) | TimelineSegment::Adjustment(_) => None,
             }
+        });
+        // An adjustment layer is transparent when picking the topmost picture,
+        // but its graded composite is rendered: force a mix window over any
+        // adjustment span on an unmuted video track.
+        let adjusted = video.iter().any(|t| {
+            t.index_at(a)
+                .is_some_and(|si| matches!(t.segments[si], TimelineSegment::Adjustment(_)))
         });
         // The monitor's sound for a window is the picked source's own audio;
         // the export sums every track's. A window where any *other* track is
@@ -101,7 +108,7 @@ pub(super) fn composite_windows(project: &Project) -> Result<Vec<Window<'_>>, Pr
             None => false,
         };
         let kind = match picked {
-            _ if mixed || masked => WindowKind::Mix,
+            _ if mixed || masked || adjusted => WindowKind::Mix,
             Some((_, seg, seg_start)) => WindowKind::Segment(seg, a - seg_start),
             None => WindowKind::Gap,
         };
@@ -130,7 +137,9 @@ fn audible(project: &Project, kind: nle_core::timeline::TrackKind, seg: &Timelin
         TimelineSegment::Transition(t) => {
             t.a.asset().is_some_and(heard) || t.b.asset().is_some_and(heard)
         }
-        TimelineSegment::Gap(_) | TimelineSegment::Text(_) => false,
+        TimelineSegment::Gap(_) | TimelineSegment::Text(_) | TimelineSegment::Adjustment(_) => {
+            false
+        }
     }
 }
 
@@ -192,7 +201,9 @@ fn masks_edges(project: &Project, seg: &TimelineSegment) -> bool {
         // A transparent text lets lower tracks show through; an opaque title
         // card is a full-frame picture of its own.
         TimelineSegment::Text(t) => t.style.is_transparent(),
-        TimelineSegment::Gap(_) => false,
+        // Adjustment spans are forced into Mix windows before masking is
+        // consulted; the layer itself has no picture.
+        TimelineSegment::Adjustment(_) | TimelineSegment::Gap(_) => false,
     }
 }
 

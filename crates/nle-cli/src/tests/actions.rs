@@ -69,6 +69,7 @@ fn every_action_is_reachable_from_the_cli() {
         &["annotation", "resolve", "1"],
         &["text", "add", "Hello", "--at", "1", "--dur", "2"],
         &["text", "set", "New", "--clip", "1"],
+        &["adjustment", "add", "--at", "1", "--dur", "2"],
         &[
             "annotation",
             "retarget",

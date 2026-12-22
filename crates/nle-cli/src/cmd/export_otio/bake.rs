@@ -216,6 +216,7 @@ fn clear_effects(project: &mut Project) {
                         }
                     }
                 }
+                Segment::Adjustment(adjustment) => adjustment.effects.clear(),
                 Segment::Gap(_) | Segment::Text(_) => {}
             }
         }
@@ -266,6 +267,7 @@ fn effect_spans(timeline: &Timeline) -> Vec<(Seconds, Seconds)> {
                             TransitionSource::Black => false,
                         })
                 }
+                Segment::Adjustment(adjustment) => !adjustment.effects.is_empty(),
                 Segment::Gap(_) | Segment::Text(_) => false,
             };
             if has_effect && end > cursor {

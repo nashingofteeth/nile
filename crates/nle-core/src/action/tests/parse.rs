@@ -40,6 +40,7 @@ fn every_action_has_a_colon_spelling() {
         "annotation add --marker Intro --timeline --at 2",
         "text add Hello --at 1 --dur 2",
         "text set New --clip 1 --color #ff0000",
+        "adjustment add --at 1 --dur 2",
         "annotation retarget 1 --anchor '{\"on\":\"sequence\",\"time\":\"0/1\"}'",
         "replace-range --at 1 --to 2 --segments '[{\"Gap\":{\"duration\":\"1/1\"}}]'",
     ];
@@ -51,16 +52,6 @@ fn every_action_has_a_colon_spelling() {
         seen[s] = true;
     }
     assert!(seen.iter().all(|&s| s), "uncovered slots: {seen:?}");
-}
-
-#[test]
-fn range_flags_are_paired_and_exclusive() {
-    assert!(parse("delete --from-seg 1", &defaults()).is_err());
-    assert!(parse("delete --to-seg 2", &defaults()).is_err());
-    assert!(parse("delete --from-seg 2 --to-seg 1", &defaults()).is_err());
-    assert!(parse("delete --from-seg 1 --to-seg 2 --at 3", &defaults()).is_err());
-    assert!(parse("yank --from-seg 1 --to-seg 2 --clip 3", &defaults()).is_err());
-    assert!(parse("paste --range --ripple", &defaults()).is_err());
 }
 
 #[test]

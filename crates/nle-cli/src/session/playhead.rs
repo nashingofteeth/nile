@@ -123,6 +123,14 @@ pub fn edit_anchor(project: &Project, playhead: f64, ti: usize) -> Option<Anchor
             right: clip_after(track, idx),
             dur: t.duration,
         })),
+        Segment::Adjustment(a) => Some(Anchor::Gap(GapAnchor {
+            start: secs_f64(&track.start_of(idx)),
+            at,
+            transition: None,
+            left: clip_before(track, idx),
+            right: clip_after(track, idx),
+            dur: a.duration,
+        })),
         Segment::Gap(g) => Some(Anchor::Gap(GapAnchor {
             start: secs_f64(&track.start_of(idx)),
             at,
@@ -361,6 +369,7 @@ pub fn reanchors(action: &Action) -> bool {
         | Action::PasteRange { .. }
         | Action::ReplaceRange { .. }
         | Action::AddText { .. }
+        | Action::AddAdjustment { .. }
         | Action::SetSpeed { .. }
         | Action::Extend { .. }
         | Action::Transition { .. }

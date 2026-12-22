@@ -256,7 +256,7 @@ fn first_clip_before(segments: &[Segment], from: usize) -> Option<&crate::timeli
         match segment {
             Segment::Gap(_) => continue,
             Segment::Clip(clip) => return Some(clip),
-            Segment::Transition(_) | Segment::Text(_) => return None,
+            Segment::Transition(_) | Segment::Text(_) | Segment::Adjustment(_) => return None,
         }
     }
     None
@@ -267,7 +267,7 @@ fn first_clip_after(segments: &[Segment], from: usize) -> Option<&crate::timelin
         match segment {
             Segment::Gap(_) => continue,
             Segment::Clip(clip) => return Some(clip),
-            Segment::Transition(_) | Segment::Text(_) => return None,
+            Segment::Transition(_) | Segment::Text(_) | Segment::Adjustment(_) => return None,
         }
     }
     None

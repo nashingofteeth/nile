@@ -241,33 +241,53 @@ pub fn clamp_to_media(
             true
         }
         Segment::Text(t) => {
-            let id = t.id;
-            match whole_frames(t.duration, fps) {
-                Some(frames) if frames < 1 => {
-                    notes.push(format!("text #{id}: holds no whole frame — dropped"));
-                    return false;
-                }
-                Some(frames) => {
-                    if let Some(dur) = frame_secs(frames)
-                        && dur != t.duration
-                    {
-                        notes.push(format!(
-                            "text #{id}: dur {} → {}",
-                            format_seconds(&t.duration),
-                            format_seconds(&dur)
-                        ));
-                        t.duration = dur;
-                    }
-                }
-                // A frame below the `Rational64` grid: the duration is already
-                // the closest expressible one.
-                None => {}
-            }
-            true
+            snap_named_duration(&mut t.duration, "text", t.id, fps, &frame_secs, &mut notes)
         }
+        Segment::Adjustment(a) => snap_named_duration(
+            &mut a.duration,
+            "adjustment",
+            a.id,
+            fps,
+            &frame_secs,
+            &mut notes,
+        ),
         Segment::Gap(_) => true,
     });
     notes
+}
+
+/// Snap one named segment's duration onto the frame grid, or report/drop a
+/// sub-frame stump. Shared by text and adjustment layers.
+fn snap_named_duration(
+    duration: &mut Seconds,
+    label: &str,
+    id: u32,
+    fps: Seconds,
+    frame_secs: &dyn Fn(i64) -> Option<Seconds>,
+    notes: &mut Vec<String>,
+) -> bool {
+    match whole_frames(*duration, fps) {
+        Some(frames) if frames < 1 => {
+            notes.push(format!("{label} #{id}: holds no whole frame — dropped"));
+            false
+        }
+        Some(frames) => {
+            if let Some(dur) = frame_secs(frames)
+                && dur != *duration
+            {
+                notes.push(format!(
+                    "{label} #{id}: dur {} → {}",
+                    format_seconds(duration),
+                    format_seconds(&dur)
+                ));
+                *duration = dur;
+            }
+            true
+        }
+        // A frame below the `Rational64` grid: the duration is already the
+        // closest expressible one.
+        None => true,
+    }
 }
 
 /// Clamp a track's source spans to its media without a frame grid. A
@@ -358,6 +378,7 @@ fn clamp_sources_to_media(
             true
         }
         Segment::Text(_) => true,
+        Segment::Adjustment(_) => true,
         Segment::Gap(_) => true,
     });
     notes
@@ -413,6 +434,11 @@ pub fn purge_stumps(track: &Track, fps: Seconds) -> (Vec<Segment>, usize) {
                 let mut t = t.clone();
                 t.duration = dur;
                 Segment::Text(t)
+            }
+            Segment::Adjustment(a) => {
+                let mut a = a.clone();
+                a.duration = dur;
+                Segment::Adjustment(a)
             }
         };
         // Dropping a stump can leave two gaps adjacent; fold them.

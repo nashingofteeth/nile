@@ -57,7 +57,7 @@ pub(super) fn proxy_hash_for(
                 assets.push(b);
             }
         }
-        Segment::Gap(_) | Segment::Text(_) => {}
+        Segment::Gap(_) | Segment::Text(_) | Segment::Adjustment(_) => {}
     }
     for id in assets {
         id.hash(&mut hasher);
@@ -93,6 +93,7 @@ pub(super) fn hash_lut_files(seg: &Segment, hasher: &mut DefaultHasher) {
                 }
             }
         }
+        Segment::Adjustment(a) => effects.extend(a.effects.iter()),
         Segment::Gap(_) | Segment::Text(_) => return,
     }
     for e in effects {
@@ -165,7 +166,7 @@ pub(super) fn span_hash_for(
                     assets.extend(t.a.asset());
                     assets.extend(t.b.asset());
                 }
-                Segment::Gap(_) | Segment::Text(_) => {}
+                Segment::Gap(_) | Segment::Text(_) | Segment::Adjustment(_) => {}
             }
             for id in assets {
                 id.hash(&mut hasher);

@@ -13,8 +13,8 @@ use crate::project::{Asset, AudioSettings, Project};
 use crate::provenance::Provenance;
 use crate::time::Seconds;
 use crate::timeline::{
-    Clip, Effect, Gap, Segment, TextSegment, TextStyle, Track, Transition, TransitionKind,
-    TransitionSource,
+    AdjustmentSegment, Clip, Effect, Gap, Segment, TextSegment, TextStyle, Track, Transition,
+    TransitionKind, TransitionSource,
 };
 
 use super::super::EditError;
@@ -65,6 +65,16 @@ pub enum Atom {
         text: String,
         /// The typed style.
         style: TextStyle,
+    },
+    /// An adjustment layer, restored bit-for-bit (duration and effects).
+    Adjustment {
+        /// Segment id, stable across index shifts.
+        id: u32,
+        /// Length of the adjustment span in exact seconds.
+        #[serde(with = "crate::time::rational_ser")]
+        duration: Seconds,
+        /// The effect stack applied to the lower composite.
+        effects: Vec<Effect>,
     },
     /// A transition, with both of its source sides (as stored on the model
     /// segment), so undo/redo restores it bit-for-bit.
@@ -356,6 +366,11 @@ pub(super) fn atom_from_segment(seg: &Segment) -> Atom {
             text: t.text.clone(),
             style: t.style.clone(),
         },
+        Segment::Adjustment(a) => Atom::Adjustment {
+            id: a.id,
+            duration: a.duration,
+            effects: a.effects.clone(),
+        },
     }
 }
 
@@ -402,6 +417,15 @@ pub(super) fn segment_from_atom(atom: &Atom) -> Segment {
             duration: *duration,
             text: text.clone(),
             style: style.clone(),
+        }),
+        Atom::Adjustment {
+            id,
+            duration,
+            effects,
+        } => Segment::Adjustment(AdjustmentSegment {
+            id: *id,
+            duration: *duration,
+            effects: effects.clone(),
         }),
     }
 }

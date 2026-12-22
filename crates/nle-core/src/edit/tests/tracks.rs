@@ -23,7 +23,7 @@ fn track_ops_target_the_chosen_track_only() {
     );
     let c = match &audio[1] {
         Segment::Clip(c) => c.clone(),
-        Segment::Gap(_) | Segment::Transition(_) | Segment::Text(_) => {
+        Segment::Gap(_) | Segment::Transition(_) | Segment::Text(_) | Segment::Adjustment(_) => {
             panic!("expected the trimmed clip")
         }
     };
