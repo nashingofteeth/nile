@@ -744,6 +744,47 @@ fn a_slow_detector_does_not_block_a_second_connection() {
     assert!(hash.hash.starts_with("a1-"), "{hash:?}");
 }
 
+#[cfg(unix)]
+#[test]
+fn socket_analysis_adopts_a_foreign_project_write() {
+    use std::process::Child;
+    use std::time::Duration;
+
+    struct Guard(Option<Child>);
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            if let Some(mut child) = self.0.take() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+    }
+
+    let sandbox = Sandbox::new();
+    sandbox.base();
+    let socket = nle_core::state::session_socket_path(&sandbox.file(common::P));
+    let _server = Guard(Some(common::spawn_socket_server(&sandbox, &[])));
+    let mut client = common::socket_client(&socket, Duration::from_secs(20));
+    client.hello().expect("hello");
+
+    // A one-shot CLI import adds asset #4 while the socket server is live.
+    sandbox.ok(&["import", "wide169.mp4"]);
+    let hash = client
+        .detect_subjects(
+            4,
+            Some(Seconds::from_integer(0)),
+            Some(Seconds::from_integer(1)),
+            Some(Seconds::from_integer(5)),
+            Some(8),
+            Some(6),
+            vec!["blue".to_string()],
+            None,
+            None,
+        )
+        .expect("analysis.detect adopts the foreign asset");
+    assert!(hash.hash.starts_with("a1-"), "{hash:?}");
+}
+
 #[test]
 fn analysis_get_reports_a_corrupt_record_as_internal() {
     let sandbox = Sandbox::new();

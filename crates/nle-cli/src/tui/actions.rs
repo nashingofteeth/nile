@@ -14,9 +14,10 @@ use crate::mpv::Mpv;
 
 use super::croc::CrocAct;
 use super::jobs::start_preview;
+use super::persist::persist_project_and_history;
 use super::{
-    App, Mode, forget_missing_assets, is_pool, load_pool_preview_at, persist_playhead, pool_pos,
-    pool_sel, reload_project, secs, set_pool_sel,
+    App, Mode, forget_missing_assets, is_pool, load_pool_preview_at, pool_pos, pool_sel,
+    reload_project, secs, set_pool_sel,
 };
 /// The clip the playhead sits inside, if any.
 pub(crate) fn clip_under(project: &Project, t: f64, ti: usize) -> Option<&Clip> {
@@ -342,12 +343,13 @@ fn adopt_foreign(app: &mut App, player: &dyn Mpv, file: &str) -> bool {
 /// the timeline EDL (with the playhead baked into the load) otherwise.
 pub(crate) fn persist_and_refresh(app: &mut App, player: &dyn Mpv) -> bool {
     // The stored playhead follows the session — it is what `nile seek`
-    // reads and where the next TUI session opens.
-    match persist_playhead(app) {
+    // reads and where the next TUI session opens. Project and history are one
+    // guarded pair: both stamps are checked before either file is written.
+    match persist_project_and_history(app) {
         Ok(true) => {}
         Ok(false) => {
-            // A shell wrote the project first: adopt theirs rather than
-            // clobber it, and say so — this edit was not saved.
+            // A shell wrote the project or history first: adopt theirs rather
+            // than clobber it, and say so — this edit was not saved.
             let file = app.foreign_file().unwrap_or("a session file").to_string();
             return adopt_foreign(app, player, &file);
         }
@@ -356,13 +358,6 @@ pub(crate) fn persist_and_refresh(app: &mut App, player: &dyn Mpv) -> bool {
             return false;
         }
     }
-    let history_saved = if let Err(e) = app.project.save_history() {
-        app.fail(&format!("history save failed: {e}"));
-        false
-    } else {
-        app.note_history();
-        true
-    };
     // An asset removed (or an undone import) frees its id; drop any cache
     // entries so a later import that reuses the id starts clean.
     forget_missing_assets(app);
@@ -385,7 +380,7 @@ pub(crate) fn persist_and_refresh(app: &mut App, player: &dyn Mpv) -> bool {
         // let the status row show progress. A newer edit supersedes this one.
         start_preview(app);
     }
-    history_saved
+    true
 }
 
 /// Switch the active sequence and its undo stack. Session state, not an

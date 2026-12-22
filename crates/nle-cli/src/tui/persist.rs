@@ -39,6 +39,20 @@ pub(crate) fn persist_playhead(app: &mut App) -> anyhow::Result<bool> {
     Ok(true)
 }
 
+/// Save the session playhead with the project and its undo sidecar, checking
+/// both shared files before writing either. The single guarded path for edits:
+/// a stale history sidecar must not leave a project-only half-transaction.
+pub(crate) fn persist_project_and_history(app: &mut App) -> anyhow::Result<bool> {
+    if app.project_changed() {
+        return Ok(false);
+    }
+    app.playhead = app.project.set_playhead(app.playhead);
+    app.project.save_project_and_history()?;
+    app.note_project();
+    app.note_history();
+    Ok(true)
+}
+
 /// Drop cache entries for assets no longer in the pool. A new asset takes the
 /// id one past the highest (`next_asset_id`), so without this a newly imported
 /// asset draws the removed one's waveform / thumbnail, and `J`/`K` walk its

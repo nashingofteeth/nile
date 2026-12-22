@@ -38,6 +38,7 @@ mod sequences_panel;
 mod settings_panel;
 mod status;
 mod sync;
+mod sync_persistence;
 mod transition_form;
 mod visual;
 

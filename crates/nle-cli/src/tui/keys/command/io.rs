@@ -45,6 +45,10 @@ pub(crate) fn add_command(
     if app.project.is_remote() {
         return Some("server owns this project — stop `nile serve` first".to_string());
     }
+    if app.project_changed() {
+        let file = app.foreign_file().unwrap_or("a session file").to_string();
+        return Some(format!("not saved: {file} changed on disk"));
+    }
     let playhead = frame_of(app.project.fps.as_ref(), app.playhead);
     let Some(kind) = app.project.timeline.track(track).map(|t| t.kind) else {
         return Some(format!("no track #{}", track + 1));
@@ -78,13 +82,24 @@ pub(crate) fn add_command(
         return Some(format!("add failed: {e}"));
     }
     if imported {
-        // A recorded pool addition lands on disk before the edit does, so
-        // undo peels the insert and then the import.
-        if let Err(e) = app.project.save_project() {
-            return Some(format!("save failed: {e}"));
+        // The probe may have taken seconds: re-check both shared files before
+        // the pool/settings save, and roll the in-memory import back if a
+        // shell got there first.
+        if app.project_changed() {
+            if let Some(document) = app.project.document_mut() {
+                let _ = document.undo();
+            }
+            let file = app.foreign_file().unwrap_or("a session file").to_string();
+            return Some(format!("not saved: {file} changed on disk"));
         }
-        if let Err(e) = app.project.save_history() {
-            return Some(format!("history save failed: {e}"));
+        // A recorded pool addition lands on disk before the edit does, so
+        // undo peels the insert and then the import. Both files are checked
+        // before either is written (never a project-only half-transaction).
+        if let Err(e) = app.project.save_project_and_history() {
+            if let Some(document) = app.project.document_mut() {
+                let _ = document.undo();
+            }
+            return Some(format!("save failed: {e}"));
         }
         // Only the two files this path wrote moved: re-stamping the register
         // too would hide a `nile yank` that landed while the probe ran, and

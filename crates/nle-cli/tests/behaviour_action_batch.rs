@@ -501,7 +501,8 @@ fn a_cli_batch_routes_through_the_live_socket_and_emits_one_project_changed() {
     let batch = json!({
         "base_revision": revision,
         "actions": [{"action": "split", "track": 0, "at": 3.5},
-                    {"action": "split", "track": 0, "at": 6.0}],
+                    {"action": "split", "track": 0, "at": 6.0},
+                    {"action": "yank", "track": 0, "target": {"segment": 0}}],
     });
     let path = f.write("live.json", &batch);
     let project_path = f.project_path();
@@ -522,10 +523,9 @@ fn a_cli_batch_routes_through_the_live_socket_and_emits_one_project_changed() {
         std::thread::sleep(Duration::from_millis(20));
     }
 
-    // Removing the on-disk project proves the CLI cannot have loaded it
-    // directly: only the live server still owns the loaded project and can
-    // apply the batch and save it back.
-    std::fs::remove_file(&project_path).expect("remove project while served");
+    // The CLI's batch includes a yank. If it ran through a live connection,
+    // the server records that connection as the register owner (a nonzero
+    // client id); a direct file fallback would be adopted as foreign owner 0.
     let out = f.run(&[
         "action",
         "apply",
@@ -543,6 +543,10 @@ fn a_cli_batch_routes_through_the_live_socket_and_emits_one_project_changed() {
     let hello = client.hello().expect("hello after the CLI batch");
     assert_eq!(hello.revision, applied_revision);
     assert_eq!(hello.depth, 1);
+    assert!(
+        hello.register_owner.is_some_and(|owner| owner != 0),
+        "the CLI batch ran through a live server connection: {hello:?}"
+    );
     let shown = client.show().expect("show");
     assert_eq!(
         shown.active_sequence().timeline.tracks[0].segments.len(),
