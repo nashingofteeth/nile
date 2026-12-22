@@ -80,7 +80,10 @@ pub fn program_angles(project: &Project, candidate: &Candidate) -> Vec<AngleSpan
                     let span_end = clip.source_at(to - segment_start);
                     push_angle(project, &mut spans, clip.asset, span_start, span_end);
                 }
-                Segment::Gap(_) | Segment::Transition(_) | Segment::Text(_) => {
+                Segment::Gap(_)
+                | Segment::Transition(_)
+                | Segment::Text(_)
+                | Segment::Adjustment(_) => {
                     push_angle(
                         project,
                         &mut spans,

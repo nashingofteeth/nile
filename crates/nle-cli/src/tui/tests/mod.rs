@@ -12,6 +12,7 @@ use nle_core::time::Seconds;
 use nle_core::timeline::{Gap as TimelineGap, Timeline, Track, TrackKind};
 use std::path::PathBuf;
 
+mod adjustment;
 mod command;
 mod crop_keys;
 mod extend;
@@ -145,9 +146,10 @@ fn clip_of(p: &Project, id: u32) -> nle_core::Clip {
         .iter()
         .filter_map(|s| match s {
             TimelineSegment::Clip(c) => Some(c),
-            TimelineSegment::Gap(_) | TimelineSegment::Transition(_) | TimelineSegment::Text(_) => {
-                None
-            }
+            TimelineSegment::Gap(_)
+            | TimelineSegment::Transition(_)
+            | TimelineSegment::Text(_)
+            | TimelineSegment::Adjustment(_) => None,
         })
         .find(|c| c.id == id)
         .unwrap()

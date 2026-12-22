@@ -62,7 +62,7 @@ If `nile` is not found after installing, `cargo install` put it in
 a binary can be matched to a project file without opening it:
 
 ```text
-nile 0.3.0 (project v32, history v35, protocol v6, render 15, evidence 2)
+nile 0.3.0 (project v33, history v36, protocol v6, render 15, evidence 2)
 ```
 
 Releases are git tags `vX.Y.Z` on `main`. The product follows SemVer `0.x`:
@@ -168,7 +168,7 @@ Zoom is centred on the playhead; maximum zoom-in is one frame per column, and
 
 | Key | Action |
 |---|---|
-| `x` | Effects panel for the clip under the playhead |
+| `x` | Effects panel for the clip or adjustment layer under the playhead |
 | `X` / `xx` | Cross-dissolve at the boundary (count = frames); `:transition dip --color …` for a color dip |
 | `x` / `X` on a blend | Open the transition menu (type, color, frames, rate) |
 | `r` on a blend | Open the transition menu focused on rate (50 = twice as long) |
@@ -185,27 +185,14 @@ register, and `p` pastes it at the playhead. `V` narrows to one segment. The
 CLI expresses the same as `delete --from-seg A --to-seg B` (add `--lift` for
 the gap), `yank --from-seg A --to-seg B`, and `paste --range`.
 
-**Effects panel.** `j`/`k` select, `Enter` or `1`–`9` edits, `d` drops, `D` clears. Add crop/scale/eq/offset with `c`/`s`/`e`/`o`; LUTs are `:effect lut --path FILE` only for now.
-A blank field keeps the applied value, one effect per kind (adding a kind again edits it), and every kind can carry keyframes. In an open effect or effect-key form,
-`←`/`→` nudge the focused numeric field and Shift/Ctrl uses the coarse step: eq 0.05/0.25 (temperature 100/1000 K), crop/scale/offset 1%/10%, key time 1 frame/1 s.
-Existing rows apply live through undo history (one entry per effective press; none at a bound) while the form stays open; new forms stage nudges until Enter.
-Values clamp cleanly to model bounds, scale's aspect lock mirrors the other axis, and paths or the lock toggle ignore Left/Right; Esc closes without reverting live changes.
-On a keyed effect, `K` opens the **effect-key editor** (Enter on a keyed effect does too): its keyframes appear on the marker row as magenta diamonds (same
-quantizer as the playhead) while open, and all Normal motions keep working; `↑`/`↓` select a key (jumping the playhead), `←`/`→` move it ±1 frame (digits count:
-`3→` = 3 frames), Shift/Ctrl+`←`/`→` move ±1 s, `m` snaps it to the playhead, `Enter` edits clip-relative time and that effect's parameters, `a` adds a linear key,
-`e` toggles linear/smoothstep ease, `x` deletes (keeping at least one key) and Esc/q returns to the effects panel. Collisions and leaving the clip refuse.
+**Effects panel.** `x` opens on a media clip or adjustment layer under the playhead; both share one sequence id space, so effects, keyframes, nudges and the form address either target by id. `j`/`k` select, `Enter` or `1`–`9` edits, `d` drops, `D` clears. Add crop/scale/eq/offset with `c`/`s`/`e`/`o`; LUTs are `:effect lut --path FILE` only for now.
+A blank field keeps the applied value, one effect per kind (adding a kind again edits it), and every kind can carry keyframes. In an open effect or effect-key form, `←`/`→` nudge the focused numeric field and Shift/Ctrl uses the coarse step: eq 0.05/0.25 (temperature 100/1000 K), crop/scale/offset 1%/10%, key time 1 frame/1 s. Existing rows apply live through undo history (one entry per effective press; none at a bound) while the form stays open; new forms stage nudges until Enter. Values clamp cleanly to model bounds, scale's aspect lock mirrors the other axis, and paths or the lock toggle ignore Left/Right; Esc closes without reverting live changes.
+On a keyed effect, `K` opens the **effect-key editor** (Enter on a keyed effect does too): its keyframes appear on the marker row as magenta diamonds (same quantizer as the playhead) while open, and all Normal motions keep working; `↑`/`↓` select a key (jumping the playhead), `←`/`→` move it ±1 frame (digits count: `3→` = 3 frames), Shift/Ctrl+`←`/`→` move ±1 s, `m` snaps it to the playhead, `Enter` edits clip-relative time and that effect's parameters, `a` adds a linear key, `e` toggles linear/smoothstep ease, `x` deletes (keeping at least one key) and Esc/q returns to the effects panel. Collisions and leaving the clip refuse.
 
-**Text titles.** `:text add "Opening title" --at 1 --dur 2` adds a rendered
-text segment on a video track (the only TUI entry; there is no key); `:text
-set "New title" --clip N` edits its content and style. Style flags are
-`--size-pct N` (percent of frame height), `--color #rrggbb`,
-`--background #rrggbb|none` (an opaque full-frame card), `--box-color
-#rrggbb|none`, `--align left|center|right`, `--position top|center|bottom`
-and `--font PATH` (default: a system font). A text trims, ripples, deletes,
-yanks/pastes and undoes like a clip; split, speed, effects and transitions
-refuse it. Transparent text composites over lower tracks and is text over
-black on the base track; the monitor proxies text through the export graph
-(`docs/pitfalls/text.md`).
+**Text titles.** `:text add "Opening title" --at 1 --dur 2` adds a rendered text segment on a video track (the only TUI entry; there is no key); `:text set "New title" --clip N` edits its content and style. Style flags are `--size-pct N` (percent of frame height), `--color #rrggbb`, `--background #rrggbb|none` (an opaque full-frame card), `--box-color #rrggbb|none`, `--align left|center|right`, `--position top|center|bottom` and `--font PATH` (default: a system font). A text trims, ripples, deletes, yanks/pastes and undoes like a clip; split, speed, effects and transitions refuse it. Transparent text composites over lower tracks and is text over black on the base track; the monitor proxies text through the export graph (`docs/pitfalls/text.md`).
+
+**Adjustment layers.** `:adjustment add --at 1 --dur 2 [--track N]` (or `--frames N`) creates a transparent, asset-free video segment whose effects grade the composite of all unmuted video tracks below its own track during its span, in bottom→top layer order. It starts with an empty stack; `x` over it (or `nile effect … --clip ID`) adds effects, keyframes and nudges through the same panel and action path as clips, and geometry resolves against the output canvas. It splits (both halves keep time-aligned keyed effects; the right half gets a fresh id), trims, ripples, deletes, yanks/pastes and undoes like a clip; speed, extend and same-track transitions refuse it, and tracks above or other segments on its own track are unaffected. On the base track it grades black. The monitor and export render adjustment spans as composites, and OTIO export emits a lossy gap with a warning (`docs/pitfalls/transitions.md`).
+
 
 **Transition form.** Inside a blend, `x`/`X` open the menu on frames and `r` opens it on the
 rate row. `Tab`/`↑`/`↓` move rows; `←`/`→` or `t` cycles dissolve/fade/dip (`t` completes named

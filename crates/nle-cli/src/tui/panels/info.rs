@@ -160,22 +160,26 @@ pub(crate) fn render_info(f: &mut Frame, area: Rect, app: &App) {
     );
 }
 
-/// Clips and texts on a track, rendered as the info panel's material count:
-/// "N clip(s)" unless the track also holds text, then "N clip(s) + M text".
+/// Clips, texts and adjustment layers on a track, rendered as the info
+/// panel's material count: "N clip(s)" plus any text/adjustment counts.
 fn material_count(track: Option<&Track>) -> String {
-    let (mut clips, mut texts) = (0usize, 0usize);
+    let (mut clips, mut texts, mut adjustments) = (0usize, 0usize, 0usize);
     for seg in track.into_iter().flat_map(|t| &t.segments) {
         match seg {
             TimelineSegment::Clip(_) => clips += 1,
             TimelineSegment::Text(_) => texts += 1,
+            TimelineSegment::Adjustment(_) => adjustments += 1,
             _ => {}
         }
     }
-    if texts == 0 {
-        format!("{clips} clip(s)")
-    } else {
-        format!("{clips} clip(s) + {texts} text")
+    let mut out = format!("{clips} clip(s)");
+    if texts > 0 {
+        out += &format!(" + {texts} text");
     }
+    if adjustments > 0 {
+        out += &format!(" + {adjustments} adjustment");
+    }
+    out
 }
 
 #[cfg(test)]

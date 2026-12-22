@@ -21,6 +21,9 @@ pub(crate) use annotation::AnnotationCmd;
 mod text;
 pub(crate) use text::TextCmd;
 
+mod adjustment;
+pub(crate) use adjustment::AdjustmentCmd;
+
 mod analysis;
 pub(crate) use analysis::AnalysisCmd;
 
@@ -464,6 +467,11 @@ pub(crate) enum Cmd {
     Text {
         #[command(subcommand)]
         action: TextCmd,
+    },
+    /// Adjustment layers: transparent effect layers over the lower composite
+    Adjustment {
+        #[command(subcommand)]
+        action: AdjustmentCmd,
     },
     /// Analysis products stored beside the project: transcripts
     Analysis {

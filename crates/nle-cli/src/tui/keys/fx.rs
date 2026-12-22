@@ -12,8 +12,8 @@ use crate::mpv::Mpv;
 use super::super::actions::run_action;
 use super::super::keys::{do_redo, do_undo};
 use super::super::{
-    App, FieldKind, FxField, FxForm, FxState, Mode, Nudge, clamp_fx_sel, clip_by_id,
-    clip_ending_at, clip_under, fx_state, fx_state_mut, set_fx_form, set_fx_sel,
+    App, FieldKind, FxField, FxForm, FxState, Mode, Nudge, adjustment_under, clamp_fx_sel,
+    clip_ending_at, clip_under, fx_state, fx_state_mut, fx_target_by_id, set_fx_form, set_fx_sel,
 };
 
 mod nudge;
@@ -23,15 +23,16 @@ mod transition;
 pub(crate) use nudge::{NudgeRequest, ParamUpdate, clean_text, nudge_param};
 pub(crate) use nudge_apply::nudge_form;
 pub(crate) use transition::{open_transition_form, transition_form_key, transition_target};
-/// `x` — open the effects panel on the clip under the playhead (or the clip
-/// ending there, so `xx` works at a clip|gap cut). Effects are video filters,
-/// so an audio clip gets the model's own refusal.
+/// `x` — open the effects panel on the clip or adjustment layer under the
+/// playhead (or ending there, so `xx` works at a cut). Effects are video
+/// filters, so an audio track gets the model's own refusal.
 pub(crate) fn open_fx(app: &mut App) {
-    let clip = clip_under(&app.project, app.playhead, app.active())
-        .or_else(|| clip_ending_at(&app.project, app.playhead, app.active()))
-        .cloned();
-    let Some(clip) = clip else {
-        app.set_message("move the playhead onto a clip to see its effects");
+    let id = clip_under(&app.project, app.playhead, app.active())
+        .map(|c| c.id)
+        .or_else(|| clip_ending_at(&app.project, app.playhead, app.active()).map(|c| c.id))
+        .or_else(|| adjustment_under(&app.project, app.playhead, app.active()).map(|a| a.id));
+    let Some(id) = id else {
+        app.set_message("move the playhead onto a clip or adjustment layer to see its effects");
         return;
     };
     if app
@@ -44,7 +45,7 @@ pub(crate) fn open_fx(app: &mut App) {
         return;
     }
     app.mode = Mode::Fx(FxState {
-        clip: clip.id,
+        clip: id,
         sel: 0,
         form: None,
     });
@@ -281,11 +282,11 @@ pub(crate) fn open_effect_form(app: &mut App, kind: &'static str) {
     };
     // One effect per kind: if this kind is already on the clip, its add key
     // opens that row for editing instead of stacking a duplicate.
-    let index = clip_by_id(&app.project, clip).and_then(|c| {
-        if c.effects.get(sel).is_some_and(|e| e.kind() == kind) {
+    let index = fx_target_by_id(&app.project, clip).and_then(|t| {
+        if t.effects.get(sel).is_some_and(|e| e.kind() == kind) {
             Some(sel)
         } else {
-            c.effects.iter().position(|e| e.kind() == kind)
+            t.effects.iter().position(|e| e.kind() == kind)
         }
     });
     if let Some(index) = index {
@@ -311,8 +312,8 @@ pub(crate) fn open_edit_form(app: &mut App) {
 /// Open effect `index` of `clip` as an edit form: blank inputs, old values
 /// shown beside them.
 pub(crate) fn edit_effect_at(app: &mut App, clip: u32, index: usize) {
-    let Some(effect) = clip_by_id(&app.project, clip)
-        .and_then(|c| c.effects.get(index))
+    let Some(effect) = fx_target_by_id(&app.project, clip)
+        .and_then(|t| t.effects.get(index))
         .cloned()
     else {
         app.set_message("no effect to edit");
@@ -449,7 +450,7 @@ pub(crate) fn apply_fx_form(app: &mut App, player: &dyn Mpv) {
     };
     // An edit that changes nothing is not a history entry: just close.
     if let Some(i) = form.editing
-        && clip_by_id(&app.project, clip).and_then(|c| c.effects.get(i)) == Some(&effect)
+        && fx_target_by_id(&app.project, clip).and_then(|t| t.effects.get(i)) == Some(&effect)
     {
         set_fx_form(app, None);
         app.mode = Mode::Normal;
@@ -574,12 +575,12 @@ pub(crate) fn fx_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
     let Some((clip, sel)) = fx_state(app).map(|s| (s.clip, s.sel)) else {
         return;
     };
-    let Some(c) = clip_by_id(&app.project, clip) else {
+    let Some(target) = fx_target_by_id(&app.project, clip) else {
         // The clip vanished (an undo of the insert that made it): leave.
         close_fx(app);
         return;
     };
-    let n = c.effects.len();
+    let n = target.effects.len();
     match key.code {
         KeyCode::Esc | KeyCode::Char('q') => close_fx(app),
         KeyCode::Char('j') | KeyCode::Down => {
@@ -675,8 +676,8 @@ pub(crate) fn fx_form_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
     match key.code {
         KeyCode::Esc => {
             if let Some(kf) = &form.keyframe {
-                let kind = clip_by_id(&app.project, kf.clip)
-                    .and_then(|c| c.effects.get(kf.effect))
+                let kind = fx_target_by_id(&app.project, kf.clip)
+                    .and_then(|t| t.effects.get(kf.effect))
                     .map(Effect::kind)
                     .unwrap_or("effect");
                 app.mode = Mode::EffectKeys(crate::tui::state::EffectKeysState {

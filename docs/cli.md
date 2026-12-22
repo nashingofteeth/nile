@@ -71,7 +71,7 @@ nile annotation add --marker "Act 2" --timeline --at 30 --to 45 # clip-relative 
 nile annotation retitle 3 "New title"   # blank "" clears a marker title
 nile annotation retarget 23 --anchor '{"on":"sequence","time":"2/1"}'
 # repair a timeline clip/source/sequence anchor after destructive edits
-nile project migrate                      # v25/v26/v28/v29/v30/v31 project -> v32; reset pre-v35 history
+nile project migrate                      # v25/v26/v28/v29/v30/v31/v32 project -> v33; reset pre-v36 history
 # CHECK = cam|crop-stable|work-in-frame|subject-in-frame|words-complete|absent|no-sliver
 nile annotation add --expect cam --asset 1 --timeline --at 2 --to 5
 nile annotation add --expect crop-stable --max-move 10 --timeline --at 2 --track 2
@@ -156,6 +156,7 @@ nile purge-stumps
 nile text add "Opening title" --at 1 --dur 2 --color #ffffff --size-pct 10
 nile text add "Card" --at 4 --frames 45 --background #000000 --align center
 nile text set "New title" --clip 4 --position bottom --font /path/to/font.ttf
+nile adjustment add --at 1 --dur 2 --track 2  # transparent effect layer (or --frames N)
 nile replace-range --at 4 --to 5 --track 1 --segments '[{"Clip":{...}}]'
 # replace an interval with explicit segments; one undo step, sync/clamp applied
 ```
@@ -184,10 +185,8 @@ nile effect clear --clip 3
 ```
 
 Effects are rendered at export; the monitor plays a cached proxy for clips with effects, speed changes, transitions, or a picture size that differs from the sequence.
-In the TUI, `←`/`→` nudge the focused numeric field of an open effect or effect-key form (Shift/Ctrl = coarse): eq 0.05/0.25 (temperature 100/1000 K),
-crop/scale/offset 1%/10%, key time one frame/one second. Existing rows apply live as one undo entry per effective press; new rows stage until Enter, and `Esc`
-closes without reverting live nudges. Every unmuted audio-bearing track gets a cached peak waveform row directly beneath it (the active track is brighter).
-Effects compose in list order; crop, scale and offset are percentages, every kind may carry keyframes; `eq` adds keyframeable temperature (1000–40000 K, neutral 6500), tint (±1, positive magenta), highlights and shadows (±1, neutral 0); neutral controls emit no extra filters (`docs/pitfalls/crop-keyframes.md`).
+Adjustment layers (`nile adjustment add --at T (--dur T | --frames N) [--track N]`) are transparent video-only segments with an empty effect stack: `--clip ID` and the TUI `x` panel address both clips and adjustment layers (the sequence id space is shared). Their effects grade the composite of unmuted video tracks below during the span (bounds resolve on the output canvas); they split into keyed halves, trim/ripple/delete/yank/paste/undo, and refuse speed, extend and same-track transitions. OTIO export keeps their span as a lossy gap with an adjustment warning.
+In the TUI, `←`/`→` nudge the focused numeric field of an open effect or effect-key form (Shift/Ctrl = coarse): eq 0.05/0.25 (temperature 100/1000 K), crop/scale/offset 1%/10%, key time one frame/one second. Existing rows apply live as one undo entry per effective press; new rows stage until Enter, and `Esc` closes without reverting live nudges. Every unmuted audio-bearing track gets a cached peak waveform row directly beneath it (the active track is brighter). Effects compose in list order; crop, scale and offset are percentages, every kind may carry keyframes; `eq` adds keyframeable temperature (1000–40000 K, neutral 6500), tint (±1, positive magenta), highlights and shadows (±1, neutral 0); neutral controls emit no extra filters (`docs/pitfalls/crop-keyframes.md`).
 Transition edits (`nile transition` / `:transition`): an explicit kind changes the existing blend in place, omitted kind or length keeps its current values, and a new blend defaults to dissolve/12 frames; the TUI menu (`x`/`X`, `r` on a blend) edits type, dip color, frames or rate percent in one undo step (`docs/pitfalls/transitions.md`).
 
 ## Action batches

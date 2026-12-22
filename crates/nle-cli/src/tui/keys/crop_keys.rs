@@ -15,7 +15,7 @@ use nle_core::{Action, Project};
 use crate::mpv::Mpv;
 
 use super::super::actions::run_action;
-use super::super::helpers::{clip_by_id, clip_location};
+use super::super::helpers::{clip_location, fx_target_by_id};
 use super::super::state::{EffectKeysState, FxState};
 use super::super::{App, Mode, Pending};
 use super::normal_key;
@@ -195,8 +195,8 @@ pub(crate) fn set_key_rows(effect: &mut Effect, rows: &[EffectKeyRow]) -> Result
 
 /// Open the effect-key list for effect `effect` on `clip`.
 pub(crate) fn open_effect_keys(app: &mut App, clip: u32, effect: usize) {
-    let kind = clip_by_id(&app.project, clip)
-        .and_then(|c| c.effects.get(effect))
+    let kind = fx_target_by_id(&app.project, clip)
+        .and_then(|t| t.effects.get(effect))
         .map(Effect::kind)
         .unwrap_or("effect");
     app.count = None;
@@ -323,8 +323,8 @@ struct KeyList {
 }
 
 fn keys_of(app: &App, state: EffectKeysState) -> Option<KeyList> {
-    let clip = clip_by_id(&app.project, state.clip)?;
-    let effect = clip.effects.get(state.effect)?;
+    let target = fx_target_by_id(&app.project, state.clip)?;
+    let effect = target.effects.get(state.effect)?;
     let (_, _, start) = clip_location(&app.project, state.clip)?;
     Some(KeyList {
         kind: effect.kind(),
@@ -355,7 +355,7 @@ fn modified_effect(
     effect: usize,
     edit: impl FnOnce(&mut Vec<EffectKeyRow>),
 ) -> Result<(Effect, &'static str), String> {
-    let clip = clip_by_id(project, clip).ok_or_else(|| "clip is gone".to_string())?;
+    let clip = fx_target_by_id(project, clip).ok_or_else(|| "clip is gone".to_string())?;
     let mut next = clip
         .effects
         .get(effect)
@@ -372,10 +372,10 @@ fn modified_effect(
 }
 
 fn add_key(app: &mut App, player: &dyn Mpv, state: EffectKeysState) {
-    let Some(clip) = clip_by_id(&app.project, state.clip) else {
+    let Some(target) = fx_target_by_id(&app.project, state.clip) else {
         return;
     };
-    let Some(effect) = clip.effects.get(state.effect) else {
+    let Some(effect) = target.effects.get(state.effect) else {
         return;
     };
     let kind = effect.kind();
@@ -403,9 +403,9 @@ fn add_key(app: &mut App, player: &dyn Mpv, state: EffectKeysState) {
     if !applied {
         return;
     }
-    let sel = clip_by_id(&app.project, state.clip)
-        .and_then(|c| {
-            let effect = c.effects.get(state.effect)?;
+    let sel = fx_target_by_id(&app.project, state.clip)
+        .and_then(|t| {
+            let effect = t.effects.get(state.effect)?;
             let authored = local + effect.origin();
             let rows = effect_key_rows(effect);
             rows.binary_search_by(|k| k.at.cmp(&authored)).ok()
@@ -520,11 +520,11 @@ fn move_key_to(
     let Some(k) = list.rows.get(sel).cloned() else {
         return;
     };
-    let Some(clip) = clip_by_id(&app.project, state.clip) else {
+    let Some(target) = fx_target_by_id(&app.project, state.clip) else {
         return;
     };
     let kind = list.kind;
-    let duration = clip.duration();
+    let duration = target.duration;
     let local = new_at - list.origin;
     if local < Seconds::from_integer(0) || local >= duration {
         app.set_message(&format!(
@@ -533,7 +533,7 @@ fn move_key_to(
         ));
         return;
     }
-    let mut next = match clip.effects.get(state.effect) {
+    let mut next = match target.effects.get(state.effect) {
         Some(effect) => effect.clone(),
         None => return,
     };
@@ -581,8 +581,8 @@ fn move_key_to(
             index: Some(state.effect),
         },
     ) {
-        let new_sel = clip_by_id(&app.project, state.clip)
-            .and_then(|c| c.effects.get(state.effect))
+        let new_sel = fx_target_by_id(&app.project, state.clip)
+            .and_then(|t| t.effects.get(state.effect))
             .and_then(|effect| {
                 let authored = local + effect.origin();
                 let rows = effect_key_rows(effect);

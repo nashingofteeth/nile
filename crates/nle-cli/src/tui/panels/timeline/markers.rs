@@ -164,13 +164,14 @@ fn effect_key_marks(app: &App, view: Viewport, width: u16) -> Vec<(u16, u8, (cha
     let Mode::EffectKeys(state) = &app.mode else {
         return Vec::new();
     };
-    let Some(clip) = clip_by_id(&app.project, state.clip) else {
+    let Some(target) = super::super::super::helpers::fx_target_by_id(&app.project, state.clip)
+    else {
         return Vec::new();
     };
     let Some((_, _, start)) = clip_location(&app.project, state.clip) else {
         return Vec::new();
     };
-    let Some(effect) = clip.effects.get(state.effect) else {
+    let Some(effect) = target.effects.get(state.effect) else {
         return Vec::new();
     };
     let origin = effect.origin();

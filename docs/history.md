@@ -24,14 +24,7 @@ Release tags start at `v0.2.0` (2026-12-14), cut from the audit-remediation and 
 
 ### Clip-expert canvas-space reframe (2026-12-15)
 
-`T-20261215-clip-expert-reframe` adapted the clip planner and CV checks to
-canvas-space crop. Each planned span keeps its authored `Crop` and compiles
-fit-aware `Offset`/`Scale` after it (`cover` centres a target-aspect viewport
-with source-pixel headroom; `stretch` is a full non-uniform canvas), omitting
-identity placement; keyed derived parameters are frame-lattice sampled and
-tolerance-simplified, a negative origin keeps the crop's static base
-placement, and landscape reframes over `contain`/over-cap stretch derive
-`cover`. `clipgen audit` reads the authored window; keyed `scale`/`offset`
+`T-20261215-clip-expert-reframe` adapted the clip planner and CV checks to canvas-space crop. Each planned span keeps its authored `Crop` and compiles fit-aware `Offset`/`Scale` after it (`cover` centres a target-aspect viewport with source-pixel headroom; `stretch` is a full non-uniform canvas), omitting identity placement; keyed derived parameters are frame-lattice sampled and tolerance-simplified, a negative origin keeps the crop's static base placement, and landscape reframes over `contain`/over-cap stretch derive `cover`. `clipgen audit` reads the authored window; keyed `scale`/`offset`
 geometry and `cover` `subject-in-frame` are modeled (blends stay
 unverifiable). Old keyed-crop plans need re-planning/re-rendering; pixel
 fixtures cover panned portrait and vertical landscape renders.
@@ -1084,3 +1077,7 @@ renders in `fixtures/`.
   the proxy `nile edl` hands the monitor with the exported composite
   (62.9 dB; corner/centre composition asserted). A retime now keeps crop keys
   on their source frames (new/old, not old/new).
+
+## Adjustment layers (2026-12-22)
+
+`T-20261222-adjustment-layer` adds `Segment::Adjustment` (project v33 / history v36): a transparent, asset-free video segment whose shared `Effect` stack grades the composite of unmuted video tracks below its own track over its span (geometry resolved on the output canvas; base black, upper tracks/own segments unaffected). `:adjustment add`/`nile adjustment add` creates an empty stack by frames or duration; `--clip`/TUI `x`, keyframes and nudges share the clip/adjustment id space; splits keep keyed effects time-aligned with a fresh right-half id, while speed/extend/same-track transitions refuse typed. Any adjustment forces the multi-track graph (static/keyed passes on the composite with a transparent stand-in); the monitor forces composite spans/proxies; report mapping skips it and OTIO export warns as a lossy gap. `nile project migrate` rewrites v25/v26/v28/v29/v30/v31/v32→v33 and resets pre-v36 history; no-adjustment projects render byte-identically.

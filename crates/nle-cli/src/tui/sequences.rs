@@ -131,7 +131,7 @@ fn sequence_details(sequence: &Sequence) -> String {
         .as_ref()
         .map(|video| format!("{}×{}", video.width, video.height))
         .unwrap_or_else(|| "no size".into());
-    let (mut clips, mut texts) = (0usize, 0usize);
+    let (mut clips, mut texts, mut adjustments) = (0usize, 0usize, 0usize);
     for segment in sequence
         .timeline
         .tracks
@@ -141,14 +141,17 @@ fn sequence_details(sequence: &Sequence) -> String {
         match segment {
             TimelineSegment::Clip(_) => clips += 1,
             TimelineSegment::Text(_) => texts += 1,
+            TimelineSegment::Adjustment(_) => adjustments += 1,
             _ => {}
         }
     }
-    let material = if texts == 0 {
-        format!("{clips} clip(s)")
-    } else {
-        format!("{clips} clip(s) + {texts} text")
-    };
+    let mut material = format!("{clips} clip(s)");
+    if texts > 0 {
+        material += &format!(" + {texts} text");
+    }
+    if adjustments > 0 {
+        material += &format!(" + {adjustments} adjustment");
+    }
     let duration = fmt_timecode(secs(&sequence.timeline.end()), sequence.fps.as_ref());
     let playhead = fmt_timecode(secs(&sequence.playhead), sequence.fps.as_ref());
     format!(

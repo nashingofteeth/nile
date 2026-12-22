@@ -11,7 +11,7 @@ use nle_core::timeline::Effect;
 use crate::mpv::Mpv;
 
 use super::super::super::actions::run_action;
-use super::super::super::helpers::{clip_by_id, fx_state};
+use super::super::super::helpers::{fx_state, fx_target_by_id};
 use super::super::super::state::{FxField, FxForm, KeyframeForm, Nudge};
 use super::super::super::{App, Mode};
 use super::super::crop_keys::{EffectKeyRow, effect_key_rows, set_key_rows};
@@ -278,8 +278,8 @@ fn nudge_live_effect(
     let Some(clip) = fx_state(app).map(|s| s.clip) else {
         return false;
     };
-    let Some(effect) = clip_by_id(&app.project, clip)
-        .and_then(|c| c.effects.get(index))
+    let Some(effect) = fx_target_by_id(&app.project, clip)
+        .and_then(|t| t.effects.get(index))
         .cloned()
     else {
         app.fail("effect is gone");
@@ -349,7 +349,7 @@ fn nudge_live_key_param(
     delta: f64,
     spec: Nudge,
 ) -> bool {
-    let Some(clip_row) = clip_by_id(&app.project, kf.clip) else {
+    let Some(clip_row) = fx_target_by_id(&app.project, kf.clip) else {
         app.fail("clip is gone");
         return false;
     };
@@ -495,7 +495,7 @@ fn nudge_live_key_time(
     dir: i8,
     coarse: bool,
 ) -> bool {
-    let Some(clip) = clip_by_id(&app.project, kf.clip) else {
+    let Some(clip) = fx_target_by_id(&app.project, kf.clip) else {
         app.fail("clip is gone");
         return false;
     };
@@ -505,7 +505,7 @@ fn nudge_live_key_time(
     };
     let kind = effect.kind();
     let origin = effect.origin();
-    let duration = clip.duration();
+    let duration = clip.duration;
     let Some(old_at) = kf.existing_at else {
         return false;
     };
@@ -600,7 +600,7 @@ fn nudge_new_key_time(app: &mut App, form: &FxForm, dir: i8, coarse: bool) -> bo
     let Some(kf) = &form.keyframe else {
         return false;
     };
-    let Some(clip) = clip_by_id(&app.project, kf.clip) else {
+    let Some(clip) = fx_target_by_id(&app.project, kf.clip) else {
         app.fail("clip is gone");
         return false;
     };
@@ -609,7 +609,7 @@ fn nudge_new_key_time(app: &mut App, form: &FxForm, dir: i8, coarse: bool) -> bo
         return false;
     };
     let kind = effect.kind();
-    let duration = clip.duration();
+    let duration = clip.duration;
     let Some(field) = form.fields.first() else {
         return false;
     };

@@ -44,11 +44,13 @@ mod view_state;
 pub(crate) use run::{dump, lock_live_tui, run};
 
 pub(crate) use helpers::{
-    clamp_fx_sel, clip_by_id, clip_ending_at, clip_location, fx_clip, fx_state, fx_state_mut,
-    is_effect_keys, is_fx, is_history, is_intents, is_jobs, is_markers, is_pool, is_sequences,
-    is_settings, pool_pos, pool_resume, pool_sel, remember_pool, set_fx_form, set_fx_sel,
-    set_pool_pos, set_pool_sel,
+    adjustment_under, clamp_fx_sel, clip_ending_at, clip_location, fx_state, fx_state_mut,
+    fx_target, fx_target_by_id, is_effect_keys, is_fx, is_history, is_intents, is_jobs, is_markers,
+    is_pool, is_sequences, is_settings, pool_pos, pool_resume, pool_sel, remember_pool,
+    set_fx_form, set_fx_sel, set_pool_pos, set_pool_sel,
 };
+#[cfg(test)]
+pub(crate) use helpers::{clip_by_id, fx_clip};
 pub(crate) use persist::{
     adopt_remote_change, forget_missing_assets, persist_playhead, playhead_moved, reload_project,
     watch_foreign,

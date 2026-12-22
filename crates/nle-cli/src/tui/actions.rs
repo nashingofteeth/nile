@@ -120,6 +120,9 @@ pub(crate) fn timeline_stamp(project: &Project) -> TimelineStamp {
                 TimelineSegment::Text(t) => {
                     stamp.ids.insert(t.id);
                 }
+                TimelineSegment::Adjustment(a) => {
+                    stamp.ids.insert(a.id);
+                }
                 TimelineSegment::Gap(_) => {}
             }
         }
@@ -158,6 +161,7 @@ pub(crate) fn reaction_for(
         Action::Split { .. } | Action::SplitAll { .. } => Some(CrocAct::Snap),
         Action::InsertGap { .. }
         | Action::AddText { .. }
+        | Action::AddAdjustment { .. }
         | Action::Paste { .. }
         | Action::PasteRange { .. }
         | Action::Extend { .. }

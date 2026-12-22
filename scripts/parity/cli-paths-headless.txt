@@ -4,6 +4,8 @@ nile action apply
 nile action catalog
 nile action preview
 nile add
+nile adjustment
+nile adjustment add
 nile analysis
 nile analysis analyze
 nile analysis analyze-audio

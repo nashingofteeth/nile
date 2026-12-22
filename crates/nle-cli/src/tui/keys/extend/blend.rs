@@ -88,9 +88,9 @@ pub(crate) fn armed_on_side(
                 }
                 _ => {}
             },
-            // A text has no source material to extend; the bracket callers
-            // turn this into the typed refusal via `text_on_side`.
-            TimelineSegment::Text(_) => {}
+            // Text and adjustment layers have no source material to extend;
+            // the bracket callers turn this into the typed refusal.
+            TimelineSegment::Text(_) | TimelineSegment::Adjustment(_) => {}
         }
     }
     None
@@ -107,7 +107,10 @@ pub(crate) fn text_on_side(project: &Project, t: f64, side: Side, ti: usize) -> 
     for seg in &track.segments {
         let (start, end) = (acc, acc + secs(&seg.duration()));
         acc = end;
-        if let TimelineSegment::Text(_) = seg {
+        if matches!(
+            seg,
+            TimelineSegment::Text(_) | TimelineSegment::Adjustment(_)
+        ) {
             let hit = match side {
                 Side::Left => (end - t).abs() < eps,
                 Side::Right => (start - t).abs() < eps,
@@ -236,7 +239,7 @@ pub(crate) fn enter_extend_side(app: &mut App, player: &dyn Mpv, side: Side) {
     let Some((armed, mut edge)) = armed_on_side(&app.project, app.playhead, side, app.active())
     else {
         if text_on_side(&app.project, app.playhead, side, app.active()) {
-            app.fail("a text segment can't be extended — trim it instead");
+            app.fail("a text or adjustment segment can't be extended — trim it instead");
         } else {
             app.set_message(side_hint(side));
         }
@@ -271,7 +274,7 @@ pub(crate) fn set_extend_side(app: &mut App, player: &dyn Mpv, side: Side) {
     let Some(st) = extend_state(app) else { return };
     let Some((armed, mut edge)) = armed_on_side(&app.project, st.edge_pos, side, st.track) else {
         if text_on_side(&app.project, st.edge_pos, side, st.track) {
-            app.fail("a text segment can't be extended — trim it instead");
+            app.fail("a text or adjustment segment can't be extended — trim it instead");
         } else {
             app.set_message(side_hint(side));
         }
