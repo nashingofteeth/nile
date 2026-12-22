@@ -1,5 +1,5 @@
 kind: ticket
-status: active
+status: done
 area: tooling
 branch: fix/audit-state-persistence
 parent:
@@ -20,12 +20,12 @@ Audit pin `d74939b9` findings remaining after the persistence/format-adoption sl
 
 ## Acceptance
 
-- [ ] `project migrate` validates before any backup/write and either leaves project+history untouched on failure or completes both (or documents an atomic strategy test).
-- [ ] A refused legacy-load command creates no `.nile/` history sidecar and does not migrate; `load_without_migration` stays read-only.
-- [ ] TUI `:add` / `persist_and_refresh` check both project and history stamps before writing either, with a stale-history test.
-- [ ] Failed `set_audio` save restores the in-memory document and history stack/state (regression test).
-- [ ] A mutation after the project file disappears refuses instead of recreating it; socket mode refreshes foreign writes before `analysis.*`/`transcribe`.
-- [ ] Focused tests and full `scripts/check.sh` pass; review clean.
+- [x] `project migrate` validates before any backup/write and either leaves project+history untouched on failure or completes both (or documents an atomic strategy test).
+- [x] A refused legacy-load command creates no `.nile/` history sidecar and does not migrate; `load_without_migration` stays read-only.
+- [x] TUI `:add` / `persist_and_refresh` check both project and history stamps before writing either, with a stale-history test.
+- [x] Failed `set_audio` save restores the in-memory document and history stack/state (regression test).
+- [x] A mutation after the project file disappears refuses instead of recreating it; socket mode refreshes foreign writes before `analysis.*`/`transcribe`.
+- [x] Focused tests and full `scripts/check.sh` pass; review clean.
 
 ## Plan
 
@@ -37,3 +37,12 @@ Audit pin `d74939b9` findings remaining after the persistence/format-adoption sl
 - Teach: a multi-file write boundary must check all preconditions and order side effects so failure leaves either the old state intact or a complete new state.
 
 ## Outcome
+
+Completed on `fix/audit-state-persistence`, commits `5fa920cf..40a7daa2`:
+transactional migration with rollback backups, no load-time legacy history copy-in,
+paired project/history saves with baseline restore on every failure (including
+TUI UI/cursor checks and actor preservation), missing-project refusal, socket
+analysis/transcribe foreign refresh, and the playhead note update. Full gate at
+`40a7daa2`: 4449 tests passed (3558 default + 891 headless), 0 failed/ignored.
+Review clean after iterative failure-path fixes; local `shellcheck` unavailable
+(CI runs it).
