@@ -23,10 +23,13 @@ impl History {
     /// Bring every recorded track snapshot for the active sequence onto the
     /// project's current frame grid and media bounds, re-anchor its recorded
     /// timeline annotations, and rescale recorded playhead frames when the
-    /// grid changed. Returns `false` when a snapshot no longer has the same
-    /// segment count (a clip/text/transition would be dropped), in which case
-    /// the caller should re-baseline: the entries no longer describe this
-    /// timeline.
+    /// grid changed.
+    ///
+    /// Entries from the committed stack that cannot be clamped without
+    /// dropping segments are discarded (old history is re-baselined); entries
+    /// already pushed in an open action batch are kept and clamped so the
+    /// batch remains one undo step, and a failure to clamp one of those
+    /// returns `false` for the caller to roll back the batch.
     pub(crate) fn clamp_snapshots(&mut self, project: &Project, old_fps: Option<Seconds>) -> bool {
         let Some(fps) = project.fps else {
             return true;
@@ -45,33 +48,58 @@ impl History {
         let active = project.active_id();
         let current_tracks = project.timeline.tracks.as_slice();
         let mut spans: Vec<(u32, Seconds, Seconds)> = clip_spans(current_tracks);
-        let ok = self.done.iter_mut().all(|change| {
-            clamp_change(
-                change,
-                active,
-                &media,
-                fps,
-                current_tracks,
-                old_fps,
-                &mut spans,
-            )
-        }) && self.undone.iter_mut().all(|change| {
-            clamp_change(
-                change,
-                active,
-                &media,
-                fps,
-                current_tracks,
-                old_fps,
-                &mut spans,
-            )
-        });
-        if !ok {
+        let batch_len = if self.defer_cap {
+            self.batch_added.min(self.done.len())
+        } else {
+            0
+        };
+        let batch_start = self.done.len() - batch_len;
+
+        let mut old_ok = true;
+        for change in &mut self.undone {
+            let mut local = Vec::new();
+            if clamp_change(change, active, &media, fps, old_fps, &mut local) {
+                spans.extend(local);
+            } else {
+                old_ok = false;
+            }
+        }
+        for change in &mut self.done[..batch_start] {
+            let mut local = Vec::new();
+            if clamp_change(change, active, &media, fps, old_fps, &mut local) {
+                spans.extend(local);
+            } else {
+                old_ok = false;
+            }
+        }
+        let batch_start = if old_ok {
+            batch_start
+        } else {
+            self.done.drain(0..batch_start);
+            self.undone.clear();
+            0
+        };
+
+        let mut batch_ok = true;
+        let mut kept_batch = 0usize;
+        for change in &mut self.done[batch_start..] {
+            let mut local = Vec::new();
+            if clamp_change(change, active, &media, fps, old_fps, &mut local) {
+                spans.extend(local);
+                kept_batch += 1;
+            } else {
+                batch_ok = false;
+            }
+        }
+        if !batch_ok {
             return false;
         }
-        // Annotation-only history entries have no track snapshot; keep only
-        // anchors whose clip/source still exists in some clamped timeline
-        // state (current or recorded).
+        self.batch_added = kept_batch;
+
+        // Reanchoring recorded annotations only shortens/drops anchors whose
+        // clip/source vanished in every clamped timeline state. Use the union
+        // of spans from current and recorded states, not only current tracks:
+        // historical entries may refer to clips that later splits moved.
         for change in self.done.iter_mut().chain(self.undone.iter_mut()) {
             filter_annotation_change(change, active, &spans);
         }
@@ -140,6 +168,14 @@ fn filter_annotations(list: &mut Vec<Annotation>, spans: &[(u32, Seconds, Second
 
 fn filter_annotation_change(change: &mut Change, active: u32, spans: &[(u32, Seconds, Seconds)]) {
     match change {
+        Change::Track(c) if c.sequence == active => {
+            filter_annotations(&mut c.annotations_before, spans);
+            filter_annotations(&mut c.annotations_after, spans);
+        }
+        Change::Tracks(c) if c.sequence == active => {
+            filter_annotations(&mut c.annotations_before, spans);
+            filter_annotations(&mut c.annotations_after, spans);
+        }
         Change::Annotations(c) if c.sequence == active => {
             filter_annotations(&mut c.before, spans);
             filter_annotations(&mut c.after, spans);
@@ -197,7 +233,6 @@ fn clamp_change(
     active: u32,
     media: &dyn Fn(u32) -> Option<Seconds>,
     fps: Seconds,
-    current_tracks: &[Track],
     old_fps: Option<Seconds>,
     spans: &mut Vec<(u32, Seconds, Seconds)>,
 ) -> bool {
@@ -225,18 +260,6 @@ fn clamp_change(
             c.after = snapshot_track(&new_after);
             spans.extend(clip_spans(std::slice::from_ref(&new_before)));
             spans.extend(clip_spans(std::slice::from_ref(&new_after)));
-            let mut before_tracks = current_tracks.to_vec();
-            if let Some(slot) = before_tracks.get_mut(c.track) {
-                *slot = new_before;
-            }
-            let mut after_tracks = current_tracks.to_vec();
-            if let Some(slot) = after_tracks.get_mut(c.track) {
-                *slot = new_after;
-            }
-            let (ab, _) = reanchor_timeline(&c.annotations_before, &before_tracks, &before_tracks);
-            let (aa, _) = reanchor_timeline(&c.annotations_after, &after_tracks, &after_tracks);
-            c.annotations_before = ab;
-            c.annotations_after = aa;
             true
         }
         Change::Tracks(c) if c.sequence == active => {
@@ -267,16 +290,16 @@ fn clamp_change(
             c.after = new_after.clone();
             spans.extend(clip_spans(&new_before));
             spans.extend(clip_spans(&new_after));
-            let (ab, _) = reanchor_timeline(&c.annotations_before, &new_before, &new_before);
-            let (aa, _) = reanchor_timeline(&c.annotations_after, &new_after, &new_after);
-            c.annotations_before = ab;
-            c.annotations_after = aa;
             true
         }
-        Change::Group(c) => c
-            .changes
-            .iter_mut()
-            .all(|child| clamp_change(child, active, media, fps, current_tracks, old_fps, spans)),
+        Change::Group(c) => c.changes.iter_mut().all(|child| {
+            let mut local = Vec::new();
+            let ok = clamp_change(child, active, media, fps, old_fps, &mut local);
+            if ok {
+                spans.extend(local);
+            }
+            ok
+        }),
         _ => true,
     }
 }

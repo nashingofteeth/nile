@@ -490,3 +490,128 @@ fn batch_adoption_after_recorded_action_groups() {
     assert!(batch.outcome.changed);
     assert!(doc.depth() >= 1);
 }
+
+#[test]
+fn cross_track_annotation_history_survives_later_split_across_adoption() {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (asset, _) = p
+        .add_asset("/media/pooled.mp4".into(), probe("10"))
+        .unwrap();
+    p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(Clip {
+        id: 1,
+        asset,
+        asset_in: Seconds::from_integer(0),
+        asset_out: Seconds::from_integer(4),
+        speed: Seconds::from_integer(1),
+        effects: Vec::new(),
+    })];
+    let second = p.timeline.add_track(crate::timeline::TrackKind::Video);
+    p.timeline.tracks[second].segments = vec![Segment::Clip(Clip {
+        id: 2,
+        asset,
+        asset_in: Seconds::from_integer(0),
+        asset_out: Seconds::from_integer(4),
+        speed: Seconds::from_integer(1),
+        effects: Vec::new(),
+    })];
+    let mut doc = Document::new(p);
+    let note = doc
+        .add_annotation(
+            crate::annotation::AnnotationKind::Note {
+                text: "track 2".into(),
+            },
+            Anchor::Timeline {
+                start: ClipPoint {
+                    clip: 2,
+                    source: Seconds::from_integer(3),
+                },
+                end: ClipPoint {
+                    clip: 2,
+                    source: Seconds::from_integer(3),
+                },
+            },
+            0,
+        )
+        .unwrap();
+    let mut register = None;
+    doc.edit(&Action::Split { track: 0, at: 2.0 }, 0.0, &mut register)
+        .unwrap();
+    doc.edit(&Action::Split { track: 1, at: 2.0 }, 0.0, &mut register)
+        .unwrap();
+    doc.edit(
+        &Action::Paste {
+            track: 0,
+            at: 0.0,
+            ripple: true,
+            segment: Some(Segment::Clip(Clip {
+                id: 0,
+                asset,
+                asset_in: Seconds::from_integer(0),
+                asset_out: Seconds::from_integer(1),
+                speed: Seconds::from_integer(1),
+                effects: Vec::new(),
+            })),
+        },
+        0.0,
+        &mut register,
+    )
+    .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nle.json");
+    doc.save(&path).unwrap();
+    doc.undo().expect("undo paste");
+    doc.undo().expect("undo split track 2");
+    doc.undo().expect("undo split track 1");
+    assert!(doc.project.annotation(note).is_some());
+}
+
+#[test]
+fn mid_batch_adoption_rebaseline_does_not_orphan_earlier_action() {
+    let (mut doc, asset) = rate_less_two_track_document();
+    if let Segment::Clip(c) = &mut doc.project.timeline.tracks[0].segments[0] {
+        c.asset_out = Seconds::new(1, 120);
+    }
+    doc.edit_tracks(0, |p| {
+        p.timeline.tracks[0]
+            .segments
+            .push(Segment::Gap(crate::timeline::Gap {
+                duration: Seconds::from_integer(1),
+            }));
+        Ok("add gap".to_string())
+    })
+    .unwrap();
+    let batch = doc
+        .edit_actions(
+            &[
+                Action::AnnotationAddSequence {
+                    at: 0.0,
+                    kind: crate::annotation::AnnotationKind::Marker { text: None },
+                },
+                Action::Paste {
+                    track: 0,
+                    at: 2.0,
+                    ripple: true,
+                    segment: Some(Segment::Clip(Clip {
+                        id: 0,
+                        asset,
+                        asset_in: Seconds::from_integer(1),
+                        asset_out: Seconds::from_integer(2),
+                        speed: Seconds::from_integer(1),
+                        effects: Vec::new(),
+                    })),
+                },
+            ],
+            0.0,
+            &mut None,
+        )
+        .unwrap();
+    assert!(batch.outcome.changed);
+    assert_eq!(doc.depth(), 1, "the whole batch is one undo step");
+    assert_eq!(doc.project.annotations.len(), 1);
+    doc.undo().unwrap();
+    assert!(
+        doc.project.annotations.is_empty(),
+        "undoing the batch also removes the first action's marker"
+    );
+}

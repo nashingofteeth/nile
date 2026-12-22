@@ -506,16 +506,6 @@ impl History {
         self.actor = actor;
     }
 
-    /// Drop every entry while keeping session state (actor, open-batch flags,
-    /// batch count and warnings); used when a model write changes the
-    /// timeline's frame meaning too deeply for snapshots to describe (e.g. an
-    /// adopted grid that drops clips).
-    pub(crate) fn rebaseline(&mut self) {
-        self.done.clear();
-        self.undone.clear();
-        self.batch_added = 0;
-    }
-
     /// Defer annotation dropping/validation for an in-flight action batch.
     pub(crate) fn set_defer_annotations(&mut self, defer: bool) {
         self.defer_annotations = defer;

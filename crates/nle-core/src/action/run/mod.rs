@@ -619,7 +619,18 @@ fn apply_adopting_format(
         let annotation_notes = crate::edit::clamp_annotations(project, &before_tracks);
         history.extend_warnings(clamp_notes.into_iter().chain(annotation_notes));
         if !history.clamp_snapshots(project, old_fps) {
-            history.rebaseline();
+            if let Some((fps, video, tracks, annotations, previous_history)) = previous {
+                let warnings = history.drain_warnings();
+                project.fps = fps;
+                project.video = video;
+                project.timeline.tracks = tracks;
+                project.annotations = annotations;
+                *history = previous_history;
+                history.restore_warnings(warnings);
+            }
+            return Err(EditError::History(
+                "format adoption could not preserve the in-flight batch history".to_string(),
+            ));
         }
     }
     let result = build(project)
