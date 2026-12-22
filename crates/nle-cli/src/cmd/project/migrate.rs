@@ -22,7 +22,7 @@ use nle_core::project::PROJECT_VERSION;
 use nle_core::timeline::{Segment, TransitionSource};
 use serde_json::{Value, json};
 
-use super::migrate_tx::{HistoryReset, backup_file, restore_file};
+use super::migrate_tx::{HistoryReset, backup_file, rollback_project_and_history};
 use crate::cli::ProjectCmd;
 use crate::say;
 
@@ -99,8 +99,10 @@ fn reset_history_transaction(project_path: &Path) -> Result<()> {
     let mut resets = HistoryReset::plan(project_path)?;
     HistoryReset::backup_all(&mut resets)?;
     if let Err(error) = HistoryReset::remove_all(&mut resets) {
-        HistoryReset::rollback(&mut resets);
-        return Err(error);
+        return match HistoryReset::rollback(&mut resets) {
+            Ok(()) => Err(error),
+            Err(rollback) => Err(anyhow::anyhow!("{error:#}; {rollback:#}")),
+        };
     }
     for notice in HistoryReset::notices(&resets) {
         say!("{notice}");
@@ -221,14 +223,16 @@ fn migrate(project_path: &Path) -> Result<()> {
     // sidecar fails, restore the project and every removed sidecar and remove
     // the backups so the failed migration leaves the old state intact.
     if let Err(error) = HistoryReset::remove_all(&mut resets) {
-        HistoryReset::rollback(&mut resets);
-        let _ = std::fs::remove_file(&backup);
-        if let Err(rollback) = restore_file(project_path, text.as_bytes(), original_permissions) {
-            return Err(anyhow::anyhow!(
-                "{error:#}; also failed to restore the project: {rollback}"
-            ));
-        }
-        return Err(error);
+        return match rollback_project_and_history(
+            project_path,
+            text.as_bytes(),
+            original_permissions,
+            &backup,
+            &mut resets,
+        ) {
+            Ok(()) => Err(error),
+            Err(rollback) => Err(anyhow::anyhow!("{error:#}; {rollback:#}")),
+        };
     }
     if version == 25 {
         say!("converted {converted_count} point marker(s) to sequence anchors");

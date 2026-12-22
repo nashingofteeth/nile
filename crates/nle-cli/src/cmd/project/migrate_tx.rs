@@ -5,7 +5,7 @@
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, anyhow};
 use nle_core::edit::{HISTORY_VERSION, Histories};
 use serde_json::Value;
 use tempfile::NamedTempFile;
@@ -94,17 +94,37 @@ impl HistoryReset {
 
     /// Restore any removed histories from their backups and drop every backup
     /// created by the attempt, returning to the pre-transaction disk state.
-    pub(super) fn rollback(resets: &mut [Self]) {
+    /// A backup whose restore fails is kept so recovery is still possible.
+    pub(super) fn rollback(resets: &mut [Self]) -> Result<()> {
+        let mut failures = Vec::new();
         for reset in resets.iter_mut().rev() {
-            if reset.removed
-                && let Some(backup) = &reset.backup
-            {
-                let _ = std::fs::copy(backup, &reset.path);
+            if reset.removed {
+                let Some(backup) = &reset.backup else {
+                    continue;
+                };
+                match std::fs::copy(backup, &reset.path) {
+                    Ok(_) => reset.removed = false,
+                    Err(error) => {
+                        failures.push(format!(
+                            "restore {} from {}: {error}",
+                            reset.path.display(),
+                            backup.display()
+                        ));
+                        continue;
+                    }
+                }
             }
-            reset.removed = false;
             if let Some(backup) = reset.backup.take() {
                 let _ = std::fs::remove_file(backup);
             }
+        }
+        if failures.is_empty() {
+            Ok(())
+        } else {
+            Err(anyhow!(
+                "history rollback incomplete: {}",
+                failures.join("; ")
+            ))
         }
     }
 
@@ -175,6 +195,37 @@ pub(super) fn restore_file(
     Ok(())
 }
 
+/// Roll back both the project and the planned history resets, keeping any
+/// backup whose restore failed (and the project backup until the project bytes
+/// are safely back).
+pub(super) fn rollback_project_and_history(
+    project_path: &Path,
+    bytes: &[u8],
+    permissions: Option<std::fs::Permissions>,
+    backup: &Path,
+    resets: &mut [HistoryReset],
+) -> Result<()> {
+    let mut failures = Vec::new();
+    if let Err(error) = HistoryReset::rollback(resets) {
+        failures.push(format!("{error:#}"));
+    }
+    match restore_file(project_path, bytes, permissions) {
+        Ok(()) => {
+            let _ = std::fs::remove_file(backup);
+        }
+        Err(error) => failures.push(format!(
+            "restore project {} from {}: {error}",
+            project_path.display(),
+            backup.display()
+        )),
+    }
+    if failures.is_empty() {
+        Ok(())
+    } else {
+        Err(anyhow!("rollback incomplete: {}", failures.join("; ")))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -195,7 +246,7 @@ mod tests {
         let backup = resets[0].backup.clone().expect("backup");
         HistoryReset::remove_all(&mut resets).unwrap();
         assert!(!path.exists());
-        HistoryReset::rollback(&mut resets);
+        HistoryReset::rollback(&mut resets).unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), b"{\"version\":28}");
         assert!(!backup.exists(), "rollback dropped the backup");
     }
@@ -231,9 +282,73 @@ mod tests {
             !first.exists(),
             "the first sidecar was removed before the failure"
         );
-        HistoryReset::rollback(&mut resets);
+        HistoryReset::rollback(&mut resets).unwrap();
         assert_eq!(std::fs::read(&first).unwrap(), b"old");
         assert!(!first_backup.exists());
         assert!(!blocker_backup.exists());
+    }
+
+    #[test]
+    fn rollback_keeps_backup_when_restore_fails() {
+        let dir = tempfile::tempdir().unwrap();
+        let destination = dir.path().join("unrestorable");
+        std::fs::create_dir(&destination).unwrap();
+        let backup = dir.path().join("history.json.v28.bak");
+        std::fs::write(&backup, b"old").unwrap();
+        let mut resets = vec![HistoryReset {
+            path: destination,
+            version: 28,
+            force: false,
+            backup: Some(backup.clone()),
+            removed: true,
+        }];
+        let error = HistoryReset::rollback(&mut resets).expect_err("copy over a directory fails");
+        assert!(format!("{error:#}").contains("history rollback incomplete"));
+        assert!(
+            backup.exists(),
+            "the recovery copy survived the failed restore"
+        );
+        assert!(resets[0].backup.is_some());
+    }
+
+    #[test]
+    fn rollback_project_and_history_keeps_project_backup_on_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("project");
+        std::fs::create_dir(&project).unwrap();
+        let backup = dir.path().join("project.bak");
+        std::fs::write(&backup, b"old project").unwrap();
+        let error = rollback_project_and_history(&project, b"old project", None, &backup, &mut [])
+            .expect_err("restoring over a directory fails");
+        assert!(format!("{error:#}").contains("restore project"));
+        assert!(
+            backup.exists(),
+            "the project backup survived the failed restore"
+        );
+    }
+
+    #[test]
+    fn rollback_project_and_history_removes_backups_after_restore_succeeds() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("project.json");
+        std::fs::write(&project, b"changed").unwrap();
+        let backup = dir.path().join("project.json.v25.bak");
+        std::fs::write(&backup, b"old project").unwrap();
+        let history = dir.path().join("history.json");
+        std::fs::write(&history, b"new history").unwrap();
+        let history_backup = dir.path().join("history.json.v28.bak");
+        std::fs::write(&history_backup, b"old history").unwrap();
+        let mut resets = vec![HistoryReset {
+            path: history.clone(),
+            version: 28,
+            force: false,
+            backup: Some(history_backup.clone()),
+            removed: true,
+        }];
+        rollback_project_and_history(&project, b"old project", None, &backup, &mut resets).unwrap();
+        assert_eq!(std::fs::read(&project).unwrap(), b"old project");
+        assert_eq!(std::fs::read(&history).unwrap(), b"old history");
+        assert!(!backup.exists());
+        assert!(!history_backup.exists());
     }
 }
