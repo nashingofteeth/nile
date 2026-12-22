@@ -123,6 +123,73 @@ fn refused_add_restores_sequence_settings_and_redo_state() {
 }
 
 #[test]
+fn failed_audio_save_rebaselines_seen_for_next_edit() {
+    let path = temp_project_path("audio-failed-resync");
+    watchable_project().save(&path).unwrap();
+    let mut app = App::new(watchable_project(), path.clone());
+    let state = nle_core::state::state_dir(&path);
+    std::fs::create_dir_all(state.parent().unwrap()).unwrap();
+    std::fs::write(&state, b"not a directory").expect("block state dir");
+
+    let failed = cmd(&mut app, "sequence audio --normalize");
+    assert!(failed.contains("audio failed:"), "{failed}");
+    assert!(
+        !app.external_change(),
+        "our own rolled-back project is not a foreign write"
+    );
+
+    std::fs::remove_file(&state).expect("remove state blocker");
+    let next = cmd(&mut app, "sequence preset 1 max");
+    assert!(next.contains("preset max"), "{next}");
+    assert_eq!(
+        Project::load(&path).expect("reload").export_preset,
+        nle_core::ExportPreset::Max,
+        "the next edit persisted instead of being discarded as foreign"
+    );
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
+    let _ = std::fs::remove_file(nle_core::register_path(&path));
+}
+
+#[test]
+fn failed_edit_save_leaves_memory_matching_disk_on_next_playhead_save() {
+    let path = temp_project_path("failed-edit-playhead");
+    watchable_project().save(&path).unwrap();
+    let mut app = App::new(watchable_project(), path.clone());
+    let before_bytes = std::fs::read(&path).unwrap();
+    let before = Project::load(&path).unwrap();
+    let state = nle_core::state::state_dir(&path);
+    std::fs::create_dir_all(state.parent().unwrap()).unwrap();
+    std::fs::write(&state, b"not a directory").expect("block state dir");
+
+    let failed = cmd(&mut app, "split --at 1");
+    assert!(failed.contains("save failed:"), "{failed}");
+    assert_eq!(
+        app.project.project(),
+        &before,
+        "the failed edit was rolled back in memory"
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), before_bytes);
+
+    std::fs::remove_file(&state).expect("remove state blocker");
+    app.playhead = 2.0;
+    assert!(persist_playhead(&mut app).unwrap());
+    let disk = Project::load(&path).expect("reload");
+    assert_eq!(
+        app.project.project(),
+        &disk,
+        "the playhead-only save writes the same clean project as memory"
+    );
+    assert!(
+        !nle_core::Histories::sidecar_path(&path).exists(),
+        "the playhead-only save did not create a project-only history sidecar"
+    );
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
+    let _ = std::fs::remove_file(nle_core::register_path(&path));
+}
+
+#[test]
 fn persist_and_refresh_refuses_a_stale_history_before_writing_the_project() {
     let path = temp_project_path("persist-stale-history");
     watchable_project().save(&path).unwrap();

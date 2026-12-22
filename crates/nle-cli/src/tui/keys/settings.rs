@@ -60,7 +60,10 @@ fn apply_selected(app: &mut App, player: &dyn Mpv) {
                         app.set_message(&desc);
                     }
                 }
-                Err(e) => app.set_message(&format!("audio failed: {e}")),
+                Err(e) => {
+                    app.note_if_current();
+                    app.set_message(&format!("audio failed: {e}"));
+                }
             }
         }
         SettingField::FadeIn => prefill(app, "sequence audio --fade-in ", "fade in"),

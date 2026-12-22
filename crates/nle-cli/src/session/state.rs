@@ -7,7 +7,7 @@ use nle_core::{
     Register, grid_time, load_register_without_migration, register_path, save_register, secs_f64,
 };
 
-use super::{Backend, Session, SessionError, file_stamp};
+use super::{Backend, DocumentSnapshot, Session, SessionError, file_stamp};
 
 /// The project file bytes and mtime before a paired save, so a failed history
 /// write can restore the project in place (keeping the same inode/stamp).
@@ -157,9 +157,30 @@ impl Session {
         }
     }
 
-    /// Save only the project (a playhead move, a TUI reload). A foreign save
-    /// that landed after this session loaded is refused, not overwritten.
-    pub fn save_project(&mut self) -> Result<(), SessionError> {
+    /// Remember the current direct document as the state a failed save rolls
+    /// back to (remote sessions leave saves to the server).
+    pub(super) fn refresh_baseline(&mut self) {
+        self.baseline = match &self.backend {
+            Backend::Direct { document, .. } => Some(DocumentSnapshot {
+                project: document.project().clone(),
+                histories: document.histories().clone(),
+            }),
+            Backend::Remote(_) => None,
+        };
+    }
+
+    /// Restore the in-memory project/history pair from the last saved baseline.
+    pub(super) fn restore_baseline_document(&mut self) {
+        let Some(baseline) = self.baseline.clone() else {
+            return;
+        };
+        if let Backend::Direct { document, .. } = &mut self.backend {
+            *document = nle_core::Document::with_histories(baseline.project, baseline.histories);
+        }
+    }
+
+    /// Write only the project file and re-baseline its stamp.
+    fn write_project(&mut self) -> Result<(), SessionError> {
         self.ensure_project_current()?;
         match &mut self.backend {
             Backend::Direct { document, .. } => {
@@ -176,9 +197,8 @@ impl Session {
         }
     }
 
-    /// Save only the undo stack beside the project. The project must still be
-    /// the one this stack describes.
-    pub fn save_history(&mut self) -> Result<(), SessionError> {
+    /// Write only the history sidecar and re-baseline its stamp.
+    fn write_history(&mut self) -> Result<(), SessionError> {
         self.ensure_history_current()?;
         match &mut self.backend {
             Backend::Direct { document, .. } => {
@@ -193,10 +213,42 @@ impl Session {
         }
     }
 
+    /// Save only the project (a playhead move, a TUI reload). A foreign save
+    /// that landed after this session loaded is refused, not overwritten; a
+    /// failed write restores the last-saved in-memory baseline.
+    pub fn save_project(&mut self) -> Result<(), SessionError> {
+        match self.write_project() {
+            Ok(()) => {
+                self.refresh_baseline();
+                Ok(())
+            }
+            Err(error) => {
+                self.restore_baseline_document();
+                Err(error)
+            }
+        }
+    }
+
+    /// Save only the undo stack beside the project. The project must still be
+    /// the one this stack describes; a failed write restores the baseline.
+    pub fn save_history(&mut self) -> Result<(), SessionError> {
+        match self.write_history() {
+            Ok(()) => {
+                self.refresh_baseline();
+                Ok(())
+            }
+            Err(error) => {
+                self.restore_baseline_document();
+                Err(error)
+            }
+        }
+    }
+
     /// Save the project and its undo sidecar as one guarded pair: check both
-    /// shared files before writing either, and restore the old project bytes
-    /// and stamps if the history write fails, so a stale sidecar or history
-    /// I/O error cannot leave a project-only half-transaction.
+    /// shared files before writing either, restore the old project bytes and
+    /// stamps if the history write fails, and restore the last-saved in-memory
+    /// document/histories on any failure. A stale sidecar or history I/O error
+    /// therefore leaves disk and memory agreeing on the old state.
     pub fn save_project_and_history(&mut self) -> Result<(), SessionError> {
         if let Backend::Remote(remote) = &mut self.backend {
             return match remote.take_save_error() {
@@ -204,25 +256,41 @@ impl Session {
                 None => Ok(()),
             };
         }
-        self.ensure_history_current()?;
-        let before = snapshot_project(&self.path)?;
-        let stamps = (self.project_stamp, self.history_stamp);
-        self.save_project()?;
-        match self.save_history() {
-            Ok(()) => Ok(()),
+        if let Err(error) = self.ensure_history_current() {
+            self.restore_baseline_document();
+            return Err(error);
+        }
+        let before = match snapshot_project(&self.path) {
+            Ok(before) => before,
             Err(error) => {
-                if let Err(rollback) = restore_project(&self.path, &before) {
-                    self.project_stamp = file_stamp(&self.path);
-                    return Err(SessionError::Io(std::io::Error::other(format!(
-                        "{error}; restoring project {} failed: {rollback}",
-                        self.path.display()
-                    ))));
-                }
+                self.restore_baseline_document();
+                return Err(error.into());
+            }
+        };
+        let stamps = (self.project_stamp, self.history_stamp);
+        if let Err(error) = self.write_project() {
+            self.restore_baseline_document();
+            return Err(error);
+        }
+        match self.save_history() {
+            Ok(()) => {
+                self.refresh_baseline();
+                Ok(())
+            }
+            Err(error) => {
+                let restored = restore_project(&self.path, &before);
+                self.restore_baseline_document();
                 // The in-place restore has the old bytes but a fresh inode;
                 // baseline it as ours while the history stamp stays old.
                 self.project_stamp = file_stamp(&self.path);
                 self.history_stamp = stamps.1;
-                Err(error)
+                match restored {
+                    Ok(()) => Err(error),
+                    Err(rollback) => Err(SessionError::Io(std::io::Error::other(format!(
+                        "{error}; restoring project {} failed: {rollback}",
+                        self.path.display()
+                    )))),
+                }
             }
         }
     }
@@ -234,6 +302,7 @@ impl Session {
             document.reset_history(&self.path);
             self.history_stamp = None;
         }
+        self.refresh_baseline();
     }
 
     /// Replace the sidecar stacks (the TUI dump path).
@@ -242,6 +311,7 @@ impl Session {
         if let Backend::Direct { document, .. } = &mut self.backend {
             document.set_histories(histories);
         }
+        self.refresh_baseline();
     }
 
     /// Save the parts a caller actually changed. A yank only needs the

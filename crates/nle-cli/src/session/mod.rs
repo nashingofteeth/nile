@@ -80,9 +80,8 @@ enum Backend {
 /// A direct document's project and undo stacks, cloned so a multi-step
 /// command can restore exactly what it saw before a refused or failed write.
 /// Restoring replaces both together, so project/history drift is impossible.
-#[cfg(feature = "tui")]
 #[derive(Clone)]
-pub struct DocumentSnapshot {
+pub(crate) struct DocumentSnapshot {
     project: Project,
     histories: Histories,
 }
@@ -200,6 +199,10 @@ pub struct Session {
     /// An action in this session wrote the register (even to the same
     /// value), so the next save must restamp the sidecar.
     register_touched: bool,
+    /// The direct document's project and stacks as last loaded or saved.
+    /// Failed saves restore this pair so a rolled-back disk write never leaves
+    /// a mutated in-memory project/history behind.
+    baseline: Option<DocumentSnapshot>,
 }
 
 impl Session {
@@ -232,6 +235,7 @@ impl Session {
                 register_stamp: None,
                 register_saved: None,
                 register_touched: false,
+                baseline: None,
             }),
             Ok(None) => match Self::load(path) {
                 Ok(session) => Ok(session),
@@ -262,6 +266,7 @@ impl Session {
                 register_stamp: None,
                 register_saved: None,
                 register_touched: false,
+                baseline: None,
             }),
             Ok(None) if readonly => Self::load_readonly_with_legacy(path),
             Ok(None) => Self::load(path),
@@ -280,7 +285,7 @@ impl Session {
         let register_stamp = file_stamp(&register_path(&path));
         let project_stamp = file_stamp(&path);
         let history_stamp = file_stamp(&Histories::sidecar_path(&path));
-        Self {
+        let mut session = Self {
             backend: Backend::Direct {
                 document: Document::with_histories(project, histories),
                 register,
@@ -291,7 +296,10 @@ impl Session {
             register_stamp,
             register_saved,
             register_touched: false,
-        }
+            baseline: None,
+        };
+        session.refresh_baseline();
+        session
     }
 
     /// A read-only command's session: load the project and current sidecars
@@ -317,7 +325,7 @@ impl Session {
         let register = load_register_without_migration(path);
         let register_saved = register.clone();
         let register_stamp = file_stamp(&register_path(path));
-        Ok(Self {
+        let mut session = Self {
             backend: Backend::Direct {
                 document: Document::with_histories(project, histories),
                 register,
@@ -328,7 +336,10 @@ impl Session {
             register_stamp,
             register_saved,
             register_touched: false,
-        })
+            baseline: None,
+        };
+        session.refresh_baseline();
+        Ok(session)
     }
 
     /// Whether a foreign writer replaced the project or its undo sidecar, or
@@ -404,6 +415,7 @@ impl Session {
         self.register_stamp = register_stamp;
         self.register_saved = register_saved;
         self.register_touched = false;
+        self.refresh_baseline();
         Ok(true)
     }
 
@@ -490,7 +502,7 @@ impl Session {
     /// Clone the direct document's project and stacks for rollback around a
     /// fallible multi-step command. Remote sessions own no local snapshot.
     #[cfg(feature = "tui")]
-    pub fn snapshot_document(&self) -> Option<DocumentSnapshot> {
+    pub(crate) fn snapshot_document(&self) -> Option<DocumentSnapshot> {
         match &self.backend {
             Backend::Direct { document, .. } => Some(DocumentSnapshot {
                 project: document.project().clone(),
@@ -502,10 +514,11 @@ impl Session {
 
     /// Restore a snapshot taken by [`Self::snapshot_document`].
     #[cfg(feature = "tui")]
-    pub fn restore_document(&mut self, snapshot: DocumentSnapshot) {
+    pub(crate) fn restore_document(&mut self, snapshot: DocumentSnapshot) {
         if let Backend::Direct { document, .. } = &mut self.backend {
             *document = Document::with_histories(snapshot.project, snapshot.histories);
         }
+        self.refresh_baseline();
     }
 }
 

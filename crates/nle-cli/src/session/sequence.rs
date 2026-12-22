@@ -150,20 +150,10 @@ impl Session {
     /// sessions send the typed call and re-fetch the server's state. The
     /// shared playhead is the undo anchor, so undo/redo land where they were.
     pub fn set_audio(&mut self, audio: AudioSettings) -> Result<String, SessionError> {
-        let (desc, before_project, before_histories) = match &mut self.backend {
+        let desc = match &mut self.backend {
             Backend::Direct { document, .. } => {
-                let before_project = document.project().clone();
-                let before_histories = document.histories().clone();
                 let playhead = frame_of(document.fps.as_ref(), secs_f64(&document.playhead));
-                let desc = match document.set_audio(audio, playhead) {
-                    Ok(desc) => desc,
-                    Err(error) => {
-                        *document =
-                            nle_core::Document::with_histories(before_project, before_histories);
-                        return Err(error.into());
-                    }
-                };
-                (desc, before_project, before_histories)
+                document.set_audio(audio, playhead)?
             }
             Backend::Remote(remote) => {
                 let revision = remote.revision;
@@ -177,16 +167,9 @@ impl Session {
             }
         };
         // Audio settings never touch the register: save only the guarded
-        // project/history pair. A failure restores the project file too, and
-        // we restore the in-memory document/stack like `Document::save`'s
-        // clone-then-adopt rollback; the caller's save stamps stay in sync with
-        // the rolled-back disk state.
-        if let Err(error) = self.save_project_and_history() {
-            if let Backend::Direct { document, .. } = &mut self.backend {
-                *document = nle_core::Document::with_histories(before_project, before_histories);
-            }
-            return Err(error);
-        }
+        // project/history pair. A failure rolls back both disk and the
+        // in-memory project/history baseline.
+        self.save_project_and_history()?;
         Ok(desc)
     }
     /// Set one sequence's default export tier. Direct sessions only update

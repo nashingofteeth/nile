@@ -17,6 +17,11 @@ use super::super::pool::leave_pool_command;
 /// changed source or configure sequences.
 /// Switching is session state: it saves the project (active + playhead),
 /// switches undo, and reloads the monitor.
+fn audio_failed(app: &mut App, error: crate::session::SessionError) -> String {
+    app.note_if_current();
+    format!("audio failed: {error}")
+}
+
 pub(crate) fn sequence_command(
     app: &mut App,
     player: &dyn Mpv,
@@ -240,7 +245,7 @@ pub(crate) fn sequence_command(
                     }
                     Some(desc)
                 }
-                Err(e) => Some(format!("audio failed: {e}")),
+                Err(e) => Some(audio_failed(app, e)),
             }
         }
         Some("add") => {
