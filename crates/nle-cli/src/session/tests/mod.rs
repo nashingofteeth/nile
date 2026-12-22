@@ -410,6 +410,38 @@ fn reload_preserves_the_server_actor() {
 }
 
 #[test]
+fn set_actor_after_unsaved_edit_keeps_saved_baseline() {
+    let (_dir, path) = seeded();
+    let mut session = Session::load(&path).expect("load");
+    let baseline = session.project().clone();
+    session
+        .apply_action(
+            &Action::TrackAdd {
+                kind: nle_core::TrackKind::Audio,
+            },
+            0.0,
+        )
+        .expect("unsaved edit");
+    let actor = Actor::Agent("nile-serve".into());
+    session.set_actor(actor.clone());
+    let state = nle_core::state::state_dir(&path);
+    std::fs::create_dir_all(state.parent().expect(".nile root")).expect("create .nile");
+    std::fs::write(&state, b"not a directory").expect("block state dir");
+
+    session.persist().expect_err("history write fails");
+    assert_eq!(
+        session.project(),
+        &baseline,
+        "rollback restores the last-saved baseline, not the unsaved edit"
+    );
+    assert_eq!(
+        session.histories().expect("direct").actor(),
+        &actor,
+        "the actor still survives the rollback"
+    );
+}
+
+#[test]
 fn failed_save_preserves_the_session_actor() {
     let (_dir, path) = seeded();
     let mut session = Session::load(&path).expect("load");

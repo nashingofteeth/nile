@@ -487,7 +487,6 @@ impl Session {
         if let Backend::Direct { document, .. } = &mut self.backend {
             document.set_actor(actor);
         }
-        self.refresh_baseline();
     }
 
     /// The direct document, for process-bound commands (`:add` probes a file

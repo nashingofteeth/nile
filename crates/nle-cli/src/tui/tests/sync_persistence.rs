@@ -222,6 +222,35 @@ fn failed_sequence_switch_save_restores_app_sequence_state() {
 }
 
 #[test]
+fn failed_edit_save_preserves_annotation_checks() {
+    let path = temp_project_path("failed-edit-checks");
+    watchable_project().save(&path).unwrap();
+    let mut app = App::new(watchable_project(), path.clone());
+    app.checks.entry(1).or_default().insert(
+        7,
+        CheckMark {
+            result: nle_core::expect::CheckResult::Pass,
+            start: 0.0,
+        },
+    );
+    let checks_before = app.checks.clone();
+    let state = nle_core::state::state_dir(&path);
+    std::fs::create_dir_all(state.parent().unwrap()).unwrap();
+    std::fs::write(&state, b"not a directory").expect("block state dir");
+
+    let failed = cmd(&mut app, "split --at 1");
+    assert!(failed.contains("save failed:"), "{failed}");
+    assert_eq!(
+        app.checks, checks_before,
+        "a rolled-back edit keeps the sequence's annotation verdicts"
+    );
+    std::fs::remove_file(&state).expect("remove state blocker");
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
+    let _ = std::fs::remove_file(nle_core::register_path(&path));
+}
+
+#[test]
 fn persist_and_refresh_refuses_a_stale_history_before_writing_the_project() {
     let path = temp_project_path("persist-stale-history");
     watchable_project().save(&path).unwrap();

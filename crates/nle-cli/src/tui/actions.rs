@@ -259,10 +259,6 @@ pub(crate) fn run_action(app: &mut App, player: &dyn Mpv, action: &Action) -> bo
                 app.follow_timeline();
             }
             if outcome.changed {
-                // The report described this sequence before the edit, so its
-                // verdicts can no longer be trusted for it. Other sequences
-                // did not change and keep theirs.
-                app.checks.remove(&active_before);
                 let removed = removed_material(&stamp, &timeline_stamp(&app.project));
                 if let Some(act) = reaction_for(action, removed, speed_before) {
                     app.croc.play(act);
@@ -294,11 +290,19 @@ pub(crate) fn run_action(app: &mut App, player: &dyn Mpv, action: &Action) -> bo
                     Err(e) => app.fail(&format!("register save failed: {e}")),
                 }
             }
-            if outcome.changed {
+            let saved = if outcome.changed {
                 persist_with_ui(app, player, ui_before)
             } else {
                 true
+            };
+            if outcome.changed && saved {
+                // The report described this sequence before the edit, so its
+                // verdicts can no longer be trusted for it. A failed save
+                // rolled the edit back, keeping them valid. Other sequences
+                // did not change and keep theirs.
+                app.checks.remove(&active_before);
             }
+            saved
         }
         Err(e) => {
             app.fail(&crate::edit_message(&e));
