@@ -552,3 +552,94 @@ fn clip_effects(doc: &Document) -> Vec<crate::timeline::Effect> {
         _ => Vec::new(),
     }
 }
+
+#[test]
+fn an_intent_batch_defers_annotations_like_edit_actions() {
+    let mut doc = document();
+    let id = doc
+        .add_annotation(
+            crate::annotation::AnnotationKind::Note { text: "pin".into() },
+            Anchor::Timeline {
+                start: ClipPoint {
+                    clip: 1,
+                    source: Seconds::from_integer(1),
+                },
+                end: ClipPoint {
+                    clip: 1,
+                    source: Seconds::from_integer(1),
+                },
+            },
+            0,
+        )
+        .unwrap();
+    let actions = vec![
+        Action::Delete {
+            track: 0,
+            target: crate::action::Target::Clip(1),
+            ripple: false,
+        },
+        Action::AnnotationRemove { id },
+    ];
+    doc.apply_intent(None, 1, &actions, &[], 0.0, &mut None)
+        .expect("the deferred batch removes the note after the clip delete");
+    assert!(doc.project.annotation(id).is_none());
+}
+
+#[test]
+fn adoption_rebaseline_preserves_batch_deferral_and_grouping() {
+    let mut p = Project::new();
+    let mut probe = probe("10");
+    probe.streams[0].r_frame_rate = Some("30000/1001".into());
+    let (asset, _) = p.add_asset("/media/pooled.mp4".into(), probe).unwrap();
+    // A sub-frame clip in the rate-less project: adopting the grid drops it.
+    p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(Clip {
+        id: 1,
+        asset,
+        asset_in: Seconds::from_integer(0),
+        asset_out: Seconds::new(1, 120),
+        speed: Seconds::from_integer(1),
+        effects: Vec::new(),
+    })];
+    let mut doc = Document::new(p);
+    doc.edit_tracks(0, |p| {
+        p.timeline.tracks[0]
+            .segments
+            .push(Segment::Gap(crate::timeline::Gap {
+                duration: Seconds::from_integer(1),
+            }));
+        Ok("add gap".to_string())
+    })
+    .unwrap();
+    let pasted = Segment::Clip(Clip {
+        id: 0,
+        asset,
+        asset_in: Seconds::from_integer(0),
+        asset_out: Seconds::from_integer(1),
+        speed: Seconds::from_integer(1),
+        effects: Vec::new(),
+    });
+    let batch = doc
+        .apply_intent(
+            None,
+            1,
+            &[
+                Action::Paste {
+                    track: 0,
+                    at: 2.0,
+                    ripple: true,
+                    segment: Some(pasted),
+                },
+                Action::Split { track: 0, at: 2.5 },
+            ],
+            &[],
+            0.0,
+            &mut None,
+        )
+        .unwrap();
+    assert!(batch.outcome.changed);
+    assert_eq!(
+        doc.depth(),
+        1,
+        "the two actions after the adoption re-baseline group into one undo entry"
+    );
+}

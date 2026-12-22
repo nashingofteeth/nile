@@ -189,30 +189,36 @@ impl Document {
 
         let active = self.project.active_id();
         let anchor = frame_of(self.project.fps.as_ref(), from);
-        let depth = self.depth();
         self.histories.get_mut(active).begin_batch();
-        for action in actions {
-            let outcome = self.edit_action(action, from, register)?;
-            changed |= outcome.changed;
-            if let Some(frame) = outcome.playhead {
-                playhead = Some(frame);
+        self.histories.get_mut(active).set_defer_annotations(true);
+        let result = (|| -> Result<(), EditError> {
+            for action in actions {
+                let outcome = self.edit_action(action, from, register)?;
+                changed |= outcome.changed;
+                if let Some(frame) = outcome.playhead {
+                    playhead = Some(frame);
+                }
+                descs.push(outcome.desc);
             }
-            descs.push(outcome.desc);
-        }
-        for expectation in expectations {
-            self.histories.get_mut(active).add_annotation(
-                &mut self.project,
-                active,
-                AnnotationKind::Expectation {
-                    expect: expectation.expect.clone(),
-                },
-                expectation.anchor.clone(),
-                anchor,
-            )?;
-            changed = true;
-            descs.push("add expectation".to_string());
-        }
-        let added = self.depth().saturating_sub(depth);
+            for expectation in expectations {
+                self.histories.get_mut(active).add_annotation(
+                    &mut self.project,
+                    active,
+                    AnnotationKind::Expectation {
+                        expect: expectation.expect.clone(),
+                    },
+                    expectation.anchor.clone(),
+                    anchor,
+                )?;
+                changed = true;
+                descs.push("add expectation".to_string());
+            }
+            Ok(())
+        })();
+        self.histories.get_mut(active).set_defer_annotations(false);
+        result?;
+        self.project.validate()?;
+        let added = self.histories.get(active).map_or(0, |h| h.batch_len());
         if added > 1 {
             let desc = format!("intent: {}", descs.join(" · "));
             self.histories

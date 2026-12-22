@@ -7,9 +7,10 @@
 
 use crate::annotation::{Annotation, reanchor_sequence, reanchor_timeline};
 use crate::project::Project;
-use crate::timeline::Track;
+use crate::time::{Seconds, checked_frames_to_seconds, checked_mul};
+use crate::timeline::{Track, TrackKind};
 
-use super::super::clamp::clamp_project;
+use super::super::clamp::{clamp_project, clamp_to_media};
 use super::super::util::video_track_index;
 use super::super::{Batch, EditError, EditOp, TimelineShift};
 use super::History;
@@ -17,6 +18,338 @@ use super::change::{
     AnnotationsChange, AssetChange, AudioChange, Change, MediaGroupsChange, TrackChange,
     TracksChange, has_timeline_anchors, scoped_annotations, segment_from_atom, snapshot_track,
 };
+
+impl History {
+    /// Bring every recorded track snapshot for the active sequence onto the
+    /// project's current frame grid and media bounds, re-anchor its recorded
+    /// timeline annotations, and rescale recorded playhead frames when the
+    /// grid changed.
+    ///
+    /// Entries from the committed stack that cannot be clamped without
+    /// dropping segments are discarded (old history is re-baselined); entries
+    /// already pushed in an open action batch are kept and clamped so the
+    /// batch remains one undo step, and a failure to clamp one of those
+    /// returns `false` for the caller to roll back the batch.
+    pub(crate) fn clamp_snapshots(&mut self, project: &Project, old_fps: Option<Seconds>) -> bool {
+        let Some(fps) = project.fps else {
+            return true;
+        };
+        let durations: Vec<(u32, Seconds)> = project
+            .media
+            .iter()
+            .filter(|asset| !asset.is_image())
+            .filter_map(|asset| asset.duration().map(|d| (asset.id, d)))
+            .collect();
+        let media = |id: u32| {
+            durations
+                .iter()
+                .find_map(|(asset, duration)| (*asset == id).then_some(*duration))
+        };
+        let active = project.active_id();
+        let current_tracks = project.timeline.tracks.as_slice();
+        let mut spans: Vec<(u32, Seconds, Seconds)> = clip_spans(current_tracks);
+        let batch_len = if self.defer_cap {
+            self.batch_added.min(self.done.len())
+        } else {
+            0
+        };
+        let batch_start = self.done.len() - batch_len;
+
+        let mut old_ok = true;
+        for change in &mut self.undone {
+            let mut local = Vec::new();
+            if clamp_change(change, active, &media, fps, old_fps, &mut local) {
+                spans.extend(local);
+            } else {
+                old_ok = false;
+            }
+        }
+        for change in &mut self.done[..batch_start] {
+            let mut local = Vec::new();
+            if clamp_change(change, active, &media, fps, old_fps, &mut local) {
+                spans.extend(local);
+            } else {
+                old_ok = false;
+            }
+        }
+        let batch_start = if old_ok {
+            batch_start
+        } else {
+            self.done.drain(0..batch_start);
+            self.undone.clear();
+            0
+        };
+
+        let mut batch_ok = true;
+        let mut kept_batch = 0usize;
+        for change in &mut self.done[batch_start..] {
+            let mut local = Vec::new();
+            if clamp_change(change, active, &media, fps, old_fps, &mut local) {
+                spans.extend(local);
+                kept_batch += 1;
+            } else {
+                batch_ok = false;
+            }
+        }
+        if !batch_ok {
+            return false;
+        }
+        self.batch_added = kept_batch;
+
+        // Reanchoring recorded annotations only shortens/drops anchors whose
+        // clip/source vanished in every clamped timeline state. Use the union
+        // of spans from current and recorded states, not only current tracks:
+        // historical entries may refer to clips that later splits moved.
+        for change in self.done.iter_mut().chain(self.undone.iter_mut()) {
+            filter_annotation_change(change, active, &spans);
+        }
+        true
+    }
+}
+
+fn clip_spans(tracks: &[Track]) -> Vec<(u32, Seconds, Seconds)> {
+    let mut out = Vec::new();
+    for track in tracks {
+        for segment in &track.segments {
+            match segment {
+                crate::timeline::Segment::Clip(c) => {
+                    out.push((c.id, c.asset_in, c.asset_out));
+                }
+                crate::timeline::Segment::Transition(t) => {
+                    for side in [&t.a, &t.b] {
+                        if let crate::timeline::TransitionSource::Clip {
+                            owner: Some(id),
+                            src_in,
+                            src_out,
+                            ..
+                        } = side
+                        {
+                            out.push((*id, *src_in, *src_out));
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    out
+}
+
+fn point_in_spans(
+    clip: u32,
+    source: Seconds,
+    spans: &[(u32, Seconds, Seconds)],
+    closed: bool,
+) -> bool {
+    spans.iter().any(|(id, start, end)| {
+        *id == clip
+            && source >= *start
+            && if closed {
+                source <= *end
+            } else {
+                source < *end
+            }
+    })
+}
+
+fn annotation_valid(annotation: &Annotation, spans: &[(u32, Seconds, Seconds)]) -> bool {
+    match &annotation.anchor {
+        crate::annotation::Anchor::Timeline { start, end } => {
+            point_in_spans(start.clip, start.source, spans, false)
+                && point_in_spans(end.clip, end.source, spans, start != end)
+        }
+        _ => true,
+    }
+}
+
+fn annotation_valid_split(
+    annotation: &Annotation,
+    local: &[(u32, Seconds, Seconds)],
+    global: &[(u32, Seconds, Seconds)],
+    changed_ids: &std::collections::HashSet<u32>,
+) -> bool {
+    let check = |clip: u32, source: Seconds, closed: bool| {
+        if changed_ids.contains(&clip) {
+            point_in_spans(clip, source, local, closed)
+        } else {
+            point_in_spans(clip, source, global, closed)
+        }
+    };
+    match &annotation.anchor {
+        crate::annotation::Anchor::Timeline { start, end } => {
+            check(start.clip, start.source, false) && check(end.clip, end.source, start != end)
+        }
+        _ => true,
+    }
+}
+
+fn filter_annotations(list: &mut Vec<Annotation>, spans: &[(u32, Seconds, Seconds)]) {
+    list.retain(|annotation| annotation_valid(annotation, spans));
+}
+
+fn filter_annotations_split(
+    list: &mut Vec<Annotation>,
+    local: &[(u32, Seconds, Seconds)],
+    global: &[(u32, Seconds, Seconds)],
+    changed_ids: &std::collections::HashSet<u32>,
+) {
+    list.retain(|annotation| annotation_valid_split(annotation, local, global, changed_ids));
+}
+
+fn spans_from_atoms(atoms: &[crate::edit::Atom]) -> Vec<(u32, Seconds, Seconds)> {
+    let track = Track::with_segments(
+        TrackKind::Video,
+        atoms.iter().map(segment_from_atom).collect(),
+    );
+    clip_spans(std::slice::from_ref(&track))
+}
+
+fn filter_annotation_change(change: &mut Change, active: u32, spans: &[(u32, Seconds, Seconds)]) {
+    match change {
+        Change::Track(c) if c.sequence == active => {
+            let before = spans_from_atoms(&c.before);
+            let after = spans_from_atoms(&c.after);
+            let changed_ids: std::collections::HashSet<u32> = before
+                .iter()
+                .chain(after.iter())
+                .map(|(id, _, _)| *id)
+                .collect();
+            filter_annotations_split(&mut c.annotations_before, &before, spans, &changed_ids);
+            filter_annotations_split(&mut c.annotations_after, &after, spans, &changed_ids);
+        }
+        Change::Tracks(c) if c.sequence == active => {
+            let before = clip_spans(&c.before);
+            let after = clip_spans(&c.after);
+            filter_annotations(&mut c.annotations_before, &before);
+            filter_annotations(&mut c.annotations_after, &after);
+        }
+        Change::Annotations(c) if c.sequence == active => {
+            filter_annotations(&mut c.before, spans);
+            filter_annotations(&mut c.after, spans);
+        }
+        Change::Group(c) => {
+            for child in &mut c.changes {
+                filter_annotation_change(child, active, spans);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn rescale_frame(frame: i64, old_fps: Option<Seconds>, new_fps: Seconds) -> i64 {
+    let old_secs = match old_fps {
+        Some(fps) => match checked_frames_to_seconds(frame, fps) {
+            Some(secs) => secs,
+            None => return frame,
+        },
+        None => Seconds::from_integer(frame),
+    };
+    match checked_mul(&old_secs, &new_fps) {
+        Some(frames) => frames.round().to_integer(),
+        None => frame,
+    }
+}
+
+fn rescale_playhead(playhead: &mut i64, old_fps: Option<Seconds>, new_fps: Option<Seconds>) {
+    if old_fps != new_fps
+        && let Some(new_fps) = new_fps
+    {
+        *playhead = rescale_frame(*playhead, old_fps, new_fps);
+    }
+}
+
+fn rescale_change(change: &mut Change, old_fps: Option<Seconds>, new_fps: Option<Seconds>) {
+    match change {
+        Change::Track(c) => rescale_playhead(&mut c.playhead, old_fps, new_fps),
+        Change::Tracks(c) => rescale_playhead(&mut c.playhead, old_fps, new_fps),
+        Change::Assets(c) => rescale_playhead(&mut c.playhead, old_fps, new_fps),
+        Change::MediaGroups(c) => rescale_playhead(&mut c.playhead, old_fps, new_fps),
+        Change::Annotations(c) => rescale_playhead(&mut c.playhead, old_fps, new_fps),
+        Change::Audio(c) => rescale_playhead(&mut c.playhead, old_fps, new_fps),
+        Change::Group(c) => {
+            rescale_playhead(&mut c.playhead, old_fps, new_fps);
+            for child in &mut c.changes {
+                rescale_change(child, old_fps, new_fps);
+            }
+        }
+    }
+}
+
+fn clamp_change(
+    change: &mut Change,
+    active: u32,
+    media: &dyn Fn(u32) -> Option<Seconds>,
+    fps: Seconds,
+    old_fps: Option<Seconds>,
+    spans: &mut Vec<(u32, Seconds, Seconds)>,
+) -> bool {
+    rescale_change(change, old_fps, Some(fps));
+    match change {
+        Change::Track(c) if c.sequence == active => {
+            let old_before = Track::with_segments(
+                TrackKind::Video,
+                c.before.iter().map(segment_from_atom).collect(),
+            );
+            let old_after = Track::with_segments(
+                TrackKind::Video,
+                c.after.iter().map(segment_from_atom).collect(),
+            );
+            let mut new_before = old_before.clone();
+            let mut new_after = old_after.clone();
+            clamp_to_media(&mut new_before, media, fps);
+            clamp_to_media(&mut new_after, media, fps);
+            if new_before.segments.len() != old_before.segments.len()
+                || new_after.segments.len() != old_after.segments.len()
+            {
+                return false;
+            }
+            c.before = snapshot_track(&new_before);
+            c.after = snapshot_track(&new_after);
+            spans.extend(clip_spans(std::slice::from_ref(&new_before)));
+            spans.extend(clip_spans(std::slice::from_ref(&new_after)));
+            true
+        }
+        Change::Tracks(c) if c.sequence == active => {
+            let old_before = c.before.clone();
+            let old_after = c.after.clone();
+            let mut new_before = old_before.clone();
+            let mut new_after = old_after.clone();
+            for track in &mut new_before {
+                clamp_to_media(track, media, fps);
+            }
+            for track in &mut new_after {
+                clamp_to_media(track, media, fps);
+            }
+            let same_lengths = new_before.len() == old_before.len()
+                && new_after.len() == old_after.len()
+                && new_before
+                    .iter()
+                    .zip(&old_before)
+                    .all(|(a, b)| a.segments.len() == b.segments.len())
+                && new_after
+                    .iter()
+                    .zip(&old_after)
+                    .all(|(a, b)| a.segments.len() == b.segments.len());
+            if !same_lengths {
+                return false;
+            }
+            c.before = new_before.clone();
+            c.after = new_after.clone();
+            spans.extend(clip_spans(&new_before));
+            spans.extend(clip_spans(&new_after));
+            true
+        }
+        Change::Group(c) => c.changes.iter_mut().all(|child| {
+            let mut local = Vec::new();
+            let ok = clamp_change(child, active, media, fps, old_fps, &mut local);
+            if ok {
+                spans.extend(local);
+            }
+            ok
+        }),
+        _ => true,
+    }
+}
 
 impl History {
     /// Apply `batch` (records `playhead` — the timeline frame the edit was

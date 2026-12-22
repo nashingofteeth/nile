@@ -458,3 +458,14 @@ fn a_v31_file_is_rejected_after_the_full_fade_owner_bump() {
         Err(ProjectError::Version(31))
     ));
 }
+
+#[test]
+fn save_refuses_a_wrong_project_version() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("old.json");
+    let mut value = serde_json::to_value(Project::new()).unwrap();
+    value["version"] = serde_json::json!(25);
+    let old: Project = serde_json::from_value(value).unwrap();
+    assert!(matches!(old.save(&path), Err(ProjectError::Version(25))));
+    assert!(!path.exists(), "a wrong-version save writes nothing");
+}

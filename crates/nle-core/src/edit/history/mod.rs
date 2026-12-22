@@ -60,6 +60,9 @@ pub struct History {
     /// `Project::validate` then either sees a retarget or refuses with the
     /// annotation id and source/time.
     defer_annotations: bool,
+    /// Changes pushed while a batch is open; survives a re-baseline so the
+    /// batch still knows how many entries to group.
+    batch_added: usize,
 }
 
 impl History {
@@ -512,6 +515,18 @@ impl History {
         self.warnings.clear();
     }
 
+    pub(crate) fn extend_warnings(&mut self, warnings: impl IntoIterator<Item = String>) {
+        self.warnings.extend(warnings);
+    }
+
+    pub(crate) fn restore_warnings(&mut self, warnings: Vec<String>) {
+        self.warnings = warnings;
+    }
+
+    pub(crate) fn batch_len(&self) -> usize {
+        self.batch_added
+    }
+
     pub(crate) fn drain_warnings(&mut self) -> Vec<String> {
         std::mem::take(&mut self.warnings)
     }
@@ -538,6 +553,9 @@ impl History {
             project.bump_manual_edits_on(sequence);
         }
         self.done.push(change);
+        if self.defer_cap {
+            self.batch_added += 1;
+        }
         self.undone.clear();
         if !self.defer_cap {
             self.trim();
@@ -555,12 +573,14 @@ impl History {
     /// the stack is already at `MAX_HISTORY`.
     pub(crate) fn begin_batch(&mut self) {
         self.defer_cap = true;
+        self.batch_added = 0;
     }
 
     /// Close a batch and re-apply the depth cap. The newest group survives;
     /// only older entries are discarded.
     pub(crate) fn end_batch(&mut self) {
         self.defer_cap = false;
+        self.batch_added = 0;
         self.trim();
     }
 }

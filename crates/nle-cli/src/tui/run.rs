@@ -151,8 +151,10 @@ pub(crate) fn dump_with_dir(
     // shows the same thing. Read the source sidecars directly — not
     // `Histories::load_project`, whose legacy migration would write — and let
     // every save land in the scratch copy's state dir.
-    app.project
-        .set_histories(Histories::load(&Histories::sidecar_path(&path)).unwrap_or_default());
+    app.project.set_histories(
+        Histories::load_without_migration(&path)
+            .with_context(|| format!("loading history for {}", path.display()))?,
+    );
     app.project
         .set_register(load_register_without_migration(&path));
     apply_session_state(&mut app, view_state::load(&path));

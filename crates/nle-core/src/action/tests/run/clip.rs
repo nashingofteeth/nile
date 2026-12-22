@@ -780,3 +780,72 @@ fn a_lift_keeps_the_playhead_offset() {
         "the merged gap covers the untouched offset"
     );
 }
+
+/// Empty/rate-less document: a paste dropped by clamping restores the format
+/// it adopted and records no history entry.
+#[test]
+fn a_dropped_paste_on_a_rate_less_sequence_restores_format() {
+    let (p, asset) = rate_less_project(Some("30000/1001"));
+    let mut doc = crate::document::Document::new(p);
+    let revision = doc.revision();
+    let invalid = Segment::Clip(Clip {
+        id: 0,
+        asset,
+        asset_in: Seconds::from_integer(3),
+        asset_out: Seconds::from_integer(1),
+        speed: Seconds::from_integer(1),
+        effects: Vec::new(),
+    });
+    let mut register = None;
+    let out = doc
+        .edit(
+            &Action::Paste {
+                track: 0,
+                at: 0.0,
+                ripple: true,
+                segment: Some(invalid),
+            },
+            0.0,
+            &mut register,
+        )
+        .unwrap();
+    assert!(!out.changed);
+    assert!(doc.fps.is_none());
+    assert!(doc.video.is_none());
+    assert_eq!(doc.revision(), revision);
+    assert_eq!(doc.depth(), 0);
+    assert!(doc.timeline.video_track().unwrap().segments.is_empty());
+}
+
+#[test]
+fn adoption_clamp_warnings_survive_a_successful_paste() {
+    let (mut p, asset) = rate_less_project(Some("30000/1001"));
+    // Pre-existing 1 s clip; the adopted 30000/1001 grid snaps it to ~1.001 s.
+    p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(Clip {
+        id: 1,
+        asset,
+        asset_in: Seconds::from_integer(0),
+        asset_out: Seconds::from_integer(1),
+        speed: Seconds::from_integer(1),
+        effects: Vec::new(),
+    })];
+    let mut doc = crate::document::Document::new(p);
+    let batch = doc
+        .edit_actions(
+            &[Action::Paste {
+                track: 0,
+                at: 1.0,
+                ripple: true,
+                segment: Some(pool_clip(asset)),
+            }],
+            0.0,
+            &mut None,
+        )
+        .unwrap();
+    assert!(batch.outcome.changed);
+    assert!(
+        batch.warnings.iter().any(|note| note.contains("clip #1")),
+        "adoption clamp notes reach the caller: {:?}",
+        batch.warnings
+    );
+}

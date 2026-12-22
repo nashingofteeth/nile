@@ -32,6 +32,7 @@ mod util;
 pub(crate) use util::{raw_index_at, snap as snap_time};
 
 pub use crate::provenance::{Actor, Provenance};
+pub(crate) use clamp::clamp_annotations;
 pub use clamp::{clamp_project, clamp_project_all, clamp_to_media, purge_stumps};
 pub(crate) use clip::removed_range_span;
 pub use clip::{

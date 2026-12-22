@@ -56,18 +56,20 @@ fn a_rate_less_last_frame_is_before_the_end() {
 }
 
 #[test]
-fn last_frame_falls_back_to_the_end_when_the_inset_is_unrepresentable() {
+fn last_frame_stays_strictly_before_end_when_the_inset_is_unrepresentable() {
     let mut p = sample_project(); // 5 s, non-empty
     let end = p.timeline.end();
     p.fps = Some(Seconds::new(i64::MAX, 1));
     // 5 - 1/i64::MAX has a numerator past i64: the exact inset cannot be
-    // encoded, so the bound is `end` itself — not 0, not a panic.
-    assert_eq!(p.last_frame(), end);
+    // encoded, but the fallback is still strictly below the exclusive end.
+    let last = p.last_frame();
+    assert!(last < end, "{last} must stay below {end}");
+    assert!(last >= Seconds::from_integer(0));
     let landed = p.set_playhead(1.0);
     assert!(landed.is_finite(), "{landed} is not finite");
     assert!(
-        (0.0..=secs_f64(&p.last_frame())).contains(&landed),
-        "{landed} escaped [0, {end}]"
+        (0.0..=secs_f64(&last)).contains(&landed),
+        "{landed} escaped [0, {last}]"
     );
 }
 

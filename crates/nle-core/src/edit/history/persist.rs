@@ -30,6 +30,7 @@ impl History {
             defer_cap: false,
             warnings: Vec::new(),
             defer_annotations: false,
+            batch_added: 0,
         }
     }
 }

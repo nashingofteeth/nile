@@ -95,20 +95,92 @@ fn last_frame_of(timeline: &Timeline, fps: Option<Seconds>) -> Seconds {
     // `end - 1/fps` = (end.num * fps.num - end.den * fps.den) /
     // (end.den * fps.num), computed in i128. `Rational64` would
     // cross-multiply two i64s here and overflow: a debug panic, a silent
-    // wrap in release. When the exact one-frame inset is not representable
-    // — the frame is below the `Rational64` grid this timeline can encode,
-    // e.g. `end - 1/i64::MAX` on a multi-second timeline — fall back to
-    // `end`, the closest safe finite bound (never 0 for a non-empty
-    // timeline, never a panic, never an f64 approximation).
-    let num = i128::from(*end.numer()) * i128::from(*fps.numer())
+    // wrap in release. Reduce in i128 first so a representable result that
+    // only overflowed its unreduced cross-products still lands exactly.
+    let mut num = i128::from(*end.numer()) * i128::from(*fps.numer())
         - i128::from(*end.denom()) * i128::from(*fps.denom());
-    let den = i128::from(*end.denom()) * i128::from(*fps.numer());
+    let mut den = i128::from(*end.denom()) * i128::from(*fps.numer());
     if num <= 0 {
         return zero;
     }
-    match (i64::try_from(num), i64::try_from(den)) {
-        (Ok(num), Ok(den)) => Seconds::new(num, den).max(zero),
-        _ => end,
+    let gcd = {
+        let (mut a, mut b) = (num, den);
+        while b != 0 {
+            let r = a % b;
+            a = b;
+            b = r;
+        }
+        a
+    };
+    num /= gcd;
+    den /= gcd;
+    if let (Ok(num), Ok(den)) = (i64::try_from(num), i64::try_from(den)) {
+        return Seconds::new(num, den).max(zero);
+    }
+    // A frame below the `Rational64` grid (e.g. `end - 1/i64::MAX` on a
+    // multi-second timeline) has no exact representation. Pick the greatest
+    // representable rational strictly below `end` (both numerator and
+    // denominator <= i64::MAX) instead of falling back to the exclusive
+    // `end`. Stern-Brocot neighbours L=a/b < end < R=c/d with determinant 1:
+    // any fraction between them has numerator >= a+c and denominator >= b+d,
+    // so when the mediant exceeds either bound, L is the best lower bound.
+    let limit = i128::from(i64::MAX);
+    let n = i128::from(*end.numer());
+    let d = i128::from(*end.denom());
+    let (mut a, mut b, mut c, mut delta) = (0i128, 1i128, 1i128, 0i128);
+    loop {
+        let (np, nq) = (a + c, b + delta);
+        if np > limit || nq > limit {
+            break;
+        }
+        let lhs = np * d;
+        let rhs = n * nq;
+        if lhs == rhs {
+            // Exact hit: move the upper bound onto end, then approach from
+            // below for the strict predecessor.
+            c = np;
+            delta = nq;
+        } else if lhs < rhs {
+            let num = n * b - a * d;
+            let den = c * d - n * delta;
+            let mut k = if den == 0 {
+                // The upper bound is exactly `end`; keep approaching it from
+                // below while both coordinates stay inside the grid.
+                limit
+            } else {
+                (num - 1) / den
+            };
+            if c > 0 {
+                k = k.min((limit - a) / c);
+            }
+            if delta > 0 {
+                k = k.min((limit - b) / delta);
+            }
+            if k == 0 {
+                break;
+            }
+            a += k * c;
+            b += k * delta;
+        } else {
+            let num = c * d - n * delta;
+            let den = n * b - a * d;
+            let mut k = num / den;
+            if a > 0 {
+                k = k.min((limit - c) / a);
+            }
+            if b > 0 {
+                k = k.min((limit - delta) / b);
+            }
+            if k == 0 {
+                break;
+            }
+            c += k * a;
+            delta += k * b;
+        }
+    }
+    match (i64::try_from(a), i64::try_from(b)) {
+        (Ok(num), Ok(den)) if b > 0 => Seconds::new(num, den).max(zero),
+        _ => zero,
     }
 }
 

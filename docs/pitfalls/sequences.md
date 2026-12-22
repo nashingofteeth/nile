@@ -18,7 +18,7 @@ Read before touching sequence storage, switching, audio source, fit, presets, or
 
 ## Inserting into a rate-less sequence
 
-A sequence starts with `fps: None`; `nile add` and `Action::Paste`/`PasteRange` adopt the exact probed rate from the first video clip via `Project::adopt_inserted_fps` before planning the insert. A gap, audio-track insert or rate-less asset leaves `fps` `None`; adopting before planning keeps clamping/undo consistent, and a refused paste restores the previous rate. Like first-clip adoption it is a model write with no undo entry, so undoing the paste leaves the adopted rate. Guards: `crates/nle-core/src/project/tests/sequence.rs`, `crates/nle-core/src/action/tests/run/clip.rs`.
+A sequence starts with `fps: None`; `nile add` and `Action::Paste`/`PasteRange` adopt the exact probed rate from the first video clip via `Project::adopt_inserted_format` before planning the insert. A gap, audio-track insert or rate-less asset leaves `fps` `None`; adopting before planning keeps clamping/undo consistent, and a refused paste restores the previous rate. Like first-clip adoption it is a model write with no undo entry, so undoing the paste leaves the adopted rate. Guards: `crates/nle-core/src/project/tests/sequence.rs`, `crates/nle-core/src/action/tests/run/clip.rs`.
 
 ## Fit
 
