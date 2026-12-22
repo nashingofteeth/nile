@@ -6,6 +6,7 @@ use crate::time::Seconds;
 use crate::timeline::{Clip, Segment};
 use std::path::Path;
 
+mod adoption;
 mod editing;
 mod intent;
 mod invariant_cases;

@@ -513,6 +513,7 @@ impl History {
     pub(crate) fn rebaseline(&mut self) {
         self.done.clear();
         self.undone.clear();
+        self.batch_added = 0;
     }
 
     /// Defer annotation dropping/validation for an in-flight action batch.
