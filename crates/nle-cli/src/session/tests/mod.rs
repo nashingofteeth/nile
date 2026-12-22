@@ -299,7 +299,7 @@ fn a_write_guard_refuses_a_later_save() {
 #[test]
 fn a_stale_local_batch_is_refused_before_it_is_saved() {
     let (_dir, path) = seeded();
-    let mut guard = WriteGuard::capture(&path);
+    let guard = WriteGuard::capture(&path);
     let mut ours = Session::load(&path).expect("load");
     let revision = ours.revision();
 
@@ -315,7 +315,6 @@ fn a_stale_local_batch_is_refused_before_it_is_saved() {
         .expect("foreign edit");
     foreign.persist().expect("foreign save");
     let theirs = std::fs::read(&path).expect("foreign bytes");
-    guard.accept_history_migration(&path);
 
     let outcome = ours
         .apply_batch(
@@ -568,4 +567,96 @@ fn open_or_new_refuses_to_overwrite_a_file_created_after_open() {
         .save(&path)
         .expect("another writer created it");
     assert!(matches!(session.persist(), Err(SessionError::Stale(_))));
+}
+
+#[test]
+fn a_missing_project_file_is_a_foreign_change_and_refuses_saves() {
+    let (_dir, path) = seeded();
+    let mut session = Session::load(&path).expect("load");
+    let guard = WriteGuard::capture(&path);
+    std::fs::remove_file(&path).expect("remove the project");
+    assert!(session.changed_on_disk(), "deletion is a foreign change");
+    assert!(
+        matches!(guard.check(&path), Err(SessionError::Stale(_))),
+        "a raw-path guard refuses a removed project"
+    );
+    session.set_playhead(1.0);
+    let error = session.persist().expect_err("a mutation must refuse");
+    assert!(matches!(error, SessionError::Stale(_)), "{error}");
+    assert!(
+        !path.exists(),
+        "a refused mutation must not recreate the project file"
+    );
+}
+
+#[test]
+fn a_failed_audio_set_restores_the_document_history_and_revision() {
+    let (_dir, path) = seeded();
+    let mut session = Session::load(&path).expect("load");
+    let before = session.project().clone();
+    let depth = session.depth();
+    let revision = session.revision();
+    let sidecar = Histories::sidecar_path(&path);
+    std::fs::create_dir_all(sidecar.parent().expect("state dir")).expect("state dir");
+    std::fs::write(&sidecar, b"{}\n").expect("foreign history write");
+
+    let audio = AudioSettings {
+        normalize: true,
+        fade_in: Seconds::new(1, 2),
+        fade_out: Seconds::from_integer(1),
+    };
+    let error = session.set_audio(audio).expect_err("stale save fails");
+    assert!(matches!(error, SessionError::Stale(_)), "{error}");
+    assert_eq!(session.project(), &before, "the audio mutation rolled back");
+    assert_eq!(session.depth(), depth, "the recorded undo step rolled back");
+    assert_eq!(session.revision(), revision, "the revision rolled back");
+    assert_eq!(session.depth(), 0, "no phantom history entry survived");
+}
+
+#[test]
+fn save_project_and_history_refuses_a_stale_sidecar_before_writing_the_project() {
+    let (_dir, path) = seeded();
+    let mut session = Session::load(&path).expect("load");
+    session.set_playhead(1.0);
+    let project_before = std::fs::read(&path).expect("project bytes");
+    let sidecar = Histories::sidecar_path(&path);
+    std::fs::create_dir_all(sidecar.parent().expect("state dir")).expect("state dir");
+    std::fs::write(&sidecar, b"{}\n").expect("foreign history write");
+
+    let error = session
+        .save_project_and_history()
+        .expect_err("stale history refuses the pair");
+    assert!(matches!(error, SessionError::Stale(_)), "{error}");
+    assert_eq!(
+        std::fs::read(&path).expect("project bytes"),
+        project_before,
+        "the project was not written under a stale history sidecar"
+    );
+}
+
+#[test]
+fn loading_a_legacy_history_sidecar_does_not_migrate_it() {
+    let (_dir, path) = seeded();
+    let mut first = Session::load(&path).expect("seed load");
+    first
+        .apply_action(
+            &Action::TrackAdd {
+                kind: nle_core::TrackKind::Audio,
+            },
+            0.0,
+        )
+        .expect("seed edit");
+    first.persist().expect("seed save");
+    let current = Histories::sidecar_path(&path);
+    let legacy = path.with_extension("history.json");
+    std::fs::copy(&current, &legacy).expect("copy legacy sidecar");
+    std::fs::remove_file(&current).expect("remove current sidecar");
+
+    let session = Session::load(&path).expect("load from the legacy sidecar");
+    assert_eq!(session.depth(), 1, "the legacy stack is read");
+    assert!(
+        !current.exists(),
+        "loading a legacy sidecar must not create the current one"
+    );
+    assert!(legacy.exists(), "the legacy sidecar stays in place");
 }

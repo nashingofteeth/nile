@@ -87,13 +87,9 @@ fn run(
     // Capture the shared files before opening: a foreign writer that lands
     // between this snapshot and our save makes the local path refuse instead
     // of clobbering it. A live socket owns the project and ignores the guard.
-    let mut guard = WriteGuard::capture(project_path);
+    let guard = WriteGuard::capture(project_path);
     let mut session = if apply {
-        let session = Session::open(project_path).map_err(session_error)?;
-        if !session.is_remote() {
-            guard.accept_history_migration(project_path);
-        }
-        session
+        Session::open(project_path).map_err(session_error)?
     } else {
         Session::open_readonly(project_path).map_err(session_error)?
     };

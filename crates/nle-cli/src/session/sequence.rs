@@ -150,14 +150,25 @@ impl Session {
     /// sessions send the typed call and re-fetch the server's state. The
     /// shared playhead is the undo anchor, so undo/redo land where they were.
     pub fn set_audio(&mut self, audio: AudioSettings) -> Result<String, SessionError> {
-        match &mut self.backend {
+        let (desc, before_project, before_histories, before_stamps) = match &mut self.backend {
             Backend::Direct { document, .. } => {
+                let before_project = document.project().clone();
+                let before_histories = document.histories().clone();
                 let playhead = frame_of(document.fps.as_ref(), secs_f64(&document.playhead));
-                let desc = document.set_audio(audio, playhead)?;
-                // Through the checked save so the stamps re-baseline and a
-                // later `save_if` does not read our own write as foreign.
-                self.save_if(true, false)?;
-                Ok(desc)
+                let desc = match document.set_audio(audio, playhead) {
+                    Ok(desc) => desc,
+                    Err(error) => {
+                        *document =
+                            nle_core::Document::with_histories(before_project, before_histories);
+                        return Err(error.into());
+                    }
+                };
+                (
+                    desc,
+                    before_project,
+                    before_histories,
+                    (self.project_stamp, self.history_stamp),
+                )
             }
             Backend::Remote(remote) => {
                 let revision = remote.revision;
@@ -167,9 +178,21 @@ impl Session {
                 remote
                     .refresh()
                     .map_err(|e| SessionError::Remote(e.to_string()))?;
-                Ok(format!("sequence audio {}", reply.sequence.audio.summary()))
+                return Ok(format!("sequence audio {}", reply.sequence.audio.summary()));
             }
+        };
+        // Through the checked save so the stamps re-baseline and a later
+        // `save_if` does not read our own write as foreign. A save failure
+        // restores the in-memory document/stack and stamps, like
+        // `Document::save`'s clone-then-adopt rollback.
+        if let Err(error) = self.save_if(true, false) {
+            if let Backend::Direct { document, .. } = &mut self.backend {
+                *document = nle_core::Document::with_histories(before_project, before_histories);
+            }
+            (self.project_stamp, self.history_stamp) = before_stamps;
+            return Err(error);
         }
+        Ok(desc)
     }
     /// Set one sequence's default export tier. Direct sessions only update
     /// the in-memory document: the caller saves through its own guarded path,

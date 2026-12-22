@@ -676,8 +676,9 @@ fn otio_import_append_refuses_a_track_mute_mismatch() {
     assert_eq!(s.read(P), before, "the refusal wrote the project");
 }
 
-/// A legacy adjacent history sidecar migrates during import's own load, before
-/// the write guard checks: that copy must not look like a concurrent writer.
+/// A legacy adjacent history sidecar is read without a load-time copy; the
+/// successful import's history save lands it in the state directory, and that
+/// write must not look like a concurrent writer to the guard.
 #[test]
 fn import_succeeds_beside_a_legacy_history_sidecar() {
     let s = Sandbox::new();

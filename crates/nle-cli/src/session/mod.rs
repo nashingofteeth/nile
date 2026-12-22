@@ -123,12 +123,12 @@ impl WriteGuard {
     }
 
     /// Refuse when either shared file moved since [`Self::capture`]. A
-    /// missing project is not a foreign snapshot (the same rule as
-    /// `Session::changed_on_disk`); a missing sidecar beside a present
-    /// project is a changed history.
+    /// missing project is a change too when one existed at capture, so a
+    /// mutation cannot silently recreate a deleted file; a project created
+    /// from nothing still captures and saves `None`.
     pub fn check(&self, path: &Path) -> Result<(), SessionError> {
         let project = file_stamp(path);
-        if project.is_some() && project != self.project {
+        if project != self.project {
             return Err(SessionError::Stale(path.display().to_string()));
         }
         let sidecar = Histories::sidecar_path(path);
@@ -136,15 +136,6 @@ impl WriteGuard {
             return Err(SessionError::Stale(sidecar.display().to_string()));
         }
         Ok(())
-    }
-
-    /// Accept the history sidecar a legacy copy-in wrote while this process
-    /// was loading. Without this, a guard captured before the load would
-    /// mistake the loader's own migration for a concurrent writer.
-    pub fn accept_history_migration(&mut self, path: &Path) {
-        if self.history.is_none() {
-            self.history = file_stamp(&Histories::sidecar_path(path));
-        }
     }
 }
 
@@ -330,28 +321,28 @@ impl Session {
         })
     }
 
-    /// Whether a foreign writer replaced the project or its undo sidecar. A
-    /// missing project is not a foreign snapshot: reads keep the in-memory
-    /// model, and the next save recreates the file or fails (then poisons the
-    /// server). A remote session leaves both files to the server.
+    /// Whether a foreign writer replaced the project or its undo sidecar, or
+    /// removed the project. A read keeps the in-memory snapshot when reload
+    /// cannot adopt the file; a mutation refuses instead of recreating it. A
+    /// remote session leaves both files to the server.
     pub fn changed_on_disk(&self) -> bool {
         if self.is_remote() {
             return false;
         }
-        let project = file_stamp(&self.path);
-        project.is_some()
-            && (project != self.project_stamp
-                || file_stamp(&Histories::sidecar_path(&self.path)) != self.history_stamp)
+        file_stamp(&self.path) != self.project_stamp
+            || file_stamp(&Histories::sidecar_path(&self.path)) != self.history_stamp
     }
 
-    /// A save may only write a project it loaded. A different stamp is a
-    /// foreign save that must win; the CLI reports it instead of overwriting.
+    /// A save may only write a project it loaded (or a genuinely new project
+    /// it started in memory). A different stamp — including a deleted file —
+    /// is a foreign save that must win; the CLI reports it instead of
+    /// overwriting.
     fn ensure_project_current(&self) -> Result<(), SessionError> {
         if self.is_remote() {
             return Ok(());
         }
         let now = file_stamp(&self.path);
-        if now.is_some() && now != self.project_stamp {
+        if now != self.project_stamp {
             Err(SessionError::Stale(self.path.display().to_string()))
         } else {
             Ok(())

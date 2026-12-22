@@ -151,6 +151,21 @@ impl Session {
         }
     }
 
+    /// Save the project and its undo sidecar as one guarded pair: check both
+    /// shared files before writing either, so a stale history sidecar cannot
+    /// leave a project-only half-transaction.
+    pub fn save_project_and_history(&mut self) -> Result<(), SessionError> {
+        if let Backend::Remote(remote) = &mut self.backend {
+            return match remote.take_save_error() {
+                Some(reason) => Err(SessionError::Remote(reason)),
+                None => Ok(()),
+            };
+        }
+        self.ensure_history_current()?;
+        self.save_project()?;
+        self.save_history()
+    }
+
     /// Drop the undo stack and its sidecar (a rebuild).
     #[cfg(all(test, feature = "tui"))]
     pub fn reset_history(&mut self) {
@@ -177,16 +192,12 @@ impl Session {
                 None => Ok(()),
             };
         }
-        if changed || playhead_moved {
+        if changed {
             // Check both files before either write: a project saved under a
             // stale stack (or the reverse) is not a half-transaction.
-            if changed {
-                self.ensure_history_current()?;
-            }
+            self.save_project_and_history()?;
+        } else if playhead_moved {
             self.save_project()?;
-        }
-        if changed {
-            self.save_history()?;
         }
         if self.register_changed() {
             // A file writer got there first (`nile yank`): adopt its register

@@ -17,7 +17,6 @@ pub(crate) fn cmd_add(
     let mut guard = WriteGuard::capture(project_path);
     let project = Project::load(project_path)?;
     let histories = edit::Histories::load_project_or_empty(project_path)?;
-    guard.accept_history_migration(project_path);
     let mut doc = Document::with_histories(project, histories);
     // `--track` is 1-based (matching the `v1`/`a1` labels); 0 internally.
     // 0 is not a track number — it used to silently mean "track 1".
