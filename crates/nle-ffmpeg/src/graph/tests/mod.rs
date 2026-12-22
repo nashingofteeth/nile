@@ -11,9 +11,11 @@ use crate::trim::Encoder;
 use nle_core::RawProbe;
 use nle_core::testing::Probe;
 use nle_core::timeline::{
-    Clip, CropKey, Ease, Effect, Gap, TrackKind, Transition, TransitionKind, TransitionSource,
+    AdjustmentSegment, Clip, CropKey, Ease, Effect, Gap, TrackKind, Transition, TransitionKind,
+    TransitionSource,
 };
 
+mod adjustment;
 mod audio;
 mod compile;
 mod effects;

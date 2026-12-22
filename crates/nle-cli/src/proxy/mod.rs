@@ -94,6 +94,9 @@ pub fn needs_proxy(project: &Project, seg: &Segment) -> bool {
         // Text always renders through the export graph (drawtext is not an
         // `edl://` entry), so it is always proxied.
         Segment::Text(_) => true,
+        // An adjustment layer has no `edl://` picture; its effect stack
+        // renders through the export graph.
+        Segment::Adjustment(_) => true,
         Segment::Gap(_) => false,
     }
 }

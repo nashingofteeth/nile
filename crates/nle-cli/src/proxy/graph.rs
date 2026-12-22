@@ -126,6 +126,7 @@ pub(crate) fn trim_segment(seg: &Segment, offset: Seconds, len: Seconds) -> Segm
             piece.duration = len;
             Segment::Text(piece)
         }
+        Segment::Adjustment(a) => Segment::Adjustment(a.trimmed(offset, len)),
         Segment::Transition(t) => {
             // `composite_spans` widens a span to contain any transition whole,
             // so it arrives uncut (`offset == 0`, `len == dur`); keep it as-is

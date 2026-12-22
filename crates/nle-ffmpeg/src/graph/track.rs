@@ -18,6 +18,10 @@ use nle_core::{Project, Seconds};
 
 use super::CompileError;
 use super::ExportPlan;
+use super::adjustment::{
+    composite_adjustment_track, composite_video_output, push_adjustment_layer,
+    seed_adjustment_canvas,
+};
 use super::dip;
 use super::effects::{clip_effects, effect_chain, effects_need_geometry};
 use super::filter::{
@@ -133,6 +137,7 @@ pub(super) fn compile_single_video(
                 dur: format_seconds(&g.duration),
             }),
             Segment::Text(_) => return Err(CompileError::TextNeedsMultiTrack),
+            Segment::Adjustment(_) => return Err(CompileError::AdjustmentNeedsMultiTrack),
         }
     }
 
@@ -328,30 +333,19 @@ pub(super) fn compile_multi_track(
     let mut inputs = Inputs::new();
     let mut texts: Vec<super::TextPayload> = Vec::new();
 
-    // Video tracks are always layers (an empty one is a black base or a
-    // no-op transparent overlay); an empty audio track would add only
-    // silence, so it is skipped. A muted track contributes nothing.
-    let included: Vec<usize> = project
-        .timeline
-        .tracks
-        .iter()
-        .enumerate()
-        .filter(|(_, t)| !t.muted && (t.kind == TrackKind::Video || !t.segments.is_empty()))
-        .map(|(i, _)| i)
-        .collect();
-    let base_video = included
-        .iter()
-        .copied()
-        .find(|&i| project.timeline.tracks[i].kind == TrackKind::Video);
-
+    let (included, base_video) = included_tracks(project);
+    let adjustment_mode = super::has_adjustment(project);
     let mut video_labels: Vec<String> = Vec::new();
     let mut audio_labels: Vec<String> = Vec::new();
+    let mut adjustment_composite =
+        adjustment_mode.then(|| seed_adjustment_canvas(&mut graph, (w, h), &fps_s, total));
 
     // A fully muted picture is still a black canvas; inject one so the audio
     // tracks have a layer to sit under (the proxy graph does the same).
-    if included
-        .iter()
-        .all(|&ti| project.timeline.tracks[ti].kind != TrackKind::Video)
+    if !adjustment_mode
+        && included
+            .iter()
+            .all(|&ti| project.timeline.tracks[ti].kind != TrackKind::Video)
     {
         push_black_canvas(&mut graph, &mut video_labels, (w, h), &fps_s, total);
     }
@@ -587,6 +581,16 @@ pub(super) fn compile_multi_track(
                     };
                     push_text_layer(emit, t, is_video, transparent, audio_only, ti, idx)?;
                 }
+                Segment::Adjustment(a) => push_adjustment_layer(
+                    &mut graph,
+                    &mut v_labels,
+                    &mut a_labels,
+                    &geo,
+                    a,
+                    is_video,
+                    ti,
+                    idx,
+                )?,
             }
             idx += 1;
         }
@@ -603,30 +607,31 @@ pub(super) fn compile_multi_track(
             (is_video, transparent),
             total,
         );
+        if adjustment_mode && is_video {
+            composite_adjustment_track(
+                &mut graph,
+                &mut video_labels,
+                &mut adjustment_composite,
+                track,
+                &geo,
+                total,
+                fps,
+                audio_only,
+                ti,
+            )?;
+        }
     }
 
     // Video: overlay bottom→top (all layers are yuva420p), then drop alpha.
-    if video_labels.is_empty() {
-        return Err(CompileError::NoVideoTrack);
-    }
-    let mut vcomp = video_labels[0].clone();
-    for (k, top) in video_labels[1..].iter().enumerate() {
-        let out = format!("ov{k}");
-        graph.push_str(&format!("{vcomp}{top}overlay=format=auto[{out}];\n"));
-        vcomp = format!("[{out}]");
-    }
+    let vcomp = composite_video_output(
+        &mut graph,
+        adjustment_mode,
+        adjustment_composite,
+        &video_labels,
+    )?;
     graph.push_str(&format!("{vcomp}format=yuv420p[vout];\n"));
 
-    // Audio: sum every track.
-    if audio_labels.len() == 1 {
-        graph.push_str(&format!("{}anull{audio_post}[aout]\n", audio_labels[0]));
-    } else {
-        let ins: String = audio_labels.concat();
-        let n = audio_labels.len();
-        graph.push_str(&format!(
-            "{ins}amix=inputs={n}:normalize=0{audio_post}[aout]\n"
-        ));
-    }
+    finish_audio(&mut graph, &audio_labels, &audio_post);
 
     let frames = (secs_f64(&total) * secs_f64(&fps)).round() as i64;
     Ok(ExportPlan {
@@ -641,6 +646,36 @@ pub(super) fn compile_multi_track(
         duration: total,
         texts,
     })
+}
+
+/// The videos and lowest video track that contribute layers.
+fn included_tracks(project: &Project) -> (Vec<usize>, Option<usize>) {
+    let included: Vec<usize> = project
+        .timeline
+        .tracks
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| !t.muted && (t.kind == TrackKind::Video || !t.segments.is_empty()))
+        .map(|(i, _)| i)
+        .collect();
+    let base_video = included
+        .iter()
+        .copied()
+        .find(|&i| project.timeline.tracks[i].kind == TrackKind::Video);
+    (included, base_video)
+}
+
+/// Sum the track audio layers into `[aout]` with the programme audio post.
+fn finish_audio(graph: &mut String, audio_labels: &[String], audio_post: &str) {
+    if audio_labels.len() == 1 {
+        graph.push_str(&format!("{}anull{audio_post}[aout]\n", audio_labels[0]));
+    } else {
+        let ins: String = audio_labels.concat();
+        let n = audio_labels.len();
+        graph.push_str(&format!(
+            "{ins}amix=inputs={n}:normalize=0{audio_post}[aout]\n"
+        ));
+    }
 }
 
 /// The multi-track programme audio-post filters for the whole timeline.
@@ -803,14 +838,14 @@ fn lower_has_picture(project: &Project, ti: usize, start: Seconds, end: Seconds)
 }
 
 /// Output geometry shared by the multi-track emit helpers.
-struct Geometry<'a> {
-    w: u32,
-    h: u32,
-    fps_s: &'a str,
+pub(super) struct Geometry<'a> {
+    pub(super) w: u32,
+    pub(super) h: u32,
+    pub(super) fps_s: &'a str,
 }
 
 /// A gap on a video layer: opaque black (base) or fully transparent (upper).
-fn push_video_gap(
+pub(super) fn push_video_gap(
     graph: &mut String,
     labels: &mut Vec<String>,
     geo: &Geometry,
@@ -846,7 +881,7 @@ fn push_black_canvas(
 }
 
 /// A silence segment for a track's audio. Pushes its output label too.
-fn push_audio_silence(
+pub(super) fn push_audio_silence(
     graph: &mut String,
     labels: &mut Vec<String>,
     dur: &str,

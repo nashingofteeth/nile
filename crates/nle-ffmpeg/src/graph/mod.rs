@@ -21,6 +21,7 @@ use thiserror::Error;
 
 use crate::trim::FfmpegError;
 
+mod adjustment;
 mod dip;
 mod effects;
 mod export;
@@ -108,6 +109,24 @@ pub enum CompileError {
     /// The classic single-video concat path cannot render text.
     #[error("a text must render through the multi-track graph")]
     TextNeedsMultiTrack,
+    /// An adjustment layer sits on an audio track.
+    #[error("an adjustment layer is on an audio track — adjustment layers are video-only")]
+    AdjustmentOnAudioTrack,
+    /// The classic single-video concat path cannot apply an adjustment layer
+    /// to the composite.
+    #[error("an adjustment layer must render through the multi-track graph")]
+    AdjustmentNeedsMultiTrack,
+}
+
+/// Does any track hold an adjustment layer? Such a project must use the
+/// multi-track graph so the stack can apply to the accumulated composite.
+pub(crate) fn has_adjustment(project: &Project) -> bool {
+    project.timeline.tracks.iter().any(|track| {
+        track
+            .segments
+            .iter()
+            .any(|segment| matches!(segment, Segment::Adjustment(_)))
+    })
 }
 
 /// One text payload the graph references through `text_token`/`font_token`
@@ -209,9 +228,12 @@ pub fn compile_export_with_quality(
     // can't express a transition or a text (drawtext needs the overlay graph),
     // so those fall through.
     let has_graph_only = project.timeline.tracks.iter().any(|t| {
-        t.segments
-            .iter()
-            .any(|s| matches!(s, Segment::Transition(_) | Segment::Text(_)))
+        t.segments.iter().any(|s| {
+            matches!(
+                s,
+                Segment::Transition(_) | Segment::Text(_) | Segment::Adjustment(_)
+            )
+        })
     });
     if video_count <= 1
         && audio_count == 0
@@ -240,9 +262,12 @@ pub fn compile_audio_only(
     let video_count = project.timeline.video_tracks().count();
     let audio_count = project.timeline.audio_tracks().count();
     let has_graph_only = project.timeline.tracks.iter().any(|t| {
-        t.segments
-            .iter()
-            .any(|s| matches!(s, Segment::Transition(_) | Segment::Text(_)))
+        t.segments.iter().any(|s| {
+            matches!(
+                s,
+                Segment::Transition(_) | Segment::Text(_) | Segment::Adjustment(_)
+            )
+        })
     });
     if video_count <= 1
         && audio_count == 0
