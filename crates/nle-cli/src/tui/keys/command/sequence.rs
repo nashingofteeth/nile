@@ -6,7 +6,7 @@ use crate::cmd::export::QualityPreset;
 use crate::mpv::Mpv;
 
 use super::super::super::App;
-use super::super::super::actions::{persist_and_refresh, select_sequence};
+use super::super::super::actions::{persist_and_refresh, persist_with_ui, select_sequence};
 use super::super::super::sequences::{open_sequences, sequence_line};
 use super::super::pool::leave_pool_command;
 
@@ -422,6 +422,7 @@ pub(crate) fn sequence_command(
             if let Err(e) = f.finish(USAGE) {
                 return Some(e.to_string());
             }
+            let ui_before = app.snapshot_ui();
             match app
                 .project
                 .regenerate_sequence_with_preset(id, force, choice)
@@ -436,10 +437,7 @@ pub(crate) fn sequence_command(
                         app.playhead = nle_core::secs_f64(&app.project.playhead);
                         app.follow_timeline();
                     }
-                    if !persist_and_refresh(app, player) {
-                        return None;
-                    }
-                    Some(desc)
+                    persist_with_ui(app, player, ui_before).then_some(desc)
                 }
                 Err(e) => Some(format!("regenerate failed: {e}")),
             }

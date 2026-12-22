@@ -410,6 +410,64 @@ fn reload_preserves_the_server_actor() {
 }
 
 #[test]
+fn failed_save_preserves_the_session_actor() {
+    let (_dir, path) = seeded();
+    let mut session = Session::load(&path).expect("load");
+    let actor = Actor::Agent("nile-serve".into());
+    session.set_actor(actor.clone());
+    session
+        .apply_action(
+            &Action::TrackAdd {
+                kind: nle_core::TrackKind::Audio,
+            },
+            0.0,
+        )
+        .expect("edit before the failed save");
+    let state = nle_core::state::state_dir(&path);
+    std::fs::create_dir_all(state.parent().expect(".nile root")).expect("create .nile");
+    std::fs::write(&state, b"not a directory").expect("block state dir");
+
+    session.persist().expect_err("history write fails");
+    assert_eq!(
+        session.histories().expect("direct").actor(),
+        &actor,
+        "the rolled-back baseline keeps the live session actor"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn failed_rollback_does_not_rebaseline_project_stamp() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let (_dir, path) = seeded();
+    let mut session = Session::load(&path).expect("load");
+    let baseline = session.project().clone();
+    session.set_playhead(1.0);
+    let original = std::fs::metadata(&path).expect("meta").permissions();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o444)).expect("read-only");
+    let state = nle_core::state::state_dir(&path);
+    std::fs::create_dir_all(state.parent().expect(".nile root")).expect("create .nile");
+    std::fs::write(&state, b"not a directory").expect("block state dir");
+
+    let error = session
+        .save_project_and_history()
+        .expect_err("restore over a read-only project fails");
+    assert!(error.to_string().contains("restoring project"), "{error}");
+    assert_eq!(session.project(), &baseline, "memory is the old baseline");
+    assert!(
+        session.changed_on_disk(),
+        "a failed restore must not rebaseline the divergent disk as ours"
+    );
+    assert_eq!(
+        Project::load(&path).expect("disk project").playhead,
+        Seconds::from_integer(1),
+        "disk kept the failed write while memory rolled back"
+    );
+    std::fs::set_permissions(&path, original).expect("restore permissions");
+}
+
+#[test]
 fn a_remote_session_round_trips_actions_and_sequences() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("p.json");

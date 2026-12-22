@@ -235,6 +235,7 @@ pub(crate) fn run_action(app: &mut App, player: &dyn Mpv, action: &Action) -> bo
         _ => app.playhead,
     };
     let playhead_before = app.playhead;
+    let ui_before = app.snapshot_ui();
     // The sequence this action applies to. `apply_action` never switches the
     // active sequence, so this is also the one it ran on.
     let active_before = app.project.active_id();
@@ -294,7 +295,7 @@ pub(crate) fn run_action(app: &mut App, player: &dyn Mpv, action: &Action) -> bo
                 }
             }
             if outcome.changed {
-                persist_and_refresh(app, player)
+                persist_with_ui(app, player, ui_before)
             } else {
                 true
             }
@@ -336,12 +337,39 @@ fn adopt_foreign(app: &mut App, player: &dyn Mpv, file: &str) -> bool {
     false
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PersistOutcome {
+    Saved,
+    Foreign,
+    Failed,
+}
+
 /// Atomic save + view refresh. Called after every successful edit (and
 /// undo/redo) — no manual save state to get wrong. The undo history sidecar
 /// is written alongside the project, then the monitor is reloaded for
 /// whichever view is showing: the pool's raw file when the pool is open, or
 /// the timeline EDL (with the playhead baked into the load) otherwise.
 pub(crate) fn persist_and_refresh(app: &mut App, player: &dyn Mpv) -> bool {
+    matches!(
+        persist_and_refresh_outcome(app, player),
+        PersistOutcome::Saved
+    )
+}
+
+/// Like [`persist_and_refresh`], restoring the caller's TUI cursor/view when
+/// a failed save rolled the Session project back to its baseline.
+pub(crate) fn persist_with_ui(app: &mut App, player: &dyn Mpv, ui: super::UiSnapshot) -> bool {
+    match persist_and_refresh_outcome(app, player) {
+        PersistOutcome::Saved => true,
+        PersistOutcome::Foreign => false,
+        PersistOutcome::Failed => {
+            app.restore_ui(ui);
+            false
+        }
+    }
+}
+
+fn persist_and_refresh_outcome(app: &mut App, player: &dyn Mpv) -> PersistOutcome {
     // The stored playhead follows the session — it is what `nile seek`
     // reads and where the next TUI session opens. Project and history are one
     // guarded pair: both stamps are checked before either file is written.
@@ -351,12 +379,13 @@ pub(crate) fn persist_and_refresh(app: &mut App, player: &dyn Mpv) -> bool {
             // A shell wrote the project or history first: adopt theirs rather
             // than clobber it, and say so — this edit was not saved.
             let file = app.foreign_file().unwrap_or("a session file").to_string();
-            return adopt_foreign(app, player, &file);
+            let _ = adopt_foreign(app, player, &file);
+            return PersistOutcome::Foreign;
         }
         Err(e) => {
             app.note_if_current();
             app.fail(&format!("save failed: {e}"));
-            return false;
+            return PersistOutcome::Failed;
         }
     }
     // An asset removed (or an undone import) frees its id; drop any cache
@@ -381,7 +410,7 @@ pub(crate) fn persist_and_refresh(app: &mut App, player: &dyn Mpv) -> bool {
         // let the status row show progress. A newer edit supersedes this one.
         start_preview(app);
     }
-    true
+    PersistOutcome::Saved
 }
 
 /// Switch the active sequence and its undo stack. Session state, not an
@@ -390,6 +419,7 @@ pub(crate) fn persist_and_refresh(app: &mut App, player: &dyn Mpv) -> bool {
 /// monitor reloads the new timeline. Tracks are per sequence, so the active
 /// track resets to the first rather than pointing into another timeline.
 pub(crate) fn select_sequence(app: &mut App, player: &dyn Mpv, id: u32) -> Option<String> {
+    let ui_before = app.snapshot_ui();
     // Flush the cursor into the sequence we are leaving; otherwise a move
     // since the last idle save is lost when it is reloaded later.
     app.project.set_playhead(app.playhead);
@@ -401,7 +431,6 @@ pub(crate) fn select_sequence(app: &mut App, player: &dyn Mpv, id: u32) -> Optio
     app.active_track = 0;
     app.playhead = secs(&app.project.playhead);
     app.follow_timeline();
-    app.save_session_state();
     let sequence = app.project.active_sequence();
     let fps = sequence
         .fps
@@ -413,9 +442,10 @@ pub(crate) fn select_sequence(app: &mut App, player: &dyn Mpv, id: u32) -> Optio
         .map(|v| format!("{}×{}", v.width, v.height))
         .unwrap_or_else(|| "no size".into());
     let note = format!("sequence #{id} {} · {fps} · {video}", sequence.name);
-    if !persist_and_refresh(app, player) {
+    if !persist_with_ui(app, player, ui_before) {
         return None;
     }
+    app.save_session_state();
     app.set_message(&note);
     Some(note)
 }

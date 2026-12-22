@@ -169,13 +169,21 @@ impl Session {
         };
     }
 
-    /// Restore the in-memory project/history pair from the last saved baseline.
+    /// Restore the in-memory project/history pair from the last saved baseline,
+    /// keeping the live session actor (serve/MCP set it after load).
     pub(super) fn restore_baseline_document(&mut self) {
         let Some(baseline) = self.baseline.clone() else {
             return;
         };
+        let actor = match &self.backend {
+            Backend::Direct { document, .. } => Some(document.actor().clone()),
+            Backend::Remote(_) => None,
+        };
         if let Backend::Direct { document, .. } = &mut self.backend {
             *document = nle_core::Document::with_histories(baseline.project, baseline.histories);
+            if let Some(actor) = actor {
+                document.set_actor(actor);
+            }
         }
     }
 
@@ -280,16 +288,24 @@ impl Session {
             Err(error) => {
                 let restored = restore_project(&self.path, &before);
                 self.restore_baseline_document();
-                // The in-place restore has the old bytes but a fresh inode;
-                // baseline it as ours while the history stamp stays old.
-                self.project_stamp = file_stamp(&self.path);
                 self.history_stamp = stamps.1;
                 match restored {
-                    Ok(()) => Err(error),
-                    Err(rollback) => Err(SessionError::Io(std::io::Error::other(format!(
-                        "{error}; restoring project {} failed: {rollback}",
-                        self.path.display()
-                    )))),
+                    Ok(()) => {
+                        // The in-place restore has the old bytes but a fresh
+                        // inode; baseline it as ours while history stays old.
+                        self.project_stamp = file_stamp(&self.path);
+                        Err(error)
+                    }
+                    Err(rollback) => {
+                        // Restore failed: keep the pre-write project stamp so
+                        // `changed_on_disk()` still sees the divergent disk
+                        // instead of silently adopting it as ours.
+                        self.project_stamp = stamps.0;
+                        Err(SessionError::Io(std::io::Error::other(format!(
+                            "{error}; restoring project {} failed: {rollback}",
+                            self.path.display()
+                        ))))
+                    }
                 }
             }
         }

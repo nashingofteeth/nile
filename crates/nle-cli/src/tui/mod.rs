@@ -139,6 +139,15 @@ struct Seen {
     register: Option<Stamp>,
 }
 
+/// TUI-only cursor/view state restored when a failed save rolls the Session
+/// project back to its last-saved baseline.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct UiSnapshot {
+    active_track: usize,
+    playhead: f64,
+    timeline_view: TimelineView,
+}
+
 pub struct App {
     pub project: Session,
     pub mode: Mode,
@@ -437,6 +446,23 @@ impl App {
             self.note_project();
             self.note_history();
         }
+    }
+
+    /// Capture the cursor/view fields a command may move before saving, so a
+    /// failed save can restore them with the rolled-back project.
+    pub(crate) fn snapshot_ui(&self) -> UiSnapshot {
+        UiSnapshot {
+            active_track: self.active_track,
+            playhead: self.playhead,
+            timeline_view: self.timeline_view,
+        }
+    }
+
+    /// Restore a [`UiSnapshot`] after a failed save.
+    pub(crate) fn restore_ui(&mut self, snapshot: UiSnapshot) {
+        self.active_track = snapshot.active_track;
+        self.playhead = snapshot.playhead;
+        self.timeline_view = snapshot.timeline_view;
     }
 
     fn note_register(&mut self) {

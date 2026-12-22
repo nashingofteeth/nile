@@ -190,6 +190,38 @@ fn failed_edit_save_leaves_memory_matching_disk_on_next_playhead_save() {
 }
 
 #[test]
+fn failed_sequence_switch_save_restores_app_sequence_state() {
+    let path = temp_project_path("failed-seq-switch");
+    let mut p = watchable_project();
+    p.timeline.add_track(TrackKind::Audio);
+    let second = p
+        .add_sequence("Second", Some(Seconds::new(30, 1)), None)
+        .expect("second sequence");
+    p.save(&path).unwrap();
+    let mut app = App::new(p, path.clone());
+    app.active_track = 1;
+    app.playhead = 2.0;
+    app.timeline_view.zoom = 4.0;
+    app.timeline_view.start = 1.0;
+    let view_before = app.timeline_view;
+    let state = nle_core::state::state_dir(&path);
+    std::fs::create_dir_all(state.parent().unwrap()).unwrap();
+    std::fs::write(&state, b"not a directory").expect("block state dir");
+
+    let notice = cmd(&mut app, &format!("sequence {second}"));
+    assert!(notice.contains("save failed:"), "{notice}");
+    assert_eq!(app.project.active_id(), 1, "the failed switch rolled back");
+    assert_eq!(app.active_track, 1, "the old track selection returned");
+    assert_eq!(app.playhead, 2.0, "the old live cursor returned");
+    assert_eq!(app.timeline_view, view_before, "the old viewport returned");
+    assert!(!app.external_change(), "the rolled-back project is ours");
+    std::fs::remove_file(&state).expect("remove state blocker");
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
+    let _ = std::fs::remove_file(nle_core::register_path(&path));
+}
+
+#[test]
 fn persist_and_refresh_refuses_a_stale_history_before_writing_the_project() {
     let path = temp_project_path("persist-stale-history");
     watchable_project().save(&path).unwrap();
