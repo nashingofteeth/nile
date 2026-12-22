@@ -261,6 +261,44 @@ fn an_adjacent_old_history_is_reset_by_migrate() {
 }
 
 #[test]
+fn refused_commands_do_not_migrate_a_legacy_history_sidecar() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&["split", "--at", "1"]);
+    let current = s.state_dir().join("history.json");
+    let legacy = s.file("p.history.json");
+    std::fs::copy(&current, &legacy).expect("copy legacy sidecar");
+    std::fs::remove_file(&current).expect("remove current sidecar");
+    assert!(!current.exists());
+    let before = s.read(P);
+
+    let refused: &[&[&str]] = &[
+        &["sequence", "rm", "99"],
+        &["sequence", "regenerate", "1"],
+        &["group", "rm", "99"],
+        &["add", "nope.mp4"],
+        &["import", "nope.mp4"],
+    ];
+    for argv in refused {
+        let error = s.err(argv);
+        assert!(!error.contains("panicked"), "{argv:?}: {error}");
+        assert!(
+            !current.exists(),
+            "{argv:?} migrated the legacy history on a refused command:\n{error}"
+        );
+        assert!(legacy.exists(), "{argv:?} removed the legacy sidecar");
+        assert_eq!(s.read(P), before, "{argv:?} wrote the project");
+    }
+
+    // A successful write still lands the current sidecar from the legacy stack.
+    s.ok(&["trim-in", "--at", "0.5"]);
+    assert!(
+        current.is_file(),
+        "a successful history save migrates the legacy sidecar"
+    );
+}
+
+#[test]
 fn a_v28_project_migrates_effect_keys_through_the_cli() {
     let s = Sandbox::new();
     s.base();

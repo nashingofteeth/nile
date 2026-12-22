@@ -1,3 +1,4 @@
+use std::path::Path;
 #[cfg(any(test, feature = "tui"))]
 use std::time::{Duration, Instant};
 
@@ -6,7 +7,48 @@ use nle_core::{
     Register, grid_time, load_register_without_migration, register_path, save_register, secs_f64,
 };
 
-use super::{Backend, Session, SessionError, file_stamp};
+use super::{Backend, DocumentSnapshot, Session, SessionError, file_stamp};
+
+/// The project file bytes and mtime before a paired save, so a failed history
+/// write can restore the project in place (keeping the same inode/stamp).
+struct ProjectSnapshot {
+    existed: bool,
+    bytes: Vec<u8>,
+    modified: Option<std::time::SystemTime>,
+}
+
+fn snapshot_project(path: &Path) -> std::io::Result<ProjectSnapshot> {
+    match std::fs::read(path) {
+        Ok(bytes) => Ok(ProjectSnapshot {
+            existed: true,
+            bytes,
+            modified: std::fs::metadata(path).ok().and_then(|m| m.modified().ok()),
+        }),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(ProjectSnapshot {
+            existed: false,
+            bytes: Vec::new(),
+            modified: None,
+        }),
+        Err(error) => Err(error),
+    }
+}
+
+fn restore_project(path: &Path, snapshot: &ProjectSnapshot) -> std::io::Result<()> {
+    if !snapshot.existed {
+        return match std::fs::remove_file(path) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(error),
+        };
+    }
+    std::fs::write(path, &snapshot.bytes)?;
+    if let Some(modified) = snapshot.modified
+        && let Ok(file) = std::fs::OpenOptions::new().write(true).open(path)
+    {
+        let _ = file.set_times(std::fs::FileTimes::new().set_modified(modified));
+    }
+    Ok(())
+}
 
 impl Session {
     pub fn set_playhead(&mut self, at: f64) -> f64 {
@@ -115,9 +157,38 @@ impl Session {
         }
     }
 
-    /// Save only the project (a playhead move, a TUI reload). A foreign save
-    /// that landed after this session loaded is refused, not overwritten.
-    pub fn save_project(&mut self) -> Result<(), SessionError> {
+    /// Remember the current direct document as the state a failed save rolls
+    /// back to (remote sessions leave saves to the server).
+    pub(super) fn refresh_baseline(&mut self) {
+        self.baseline = match &self.backend {
+            Backend::Direct { document, .. } => Some(DocumentSnapshot {
+                project: document.project().clone(),
+                histories: document.histories().clone(),
+            }),
+            Backend::Remote(_) => None,
+        };
+    }
+
+    /// Restore the in-memory project/history pair from the last saved baseline,
+    /// keeping the live session actor (serve/MCP set it after load).
+    pub(super) fn restore_baseline_document(&mut self) {
+        let Some(baseline) = self.baseline.clone() else {
+            return;
+        };
+        let actor = match &self.backend {
+            Backend::Direct { document, .. } => Some(document.actor().clone()),
+            Backend::Remote(_) => None,
+        };
+        if let Backend::Direct { document, .. } = &mut self.backend {
+            *document = nle_core::Document::with_histories(baseline.project, baseline.histories);
+            if let Some(actor) = actor {
+                document.set_actor(actor);
+            }
+        }
+    }
+
+    /// Write only the project file and re-baseline its stamp.
+    fn write_project(&mut self) -> Result<(), SessionError> {
         self.ensure_project_current()?;
         match &mut self.backend {
             Backend::Direct { document, .. } => {
@@ -134,9 +205,8 @@ impl Session {
         }
     }
 
-    /// Save only the undo stack beside the project. The project must still be
-    /// the one this stack describes.
-    pub fn save_history(&mut self) -> Result<(), SessionError> {
+    /// Write only the history sidecar and re-baseline its stamp.
+    fn write_history(&mut self) -> Result<(), SessionError> {
         self.ensure_history_current()?;
         match &mut self.backend {
             Backend::Direct { document, .. } => {
@@ -151,6 +221,96 @@ impl Session {
         }
     }
 
+    /// Save only the project (a playhead move, a TUI reload). A foreign save
+    /// that landed after this session loaded is refused, not overwritten; a
+    /// failed write restores the last-saved in-memory baseline.
+    pub fn save_project(&mut self) -> Result<(), SessionError> {
+        match self.write_project() {
+            Ok(()) => {
+                self.refresh_baseline();
+                Ok(())
+            }
+            Err(error) => {
+                self.restore_baseline_document();
+                Err(error)
+            }
+        }
+    }
+
+    /// Save only the undo stack beside the project. The project must still be
+    /// the one this stack describes; a failed write restores the baseline.
+    pub fn save_history(&mut self) -> Result<(), SessionError> {
+        match self.write_history() {
+            Ok(()) => {
+                self.refresh_baseline();
+                Ok(())
+            }
+            Err(error) => {
+                self.restore_baseline_document();
+                Err(error)
+            }
+        }
+    }
+
+    /// Save the project and its undo sidecar as one guarded pair: check both
+    /// shared files before writing either, restore the old project bytes and
+    /// stamps if the history write fails, and restore the last-saved in-memory
+    /// document/histories on any failure. A stale sidecar or history I/O error
+    /// therefore leaves disk and memory agreeing on the old state.
+    pub fn save_project_and_history(&mut self) -> Result<(), SessionError> {
+        if let Backend::Remote(remote) = &mut self.backend {
+            return match remote.take_save_error() {
+                Some(reason) => Err(SessionError::Remote(reason)),
+                None => Ok(()),
+            };
+        }
+        if let Err(error) = self.ensure_history_current() {
+            self.restore_baseline_document();
+            return Err(error);
+        }
+        let before = match snapshot_project(&self.path) {
+            Ok(before) => before,
+            Err(error) => {
+                self.restore_baseline_document();
+                return Err(error.into());
+            }
+        };
+        let stamps = (self.project_stamp, self.history_stamp);
+        if let Err(error) = self.write_project() {
+            self.restore_baseline_document();
+            return Err(error);
+        }
+        match self.save_history() {
+            Ok(()) => {
+                self.refresh_baseline();
+                Ok(())
+            }
+            Err(error) => {
+                let restored = restore_project(&self.path, &before);
+                self.restore_baseline_document();
+                self.history_stamp = stamps.1;
+                match restored {
+                    Ok(()) => {
+                        // The in-place restore has the old bytes but a fresh
+                        // inode; baseline it as ours while history stays old.
+                        self.project_stamp = file_stamp(&self.path);
+                        Err(error)
+                    }
+                    Err(rollback) => {
+                        // Restore failed: keep the pre-write project stamp so
+                        // `changed_on_disk()` still sees the divergent disk
+                        // instead of silently adopting it as ours.
+                        self.project_stamp = stamps.0;
+                        Err(SessionError::Io(std::io::Error::other(format!(
+                            "{error}; restoring project {} failed: {rollback}",
+                            self.path.display()
+                        ))))
+                    }
+                }
+            }
+        }
+    }
+
     /// Drop the undo stack and its sidecar (a rebuild).
     #[cfg(all(test, feature = "tui"))]
     pub fn reset_history(&mut self) {
@@ -158,6 +318,7 @@ impl Session {
             document.reset_history(&self.path);
             self.history_stamp = None;
         }
+        self.refresh_baseline();
     }
 
     /// Replace the sidecar stacks (the TUI dump path).
@@ -166,6 +327,7 @@ impl Session {
         if let Backend::Direct { document, .. } = &mut self.backend {
             document.set_histories(histories);
         }
+        self.refresh_baseline();
     }
 
     /// Save the parts a caller actually changed. A yank only needs the
@@ -177,16 +339,12 @@ impl Session {
                 None => Ok(()),
             };
         }
-        if changed || playhead_moved {
+        if changed {
             // Check both files before either write: a project saved under a
             // stale stack (or the reverse) is not a half-transaction.
-            if changed {
-                self.ensure_history_current()?;
-            }
+            self.save_project_and_history()?;
+        } else if playhead_moved {
             self.save_project()?;
-        }
-        if changed {
-            self.save_history()?;
         }
         if self.register_changed() {
             // A file writer got there first (`nile yank`): adopt its register

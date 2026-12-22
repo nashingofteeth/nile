@@ -14,9 +14,10 @@ use crate::mpv::Mpv;
 
 use super::croc::CrocAct;
 use super::jobs::start_preview;
+use super::persist::persist_project_and_history;
 use super::{
-    App, Mode, forget_missing_assets, is_pool, load_pool_preview_at, persist_playhead, pool_pos,
-    pool_sel, reload_project, secs, set_pool_sel,
+    App, Mode, forget_missing_assets, is_pool, load_pool_preview_at, pool_pos, pool_sel,
+    reload_project, secs, set_pool_sel,
 };
 /// The clip the playhead sits inside, if any.
 pub(crate) fn clip_under(project: &Project, t: f64, ti: usize) -> Option<&Clip> {
@@ -238,6 +239,7 @@ pub(crate) fn run_action(app: &mut App, player: &dyn Mpv, action: &Action) -> bo
         _ => app.playhead,
     };
     let playhead_before = app.playhead;
+    let ui_before = app.snapshot_ui();
     // The sequence this action applies to. `apply_action` never switches the
     // active sequence, so this is also the one it ran on.
     let active_before = app.project.active_id();
@@ -261,10 +263,6 @@ pub(crate) fn run_action(app: &mut App, player: &dyn Mpv, action: &Action) -> bo
                 app.follow_timeline();
             }
             if outcome.changed {
-                // The report described this sequence before the edit, so its
-                // verdicts can no longer be trusted for it. Other sequences
-                // did not change and keep theirs.
-                app.checks.remove(&active_before);
                 let removed = removed_material(&stamp, &timeline_stamp(&app.project));
                 if let Some(act) = reaction_for(action, removed, speed_before) {
                     app.croc.play(act);
@@ -296,11 +294,24 @@ pub(crate) fn run_action(app: &mut App, player: &dyn Mpv, action: &Action) -> bo
                     Err(e) => app.fail(&format!("register save failed: {e}")),
                 }
             }
-            if outcome.changed {
-                persist_and_refresh(app, player)
+            let saved_outcome = if outcome.changed {
+                let result = persist_and_refresh_outcome(app, player);
+                if result == PersistOutcome::Failed {
+                    app.restore_ui(ui_before);
+                }
+                result
             } else {
-                true
+                PersistOutcome::Saved
+            };
+            if outcome.changed && saved_outcome != PersistOutcome::Failed {
+                // The report described this sequence before the edit, so its
+                // verdicts can no longer be trusted for it. A failed save
+                // rolled the edit back, keeping them valid; a foreign change
+                // (even when its reload failed) or a saved edit invalidates
+                // them. Other sequences did not change and keep theirs.
+                app.checks.remove(&active_before);
             }
+            saved_outcome == PersistOutcome::Saved
         }
         Err(e) => {
             app.fail(&crate::edit_message(&e));
@@ -339,34 +350,57 @@ fn adopt_foreign(app: &mut App, player: &dyn Mpv, file: &str) -> bool {
     false
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PersistOutcome {
+    Saved,
+    Foreign,
+    Failed,
+}
+
 /// Atomic save + view refresh. Called after every successful edit (and
 /// undo/redo) — no manual save state to get wrong. The undo history sidecar
 /// is written alongside the project, then the monitor is reloaded for
 /// whichever view is showing: the pool's raw file when the pool is open, or
 /// the timeline EDL (with the playhead baked into the load) otherwise.
 pub(crate) fn persist_and_refresh(app: &mut App, player: &dyn Mpv) -> bool {
-    // The stored playhead follows the session — it is what `nile seek`
-    // reads and where the next TUI session opens.
-    match persist_playhead(app) {
-        Ok(true) => {}
-        Ok(false) => {
-            // A shell wrote the project first: adopt theirs rather than
-            // clobber it, and say so — this edit was not saved.
-            let file = app.foreign_file().unwrap_or("a session file").to_string();
-            return adopt_foreign(app, player, &file);
-        }
-        Err(e) => {
-            app.fail(&format!("save failed: {e}"));
-            return false;
+    matches!(
+        persist_and_refresh_outcome(app, player),
+        PersistOutcome::Saved
+    )
+}
+
+/// Like [`persist_and_refresh`], restoring the caller's TUI cursor/view when
+/// a failed save rolled the Session project back to its baseline.
+pub(crate) fn persist_with_ui(app: &mut App, player: &dyn Mpv, ui: super::UiSnapshot) -> bool {
+    match persist_and_refresh_outcome(app, player) {
+        PersistOutcome::Saved => true,
+        PersistOutcome::Foreign => false,
+        PersistOutcome::Failed => {
+            app.restore_ui(ui);
+            false
         }
     }
-    let history_saved = if let Err(e) = app.project.save_history() {
-        app.fail(&format!("history save failed: {e}"));
-        false
-    } else {
-        app.note_history();
-        true
-    };
+}
+
+fn persist_and_refresh_outcome(app: &mut App, player: &dyn Mpv) -> PersistOutcome {
+    // The stored playhead follows the session — it is what `nile seek`
+    // reads and where the next TUI session opens. Project and history are one
+    // guarded pair: both stamps are checked before either file is written.
+    match persist_project_and_history(app) {
+        Ok(true) => {}
+        Ok(false) => {
+            // A shell wrote the project or history first: adopt theirs rather
+            // than clobber it, and say so — this edit was not saved.
+            let file = app.foreign_file().unwrap_or("a session file").to_string();
+            let _ = adopt_foreign(app, player, &file);
+            return PersistOutcome::Foreign;
+        }
+        Err(e) => {
+            app.note_if_current();
+            app.fail(&format!("save failed: {e}"));
+            return PersistOutcome::Failed;
+        }
+    }
     // An asset removed (or an undone import) frees its id; drop any cache
     // entries so a later import that reuses the id starts clean.
     forget_missing_assets(app);
@@ -389,7 +423,7 @@ pub(crate) fn persist_and_refresh(app: &mut App, player: &dyn Mpv) -> bool {
         // let the status row show progress. A newer edit supersedes this one.
         start_preview(app);
     }
-    history_saved
+    PersistOutcome::Saved
 }
 
 /// Switch the active sequence and its undo stack. Session state, not an
@@ -398,6 +432,7 @@ pub(crate) fn persist_and_refresh(app: &mut App, player: &dyn Mpv) -> bool {
 /// monitor reloads the new timeline. Tracks are per sequence, so the active
 /// track resets to the first rather than pointing into another timeline.
 pub(crate) fn select_sequence(app: &mut App, player: &dyn Mpv, id: u32) -> Option<String> {
+    let ui_before = app.snapshot_ui();
     // Flush the cursor into the sequence we are leaving; otherwise a move
     // since the last idle save is lost when it is reloaded later.
     app.project.set_playhead(app.playhead);
@@ -409,7 +444,6 @@ pub(crate) fn select_sequence(app: &mut App, player: &dyn Mpv, id: u32) -> Optio
     app.active_track = 0;
     app.playhead = secs(&app.project.playhead);
     app.follow_timeline();
-    app.save_session_state();
     let sequence = app.project.active_sequence();
     let fps = sequence
         .fps
@@ -421,9 +455,10 @@ pub(crate) fn select_sequence(app: &mut App, player: &dyn Mpv, id: u32) -> Optio
         .map(|v| format!("{}×{}", v.width, v.height))
         .unwrap_or_else(|| "no size".into());
     let note = format!("sequence #{id} {} · {fps} · {video}", sequence.name);
-    if !persist_and_refresh(app, player) {
+    if !persist_with_ui(app, player, ui_before) {
         return None;
     }
+    app.save_session_state();
     app.set_message(&note);
     Some(note)
 }

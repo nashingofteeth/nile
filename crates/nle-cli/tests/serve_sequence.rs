@@ -91,6 +91,78 @@ fn sequence_list_use_and_add_round_trip() {
 }
 
 #[test]
+fn a_late_audio_save_failure_is_not_adopted_after_refusal() {
+    let sandbox = Sandbox::new();
+    sandbox.base();
+    let mut serve = sandbox.serve();
+    let hello = call(&mut serve, 1, "hello", None);
+    let revision = hello["result"]["revision"].as_u64().expect("revision");
+    let path = sandbox.file(P);
+    let state = nle_core::state::state_dir(&path);
+    if state.exists() {
+        std::fs::remove_dir_all(&state).expect("remove state dir");
+    }
+    std::fs::create_dir_all(state.parent().expect(".nile root")).expect("create .nile");
+    std::fs::write(&state, b"not a directory").expect("block state dir");
+
+    let refused = call(
+        &mut serve,
+        2,
+        "sequence.audio",
+        Some(json!({
+            "base_revision": revision,
+            "audio": {"normalize": true, "fade_in": "0/1", "fade_out": "0/1"}
+        })),
+    );
+    assert_eq!(refused["error"]["code"], -32602, "{refused}");
+
+    // Clear the blocker before reading: a failed write left on disk would be
+    // adopted by the next refresh, while the rolled-back project still has
+    // the old audio settings.
+    std::fs::remove_file(&state).expect("remove state blocker");
+    let show = call(&mut serve, 3, "project.show", None);
+    assert_eq!(
+        active(&show["result"])["audio"]["normalize"],
+        false,
+        "the failed audio change was not adopted: {show}"
+    );
+    assert!(serve.finish().success(), "serve exits cleanly");
+}
+
+#[test]
+fn failed_preset_save_is_not_adopted_after_refusal() {
+    let sandbox = Sandbox::new();
+    sandbox.base();
+    let mut serve = sandbox.serve();
+    let hello = call(&mut serve, 1, "hello", None);
+    let revision = hello["result"]["revision"].as_u64().expect("revision");
+    let path = sandbox.file(P);
+    let state = nle_core::state::state_dir(&path);
+    if state.exists() {
+        std::fs::remove_dir_all(&state).expect("remove state dir");
+    }
+    std::fs::create_dir_all(state.parent().expect(".nile root")).expect("create .nile");
+    std::fs::write(&state, b"not a directory").expect("block state dir");
+
+    let refused = call(
+        &mut serve,
+        2,
+        "sequence.preset",
+        Some(json!({"base_revision": revision, "id": 1, "preset": "max"})),
+    );
+    assert_eq!(refused["error"]["code"], -32603, "{refused}");
+
+    std::fs::remove_file(&state).expect("remove state blocker");
+    let show = call(&mut serve, 3, "project.show", None);
+    assert_eq!(
+        active(&show["result"])["export_preset"],
+        "balanced",
+        "the failed preset write was rolled back in memory and on disk: {show}"
+    );
+    assert!(serve.finish().success(), "serve exits cleanly");
+}
+
+#[test]
 fn sequence_derive_round_trips_through_the_server() {
     let sandbox = Sandbox::new();
     sandbox.base();

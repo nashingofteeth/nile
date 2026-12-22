@@ -126,15 +126,14 @@ impl Histories {
         }
     }
 
-    /// Load a sidecar on a path that is about to be written: a missing file
-    /// is an empty stack, but a corrupt or older-version one is refused so a
-    /// write never silently resets the user's undo history.
+    /// Load a sidecar on a path that may be written after the command
+    /// succeeds: the current sidecar, else an adjacent legacy sidecar, else an
+    /// empty stack. No load-time copy happens, so a refused command never
+    /// creates `.nile/`; a successful history save lands the current sidecar.
+    /// A corrupt or older-version sidecar is refused rather than silently
+    /// reset.
     pub fn load_project_or_empty(project_path: &Path) -> Result<Self, std::io::Error> {
-        match Self::load_project(project_path) {
-            Ok(histories) => Ok(histories),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
-            Err(e) => Err(e),
-        }
+        Self::load_without_migration(project_path)
     }
 
     /// Atomic save to the sidecar file (crash can't corrupt it).

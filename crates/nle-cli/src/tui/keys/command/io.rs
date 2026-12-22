@@ -45,46 +45,73 @@ pub(crate) fn add_command(
     if app.project.is_remote() {
         return Some("server owns this project — stop `nile serve` first".to_string());
     }
+    if app.project_changed() {
+        let file = app.foreign_file().unwrap_or("a session file").to_string();
+        return Some(format!("not saved: {file} changed on disk"));
+    }
     let playhead = frame_of(app.project.fps.as_ref(), app.playhead);
     let Some(kind) = app.project.timeline.track(track).map(|t| t.kind) else {
         return Some(format!("no track #{}", track + 1));
     };
-    let Some(document) = app.project.document_mut() else {
+    let Some(snapshot) = app.project.snapshot_document() else {
         return Some("server owns this project — stop `nile serve` first".to_string());
     };
-    let (scratch, imported) = match crate::cmd::project::stage_clip(
-        document,
-        &file,
-        in_point.as_deref(),
-        out_point.as_deref(),
-        playhead,
-        kind,
-    ) {
+    let mut snapshot = Some(snapshot);
+    let staged = (|| -> Result<(Action, bool), String> {
+        let document = app
+            .project
+            .document_mut()
+            .ok_or_else(|| "server owns this project — stop `nile serve` first".to_string())?;
+        let (scratch, imported) = crate::cmd::project::stage_clip(
+            document,
+            &file,
+            in_point.as_deref(),
+            out_point.as_deref(),
+            playhead,
+            kind,
+        )
+        .map_err(|e| format!("add failed: {e}"))?;
+        let action = Action::Paste {
+            track,
+            at,
+            ripple: true,
+            segment: Some(scratch),
+        };
+        // Preflight before saving: a paste the catalog refuses (a blend
+        // boundary, say) must not persist the import.
+        crate::cmd::project::paste_would_apply(document, &action, at)
+            .map_err(|e| format!("add failed: {e}"))?;
+        Ok((action, imported))
+    })();
+    let (action, imported) = match staged {
         Ok(v) => v,
-        Err(e) => return Some(format!("add failed: {e}")),
-    };
-    let action = Action::Paste {
-        track,
-        at,
-        ripple: true,
-        segment: Some(scratch),
-    };
-    // Preflight before saving: a paste the catalog refuses (a blend boundary,
-    // say) must not persist the import. Roll the in-memory import back too.
-    if let Err(e) = crate::cmd::project::paste_would_apply(document, &action, at) {
-        if imported {
-            let _ = document.undo();
+        Err(message) => {
+            if let Some(snapshot) = snapshot.take() {
+                app.project.restore_document(snapshot);
+            }
+            return Some(message);
         }
-        return Some(format!("add failed: {e}"));
-    }
+    };
     if imported {
-        // A recorded pool addition lands on disk before the edit does, so
-        // undo peels the insert and then the import.
-        if let Err(e) = app.project.save_project() {
-            return Some(format!("save failed: {e}"));
+        // The probe may have taken seconds: re-check both shared files before
+        // the pool/settings save, and restore the exact pre-command project,
+        // stacks and settings if a shell got there first.
+        if app.project_changed() {
+            if let Some(snapshot) = snapshot.take() {
+                app.project.restore_document(snapshot);
+            }
+            let file = app.foreign_file().unwrap_or("a session file").to_string();
+            return Some(format!("not saved: {file} changed on disk"));
         }
-        if let Err(e) = app.project.save_history() {
-            return Some(format!("history save failed: {e}"));
+        // A recorded pool addition lands on disk before the edit does, so
+        // undo peels the insert and then the import. Both files are checked
+        // before either is written (never a project-only half-transaction).
+        if let Err(e) = app.project.save_project_and_history() {
+            if let Some(snapshot) = snapshot.take() {
+                app.project.restore_document(snapshot);
+            }
+            app.note_if_current();
+            return Some(format!("save failed: {e}"));
         }
         // Only the two files this path wrote moved: re-stamping the register
         // too would hide a `nile yank` that landed while the probe ran, and

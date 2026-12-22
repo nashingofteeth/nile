@@ -77,6 +77,15 @@ enum Backend {
     Remote(RemoteSession),
 }
 
+/// A direct document's project and undo stacks, cloned so a multi-step
+/// command can restore exactly what it saw before a refused or failed write.
+/// Restoring replaces both together, so project/history drift is impossible.
+#[derive(Clone)]
+pub(crate) struct DocumentSnapshot {
+    project: Project,
+    histories: Histories,
+}
+
 /// A session file's identity as last read or written. Atomic saves rename a
 /// fresh temp into place, so the inode changes even when the filesystem's
 /// mtime granularity is coarser than the write. Mirrors the TUI's `Seen` so a
@@ -123,12 +132,12 @@ impl WriteGuard {
     }
 
     /// Refuse when either shared file moved since [`Self::capture`]. A
-    /// missing project is not a foreign snapshot (the same rule as
-    /// `Session::changed_on_disk`); a missing sidecar beside a present
-    /// project is a changed history.
+    /// missing project is a change too when one existed at capture, so a
+    /// mutation cannot silently recreate a deleted file; a project created
+    /// from nothing still captures and saves `None`.
     pub fn check(&self, path: &Path) -> Result<(), SessionError> {
         let project = file_stamp(path);
-        if project.is_some() && project != self.project {
+        if project != self.project {
             return Err(SessionError::Stale(path.display().to_string()));
         }
         let sidecar = Histories::sidecar_path(path);
@@ -136,15 +145,6 @@ impl WriteGuard {
             return Err(SessionError::Stale(sidecar.display().to_string()));
         }
         Ok(())
-    }
-
-    /// Accept the history sidecar a legacy copy-in wrote while this process
-    /// was loading. Without this, a guard captured before the load would
-    /// mistake the loader's own migration for a concurrent writer.
-    pub fn accept_history_migration(&mut self, path: &Path) {
-        if self.history.is_none() {
-            self.history = file_stamp(&Histories::sidecar_path(path));
-        }
     }
 }
 
@@ -199,6 +199,10 @@ pub struct Session {
     /// An action in this session wrote the register (even to the same
     /// value), so the next save must restamp the sidecar.
     register_touched: bool,
+    /// The direct document's project and stacks as last loaded or saved.
+    /// Failed saves restore this pair so a rolled-back disk write never leaves
+    /// a mutated in-memory project/history behind.
+    baseline: Option<DocumentSnapshot>,
 }
 
 impl Session {
@@ -231,6 +235,7 @@ impl Session {
                 register_stamp: None,
                 register_saved: None,
                 register_touched: false,
+                baseline: None,
             }),
             Ok(None) => match Self::load(path) {
                 Ok(session) => Ok(session),
@@ -261,6 +266,7 @@ impl Session {
                 register_stamp: None,
                 register_saved: None,
                 register_touched: false,
+                baseline: None,
             }),
             Ok(None) if readonly => Self::load_readonly_with_legacy(path),
             Ok(None) => Self::load(path),
@@ -279,7 +285,7 @@ impl Session {
         let register_stamp = file_stamp(&register_path(&path));
         let project_stamp = file_stamp(&path);
         let history_stamp = file_stamp(&Histories::sidecar_path(&path));
-        Self {
+        let mut session = Self {
             backend: Backend::Direct {
                 document: Document::with_histories(project, histories),
                 register,
@@ -290,7 +296,10 @@ impl Session {
             register_stamp,
             register_saved,
             register_touched: false,
-        }
+            baseline: None,
+        };
+        session.refresh_baseline();
+        session
     }
 
     /// A read-only command's session: load the project and current sidecars
@@ -316,7 +325,7 @@ impl Session {
         let register = load_register_without_migration(path);
         let register_saved = register.clone();
         let register_stamp = file_stamp(&register_path(path));
-        Ok(Self {
+        let mut session = Self {
             backend: Backend::Direct {
                 document: Document::with_histories(project, histories),
                 register,
@@ -327,31 +336,34 @@ impl Session {
             register_stamp,
             register_saved,
             register_touched: false,
-        })
+            baseline: None,
+        };
+        session.refresh_baseline();
+        Ok(session)
     }
 
-    /// Whether a foreign writer replaced the project or its undo sidecar. A
-    /// missing project is not a foreign snapshot: reads keep the in-memory
-    /// model, and the next save recreates the file or fails (then poisons the
-    /// server). A remote session leaves both files to the server.
+    /// Whether a foreign writer replaced the project or its undo sidecar, or
+    /// removed the project. A read keeps the in-memory snapshot when reload
+    /// cannot adopt the file; a mutation refuses instead of recreating it. A
+    /// remote session leaves both files to the server.
     pub fn changed_on_disk(&self) -> bool {
         if self.is_remote() {
             return false;
         }
-        let project = file_stamp(&self.path);
-        project.is_some()
-            && (project != self.project_stamp
-                || file_stamp(&Histories::sidecar_path(&self.path)) != self.history_stamp)
+        file_stamp(&self.path) != self.project_stamp
+            || file_stamp(&Histories::sidecar_path(&self.path)) != self.history_stamp
     }
 
-    /// A save may only write a project it loaded. A different stamp is a
-    /// foreign save that must win; the CLI reports it instead of overwriting.
+    /// A save may only write a project it loaded (or a genuinely new project
+    /// it started in memory). A different stamp — including a deleted file —
+    /// is a foreign save that must win; the CLI reports it instead of
+    /// overwriting.
     fn ensure_project_current(&self) -> Result<(), SessionError> {
         if self.is_remote() {
             return Ok(());
         }
         let now = file_stamp(&self.path);
-        if now.is_some() && now != self.project_stamp {
+        if now != self.project_stamp {
             Err(SessionError::Stale(self.path.display().to_string()))
         } else {
             Ok(())
@@ -403,6 +415,7 @@ impl Session {
         self.register_stamp = register_stamp;
         self.register_saved = register_saved;
         self.register_touched = false;
+        self.refresh_baseline();
         Ok(true)
     }
 
@@ -484,6 +497,28 @@ impl Session {
             Backend::Direct { document, .. } => Some(document),
             Backend::Remote(_) => None,
         }
+    }
+
+    /// Clone the direct document's project and stacks for rollback around a
+    /// fallible multi-step command. Remote sessions own no local snapshot.
+    #[cfg(feature = "tui")]
+    pub(crate) fn snapshot_document(&self) -> Option<DocumentSnapshot> {
+        match &self.backend {
+            Backend::Direct { document, .. } => Some(DocumentSnapshot {
+                project: document.project().clone(),
+                histories: document.histories().clone(),
+            }),
+            Backend::Remote(_) => None,
+        }
+    }
+
+    /// Restore a snapshot taken by [`Self::snapshot_document`].
+    #[cfg(feature = "tui")]
+    pub(crate) fn restore_document(&mut self, snapshot: DocumentSnapshot) {
+        if let Backend::Direct { document, .. } = &mut self.backend {
+            *document = Document::with_histories(snapshot.project, snapshot.histories);
+        }
+        self.refresh_baseline();
     }
 }
 

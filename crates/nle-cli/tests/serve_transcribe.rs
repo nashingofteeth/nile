@@ -302,3 +302,59 @@ fn a_slow_transcribe_does_not_block_a_second_socket_connection() {
         "transcribe result: {result:?}"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn socket_transcribe_adopts_a_foreign_project_write() {
+    use std::process::Child;
+    use std::time::Duration;
+
+    use nle_core::{Seconds, TimeRange};
+    use nle_protocol::{Call, Reply};
+
+    struct Guard(Option<Child>);
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            if let Some(mut child) = self.0.take() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+    }
+
+    let sandbox = Sandbox::new();
+    sandbox.base();
+    let script = sandbox.file("fake-sidecar.sh");
+    fs::write(&script, FAKE_SIDECAR).expect("write the fake sidecar");
+    let socket = nle_core::state::session_socket_path(&sandbox.file(common::P));
+    let _server = Guard(Some(common::spawn_socket_server(
+        &sandbox,
+        &[
+            ("NILE_PYTHON", "/bin/sh"),
+            ("NILE_TRANSCRIBE", script.to_str().expect("UTF-8 script")),
+        ],
+    )));
+    let mut client = common::socket_client(&socket, Duration::from_secs(20));
+    client.hello().expect("hello");
+
+    // A one-shot CLI import adds asset #4 while the socket server is live.
+    sandbox.ok(&["import", "wide169.mp4"]);
+    let reply = client
+        .call(Call::Transcribe {
+            asset: 4,
+            audio: Some(sandbox.file("red.mp4")),
+            audio_group: None,
+            ranges: vec![TimeRange {
+                start: Seconds::from_integer(0),
+                end: Seconds::from_integer(1),
+            }],
+            model: None,
+            glossary: None,
+            language: None,
+            diarize: false,
+            diarization_out: None,
+            force: false,
+        })
+        .expect("transcribe adopts the foreign asset");
+    assert!(matches!(reply, Reply::Transcribe(_)), "{reply:?}");
+}

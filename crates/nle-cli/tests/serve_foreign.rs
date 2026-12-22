@@ -174,3 +174,42 @@ fn a_foreign_cli_write_is_adopted_not_overwritten() {
     assert_eq!(tracks[1]["kind"], "Audio", "the CLI's track is untouched");
     assert!(serve.finish().success(), "serve exits cleanly");
 }
+
+// A deleted project is a foreign change: reads keep the in-memory snapshot
+// serving, but a mutation must refuse instead of recreating the file.
+#[test]
+fn a_mutation_after_the_project_file_disappears_is_refused() {
+    let sandbox = Sandbox::new();
+    sandbox.base();
+    let mut serve = sandbox.serve();
+    let hello = call(&mut serve, 1, "hello", None);
+    let revision = hello["result"]["revision"].as_u64().expect("revision");
+    let path = sandbox.file(P);
+    std::fs::remove_file(&path).expect("remove the project file");
+
+    let show = call_past_events(&mut serve, 2, "project.show", None);
+    assert_eq!(show["result"]["revision"], revision, "reads still serve");
+
+    let refused = call(
+        &mut serve,
+        3,
+        "action.apply",
+        Some(json!({
+            "base_revision": revision,
+            "actions": [{"action": "split", "track": 0, "at": 1.0}]
+        })),
+    );
+    assert_eq!(refused["error"]["code"], -32603, "{refused}");
+    assert!(
+        !path.exists(),
+        "the refused mutation recreated the removed project file"
+    );
+
+    let playhead = call(&mut serve, 4, "playhead.set", Some(json!({"at": "1/1"})));
+    assert_eq!(playhead["error"]["code"], -32603, "{playhead}");
+    assert!(
+        !path.exists(),
+        "a refused playhead update recreated the file"
+    );
+    assert!(serve.finish().success(), "serve exits cleanly");
+}

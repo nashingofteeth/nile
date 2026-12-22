@@ -299,7 +299,7 @@ fn a_write_guard_refuses_a_later_save() {
 #[test]
 fn a_stale_local_batch_is_refused_before_it_is_saved() {
     let (_dir, path) = seeded();
-    let mut guard = WriteGuard::capture(&path);
+    let guard = WriteGuard::capture(&path);
     let mut ours = Session::load(&path).expect("load");
     let revision = ours.revision();
 
@@ -315,7 +315,6 @@ fn a_stale_local_batch_is_refused_before_it_is_saved() {
         .expect("foreign edit");
     foreign.persist().expect("foreign save");
     let theirs = std::fs::read(&path).expect("foreign bytes");
-    guard.accept_history_migration(&path);
 
     let outcome = ours
         .apply_batch(
@@ -408,6 +407,96 @@ fn reload_preserves_the_server_actor() {
         &actor,
         "the server still records its own actor after adoption"
     );
+}
+
+#[test]
+fn set_actor_after_unsaved_edit_keeps_saved_baseline() {
+    let (_dir, path) = seeded();
+    let mut session = Session::load(&path).expect("load");
+    let baseline = session.project().clone();
+    session
+        .apply_action(
+            &Action::TrackAdd {
+                kind: nle_core::TrackKind::Audio,
+            },
+            0.0,
+        )
+        .expect("unsaved edit");
+    let actor = Actor::Agent("nile-serve".into());
+    session.set_actor(actor.clone());
+    let state = nle_core::state::state_dir(&path);
+    std::fs::create_dir_all(state.parent().expect(".nile root")).expect("create .nile");
+    std::fs::write(&state, b"not a directory").expect("block state dir");
+
+    session.persist().expect_err("history write fails");
+    assert_eq!(
+        session.project(),
+        &baseline,
+        "rollback restores the last-saved baseline, not the unsaved edit"
+    );
+    assert_eq!(
+        session.histories().expect("direct").actor(),
+        &actor,
+        "the actor still survives the rollback"
+    );
+}
+
+#[test]
+fn failed_save_preserves_the_session_actor() {
+    let (_dir, path) = seeded();
+    let mut session = Session::load(&path).expect("load");
+    let actor = Actor::Agent("nile-serve".into());
+    session.set_actor(actor.clone());
+    session
+        .apply_action(
+            &Action::TrackAdd {
+                kind: nle_core::TrackKind::Audio,
+            },
+            0.0,
+        )
+        .expect("edit before the failed save");
+    let state = nle_core::state::state_dir(&path);
+    std::fs::create_dir_all(state.parent().expect(".nile root")).expect("create .nile");
+    std::fs::write(&state, b"not a directory").expect("block state dir");
+
+    session.persist().expect_err("history write fails");
+    assert_eq!(
+        session.histories().expect("direct").actor(),
+        &actor,
+        "the rolled-back baseline keeps the live session actor"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn failed_rollback_does_not_rebaseline_project_stamp() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let (_dir, path) = seeded();
+    let mut session = Session::load(&path).expect("load");
+    let baseline = session.project().clone();
+    session.set_playhead(1.0);
+    let original = std::fs::metadata(&path).expect("meta").permissions();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o444)).expect("read-only");
+    let state = nle_core::state::state_dir(&path);
+    std::fs::create_dir_all(state.parent().expect(".nile root")).expect("create .nile");
+    std::fs::write(&state, b"not a directory").expect("block state dir");
+
+    let error = session
+        .save_project_and_history()
+        .expect_err("restore over a read-only project fails");
+    assert!(error.to_string().contains("restoring project"), "{error}");
+    assert_eq!(session.project(), &baseline, "memory is the old baseline");
+    assert!(
+        session.changed_on_disk(),
+        "a failed restore must not rebaseline the divergent disk as ours"
+    );
+    assert_eq!(
+        Project::load(&path).expect("disk project").playhead,
+        Seconds::from_integer(1),
+        "disk kept the failed write while memory rolled back"
+    );
+    std::fs::set_permissions(&path, original).expect("restore permissions");
 }
 
 #[test]
@@ -568,4 +657,156 @@ fn open_or_new_refuses_to_overwrite_a_file_created_after_open() {
         .save(&path)
         .expect("another writer created it");
     assert!(matches!(session.persist(), Err(SessionError::Stale(_))));
+}
+
+#[test]
+fn a_missing_project_file_is_a_foreign_change_and_refuses_saves() {
+    let (_dir, path) = seeded();
+    let mut session = Session::load(&path).expect("load");
+    let guard = WriteGuard::capture(&path);
+    std::fs::remove_file(&path).expect("remove the project");
+    assert!(session.changed_on_disk(), "deletion is a foreign change");
+    assert!(
+        matches!(guard.check(&path), Err(SessionError::Stale(_))),
+        "a raw-path guard refuses a removed project"
+    );
+    session.set_playhead(1.0);
+    let error = session.persist().expect_err("a mutation must refuse");
+    assert!(matches!(error, SessionError::Stale(_)), "{error}");
+    assert!(
+        !path.exists(),
+        "a refused mutation must not recreate the project file"
+    );
+}
+
+#[test]
+fn a_failed_audio_set_restores_the_document_history_and_revision() {
+    let (_dir, path) = seeded();
+    let mut session = Session::load(&path).expect("load");
+    let before = session.project().clone();
+    let depth = session.depth();
+    let revision = session.revision();
+    let sidecar = Histories::sidecar_path(&path);
+    std::fs::create_dir_all(sidecar.parent().expect("state dir")).expect("state dir");
+    std::fs::write(&sidecar, b"{}\n").expect("foreign history write");
+
+    let audio = AudioSettings {
+        normalize: true,
+        fade_in: Seconds::new(1, 2),
+        fade_out: Seconds::from_integer(1),
+    };
+    let error = session.set_audio(audio).expect_err("stale save fails");
+    assert!(matches!(error, SessionError::Stale(_)), "{error}");
+    assert_eq!(session.project(), &before, "the audio mutation rolled back");
+    assert_eq!(session.depth(), depth, "the recorded undo step rolled back");
+    assert_eq!(session.revision(), revision, "the revision rolled back");
+    assert_eq!(session.depth(), 0, "no phantom history entry survived");
+}
+
+#[test]
+fn a_history_write_failure_restores_the_project_file() {
+    let (_dir, path) = seeded();
+    let mut session = Session::load(&path).expect("load");
+    session.set_playhead(1.0);
+    let project_before = std::fs::read(&path).expect("project bytes");
+    let state = nle_core::state::state_dir(&path);
+    std::fs::create_dir_all(state.parent().expect(".nile root")).expect("create .nile");
+    std::fs::write(&state, b"not a directory").expect("block state dir");
+
+    let error = session
+        .save_project_and_history()
+        .expect_err("history write fails");
+    assert!(matches!(error, SessionError::Io(_)), "{error}");
+    assert_eq!(
+        std::fs::read(&path).expect("project bytes"),
+        project_before,
+        "the project write was rolled back when the history save failed"
+    );
+    assert!(
+        !session.changed_on_disk(),
+        "the restored project matches the pre-save stamps"
+    );
+}
+
+#[test]
+fn a_late_audio_save_failure_leaves_no_audio_change_on_disk_or_in_memory() {
+    let (_dir, path) = seeded();
+    let mut session = Session::load(&path).expect("load");
+    let before = session.project().clone();
+    let project_before = std::fs::read(&path).expect("project bytes");
+    let state = nle_core::state::state_dir(&path);
+    std::fs::create_dir_all(state.parent().expect(".nile root")).expect("create .nile");
+    std::fs::write(&state, b"not a directory").expect("block state dir");
+
+    let audio = AudioSettings {
+        normalize: true,
+        fade_in: Seconds::new(1, 2),
+        fade_out: Seconds::from_integer(1),
+    };
+    let error = session.set_audio(audio).expect_err("history write fails");
+    assert!(matches!(error, SessionError::Io(_)), "{error}");
+    assert_eq!(session.project(), &before, "the audio mutation rolled back");
+    assert_eq!(
+        std::fs::read(&path).expect("project bytes"),
+        project_before,
+        "the project file kept the old audio settings"
+    );
+    assert!(!session.changed_on_disk());
+
+    // Removing the blocker lets a fresh session reload the old project.
+    std::fs::remove_file(&state).expect("remove state blocker");
+    let reloaded = Session::load(&path).expect("reload");
+    assert_eq!(
+        reloaded.project().active_sequence().audio,
+        AudioSettings::default(),
+        "the failed audio change is not adopted on reload"
+    );
+}
+
+#[test]
+fn save_project_and_history_refuses_a_stale_sidecar_before_writing_the_project() {
+    let (_dir, path) = seeded();
+    let mut session = Session::load(&path).expect("load");
+    session.set_playhead(1.0);
+    let project_before = std::fs::read(&path).expect("project bytes");
+    let sidecar = Histories::sidecar_path(&path);
+    std::fs::create_dir_all(sidecar.parent().expect("state dir")).expect("state dir");
+    std::fs::write(&sidecar, b"{}\n").expect("foreign history write");
+
+    let error = session
+        .save_project_and_history()
+        .expect_err("stale history refuses the pair");
+    assert!(matches!(error, SessionError::Stale(_)), "{error}");
+    assert_eq!(
+        std::fs::read(&path).expect("project bytes"),
+        project_before,
+        "the project was not written under a stale history sidecar"
+    );
+}
+
+#[test]
+fn loading_a_legacy_history_sidecar_does_not_migrate_it() {
+    let (_dir, path) = seeded();
+    let mut first = Session::load(&path).expect("seed load");
+    first
+        .apply_action(
+            &Action::TrackAdd {
+                kind: nle_core::TrackKind::Audio,
+            },
+            0.0,
+        )
+        .expect("seed edit");
+    first.persist().expect("seed save");
+    let current = Histories::sidecar_path(&path);
+    let legacy = path.with_extension("history.json");
+    std::fs::copy(&current, &legacy).expect("copy legacy sidecar");
+    std::fs::remove_file(&current).expect("remove current sidecar");
+
+    let session = Session::load(&path).expect("load from the legacy sidecar");
+    assert_eq!(session.depth(), 1, "the legacy stack is read");
+    assert!(
+        !current.exists(),
+        "loading a legacy sidecar must not create the current one"
+    );
+    assert!(legacy.exists(), "the legacy sidecar stays in place");
 }

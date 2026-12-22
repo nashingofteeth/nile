@@ -11,8 +11,12 @@ fn a_save_failure_poisons_mutations() {
     let path = dir.path().join("p.json");
     Project::new().save(&path).expect("save");
     let session = Session::load(&path).expect("load");
-    drop(dir); // the project directory is gone, so the next save fails
     let jobs = JobQueue::start(&path).expect("queue");
+    // The project save succeeds, then the history sidecar save fails: block
+    // the state directory itself after load (its stamp still reads as absent).
+    let state = nle_core::state::state_dir(&path);
+    std::fs::create_dir_all(state.parent().expect(".nile root")).expect("create .nile");
+    std::fs::write(&state, b"not a directory").expect("block state dir");
     let mut handler = ServeHandler {
         session,
         events: Vec::new(),

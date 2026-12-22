@@ -328,6 +328,7 @@ fn finish_import(
         return;
     }
 
+    let mut snapshot = app.project.snapshot_document();
     let ids = match app.project.add_assets(fresh, playhead) {
         Ok(ids) => ids,
         Err(e) => {
@@ -345,14 +346,12 @@ fn finish_import(
     if existing > 0 {
         msg.push_str(&format!(", {existing} already pooled"));
     }
-    if let Err(e) = app.project.save_project() {
+    if let Err(e) = app.project.save_project_and_history() {
+        if let Some(snapshot) = snapshot.take() {
+            app.project.restore_document(snapshot);
+        }
+        app.note_if_current();
         let mut msg = format!("imported {} — save failed: {e}", ids.len());
-        append_errors(&mut msg, &errors);
-        app.fail(&msg);
-        return;
-    }
-    if let Err(e) = app.project.save_history() {
-        let mut msg = format!("imported {} — history save failed: {e}", ids.len());
         append_errors(&mut msg, &errors);
         app.fail(&msg);
         return;

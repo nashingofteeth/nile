@@ -40,6 +40,7 @@ mod init;
 mod launcher;
 mod list;
 mod migrate;
+mod migrate_tx;
 mod sequence;
 mod show;
 

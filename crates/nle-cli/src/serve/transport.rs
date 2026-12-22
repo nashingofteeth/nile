@@ -403,6 +403,10 @@ impl Handler for ConnectionHandler {
             }
         };
         handler.ownership.client = Some(self.client);
+        // Analysis/transcribe intercepts below bypass `ServeHandler::handle`,
+        // so refresh foreign writes here before they resolve assets/groups
+        // from the session snapshot; every call sees the same adoption rule.
+        handler.refresh_foreign();
         // An analysis run resolves under the lock (asset/probe/allowlist) and
         // then executes without it: sampling and the detector child may take
         // seconds, and other connections must still reach `project.show`.

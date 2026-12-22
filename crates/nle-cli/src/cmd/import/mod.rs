@@ -63,7 +63,6 @@ pub(crate) fn cmd_import(
     let mut guard = WriteGuard::capture(project_path);
     let project = Project::load(project_path)?;
     let histories = edit::Histories::load_project_or_empty(project_path)?;
-    guard.accept_history_migration(project_path);
     let mut doc = Document::with_histories(project, histories);
     let playhead = frame_of(doc.fps.as_ref(), secs_f64(&doc.playhead));
     let (files, mut errors) = expand_import_paths(files);

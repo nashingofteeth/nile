@@ -150,14 +150,10 @@ impl Session {
     /// sessions send the typed call and re-fetch the server's state. The
     /// shared playhead is the undo anchor, so undo/redo land where they were.
     pub fn set_audio(&mut self, audio: AudioSettings) -> Result<String, SessionError> {
-        match &mut self.backend {
+        let desc = match &mut self.backend {
             Backend::Direct { document, .. } => {
                 let playhead = frame_of(document.fps.as_ref(), secs_f64(&document.playhead));
-                let desc = document.set_audio(audio, playhead)?;
-                // Through the checked save so the stamps re-baseline and a
-                // later `save_if` does not read our own write as foreign.
-                self.save_if(true, false)?;
-                Ok(desc)
+                document.set_audio(audio, playhead)?
             }
             Backend::Remote(remote) => {
                 let revision = remote.revision;
@@ -167,9 +163,14 @@ impl Session {
                 remote
                     .refresh()
                     .map_err(|e| SessionError::Remote(e.to_string()))?;
-                Ok(format!("sequence audio {}", reply.sequence.audio.summary()))
+                return Ok(format!("sequence audio {}", reply.sequence.audio.summary()));
             }
-        }
+        };
+        // Audio settings never touch the register: save only the guarded
+        // project/history pair. A failure rolls back both disk and the
+        // in-memory project/history baseline.
+        self.save_project_and_history()?;
+        Ok(desc)
     }
     /// Set one sequence's default export tier. Direct sessions only update
     /// the in-memory document: the caller saves through its own guarded path,

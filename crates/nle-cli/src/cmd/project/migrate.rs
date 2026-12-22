@@ -15,16 +15,16 @@
 //! A pre-v36 undo sidecar cannot be replayed by v36; it is backed up and reset,
 //! which is the same manual recovery the version error used to require.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 use nle_core::Project;
 use nle_core::annotation::{Anchor, AnnotationKind};
-use nle_core::edit::{HISTORY_VERSION, Histories};
 use nle_core::project::PROJECT_VERSION;
 use nle_core::timeline::{Segment, TransitionSource};
 use serde_json::{Value, json};
 
+use super::migrate_tx::{HistoryReset, backup_file, rollback_project_and_history};
 use crate::cli::ProjectCmd;
 use crate::say;
 
@@ -96,6 +96,23 @@ fn assign_missing_fade_owners(project: &mut Project) -> Result<()> {
     Ok(())
 }
 
+/// Back up and reset incompatible histories without touching the project file
+/// (the already-current-version path), all or nothing.
+fn reset_history_transaction(project_path: &Path) -> Result<()> {
+    let mut resets = HistoryReset::plan(project_path)?;
+    HistoryReset::backup_all(&mut resets)?;
+    if let Err(error) = HistoryReset::remove_all(&mut resets) {
+        return match HistoryReset::rollback(&mut resets) {
+            Ok(()) => Err(error),
+            Err(rollback) => Err(anyhow::anyhow!("{error:#}; {rollback:#}")),
+        };
+    }
+    for notice in HistoryReset::notices(&resets) {
+        say!("{notice}");
+    }
+    Ok(())
+}
+
 fn migrate(project_path: &Path) -> Result<()> {
     let text = std::fs::read_to_string(project_path)
         .with_context(|| format!("read {}", project_path.display()))?;
@@ -114,8 +131,9 @@ fn migrate(project_path: &Path) -> Result<()> {
         // Validate the current body before touching its sidecar: an invalid
         // hand-edited current-version file must not have its history backed up and reset.
         Project::load(project_path).context("project body is invalid")?;
-        // Still repair an old undo sidecar from a hand-converted file.
-        reset_history(project_path)?;
+        // Still repair an old undo sidecar from a hand-converted file, all or
+        // nothing so a failed reset leaves every sidecar in place.
+        reset_history_transaction(project_path)?;
         say!("project is already v{PROJECT_VERSION}; nothing to convert");
         return Ok(());
     }
@@ -181,10 +199,44 @@ fn migrate(project_path: &Path) -> Result<()> {
         .validate()
         .context("migrated project body is invalid")?;
     let notes = nle_core::edit::clamp_project_all(&mut migrated);
-    let backup = backup(project_path, &format!("v{version}"))?;
-    migrated
+    // Validate everything and plan the history reset before touching disk, so
+    // a refused body or unreadable sidecar creates no backup and rewrites
+    // nothing.
+    let original_permissions = std::fs::metadata(project_path)
+        .ok()
+        .map(|meta| meta.permissions());
+    let mut resets = HistoryReset::plan(project_path)?;
+    HistoryReset::backup_all(&mut resets)?;
+    let backup = match backup_file(project_path, &format!("v{version}")) {
+        Ok(path) => path,
+        Err(error) => {
+            HistoryReset::cleanup_backups(&mut resets);
+            return Err(error);
+        }
+    };
+    if let Err(error) = migrated
         .save(project_path)
-        .with_context(|| format!("write migrated project {}", project_path.display()))?;
+        .with_context(|| format!("write migrated project {}", project_path.display()))
+    {
+        let _ = std::fs::remove_file(&backup);
+        HistoryReset::cleanup_backups(&mut resets);
+        return Err(error);
+    }
+    // History reset commits with the project write: if removing an old
+    // sidecar fails, restore the project and every removed sidecar and remove
+    // the backups so the failed migration leaves the old state intact.
+    if let Err(error) = HistoryReset::remove_all(&mut resets) {
+        return match rollback_project_and_history(
+            project_path,
+            text.as_bytes(),
+            original_permissions,
+            &backup,
+            &mut resets,
+        ) {
+            Ok(()) => Err(error),
+            Err(rollback) => Err(anyhow::anyhow!("{error:#}; {rollback:#}")),
+        };
+    }
     if version == 25 {
         say!("converted {converted_count} point marker(s) to sequence anchors");
     } else if version == 28 {
@@ -198,77 +250,21 @@ fn migrate(project_path: &Path) -> Result<()> {
         say!("{note}");
     }
     say!("backup: {}", backup.display());
-    reset_history(project_path)?;
-    Ok(())
-}
-
-/// Back up and remove a pre-v36 history sidecar, in the current keyed
-/// directory and in the old `.nile/<stem>/` layout. A current sidecar is left
-/// alone; a missing one is not an error.
-fn reset_history(project_path: &Path) -> Result<()> {
-    reset_history_at(&Histories::sidecar_path(project_path), false)?;
-    // The old layout is refused by the loader, so back it up and remove it
-    // even when its version looks current.
-    reset_history_at(
-        &nle_core::state::legacy_stem_history_path(project_path),
-        true,
-    )?;
-    reset_history_at(&nle_core::state::legacy_history_path(project_path), false)?;
-    Ok(())
-}
-
-fn reset_history_at(path: &Path, force: bool) -> Result<()> {
-    let Ok(text) = std::fs::read_to_string(path) else {
-        return Ok(());
-    };
-    let version = serde_json::from_str::<Value>(&text)
-        .ok()
-        .and_then(|value| value.get("version").and_then(Value::as_u64))
-        .unwrap_or(0);
-    if !force && version >= u64::from(HISTORY_VERSION) {
-        return Ok(());
-    }
-    let backup = backup(path, &format!("v{version}"))?;
-    std::fs::remove_file(path)
-        .with_context(|| format!("remove incompatible history {}", path.display()))?;
-    if force {
-        say!(
-            "old-layout history at {}; backed up to {} and reset",
-            path.display(),
-            backup.display()
-        );
-    } else {
-        say!(
-            "history v{version} is incompatible with v{HISTORY_VERSION}; backed up to {} and reset",
-            backup.display()
-        );
+    for notice in HistoryReset::notices(&resets) {
+        say!("{notice}");
     }
     Ok(())
-}
-
-fn backup(path: &Path, tag: &str) -> Result<PathBuf> {
-    let mut candidate = path.as_os_str().to_os_string();
-    candidate.push(format!(".{tag}.bak"));
-    let mut candidate = PathBuf::from(candidate);
-    let mut n = 1;
-    while candidate.exists() {
-        let mut next = path.as_os_str().to_os_string();
-        next.push(format!(".{tag}.bak.{n}"));
-        candidate = PathBuf::from(next);
-        n += 1;
-    }
-    std::fs::copy(path, &candidate)
-        .with_context(|| format!("back up {} to {}", path.display(), candidate.display()))?;
-    Ok(candidate)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use nle_core::annotation::{Anchor, ClipPoint};
+    use nle_core::edit::Histories;
     use nle_core::timeline::{Clip, Segment};
     use nle_core::{Actor, AnnotationKind, Provenance, Seconds};
     use serde_json::json;
+    use std::path::PathBuf;
 
     fn v25_fixture(dir: &Path) -> (PathBuf, u32) {
         let mut p = Project::new();
@@ -376,6 +372,30 @@ mod tests {
     fn version(path: &Path) -> u64 {
         let value: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         value["version"].as_u64().unwrap()
+    }
+
+    #[test]
+    fn migrate_refuses_an_unreadable_history_without_rewriting_project() {
+        let dir = tempfile::tempdir().unwrap();
+        let (path, _) = v25_fixture(dir.path());
+        let before = std::fs::read(&path).unwrap();
+        let sidecar = Histories::sidecar_path(&path);
+        std::fs::create_dir_all(sidecar.parent().unwrap()).unwrap();
+        // A directory where the history sidecar belongs cannot be read or reset.
+        std::fs::create_dir(&sidecar).unwrap();
+
+        let err = migrate(&path).unwrap_err().to_string();
+        assert!(err.contains("history"), "{err}");
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            before,
+            "a failed history plan left the project bytes untouched"
+        );
+        assert_eq!(version(&path), 25);
+        assert!(
+            !path.with_extension("json.v25.bak").exists(),
+            "no backup was created for a refused migration"
+        );
     }
 
     #[test]
