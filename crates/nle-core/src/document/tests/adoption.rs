@@ -615,3 +615,73 @@ fn mid_batch_adoption_rebaseline_does_not_orphan_earlier_action() {
         "undoing the batch also removes the first action's marker"
     );
 }
+
+#[test]
+fn adoption_clamp_keeps_history_annotations_in_their_own_state() {
+    let mut p = Project::new();
+    let mut probe = probe("10");
+    probe.streams[0].r_frame_rate = Some("30000/1001".into());
+    let (asset, _) = p.add_asset("/media/pooled.mp4".into(), probe).unwrap();
+    p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(Clip {
+        id: 1,
+        asset,
+        asset_in: Seconds::from_integer(0),
+        asset_out: Seconds::from_integer(10),
+        speed: Seconds::from_integer(1),
+        effects: Vec::new(),
+    })];
+    let mut doc = Document::new(p);
+    let note = doc
+        .add_annotation(
+            crate::annotation::AnnotationKind::Note {
+                text: "edge".into(),
+            },
+            Anchor::Timeline {
+                start: ClipPoint {
+                    clip: 1,
+                    source: Seconds::new(996, 100),
+                },
+                end: ClipPoint {
+                    clip: 1,
+                    source: Seconds::new(996, 100),
+                },
+            },
+            0,
+        )
+        .unwrap();
+    // Record a whole-track speed change: before/after snapshots clamp to
+    // different source spans at 30000/1001, straddling the note's source.
+    doc.edit_tracks(0, |p| {
+        if let Segment::Clip(c) = &mut p.timeline.tracks[0].segments[0] {
+            c.speed = Seconds::from_integer(2);
+        }
+        Ok("speed up".to_string())
+    })
+    .unwrap();
+    let mut register = None;
+    doc.edit(
+        &Action::Paste {
+            track: 0,
+            at: 6.0,
+            ripple: true,
+            segment: Some(Segment::Clip(Clip {
+                id: 0,
+                asset,
+                asset_in: Seconds::from_integer(0),
+                asset_out: Seconds::from_integer(1),
+                speed: Seconds::from_integer(1),
+                effects: Vec::new(),
+            })),
+        },
+        0.0,
+        &mut register,
+    )
+    .unwrap();
+    doc.undo().expect("undo paste");
+    doc.undo()
+        .expect("undo speed change with its own annotation states");
+    assert!(
+        doc.project.annotation(note).is_some(),
+        "the speed-1 side still supports the note after undo"
+    );
+}

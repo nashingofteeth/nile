@@ -162,19 +162,66 @@ fn annotation_valid(annotation: &Annotation, spans: &[(u32, Seconds, Seconds)]) 
     }
 }
 
+fn annotation_valid_split(
+    annotation: &Annotation,
+    local: &[(u32, Seconds, Seconds)],
+    global: &[(u32, Seconds, Seconds)],
+    changed_ids: &std::collections::HashSet<u32>,
+) -> bool {
+    let check = |clip: u32, source: Seconds, closed: bool| {
+        if changed_ids.contains(&clip) {
+            point_in_spans(clip, source, local, closed)
+        } else {
+            point_in_spans(clip, source, global, closed)
+        }
+    };
+    match &annotation.anchor {
+        crate::annotation::Anchor::Timeline { start, end } => {
+            check(start.clip, start.source, false) && check(end.clip, end.source, start != end)
+        }
+        _ => true,
+    }
+}
+
 fn filter_annotations(list: &mut Vec<Annotation>, spans: &[(u32, Seconds, Seconds)]) {
     list.retain(|annotation| annotation_valid(annotation, spans));
+}
+
+fn filter_annotations_split(
+    list: &mut Vec<Annotation>,
+    local: &[(u32, Seconds, Seconds)],
+    global: &[(u32, Seconds, Seconds)],
+    changed_ids: &std::collections::HashSet<u32>,
+) {
+    list.retain(|annotation| annotation_valid_split(annotation, local, global, changed_ids));
+}
+
+fn spans_from_atoms(atoms: &[crate::edit::Atom]) -> Vec<(u32, Seconds, Seconds)> {
+    let track = Track::with_segments(
+        TrackKind::Video,
+        atoms.iter().map(segment_from_atom).collect(),
+    );
+    clip_spans(std::slice::from_ref(&track))
 }
 
 fn filter_annotation_change(change: &mut Change, active: u32, spans: &[(u32, Seconds, Seconds)]) {
     match change {
         Change::Track(c) if c.sequence == active => {
-            filter_annotations(&mut c.annotations_before, spans);
-            filter_annotations(&mut c.annotations_after, spans);
+            let before = spans_from_atoms(&c.before);
+            let after = spans_from_atoms(&c.after);
+            let changed_ids: std::collections::HashSet<u32> = before
+                .iter()
+                .chain(after.iter())
+                .map(|(id, _, _)| *id)
+                .collect();
+            filter_annotations_split(&mut c.annotations_before, &before, spans, &changed_ids);
+            filter_annotations_split(&mut c.annotations_after, &after, spans, &changed_ids);
         }
         Change::Tracks(c) if c.sequence == active => {
-            filter_annotations(&mut c.annotations_before, spans);
-            filter_annotations(&mut c.annotations_after, spans);
+            let before = clip_spans(&c.before);
+            let after = clip_spans(&c.after);
+            filter_annotations(&mut c.annotations_before, &before);
+            filter_annotations(&mut c.annotations_after, &after);
         }
         Change::Annotations(c) if c.sequence == active => {
             filter_annotations(&mut c.before, spans);
