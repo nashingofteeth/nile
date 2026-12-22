@@ -251,6 +251,34 @@ fn failed_edit_save_preserves_annotation_checks() {
 }
 
 #[test]
+fn failed_foreign_reload_drops_annotation_checks() {
+    let path = temp_project_path("failed-foreign-reload-checks");
+    watchable_project().save(&path).unwrap();
+    let mut app = App::new(watchable_project(), path.clone());
+    app.checks.entry(1).or_default().insert(
+        7,
+        CheckMark {
+            result: nle_core::expect::CheckResult::Pass,
+            start: 0.0,
+        },
+    );
+    // Removing the project makes the foreign reload fail; the applied edit
+    // stays in memory, so its pre-edit verdicts must no longer be trusted.
+    std::fs::remove_file(&path).unwrap();
+
+    let msg = cmd(&mut app, "split --at 1");
+    assert!(msg.contains("reload failed:"), "{msg}");
+    assert!(
+        app.checks.get(&1).is_none_or(|checks| checks.is_empty()),
+        "a retained in-memory edit drops its sequence checks: {:?}",
+        app.checks
+    );
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
+    let _ = std::fs::remove_file(nle_core::register_path(&path));
+}
+
+#[test]
 fn persist_and_refresh_refuses_a_stale_history_before_writing_the_project() {
     let path = temp_project_path("persist-stale-history");
     watchable_project().save(&path).unwrap();

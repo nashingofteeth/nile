@@ -290,19 +290,24 @@ pub(crate) fn run_action(app: &mut App, player: &dyn Mpv, action: &Action) -> bo
                     Err(e) => app.fail(&format!("register save failed: {e}")),
                 }
             }
-            let saved = if outcome.changed {
-                persist_with_ui(app, player, ui_before)
+            let saved_outcome = if outcome.changed {
+                let result = persist_and_refresh_outcome(app, player);
+                if result == PersistOutcome::Failed {
+                    app.restore_ui(ui_before);
+                }
+                result
             } else {
-                true
+                PersistOutcome::Saved
             };
-            if outcome.changed && saved {
+            if outcome.changed && saved_outcome != PersistOutcome::Failed {
                 // The report described this sequence before the edit, so its
                 // verdicts can no longer be trusted for it. A failed save
-                // rolled the edit back, keeping them valid. Other sequences
-                // did not change and keep theirs.
+                // rolled the edit back, keeping them valid; a foreign change
+                // (even when its reload failed) or a saved edit invalidates
+                // them. Other sequences did not change and keep theirs.
                 app.checks.remove(&active_before);
             }
-            saved
+            saved_outcome == PersistOutcome::Saved
         }
         Err(e) => {
             app.fail(&crate::edit_message(&e));
