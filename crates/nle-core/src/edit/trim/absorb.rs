@@ -3,11 +3,107 @@
 
 use crate::project::Project;
 use crate::time::Seconds;
-use crate::timeline::{Gap, Segment};
+use crate::timeline::{Clip, Effect, Gap, Segment, Transition, TransitionSource};
 
 use super::super::transitions::{Straddle, move_blend_edge};
 use super::super::util::at_least_a_frame;
 use super::super::{EditError, EditOp};
+
+/// Reconcile the side of a straddled blend after its outer edge moved: the
+/// absorbed/grown neighbour replaced the old clip on that side, so a normal
+/// clip side must still match the surviving clip or become black against a
+/// gap. Owned full-fade sides stay as they are.
+fn reconcile_side(
+    moved: Transition,
+    left_side: bool,
+    neighbour: &Segment,
+) -> Result<Transition, EditError> {
+    let id = moved.id;
+    let side = if left_side { &moved.a } else { &moved.b };
+    match side {
+        TransitionSource::Black => {
+            if matches!(neighbour, Segment::Clip(_)) {
+                return Err(EditError::BlendNoHandle {
+                    id,
+                    detail: "the blend's black side would touch the absorbed clip".into(),
+                });
+            }
+            Ok(moved)
+        }
+        TransitionSource::Clip { owner: Some(_), .. } => Ok(moved),
+        TransitionSource::Clip { owner: None, .. } => match neighbour {
+            Segment::Clip(clip) => {
+                if side_matches_clip(side, clip, moved.dur, left_side) {
+                    Ok(moved)
+                } else {
+                    Err(EditError::BlendNoHandle {
+                        id,
+                        detail: format!(
+                            "clip #{} changed under the blend — trim the transition first",
+                            clip.id
+                        ),
+                    })
+                }
+            }
+            Segment::Gap(_) => {
+                let other_has_clip = if left_side {
+                    matches!(moved.b, TransitionSource::Clip { .. })
+                } else {
+                    matches!(moved.a, TransitionSource::Clip { .. })
+                };
+                if !other_has_clip {
+                    return Err(EditError::NoClip);
+                }
+                Ok(if left_side {
+                    Transition {
+                        a: TransitionSource::Black,
+                        ..moved
+                    }
+                } else {
+                    Transition {
+                        b: TransitionSource::Black,
+                        ..moved
+                    }
+                })
+            }
+            _ => Err(EditError::BlendNoHandle {
+                id,
+                detail: "the blend's side no longer touches a clip — trim the transition first"
+                    .into(),
+            }),
+        },
+    }
+}
+
+fn side_matches_clip(side: &TransitionSource, clip: &Clip, dur: Seconds, outgoing: bool) -> bool {
+    let TransitionSource::Clip {
+        asset,
+        src_in,
+        src_out,
+        effects,
+        ..
+    } = side
+    else {
+        return false;
+    };
+    let Some(rate) = side.checked_rate(dur) else {
+        return false;
+    };
+    let static_effects = |list: &[Effect]| -> Vec<Effect> {
+        list.iter()
+            .filter(|effect| !effect.is_keyed())
+            .cloned()
+            .collect()
+    };
+    clip.asset == *asset
+        && clip.speed == rate
+        && if outgoing {
+            clip.asset_out == *src_in
+        } else {
+            clip.asset_in == *src_out
+        }
+        && static_effects(&clip.effects) == static_effects(effects)
+}
 
 /// Trim a straddled follower's head to `t`, or absorb it whole when under
 /// a frame would remain. A straddled gap simply shrinks to its uncovered
@@ -17,6 +113,7 @@ pub(in crate::edit) fn trim_or_absorb_head(
     ti: usize,
     target: Straddle,
     t: Seconds,
+    neighbour: Option<&Segment>,
     ops: &mut Vec<EditOp>,
     absorbed: &mut Vec<String>,
 ) -> Result<(), EditError> {
@@ -49,11 +146,16 @@ pub(in crate::edit) fn trim_or_absorb_head(
                 });
                 return Ok(());
             }
+            let moved = move_blend_edge(&tr, start, t, start + tr.dur, true)?;
+            let moved = match neighbour {
+                Some(neighbour) => reconcile_side(moved, true, neighbour)?,
+                None => moved,
+            };
             ops.push(EditOp::Replace {
                 track: ti,
                 index,
                 before: Segment::Transition(tr.clone()),
-                after: Segment::Transition(move_blend_edge(&tr, start, t, start + tr.dur, true)?),
+                after: Segment::Transition(moved),
             });
             Ok(())
         }
@@ -134,6 +236,7 @@ pub(in crate::edit) fn trim_or_absorb_tail(
     ti: usize,
     target: Straddle,
     t: Seconds,
+    neighbour: Option<&Segment>,
     ops: &mut Vec<EditOp>,
     absorbed: &mut Vec<String>,
 ) -> Result<(), EditError> {
@@ -165,11 +268,16 @@ pub(in crate::edit) fn trim_or_absorb_tail(
                 });
                 return Ok(());
             }
+            let moved = move_blend_edge(&tr, start, start, t, false)?;
+            let moved = match neighbour {
+                Some(neighbour) => reconcile_side(moved, false, neighbour)?,
+                None => moved,
+            };
             ops.push(EditOp::Replace {
                 track: ti,
                 index,
                 before: Segment::Transition(tr.clone()),
-                after: Segment::Transition(move_blend_edge(&tr, start, start, t, false)?),
+                after: Segment::Transition(moved),
             });
             Ok(())
         }

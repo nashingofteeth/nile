@@ -625,6 +625,7 @@ fn a_straddled_transition_sliver_is_absorbed() {
             seg: transition_seg(7, Seconds::new(2, 30), Seconds::from_integer(1)),
         },
         Seconds::new(1, 20),
+        None,
         &mut ops,
         &mut absorbed,
     )
@@ -647,6 +648,7 @@ fn a_straddled_transition_sliver_is_absorbed() {
             seg: transition_seg(7, Seconds::new(2, 30), Seconds::from_integer(1)),
         },
         Seconds::new(1, 30),
+        None,
         &mut ops,
         &mut absorbed,
     )

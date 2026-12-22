@@ -429,6 +429,12 @@ pub(super) fn trim_beside_blend_on(
     let Segment::Transition(blend) = &tr.segments[bi] else {
         return Ok(None);
     };
+    // A full-fade span that consumed another clip is not this live clip's
+    // blend; trimming this clip leaves a gap beside the owned span instead of
+    // mutating its duration or side span.
+    if transition_only_span(tr, bi) {
+        return Ok(None);
+    }
     let seg_start = tr.start_of(si);
     let delta = if out {
         let end = checked_add(&seg_start, &c.duration())
