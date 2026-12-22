@@ -241,6 +241,35 @@ fn x_opens_the_effects_panel_on_an_adjustment_and_applies_forms_and_nudges() {
 }
 
 #[test]
+fn x_at_a_clip_adjustment_cut_opens_the_adjustment() {
+    let mut p = asset_project();
+    let asset = p.media[0].id;
+    p.timeline.tracks[0].segments = vec![
+        TimelineSegment::Clip(nle_core::Clip {
+            id: 1,
+            asset,
+            asset_in: Seconds::from_integer(1),
+            asset_out: Seconds::from_integer(2),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+        }),
+        TimelineSegment::Adjustment(AdjustmentSegment {
+            id: 2,
+            duration: Seconds::from_integer(1),
+            effects: Vec::new(),
+        }),
+    ];
+    let mut app = App::new(p, temp_project_path("adj-cut"));
+    app.loaded = true;
+    app.playhead = 1.0;
+    let fake = FakeMpv::new();
+    handle_key(&mut app, &fake, key('x'));
+    assert!(is_fx(&app), "{}", app.message);
+    assert!(matches!(fx_state(&app), Some(st) if st.clip == 2));
+    assert_eq!(fx_target(&app).expect("target").kind, "adjustment");
+}
+
+#[test]
 fn adjustment_hints_and_help_list_the_command() {
     let mut app = App::new(asset_project(), temp_project_path("adj-hints"));
     app.loaded = true;

@@ -205,6 +205,8 @@ fn keyed_adjustment_geometry_ramps_on_the_output_canvas() {
         "--w",
         "50",
     ]);
+    // An upper video track must not add a frame to the keyed adjustment pass.
+    s.ok(&["track", "add", "video"]);
     s.export("keyed-adj.mp4");
     assert_eq!(
         s.frame_count("keyed-adj.mp4"),

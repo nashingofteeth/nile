@@ -103,6 +103,40 @@ fn keyed_adjustment_effects_compile_frame_passes_on_the_output_canvas() {
 }
 
 #[test]
+fn a_keyed_adjustment_below_an_upper_track_pins_the_frame_rate() {
+    let mut p = project_with_two_clips();
+    let crop = Effect::Crop {
+        x: 0.0,
+        y: 0.0,
+        w: 100.0,
+        h: 100.0,
+        keys: vec![CropKey::of(
+            Seconds::from_integer(1),
+            50.0,
+            0.0,
+            50.0,
+            100.0,
+            Ease::Linear,
+        )],
+        origin: Seconds::from_integer(0),
+    };
+    let ti = p.timeline.add_track(TrackKind::Video);
+    p.timeline.tracks[ti].segments = vec![adjustment(60, 2, vec![crop])];
+    // An empty upper video track still overlays after the adjustment.
+    p.timeline.add_track(TrackKind::Video);
+    let plan = compile_export(&p).expect("keyed adjustment compiles");
+    let g = &plan.graph;
+    assert!(
+        g.contains("setpts=N/(30/1*TB),fps=30/1[adj60_kout]"),
+        "keyed output pins fps before upper overlays:\n{g}"
+    );
+    assert!(
+        g.contains("overlay=format=auto[adj_ov"),
+        "upper video track composites after the adjustment:\n{g}"
+    );
+}
+
+#[test]
 fn an_adjustment_on_an_audio_track_is_refused_at_compile() {
     let mut p = project_with_two_clips();
     let ti = p.timeline.add_track(TrackKind::Audio);

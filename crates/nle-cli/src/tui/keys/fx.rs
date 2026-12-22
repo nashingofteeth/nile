@@ -24,13 +24,14 @@ pub(crate) use nudge::{NudgeRequest, ParamUpdate, clean_text, nudge_param};
 pub(crate) use nudge_apply::nudge_form;
 pub(crate) use transition::{open_transition_form, transition_form_key, transition_target};
 /// `x` — open the effects panel on the clip or adjustment layer under the
-/// playhead (or ending there, so `xx` works at a cut). Effects are video
-/// filters, so an audio track gets the model's own refusal.
+/// playhead (or ending there, so `xx` works at a cut). A segment starting at
+/// the playhead wins over the clip ending there; effects are video filters,
+/// so an audio track gets the model's own refusal.
 pub(crate) fn open_fx(app: &mut App) {
     let id = clip_under(&app.project, app.playhead, app.active())
         .map(|c| c.id)
-        .or_else(|| clip_ending_at(&app.project, app.playhead, app.active()).map(|c| c.id))
-        .or_else(|| adjustment_under(&app.project, app.playhead, app.active()).map(|a| a.id));
+        .or_else(|| adjustment_under(&app.project, app.playhead, app.active()).map(|a| a.id))
+        .or_else(|| clip_ending_at(&app.project, app.playhead, app.active()).map(|c| c.id));
     let Some(id) = id else {
         app.set_message("move the playhead onto a clip or adjustment layer to see its effects");
         return;

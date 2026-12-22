@@ -114,3 +114,19 @@ fn every_visible_command_help_matches_the_snapshot() {
         );
     }
 }
+
+#[test]
+fn migrate_help_names_the_current_migration_target() {
+    let out = Command::new(env!("CARGO_BIN_EXE_nile"))
+        .args(["project", "migrate", "--help"])
+        .output()
+        .expect("run project migrate --help");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let text = String::from_utf8(out.stdout).expect("help output is UTF-8");
+    assert!(text.contains("v32 project to v33"), "{text}");
+    assert!(!text.contains("to v32"), "{text}");
+}

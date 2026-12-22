@@ -298,6 +298,11 @@ fn keyed_span(
         graph.push_str(&format!("{}null[{joined}];\n", pass_labels[0]));
     }
     let out = format!("{tag}_kout");
-    graph.push_str(&format!("[{joined}]setpts=N/({fps_s}*TB)[{out}];\n"));
+    // Pin the frame rate after the pass concat: an upper-track overlay would
+    // otherwise inherit the tiny timestamp drift of the joined passes and
+    // emit one extra frame at the end of the timeline.
+    graph.push_str(&format!(
+        "[{joined}]setpts=N/({fps_s}*TB),fps={fps_s}[{out}];\n"
+    ));
     Ok(format!("[{out}]"))
 }
