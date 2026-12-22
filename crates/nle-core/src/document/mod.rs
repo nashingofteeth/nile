@@ -455,17 +455,23 @@ impl Document {
         let fps_set = self.project.fps.is_none() && fps.is_some();
         let video_set = self.project.video.is_none() && video.is_some();
         if fps_set {
+            let old_fps = self.project.fps;
             self.project.fps = fps;
             // Adopting a frame grid can snap existing clips/transitions/text
-            // below the grid. Clamp now, while the write is visible, and bring
-            // every recorded snapshot in the active stack onto the same grid;
-            // otherwise the next save would clamp outside undo and stale-check
-            // would fail. If the clamp would drop recorded segments, the old
+            // below the grid. Clamp now, while the write is visible, re-anchor
+            // or drop annotations those clips held, and bring every recorded
+            // history snapshot (tracks, annotations and playhead frames) onto
+            // the same grid. If the clamp would drop recorded segments, the old
             // history no longer describes this timeline, so re-baseline it.
+            let before_tracks = self.project.timeline.tracks.clone();
             let _ = crate::edit::clamp_project(&mut self.project);
+            let _ = crate::edit::clamp_annotations(&mut self.project, &before_tracks);
             let active = self.project.active_id();
             let project = &self.project;
-            let ok = self.histories.get_mut(active).clamp_snapshots(project);
+            let ok = self
+                .histories
+                .get_mut(active)
+                .clamp_snapshots(project, old_fps);
             if !ok {
                 self.histories.reset(active);
             }

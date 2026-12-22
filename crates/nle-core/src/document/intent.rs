@@ -189,7 +189,6 @@ impl Document {
 
         let active = self.project.active_id();
         let anchor = frame_of(self.project.fps.as_ref(), from);
-        let depth = self.depth();
         self.histories.get_mut(active).begin_batch();
         self.histories.get_mut(active).set_defer_annotations(true);
         let result = (|| -> Result<(), EditError> {
@@ -219,7 +218,7 @@ impl Document {
         self.histories.get_mut(active).set_defer_annotations(false);
         result?;
         self.project.validate()?;
-        let added = self.depth().saturating_sub(depth);
+        let added = self.histories.get(active).map_or(0, |h| h.batch_len());
         if added > 1 {
             let desc = format!("intent: {}", descs.join(" · "));
             self.histories

@@ -816,3 +816,36 @@ fn a_dropped_paste_on_a_rate_less_sequence_restores_format() {
     assert_eq!(doc.depth(), 0);
     assert!(doc.timeline.video_track().unwrap().segments.is_empty());
 }
+
+#[test]
+fn adoption_clamp_warnings_survive_a_successful_paste() {
+    let (mut p, asset) = rate_less_project(Some("30000/1001"));
+    // Pre-existing 1 s clip; the adopted 30000/1001 grid snaps it to ~1.001 s.
+    p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(Clip {
+        id: 1,
+        asset,
+        asset_in: Seconds::from_integer(0),
+        asset_out: Seconds::from_integer(1),
+        speed: Seconds::from_integer(1),
+        effects: Vec::new(),
+    })];
+    let mut doc = crate::document::Document::new(p);
+    let batch = doc
+        .edit_actions(
+            &[Action::Paste {
+                track: 0,
+                at: 1.0,
+                ripple: true,
+                segment: Some(pool_clip(asset)),
+            }],
+            0.0,
+            &mut None,
+        )
+        .unwrap();
+    assert!(batch.outcome.changed);
+    assert!(
+        batch.warnings.iter().any(|note| note.contains("clip #1")),
+        "adoption clamp notes reach the caller: {:?}",
+        batch.warnings
+    );
+}

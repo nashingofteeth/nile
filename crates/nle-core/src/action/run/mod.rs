@@ -596,11 +596,13 @@ fn apply_adopting_format(
     // recorded history that clamping under a new grid can touch, so a refused
     // or clamped-away edit restores the exact pre-edit state.
     let may_adopt = project.fps.is_none() || project.video.is_none();
+    let old_fps = project.fps;
     let previous = may_adopt.then(|| {
         (
             project.fps,
             project.video.clone(),
             project.timeline.tracks.clone(),
+            project.annotations.clone(),
             history.clone(),
         )
     });
@@ -608,21 +610,27 @@ fn apply_adopting_format(
     if adopted {
         // Bring pre-existing clips onto the adopted grid before History::apply
         // snapshots the before state; otherwise the next save clamps them
-        // outside the stack and undo/redo loses its match. Existing history
-        // snapshots move to the same grid (or re-baseline if segments drop).
-        let _ = crate::edit::clamp_project(project);
-        if !history.clamp_snapshots(project) {
+        // outside the stack and undo/redo loses its match. Re-anchor/drop
+        // annotations those clips held, report the clamp notes, and move
+        // existing history snapshots onto the same grid (or re-baseline if
+        // segments drop).
+        let before_tracks = project.timeline.tracks.clone();
+        let clamp_notes = crate::edit::clamp_project(project);
+        let annotation_notes = crate::edit::clamp_annotations(project, &before_tracks);
+        history.extend_warnings(clamp_notes.into_iter().chain(annotation_notes));
+        if !history.clamp_snapshots(project, old_fps) {
             history.rebaseline();
         }
     }
     let result = build(project)
         .and_then(|(batch, shift)| apply_shifted(project, history, batch, from, shift));
     let keep_change = result.as_ref().is_ok_and(|outcome| outcome.changed);
-    if !keep_change && let Some((fps, video, tracks, previous_history)) = previous {
+    if !keep_change && let Some((fps, video, tracks, annotations, previous_history)) = previous {
         let warnings = history.drain_warnings();
         project.fps = fps;
         project.video = video;
         project.timeline.tracks = tracks;
+        project.annotations = annotations;
         *history = previous_history;
         history.restore_warnings(warnings);
     }

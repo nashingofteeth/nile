@@ -119,20 +119,67 @@ fn last_frame_of(timeline: &Timeline, fps: Option<Seconds>) -> Seconds {
     }
     // A frame below the `Rational64` grid (e.g. `end - 1/i64::MAX` on a
     // multi-second timeline) has no exact representation. Pick the greatest
-    // representable rational below `end` instead of falling back to the
-    // exclusive `end`: `end - 1/(d*k)` with the largest `k` whose numerator
-    // and denominator both fit i64. It is strictly `< end`, never negative,
-    // and never an f64 approximation.
+    // representable rational strictly below `end` (both numerator and
+    // denominator <= i64::MAX) instead of falling back to the exclusive
+    // `end`. Stern-Brocot neighbours L=a/b < end < R=c/d with determinant 1:
+    // any fraction between them has numerator >= a+c and denominator >= b+d,
+    // so when the mediant exceeds either bound, L is the best lower bound.
     let limit = i128::from(i64::MAX);
     let n = i128::from(*end.numer());
     let d = i128::from(*end.denom());
-    let k = (limit / d).min((limit + 1) / n).max(1);
-    let fallback_num = n * k - 1;
-    let fallback_den = d * k;
-    // `k` was chosen from the limits, so both fit; keep a final checked
-    // conversion so a future change cannot make this panic.
-    match (i64::try_from(fallback_num), i64::try_from(fallback_den)) {
-        (Ok(num), Ok(den)) => Seconds::new(num, den).max(zero),
+    let (mut a, mut b, mut c, mut delta) = (0i128, 1i128, 1i128, 0i128);
+    loop {
+        let (np, nq) = (a + c, b + delta);
+        if np > limit || nq > limit {
+            break;
+        }
+        let lhs = np * d;
+        let rhs = n * nq;
+        if lhs == rhs {
+            // Exact hit: move the upper bound onto end, then approach from
+            // below for the strict predecessor.
+            c = np;
+            delta = nq;
+        } else if lhs < rhs {
+            let num = n * b - a * d;
+            let den = c * d - n * delta;
+            let mut k = if den == 0 {
+                // The upper bound is exactly `end`; keep approaching it from
+                // below while both coordinates stay inside the grid.
+                limit
+            } else {
+                (num - 1) / den
+            };
+            if c > 0 {
+                k = k.min((limit - a) / c);
+            }
+            if delta > 0 {
+                k = k.min((limit - b) / delta);
+            }
+            if k == 0 {
+                break;
+            }
+            a += k * c;
+            b += k * delta;
+        } else {
+            let num = c * d - n * delta;
+            let den = n * b - a * d;
+            let mut k = num / den;
+            if a > 0 {
+                k = k.min((limit - c) / a);
+            }
+            if b > 0 {
+                k = k.min((limit - delta) / b);
+            }
+            if k == 0 {
+                break;
+            }
+            c += k * a;
+            delta += k * b;
+        }
+    }
+    match (i64::try_from(a), i64::try_from(b)) {
+        (Ok(num), Ok(den)) if b > 0 => Seconds::new(num, den).max(zero),
         _ => zero,
     }
 }

@@ -1,4 +1,5 @@
 use super::*;
+use crate::annotation::{Anchor, ClipPoint};
 
 #[test]
 fn save_clamps_a_clip_that_reads_past_its_media() {
@@ -651,4 +652,133 @@ fn set_sequence_adoption_keeps_prior_history_undoable_after_save() {
     doc.undo()
         .expect("prior history still undoes after adoption+save");
     assert!(doc.timeline.tracks[audio].segments.is_empty());
+}
+
+#[test]
+fn adoption_rescales_recorded_playhead_frames() {
+    let mut p = Project::new();
+    let (asset, _) = p
+        .add_asset(
+            "/media/a.wav".into(),
+            crate::testing::Probe::new()
+                .duration("3")
+                .audio_only()
+                .build(),
+        )
+        .unwrap();
+    let audio = p.timeline.add_track(crate::timeline::TrackKind::Audio);
+    let mut history = crate::edit::History::default();
+    let mut register = None;
+    crate::action::run_action(
+        &mut p,
+        &mut history,
+        &mut register,
+        &Action::Paste {
+            track: audio,
+            at: 0.0,
+            ripple: true,
+            segment: Some(Segment::Clip(Clip {
+                id: 0,
+                asset,
+                asset_in: Seconds::from_integer(0),
+                asset_out: Seconds::from_integer(1),
+                speed: Seconds::from_integer(1),
+                effects: Vec::new(),
+            })),
+        },
+        2.0,
+    )
+    .unwrap();
+    let mut doc = Document::with_history(p, history);
+    let fps = Seconds::new(30000, 1001);
+    doc.set_sequence(Some(fps), None);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nle.json");
+    doc.save(&path).unwrap();
+    let undone = doc.undo().expect("undo prior entry after adoption");
+    assert_eq!(
+        undone.playhead,
+        crate::time::frame_of(Some(&fps), 2.0),
+        "the recorded frame is rescaled to the adopted grid"
+    );
+}
+
+#[test]
+fn format_adoption_reanchors_or_drops_timeline_annotations() {
+    let mut p = Project::new();
+    let mut probe = probe("1");
+    probe.streams[0].r_frame_rate = Some("30000/1001".into());
+    let (asset, _) = p.add_asset("/media/clip.mp4".into(), probe).unwrap();
+    p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(Clip {
+        id: 7,
+        asset,
+        asset_in: Seconds::from_integer(0),
+        asset_out: Seconds::from_integer(1),
+        speed: Seconds::from_integer(1),
+        effects: Vec::new(),
+    })];
+    let mut doc = Document::new(p);
+    let id = doc
+        .add_annotation(
+            crate::annotation::AnnotationKind::Note { text: "pin".into() },
+            Anchor::Timeline {
+                start: ClipPoint {
+                    clip: 7,
+                    source: Seconds::new(99, 100),
+                },
+                end: ClipPoint {
+                    clip: 7,
+                    source: Seconds::new(99, 100),
+                },
+            },
+            0,
+        )
+        .unwrap();
+    doc.set_sequence(Some(Seconds::new(30000, 1001)), None);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nle.json");
+    doc.save(&path)
+        .expect("adopted clip clamp dropped invalid note");
+    assert!(doc.project.annotation(id).is_none());
+}
+
+#[test]
+fn prior_history_annotation_survives_adoption_undo_after_save() {
+    let mut p = Project::new();
+    let mut probe = probe("1");
+    probe.streams[0].r_frame_rate = Some("30000/1001".into());
+    let (asset, _) = p.add_asset("/media/clip.mp4".into(), probe).unwrap();
+    p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(Clip {
+        id: 7,
+        asset,
+        asset_in: Seconds::from_integer(0),
+        asset_out: Seconds::from_integer(1),
+        speed: Seconds::from_integer(1),
+        effects: Vec::new(),
+    })];
+    let mut doc = Document::new(p);
+    let id = doc
+        .add_annotation(
+            crate::annotation::AnnotationKind::Note { text: "pin".into() },
+            Anchor::Timeline {
+                start: ClipPoint {
+                    clip: 7,
+                    source: Seconds::new(1, 2),
+                },
+                end: ClipPoint {
+                    clip: 7,
+                    source: Seconds::new(1, 2),
+                },
+            },
+            0,
+        )
+        .unwrap();
+    doc.set_sequence(Some(Seconds::new(30000, 1001)), None);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nle.json");
+    doc.save(&path).unwrap();
+    doc.undo()
+        .expect("prior annotation entry still undoes after adoption and save");
+    assert!(doc.project.annotation(id).is_none());
+    let _ = id;
 }

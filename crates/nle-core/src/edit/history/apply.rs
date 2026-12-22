@@ -7,7 +7,7 @@
 
 use crate::annotation::{Annotation, reanchor_sequence, reanchor_timeline};
 use crate::project::Project;
-use crate::time::Seconds;
+use crate::time::{Seconds, checked_frames_to_seconds, checked_mul};
 use crate::timeline::{Track, TrackKind};
 
 use super::super::clamp::{clamp_project, clamp_to_media};
@@ -15,17 +15,19 @@ use super::super::util::video_track_index;
 use super::super::{Batch, EditError, EditOp, TimelineShift};
 use super::History;
 use super::change::{
-    AnnotationsChange, AssetChange, Atom, AudioChange, Change, MediaGroupsChange, TrackChange,
+    AnnotationsChange, AssetChange, AudioChange, Change, MediaGroupsChange, TrackChange,
     TracksChange, has_timeline_anchors, scoped_annotations, segment_from_atom, snapshot_track,
 };
 
 impl History {
     /// Bring every recorded track snapshot for the active sequence onto the
-    /// project's current frame grid and media bounds. Returns `false` when a
-    /// snapshot no longer has the same segment count (a clip/text/transition
-    /// would be dropped), in which case the caller should re-baseline: the
-    /// entries no longer describe this timeline.
-    pub(crate) fn clamp_snapshots(&mut self, project: &Project) -> bool {
+    /// project's current frame grid and media bounds, re-anchor its recorded
+    /// timeline annotations, and rescale recorded playhead frames when the
+    /// grid changed. Returns `false` when a snapshot no longer has the same
+    /// segment count (a clip/text/transition would be dropped), in which case
+    /// the caller should re-baseline: the entries no longer describe this
+    /// timeline.
+    pub(crate) fn clamp_snapshots(&mut self, project: &Project, old_fps: Option<Seconds>) -> bool {
         let Some(fps) = project.fps else {
             return true;
         };
@@ -41,32 +43,54 @@ impl History {
                 .find_map(|(asset, duration)| (*asset == id).then_some(*duration))
         };
         let active = project.active_id();
+        let tracks = project.timeline.tracks.as_slice();
         self.done
             .iter_mut()
-            .all(|change| clamp_change(change, active, &media, fps))
+            .all(|change| clamp_change(change, active, &media, fps, tracks, old_fps))
             && self
                 .undone
                 .iter_mut()
-                .all(|change| clamp_change(change, active, &media, fps))
+                .all(|change| clamp_change(change, active, &media, fps, tracks, old_fps))
     }
 }
 
-fn clamp_atoms(
-    atoms: &mut Vec<Atom>,
-    media: &dyn Fn(u32) -> Option<Seconds>,
-    fps: Seconds,
-) -> bool {
-    let len = atoms.len();
-    let mut track = Track::with_segments(
-        TrackKind::Video,
-        atoms.iter().map(segment_from_atom).collect(),
-    );
-    clamp_to_media(&mut track, media, fps);
-    if track.segments.len() != len {
-        return false;
+fn rescale_frame(frame: i64, old_fps: Option<Seconds>, new_fps: Seconds) -> i64 {
+    let old_secs = match old_fps {
+        Some(fps) => match checked_frames_to_seconds(frame, fps) {
+            Some(secs) => secs,
+            None => return frame,
+        },
+        None => Seconds::from_integer(frame),
+    };
+    match checked_mul(&old_secs, &new_fps) {
+        Some(frames) => frames.round().to_integer(),
+        None => frame,
     }
-    *atoms = snapshot_track(&track);
-    true
+}
+
+fn rescale_playhead(playhead: &mut i64, old_fps: Option<Seconds>, new_fps: Option<Seconds>) {
+    if old_fps != new_fps
+        && let Some(new_fps) = new_fps
+    {
+        *playhead = rescale_frame(*playhead, old_fps, new_fps);
+    }
+}
+
+fn rescale_change(change: &mut Change, old_fps: Option<Seconds>, new_fps: Option<Seconds>) {
+    match change {
+        Change::Track(c) => rescale_playhead(&mut c.playhead, old_fps, new_fps),
+        Change::Tracks(c) => rescale_playhead(&mut c.playhead, old_fps, new_fps),
+        Change::Assets(c) => rescale_playhead(&mut c.playhead, old_fps, new_fps),
+        Change::MediaGroups(c) => rescale_playhead(&mut c.playhead, old_fps, new_fps),
+        Change::Annotations(c) => rescale_playhead(&mut c.playhead, old_fps, new_fps),
+        Change::Audio(c) => rescale_playhead(&mut c.playhead, old_fps, new_fps),
+        Change::Group(c) => {
+            rescale_playhead(&mut c.playhead, old_fps, new_fps);
+            for child in &mut c.changes {
+                rescale_change(child, old_fps, new_fps);
+            }
+        }
+    }
 }
 
 fn clamp_change(
@@ -74,29 +98,88 @@ fn clamp_change(
     active: u32,
     media: &dyn Fn(u32) -> Option<Seconds>,
     fps: Seconds,
+    current_tracks: &[Track],
+    old_fps: Option<Seconds>,
 ) -> bool {
+    rescale_change(change, old_fps, Some(fps));
     match change {
         Change::Track(c) if c.sequence == active => {
-            clamp_atoms(&mut c.before, media, fps) && clamp_atoms(&mut c.after, media, fps)
+            let old_before = Track::with_segments(
+                TrackKind::Video,
+                c.before.iter().map(segment_from_atom).collect(),
+            );
+            let old_after = Track::with_segments(
+                TrackKind::Video,
+                c.after.iter().map(segment_from_atom).collect(),
+            );
+            let mut new_before = old_before.clone();
+            let mut new_after = old_after.clone();
+            clamp_to_media(&mut new_before, media, fps);
+            clamp_to_media(&mut new_after, media, fps);
+            if new_before.segments.len() != old_before.segments.len()
+                || new_after.segments.len() != old_after.segments.len()
+            {
+                return false;
+            }
+            c.before = snapshot_track(&new_before);
+            c.after = snapshot_track(&new_after);
+            let (ab, _) = reanchor_timeline(
+                &c.annotations_before,
+                std::slice::from_ref(&old_before),
+                std::slice::from_ref(&new_before),
+            );
+            let (aa, _) = reanchor_timeline(
+                &c.annotations_after,
+                std::slice::from_ref(&old_after),
+                std::slice::from_ref(&new_after),
+            );
+            c.annotations_before = ab;
+            c.annotations_after = aa;
+            true
         }
         Change::Tracks(c) if c.sequence == active => {
-            let lengths = |tracks: &[Track]| -> Vec<usize> {
-                tracks.iter().map(|track| track.segments.len()).collect()
-            };
-            let before_lengths = lengths(&c.before);
-            let after_lengths = lengths(&c.after);
-            for track in &mut c.before {
+            let old_before = c.before.clone();
+            let old_after = c.after.clone();
+            let mut new_before = old_before.clone();
+            let mut new_after = old_after.clone();
+            for track in &mut new_before {
                 clamp_to_media(track, media, fps);
             }
-            for track in &mut c.after {
+            for track in &mut new_after {
                 clamp_to_media(track, media, fps);
             }
-            lengths(&c.before) == before_lengths && lengths(&c.after) == after_lengths
+            let same_lengths = new_before.len() == old_before.len()
+                && new_after.len() == old_after.len()
+                && new_before
+                    .iter()
+                    .zip(&old_before)
+                    .all(|(a, b)| a.segments.len() == b.segments.len())
+                && new_after
+                    .iter()
+                    .zip(&old_after)
+                    .all(|(a, b)| a.segments.len() == b.segments.len());
+            if !same_lengths {
+                return false;
+            }
+            c.before = new_before.clone();
+            c.after = new_after.clone();
+            let (ab, _) = reanchor_timeline(&c.annotations_before, &old_before, &new_before);
+            let (aa, _) = reanchor_timeline(&c.annotations_after, &old_after, &new_after);
+            c.annotations_before = ab;
+            c.annotations_after = aa;
+            true
+        }
+        Change::Annotations(c) if c.sequence == active => {
+            let (before, _) = reanchor_timeline(&c.before, current_tracks, current_tracks);
+            let (after, _) = reanchor_timeline(&c.after, current_tracks, current_tracks);
+            c.before = before;
+            c.after = after;
+            true
         }
         Change::Group(c) => c
             .changes
             .iter_mut()
-            .all(|child| clamp_change(child, active, media, fps)),
+            .all(|child| clamp_change(child, active, media, fps, current_tracks, old_fps)),
         _ => true,
     }
 }

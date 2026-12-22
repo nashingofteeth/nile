@@ -88,7 +88,6 @@ impl Document {
         let histories = self.histories.clone();
         let saved_register = register.clone();
         let active = self.project.active_id();
-        let depth = self.depth();
         self.histories.get_mut(active).clear_warnings();
         self.histories.get_mut(active).set_defer_annotations(true);
         let result = (|| -> Result<BatchOutcome, EditError> {
@@ -127,7 +126,7 @@ impl Document {
                 "model invariants after edit_actions: {:?}",
                 self.project.invariants_for_edit()
             );
-            let added = self.depth().saturating_sub(depth);
+            let added = self.histories.get(active).map_or(0, |h| h.batch_len());
             if added > 1 {
                 let desc = format!("batch: {}", descs.join(" · "));
                 let anchor = frame_of(self.project.fps.as_ref(), from);

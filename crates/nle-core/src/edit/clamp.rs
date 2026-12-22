@@ -426,6 +426,21 @@ pub fn purge_stumps(track: &Track, fps: Seconds) -> (Vec<Segment>, usize) {
     (out, dropped)
 }
 
+/// Re-anchor or drop timeline annotations after a clamp changed the tracks
+/// they point at (e.g. a newly adopted frame grid shortened a clip). Sequence
+/// and source anchors pass through untouched.
+pub(crate) fn clamp_annotations(
+    project: &mut Project,
+    before_tracks: &[crate::timeline::Track],
+) -> Vec<String> {
+    let sequence = project.active_id();
+    let before: Vec<_> = project.annotations_for(sequence).cloned().collect();
+    let (after, warnings) =
+        crate::annotation::reanchor_timeline(&before, before_tracks, &project.timeline.tracks);
+    project.replace_annotations(sequence, after);
+    warnings
+}
+
 /// Clamp every track of `project` to its media and frame grid. The one entry
 /// point the write paths share: imports and `purge-stumps` call it before
 /// saving, and `History::apply` calls it after every batch, so a recorded
