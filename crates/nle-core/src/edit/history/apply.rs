@@ -7,16 +7,99 @@
 
 use crate::annotation::{Annotation, reanchor_sequence, reanchor_timeline};
 use crate::project::Project;
-use crate::timeline::Track;
+use crate::time::Seconds;
+use crate::timeline::{Track, TrackKind};
 
-use super::super::clamp::clamp_project;
+use super::super::clamp::{clamp_project, clamp_to_media};
 use super::super::util::video_track_index;
 use super::super::{Batch, EditError, EditOp, TimelineShift};
 use super::History;
 use super::change::{
-    AnnotationsChange, AssetChange, AudioChange, Change, MediaGroupsChange, TrackChange,
+    AnnotationsChange, AssetChange, Atom, AudioChange, Change, MediaGroupsChange, TrackChange,
     TracksChange, has_timeline_anchors, scoped_annotations, segment_from_atom, snapshot_track,
 };
+
+impl History {
+    /// Bring every recorded track snapshot for the active sequence onto the
+    /// project's current frame grid and media bounds. Returns `false` when a
+    /// snapshot no longer has the same segment count (a clip/text/transition
+    /// would be dropped), in which case the caller should re-baseline: the
+    /// entries no longer describe this timeline.
+    pub(crate) fn clamp_snapshots(&mut self, project: &Project) -> bool {
+        let Some(fps) = project.fps else {
+            return true;
+        };
+        let durations: Vec<(u32, Seconds)> = project
+            .media
+            .iter()
+            .filter(|asset| !asset.is_image())
+            .filter_map(|asset| asset.duration().map(|d| (asset.id, d)))
+            .collect();
+        let media = |id: u32| {
+            durations
+                .iter()
+                .find_map(|(asset, duration)| (*asset == id).then_some(*duration))
+        };
+        let active = project.active_id();
+        self.done
+            .iter_mut()
+            .all(|change| clamp_change(change, active, &media, fps))
+            && self
+                .undone
+                .iter_mut()
+                .all(|change| clamp_change(change, active, &media, fps))
+    }
+}
+
+fn clamp_atoms(
+    atoms: &mut Vec<Atom>,
+    media: &dyn Fn(u32) -> Option<Seconds>,
+    fps: Seconds,
+) -> bool {
+    let len = atoms.len();
+    let mut track = Track::with_segments(
+        TrackKind::Video,
+        atoms.iter().map(segment_from_atom).collect(),
+    );
+    clamp_to_media(&mut track, media, fps);
+    if track.segments.len() != len {
+        return false;
+    }
+    *atoms = snapshot_track(&track);
+    true
+}
+
+fn clamp_change(
+    change: &mut Change,
+    active: u32,
+    media: &dyn Fn(u32) -> Option<Seconds>,
+    fps: Seconds,
+) -> bool {
+    match change {
+        Change::Track(c) if c.sequence == active => {
+            clamp_atoms(&mut c.before, media, fps) && clamp_atoms(&mut c.after, media, fps)
+        }
+        Change::Tracks(c) if c.sequence == active => {
+            let lengths = |tracks: &[Track]| -> Vec<usize> {
+                tracks.iter().map(|track| track.segments.len()).collect()
+            };
+            let before_lengths = lengths(&c.before);
+            let after_lengths = lengths(&c.after);
+            for track in &mut c.before {
+                clamp_to_media(track, media, fps);
+            }
+            for track in &mut c.after {
+                clamp_to_media(track, media, fps);
+            }
+            lengths(&c.before) == before_lengths && lengths(&c.after) == after_lengths
+        }
+        Change::Group(c) => c
+            .changes
+            .iter_mut()
+            .all(|child| clamp_change(child, active, media, fps)),
+        _ => true,
+    }
+}
 
 impl History {
     /// Apply `batch` (records `playhead` — the timeline frame the edit was

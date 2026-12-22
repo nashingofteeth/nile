@@ -95,20 +95,45 @@ fn last_frame_of(timeline: &Timeline, fps: Option<Seconds>) -> Seconds {
     // `end - 1/fps` = (end.num * fps.num - end.den * fps.den) /
     // (end.den * fps.num), computed in i128. `Rational64` would
     // cross-multiply two i64s here and overflow: a debug panic, a silent
-    // wrap in release. When the exact one-frame inset is not representable
-    // — the frame is below the `Rational64` grid this timeline can encode,
-    // e.g. `end - 1/i64::MAX` on a multi-second timeline — fall back to
-    // `end`, the closest safe finite bound (never 0 for a non-empty
-    // timeline, never a panic, never an f64 approximation).
-    let num = i128::from(*end.numer()) * i128::from(*fps.numer())
+    // wrap in release. Reduce in i128 first so a representable result that
+    // only overflowed its unreduced cross-products still lands exactly.
+    let mut num = i128::from(*end.numer()) * i128::from(*fps.numer())
         - i128::from(*end.denom()) * i128::from(*fps.denom());
-    let den = i128::from(*end.denom()) * i128::from(*fps.numer());
+    let mut den = i128::from(*end.denom()) * i128::from(*fps.numer());
     if num <= 0 {
         return zero;
     }
-    match (i64::try_from(num), i64::try_from(den)) {
+    let gcd = {
+        let (mut a, mut b) = (num, den);
+        while b != 0 {
+            let r = a % b;
+            a = b;
+            b = r;
+        }
+        a
+    };
+    num /= gcd;
+    den /= gcd;
+    if let (Ok(num), Ok(den)) = (i64::try_from(num), i64::try_from(den)) {
+        return Seconds::new(num, den).max(zero);
+    }
+    // A frame below the `Rational64` grid (e.g. `end - 1/i64::MAX` on a
+    // multi-second timeline) has no exact representation. Pick the greatest
+    // representable rational below `end` instead of falling back to the
+    // exclusive `end`: `end - 1/(d*k)` with the largest `k` whose numerator
+    // and denominator both fit i64. It is strictly `< end`, never negative,
+    // and never an f64 approximation.
+    let limit = i128::from(i64::MAX);
+    let n = i128::from(*end.numer());
+    let d = i128::from(*end.denom());
+    let k = (limit / d).min((limit + 1) / n).max(1);
+    let fallback_num = n * k - 1;
+    let fallback_den = d * k;
+    // `k` was chosen from the limits, so both fit; keep a final checked
+    // conversion so a future change cannot make this panic.
+    match (i64::try_from(fallback_num), i64::try_from(fallback_den)) {
         (Ok(num), Ok(den)) => Seconds::new(num, den).max(zero),
-        _ => end,
+        _ => zero,
     }
 }
 

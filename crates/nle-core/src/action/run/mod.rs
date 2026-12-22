@@ -592,13 +592,39 @@ fn apply_adopting_format(
     from: f64,
     build: impl FnOnce(&Project) -> Result<(edit::Batch, Option<edit::TimelineShift>), EditError>,
 ) -> Result<Outcome, EditError> {
-    let previous = (project.fps, project.video.clone());
-    project.adopt_inserted_format(track, segments);
+    // Only a sequence with a missing format can adopt; snapshot the fields and
+    // recorded history that clamping under a new grid can touch, so a refused
+    // or clamped-away edit restores the exact pre-edit state.
+    let may_adopt = project.fps.is_none() || project.video.is_none();
+    let previous = may_adopt.then(|| {
+        (
+            project.fps,
+            project.video.clone(),
+            project.timeline.tracks.clone(),
+            history.clone(),
+        )
+    });
+    let adopted = project.adopt_inserted_format(track, segments);
+    if adopted {
+        // Bring pre-existing clips onto the adopted grid before History::apply
+        // snapshots the before state; otherwise the next save clamps them
+        // outside the stack and undo/redo loses its match. Existing history
+        // snapshots move to the same grid (or re-baseline if segments drop).
+        let _ = crate::edit::clamp_project(project);
+        if !history.clamp_snapshots(project) {
+            history.rebaseline();
+        }
+    }
     let result = build(project)
         .and_then(|(batch, shift)| apply_shifted(project, history, batch, from, shift));
-    if result.is_err() {
-        project.fps = previous.0;
-        project.video = previous.1;
+    let keep_change = result.as_ref().is_ok_and(|outcome| outcome.changed);
+    if !keep_change && let Some((fps, video, tracks, previous_history)) = previous {
+        let warnings = history.drain_warnings();
+        project.fps = fps;
+        project.video = video;
+        project.timeline.tracks = tracks;
+        *history = previous_history;
+        history.restore_warnings(warnings);
     }
     result
 }

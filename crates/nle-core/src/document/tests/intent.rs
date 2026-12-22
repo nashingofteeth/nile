@@ -552,3 +552,35 @@ fn clip_effects(doc: &Document) -> Vec<crate::timeline::Effect> {
         _ => Vec::new(),
     }
 }
+
+#[test]
+fn an_intent_batch_defers_annotations_like_edit_actions() {
+    let mut doc = document();
+    let id = doc
+        .add_annotation(
+            crate::annotation::AnnotationKind::Note { text: "pin".into() },
+            Anchor::Timeline {
+                start: ClipPoint {
+                    clip: 1,
+                    source: Seconds::from_integer(1),
+                },
+                end: ClipPoint {
+                    clip: 1,
+                    source: Seconds::from_integer(1),
+                },
+            },
+            0,
+        )
+        .unwrap();
+    let actions = vec![
+        Action::Delete {
+            track: 0,
+            target: crate::action::Target::Clip(1),
+            ripple: false,
+        },
+        Action::AnnotationRemove { id },
+    ];
+    doc.apply_intent(None, 1, &actions, &[], 0.0, &mut None)
+        .expect("the deferred batch removes the note after the clip delete");
+    assert!(doc.project.annotation(id).is_none());
+}

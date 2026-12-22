@@ -503,6 +503,17 @@ impl History {
         self.actor = actor;
     }
 
+    /// Drop every entry while keeping the session actor; used when a model
+    /// write changes the timeline's frame meaning too deeply for snapshots to
+    /// describe (e.g. an adopted grid that drops clips).
+    pub(crate) fn rebaseline(&mut self) {
+        let actor = self.actor.clone();
+        *self = Self {
+            actor,
+            ..Self::default()
+        };
+    }
+
     /// Defer annotation dropping/validation for an in-flight action batch.
     pub(crate) fn set_defer_annotations(&mut self, defer: bool) {
         self.defer_annotations = defer;
@@ -510,6 +521,10 @@ impl History {
 
     pub(crate) fn clear_warnings(&mut self) {
         self.warnings.clear();
+    }
+
+    pub(crate) fn restore_warnings(&mut self, warnings: Vec<String>) {
+        self.warnings = warnings;
     }
 
     pub(crate) fn drain_warnings(&mut self) -> Vec<String> {

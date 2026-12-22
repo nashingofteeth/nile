@@ -57,6 +57,9 @@ impl Project {
     /// rename over the link would replace the link with a regular file). The
     /// fallback keeps `init`'s not-yet-created path lexical.
     pub fn save(&self, path: &Path) -> Result<(), ProjectError> {
+        if self.version != PROJECT_VERSION {
+            return Err(ProjectError::Version(self.version));
+        }
         self.validate()?;
         self.check_source_bounds()?;
         let real = std::fs::canonicalize(path).ok();

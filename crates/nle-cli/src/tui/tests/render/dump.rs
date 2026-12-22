@@ -163,3 +163,40 @@ fn dump_reports_a_scratch_dir_it_cannot_create() {
         "the error names the scratch root: {err}"
     );
 }
+
+#[test]
+fn the_dump_reads_a_legacy_history_sidecar_without_migrating() {
+    let path = temp_project_path("dump-legacy-history");
+    let mut doc = Document::new(asset_project());
+    doc.edit_tracks(0, |p| {
+        p.timeline.add_track(TrackKind::Audio);
+        Ok("added track a1".to_string())
+    })
+    .unwrap();
+    doc.save(&path).unwrap();
+    doc.save_history(&path).unwrap();
+    let current = nle_core::edit::Histories::sidecar_path(&path);
+    let legacy = path.with_extension("history.json");
+    std::fs::copy(&current, &legacy).unwrap();
+    std::fs::remove_file(&current).unwrap();
+
+    let out = dump(Project::load(&path).unwrap(), path.clone(), (40, 8), "u").unwrap();
+    assert!(out.contains("message: \"undo: added track a1\""), "{out}");
+    assert!(!out.contains("  a1"), "the added track is undone:\n{out}");
+    assert!(
+        !current.exists(),
+        "the dump must not migrate the legacy history"
+    );
+    assert!(legacy.exists(), "the legacy sidecar is left where it was");
+}
+
+#[test]
+fn the_dump_refuses_a_corrupt_history_sidecar() {
+    let path = temp_project_path("dump-corrupt-history");
+    asset_project().save(&path).unwrap();
+    let current = nle_core::edit::Histories::sidecar_path(&path);
+    std::fs::create_dir_all(current.parent().unwrap()).unwrap();
+    std::fs::write(&current, "{corrupt").unwrap();
+    let err = dump(Project::load(&path).unwrap(), path, (40, 8), "").unwrap_err();
+    assert!(format!("{err:#}").contains("loading history"), "{err:#}");
+}
