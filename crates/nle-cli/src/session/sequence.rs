@@ -150,7 +150,7 @@ impl Session {
     /// sessions send the typed call and re-fetch the server's state. The
     /// shared playhead is the undo anchor, so undo/redo land where they were.
     pub fn set_audio(&mut self, audio: AudioSettings) -> Result<String, SessionError> {
-        let (desc, before_project, before_histories, before_stamps) = match &mut self.backend {
+        let (desc, before_project, before_histories) = match &mut self.backend {
             Backend::Direct { document, .. } => {
                 let before_project = document.project().clone();
                 let before_histories = document.histories().clone();
@@ -163,12 +163,7 @@ impl Session {
                         return Err(error.into());
                     }
                 };
-                (
-                    desc,
-                    before_project,
-                    before_histories,
-                    (self.project_stamp, self.history_stamp),
-                )
+                (desc, before_project, before_histories)
             }
             Backend::Remote(remote) => {
                 let revision = remote.revision;
@@ -181,15 +176,15 @@ impl Session {
                 return Ok(format!("sequence audio {}", reply.sequence.audio.summary()));
             }
         };
-        // Through the checked save so the stamps re-baseline and a later
-        // `save_if` does not read our own write as foreign. A save failure
-        // restores the in-memory document/stack and stamps, like
-        // `Document::save`'s clone-then-adopt rollback.
-        if let Err(error) = self.save_if(true, false) {
+        // Audio settings never touch the register: save only the guarded
+        // project/history pair. A failure restores the project file too, and
+        // we restore the in-memory document/stack like `Document::save`'s
+        // clone-then-adopt rollback; the caller's save stamps stay in sync with
+        // the rolled-back disk state.
+        if let Err(error) = self.save_project_and_history() {
             if let Backend::Direct { document, .. } = &mut self.backend {
                 *document = nle_core::Document::with_histories(before_project, before_histories);
             }
-            (self.project_stamp, self.history_stamp) = before_stamps;
             return Err(error);
         }
         Ok(desc)

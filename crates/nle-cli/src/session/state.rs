@@ -1,3 +1,4 @@
+use std::path::Path;
 #[cfg(any(test, feature = "tui"))]
 use std::time::{Duration, Instant};
 
@@ -7,6 +8,47 @@ use nle_core::{
 };
 
 use super::{Backend, Session, SessionError, file_stamp};
+
+/// The project file bytes and mtime before a paired save, so a failed history
+/// write can restore the project in place (keeping the same inode/stamp).
+struct ProjectSnapshot {
+    existed: bool,
+    bytes: Vec<u8>,
+    modified: Option<std::time::SystemTime>,
+}
+
+fn snapshot_project(path: &Path) -> std::io::Result<ProjectSnapshot> {
+    match std::fs::read(path) {
+        Ok(bytes) => Ok(ProjectSnapshot {
+            existed: true,
+            bytes,
+            modified: std::fs::metadata(path).ok().and_then(|m| m.modified().ok()),
+        }),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(ProjectSnapshot {
+            existed: false,
+            bytes: Vec::new(),
+            modified: None,
+        }),
+        Err(error) => Err(error),
+    }
+}
+
+fn restore_project(path: &Path, snapshot: &ProjectSnapshot) -> std::io::Result<()> {
+    if !snapshot.existed {
+        return match std::fs::remove_file(path) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(error),
+        };
+    }
+    std::fs::write(path, &snapshot.bytes)?;
+    if let Some(modified) = snapshot.modified
+        && let Ok(file) = std::fs::OpenOptions::new().write(true).open(path)
+    {
+        let _ = file.set_times(std::fs::FileTimes::new().set_modified(modified));
+    }
+    Ok(())
+}
 
 impl Session {
     pub fn set_playhead(&mut self, at: f64) -> f64 {
@@ -152,8 +194,9 @@ impl Session {
     }
 
     /// Save the project and its undo sidecar as one guarded pair: check both
-    /// shared files before writing either, so a stale history sidecar cannot
-    /// leave a project-only half-transaction.
+    /// shared files before writing either, and restore the old project bytes
+    /// and stamps if the history write fails, so a stale sidecar or history
+    /// I/O error cannot leave a project-only half-transaction.
     pub fn save_project_and_history(&mut self) -> Result<(), SessionError> {
         if let Backend::Remote(remote) = &mut self.backend {
             return match remote.take_save_error() {
@@ -162,8 +205,26 @@ impl Session {
             };
         }
         self.ensure_history_current()?;
+        let before = snapshot_project(&self.path)?;
+        let stamps = (self.project_stamp, self.history_stamp);
         self.save_project()?;
-        self.save_history()
+        match self.save_history() {
+            Ok(()) => Ok(()),
+            Err(error) => {
+                if let Err(rollback) = restore_project(&self.path, &before) {
+                    self.project_stamp = file_stamp(&self.path);
+                    return Err(SessionError::Io(std::io::Error::other(format!(
+                        "{error}; restoring project {} failed: {rollback}",
+                        self.path.display()
+                    ))));
+                }
+                // The in-place restore has the old bytes but a fresh inode;
+                // baseline it as ours while the history stamp stays old.
+                self.project_stamp = file_stamp(&self.path);
+                self.history_stamp = stamps.1;
+                Err(error)
+            }
+        }
     }
 
     /// Drop the undo stack and its sidecar (a rebuild).

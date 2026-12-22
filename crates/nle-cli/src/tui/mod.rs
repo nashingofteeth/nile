@@ -429,6 +429,16 @@ impl App {
         self.seen.history = stamp(&Histories::sidecar_path(self.project.path()));
     }
 
+    /// After a failed save rolled the disk back, re-baseline the Seen stamps
+    /// only if Session still agrees the disk is ours; a real foreign write
+    /// stays visible to `watch_foreign`.
+    fn note_if_current(&mut self) {
+        if !self.project.changed_on_disk() {
+            self.note_project();
+            self.note_history();
+        }
+    }
+
     fn note_register(&mut self) {
         self.seen.register = stamp(&action::register_path(self.project.path()));
     }

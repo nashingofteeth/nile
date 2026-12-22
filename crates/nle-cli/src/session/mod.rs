@@ -77,6 +77,16 @@ enum Backend {
     Remote(RemoteSession),
 }
 
+/// A direct document's project and undo stacks, cloned so a multi-step
+/// command can restore exactly what it saw before a refused or failed write.
+/// Restoring replaces both together, so project/history drift is impossible.
+#[cfg(feature = "tui")]
+#[derive(Clone)]
+pub struct DocumentSnapshot {
+    project: Project,
+    histories: Histories,
+}
+
 /// A session file's identity as last read or written. Atomic saves rename a
 /// fresh temp into place, so the inode changes even when the filesystem's
 /// mtime granularity is coarser than the write. Mirrors the TUI's `Seen` so a
@@ -474,6 +484,27 @@ impl Session {
         match &mut self.backend {
             Backend::Direct { document, .. } => Some(document),
             Backend::Remote(_) => None,
+        }
+    }
+
+    /// Clone the direct document's project and stacks for rollback around a
+    /// fallible multi-step command. Remote sessions own no local snapshot.
+    #[cfg(feature = "tui")]
+    pub fn snapshot_document(&self) -> Option<DocumentSnapshot> {
+        match &self.backend {
+            Backend::Direct { document, .. } => Some(DocumentSnapshot {
+                project: document.project().clone(),
+                histories: document.histories().clone(),
+            }),
+            Backend::Remote(_) => None,
+        }
+    }
+
+    /// Restore a snapshot taken by [`Self::snapshot_document`].
+    #[cfg(feature = "tui")]
+    pub fn restore_document(&mut self, snapshot: DocumentSnapshot) {
+        if let Backend::Direct { document, .. } = &mut self.backend {
+            *document = Document::with_histories(snapshot.project, snapshot.histories);
         }
     }
 }

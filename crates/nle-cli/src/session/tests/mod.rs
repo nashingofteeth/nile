@@ -614,6 +614,66 @@ fn a_failed_audio_set_restores_the_document_history_and_revision() {
 }
 
 #[test]
+fn a_history_write_failure_restores_the_project_file() {
+    let (_dir, path) = seeded();
+    let mut session = Session::load(&path).expect("load");
+    session.set_playhead(1.0);
+    let project_before = std::fs::read(&path).expect("project bytes");
+    let state = nle_core::state::state_dir(&path);
+    std::fs::create_dir_all(state.parent().expect(".nile root")).expect("create .nile");
+    std::fs::write(&state, b"not a directory").expect("block state dir");
+
+    let error = session
+        .save_project_and_history()
+        .expect_err("history write fails");
+    assert!(matches!(error, SessionError::Io(_)), "{error}");
+    assert_eq!(
+        std::fs::read(&path).expect("project bytes"),
+        project_before,
+        "the project write was rolled back when the history save failed"
+    );
+    assert!(
+        !session.changed_on_disk(),
+        "the restored project matches the pre-save stamps"
+    );
+}
+
+#[test]
+fn a_late_audio_save_failure_leaves_no_audio_change_on_disk_or_in_memory() {
+    let (_dir, path) = seeded();
+    let mut session = Session::load(&path).expect("load");
+    let before = session.project().clone();
+    let project_before = std::fs::read(&path).expect("project bytes");
+    let state = nle_core::state::state_dir(&path);
+    std::fs::create_dir_all(state.parent().expect(".nile root")).expect("create .nile");
+    std::fs::write(&state, b"not a directory").expect("block state dir");
+
+    let audio = AudioSettings {
+        normalize: true,
+        fade_in: Seconds::new(1, 2),
+        fade_out: Seconds::from_integer(1),
+    };
+    let error = session.set_audio(audio).expect_err("history write fails");
+    assert!(matches!(error, SessionError::Io(_)), "{error}");
+    assert_eq!(session.project(), &before, "the audio mutation rolled back");
+    assert_eq!(
+        std::fs::read(&path).expect("project bytes"),
+        project_before,
+        "the project file kept the old audio settings"
+    );
+    assert!(!session.changed_on_disk());
+
+    // Removing the blocker lets a fresh session reload the old project.
+    std::fs::remove_file(&state).expect("remove state blocker");
+    let reloaded = Session::load(&path).expect("reload");
+    assert_eq!(
+        reloaded.project().active_sequence().audio,
+        AudioSettings::default(),
+        "the failed audio change is not adopted on reload"
+    );
+}
+
+#[test]
 fn save_project_and_history_refuses_a_stale_sidecar_before_writing_the_project() {
     let (_dir, path) = seeded();
     let mut session = Session::load(&path).expect("load");

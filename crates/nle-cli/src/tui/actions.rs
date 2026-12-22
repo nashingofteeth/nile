@@ -354,6 +354,7 @@ pub(crate) fn persist_and_refresh(app: &mut App, player: &dyn Mpv) -> bool {
             return adopt_foreign(app, player, &file);
         }
         Err(e) => {
+            app.note_if_current();
             app.fail(&format!("save failed: {e}"));
             return false;
         }
