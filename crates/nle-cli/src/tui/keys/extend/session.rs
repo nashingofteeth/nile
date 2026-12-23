@@ -217,9 +217,9 @@ pub(crate) fn step_mode(app: &mut App, player: &dyn Mpv, st: &ExtendState, dir: 
     let idx = extend_step_index(st.lo, st.hi, *fps, app.playhead, dir, mult);
     let next = idx as f64 / secs(fps);
     if next != app.playhead {
-        app.playhead = next;
-        // Seek mpv to the model frame on the project grid — see the f/F note.
-        app.seek_to(player, next);
+        // Map the stepped frame through the preview clock like every other
+        // extend-mode seek (and keep negative/unbounded ranges reachable).
+        seek_to_mode(app, player, st, next);
     }
 }
 

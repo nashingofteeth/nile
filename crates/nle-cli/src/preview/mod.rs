@@ -271,9 +271,9 @@ fn fmt_entry(start: Seconds, length: Seconds) -> String {
 }
 
 /// A single-source preview for extend mode: mpv position 0 corresponds
-/// to `origin` in timeline coordinates, so seeks translate by
-/// subtracting it (`mpv = playhead - origin`). Clip previews show the
-/// armed asset's real frames across the whole workable range; black
+/// to `origin` in timeline coordinates, so clip previews seek by
+/// `(playhead - origin) × rate` (black previews use rate 1). Clip previews
+/// show the armed asset's real frames across the whole workable range; black
 /// previews (gap work, which has no material) show blank.
 #[cfg(any(test, feature = "tui"))]
 pub struct ExtendPreview {

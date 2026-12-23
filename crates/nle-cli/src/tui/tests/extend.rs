@@ -1,7 +1,7 @@
 use super::super::keys::extend::{
     ExtendPreviewSpec, Side, apply_extend_plan, armed_on_side, clamp_extend, commit_extend,
     extend_state, extend_step_index, plan_extend, plan_for_armed, preview_clock_at,
-    preview_timeline_at, run_commit_action, seek_to_mode, snap_extend_target,
+    preview_timeline_at, run_commit_action, seek_to_mode, snap_extend_target, step_mode,
 };
 use super::super::keys::handle_key;
 use super::super::motion::on_boundary;
@@ -795,5 +795,35 @@ fn extend_commit_undo_returns_to_entry() {
     assert_eq!(
         app.playhead, 3.0,
         "undo returns to where extend mode was entered"
+    );
+}
+
+#[test]
+fn extend_frame_step_seeks_the_preview_clock() {
+    let fake = FakeMpv::new();
+    let mut p = asset_project();
+    let TimelineSegment::Clip(c) = &mut p.timeline.tracks[0].segments[0] else {
+        panic!("C1 is a clip");
+    };
+    c.speed = Seconds::new(1, 3);
+    let mut app = App::new(p, temp_project_path("extend-step-clock"));
+    app.loaded = true;
+    let plan = plan_for_armed(&app.project, Armed::Clip { id: 1, head: true }, 0.0, 0).unwrap();
+    app.playhead = plan.edge_pos;
+    apply_extend_plan(&mut app, &fake, plan, false);
+    let st = extend_state(&app).expect("extend mode");
+    step_mode(&mut app, &fake, &st, -1, 1);
+    let next = -1.0 / 30.0;
+    assert_eq!(
+        app.playhead, next,
+        "Frame-step reaches the negative head range"
+    );
+    let expected = preview_clock_at(&st.preview_off, &st.preview_speed, next) + 0.004;
+    let calls = fake.calls();
+    assert!(
+        calls
+            .iter()
+            .any(|call| matches!(call, Call::SeekAbs(pos) if *pos == expected)),
+        "frame-step maps through the preview clock, not timeline coords: {calls:?}"
     );
 }
