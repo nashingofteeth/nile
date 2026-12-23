@@ -43,7 +43,7 @@ pub(crate) enum TextCmd {
         #[arg(long)]
         position: Option<String>,
         /// Explicit font file path
-        #[arg(long)]
+        #[arg(long, allow_hyphen_values = true)]
         font: Option<String>,
     },
     /// Edit a text segment's content and style (replaces the style wholesale)
@@ -81,7 +81,7 @@ pub(crate) enum TextCmd {
         #[arg(long)]
         position: Option<String>,
         /// Explicit font file path
-        #[arg(long)]
+        #[arg(long, allow_hyphen_values = true)]
         font: Option<String>,
     },
 }

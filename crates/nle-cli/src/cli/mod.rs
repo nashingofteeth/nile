@@ -400,7 +400,7 @@ pub(crate) enum Cmd {
         #[arg(long, value_name = "F", allow_negative_numbers = true)]
         shadows: Option<f64>,
         /// lut3d file
-        #[arg(long, value_name = "PATH")]
+        #[arg(long, value_name = "PATH", allow_hyphen_values = true)]
         path: Option<String>,
     },
     /// Undo the last edit (TUI `u`; works on TUI-made edits too)
