@@ -6,7 +6,7 @@ use std::io::Cursor;
 
 use common::{Fake, exchange, sample_intent};
 use nle_core::{Action, Actor, IntentScope, IntentSequence, IntentWork, Seconds};
-use nle_protocol::{Call, Client, IntentWorkSummary, Reply};
+use nle_protocol::{Call, Client, IntentWorkSummary, Outcome, Preview, Reply};
 use serde_json::json;
 
 /// The intent catalog is additive: propose carries the typed plan/actions/
@@ -140,4 +140,138 @@ fn the_summary_reports_the_alternate_counts_without_changing_old_json() {
     let decoded: nle_protocol::IntentSummary =
         serde_json::from_value(plain).expect("older summary");
     assert_eq!(decoded.alternate, None);
+}
+
+#[test]
+fn preview_evidence_is_additive_and_keeps_action_preview_unchanged() {
+    let evidence: nle_core::EvidenceBundle = serde_json::from_value(json!({
+        "provenance": {
+            "intent": 4,
+            "expert": "clip",
+            "expert_version": "0.1",
+            "actor": {"Agent": "clip/0.1"},
+            "base_revision": 7,
+            "created": 123
+        },
+        "diff": {
+            "sequences": [{
+                "sequence": 1,
+                "settings_changed": false,
+                "before_duration": "4/1",
+                "after_duration": "2/1",
+                "duration_delta": "-2/1",
+                "tracks": [{
+                    "track": 0,
+                    "before_segments": 2,
+                    "after_segments": 2,
+                    "segments_changed": true,
+                    "kind_changed": false,
+                    "muted_changed": false,
+                    "added_clips": [4],
+                    "removed_clips": [2],
+                    "changed_clips": [1]
+                }]
+            }],
+            "playhead": {
+                "sequence_before": 1,
+                "sequence_after": 1,
+                "before": "1/1",
+                "anchor": {"on": "clip", "clip": 1, "source": "0/1"},
+                "after": "1/1",
+                "moved": false
+            }
+        },
+        "expectations": [{
+            "sequence": 1,
+            "id": 9,
+            "check": "cam",
+            "status": "open",
+            "result": "pass"
+        }],
+        "refs": {
+            "stills": [{"sequence": 1, "at": "1/2", "frame": 15, "clip": 1}],
+            "contact_sheet": {
+                "sequence": 1,
+                "start": "1/2",
+                "end": "3/2",
+                "columns": 3,
+                "timestamps": true
+            },
+            "audio_summary": [{
+                "sequence": 1,
+                "before": {
+                    "duration": "4/1",
+                    "has_audio": true,
+                    "audio_source": "mix",
+                    "normalize": false,
+                    "fade_in": "0/1",
+                    "fade_out": "0/1",
+                    "audio_tracks": 1,
+                    "audio_clips": 1
+                },
+                "after": {
+                    "duration": "2/1",
+                    "has_audio": true,
+                    "audio_source": "mix",
+                    "normalize": false,
+                    "fade_in": "0/1",
+                    "fade_out": "0/1",
+                    "audio_tracks": 1,
+                    "audio_clips": 1
+                }
+            }],
+            "reports": [{
+                "sequence": 1,
+                "revision": 7,
+                "frame_count": 60,
+                "expectations": 1
+            }]
+        }
+    }))
+    .expect("typed evidence sample");
+
+    let outcome = Outcome {
+        revision: 7,
+        depth: 0,
+        desc: "preview intent #1".into(),
+        changed: true,
+        ..Outcome::default()
+    };
+    let preview = Preview {
+        outcome: outcome.clone(),
+        evidence: Some(evidence.clone()),
+    };
+    let value = serde_json::to_value(&preview).expect("preview json");
+    assert_eq!(value["changed"], true, "the outcome stays flattened");
+    assert_eq!(
+        value["evidence"]["provenance"]["actor"]["Agent"],
+        "clip/0.1"
+    );
+    assert_eq!(
+        value["evidence"]["diff"]["sequences"][0]["duration_delta"],
+        "-2/1"
+    );
+    assert_eq!(
+        value["evidence"]["diff"]["playhead"]["anchor"]["on"],
+        "clip"
+    );
+    assert_eq!(value["evidence"]["expectations"][0]["result"], "pass");
+    let decoded: Preview = serde_json::from_value(value).expect("preview decode");
+    assert_eq!(decoded, preview);
+
+    // Action previews and replies from older servers have no evidence key.
+    let action = Preview {
+        outcome,
+        evidence: None,
+    };
+    let value = serde_json::to_value(&action).expect("action preview json");
+    assert!(value.get("evidence").is_none(), "{value}");
+    let legacy: Preview = serde_json::from_value(json!({
+        "revision": 7,
+        "depth": 0,
+        "desc": "split",
+        "changed": true
+    }))
+    .expect("legacy preview decode");
+    assert_eq!(legacy.evidence, None);
 }

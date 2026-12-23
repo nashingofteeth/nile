@@ -88,6 +88,54 @@ fn an_intent_is_proposed_previewed_approved_and_applied_once() {
         "intent.preview reports the stored-playhead anchor like action.preview: {preview}"
     );
 
+    // The intent preview carries the pure evidence bundle: provenance, the
+    // detailed diff/playhead anchor, evaluated expectations and bounded refs.
+    let evidence = &preview["result"]["evidence"];
+    assert_eq!(evidence["provenance"]["intent"], id, "{evidence}");
+    assert_eq!(evidence["provenance"]["expert"], "clip");
+    assert_eq!(evidence["provenance"]["expert_version"], "0.1");
+    assert_eq!(
+        evidence["provenance"]["actor"],
+        json!({"Agent": "clip/0.1"})
+    );
+    assert_eq!(evidence["provenance"]["base_revision"], revision);
+    let sequences = evidence["diff"]["sequences"].as_array().expect("sequences");
+    assert_eq!(sequences.len(), 1, "{evidence}");
+    assert_eq!(sequences[0]["sequence"], 2);
+    assert!(sequences[0].get("before_duration").is_none());
+    assert_eq!(sequences[0]["after_duration"], "6/1");
+    assert_eq!(sequences[0]["duration_delta"], "6/1");
+    assert_eq!(
+        sequences[0]["tracks"][0]["added_clips"]
+            .as_array()
+            .map(Vec::len),
+        Some(4),
+        "the derived copy's three clips plus the split: {evidence}"
+    );
+    let playhead = &evidence["diff"]["playhead"];
+    assert_eq!(playhead["sequence_before"], 1);
+    assert_eq!(playhead["sequence_after"], 2);
+    assert_eq!(playhead["moved"], true);
+    assert_eq!(playhead["anchor"]["on"], "clip");
+    assert_eq!(playhead["anchor"]["clip"], 1);
+    assert_eq!(playhead["anchor"]["source"], "0/1");
+    let verdict = &evidence["expectations"][0];
+    assert_eq!(verdict["sequence"], 2);
+    assert_eq!(verdict["check"], "cam");
+    assert_eq!(verdict["result"], "pass");
+    let stills = evidence["refs"]["stills"].as_array().expect("stills");
+    assert!(
+        !stills.is_empty() && stills.len() <= 8,
+        "bounded timestamped stills: {evidence}"
+    );
+    assert_eq!(evidence["refs"]["contact_sheet"]["columns"], 3);
+    assert_eq!(
+        evidence["refs"]["audio_summary"].as_array().map(Vec::len),
+        Some(1)
+    );
+    assert_eq!(evidence["refs"]["reports"][0]["sequence"], 2);
+    assert_eq!(evidence["refs"]["reports"][0]["expectations"], 1);
+
     // Agents may propose but never approve, skip or reject; direct apply is
     // the default expert path (no human approval step).
     for (n, method) in [
@@ -225,6 +273,18 @@ fn a_moved_project_refuses_an_intent_built_on_an_older_revision() {
     assert_eq!(serve.read()["method"], "sequence.changed");
 
     // The request token is current, but the intent's own baseline is stale.
+    // Preview refuses with the same typed conflict before simulating.
+    let stale_preview = call(&mut serve, 50, "intent.preview", Some(json!({"id": id})));
+    assert_eq!(stale_preview["error"]["code"], -32001, "{stale_preview}");
+    assert_eq!(stale_preview["error"]["data"]["expected"], revision);
+    assert_eq!(stale_preview["error"]["data"]["actual"], moved);
+    assert_eq!(stale_preview["error"]["data"]["intent"], id);
+    assert!(
+        stale_preview["error"]["message"]
+            .as_str()
+            .is_some_and(|message| message.contains(&id.to_string())),
+        "{stale_preview}"
+    );
     let refused = call(
         &mut serve,
         5,

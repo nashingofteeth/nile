@@ -63,7 +63,10 @@ impl ServeHandler {
         outcome.diff = Some(preview.diff);
         outcome.warnings = preview.warnings;
         outcome.anchor = Some(anchor);
-        Ok(Reply::Preview(Preview { outcome }))
+        Ok(Reply::Preview(Preview {
+            outcome,
+            evidence: None,
+        }))
     }
 
     /// The only action mutation path: CAS, edit, playhead, save, events.

@@ -8,6 +8,12 @@ mod common;
 
 use common::*;
 
+use nle_core::{
+    Action, Actor, Anchor, ClipPoint, Expectation, Intent, IntentExpectation, IntentStore, Project,
+    Seconds,
+};
+use serde_json::Value;
+
 #[test]
 fn intent_read_does_not_migrate_legacy_sidecars() {
     let s = Sandbox::new();
@@ -30,7 +36,7 @@ fn intent_read_does_not_migrate_legacy_sidecars() {
     );
 }
 
-use serde_json::{Value, json};
+use serde_json::json;
 
 /// Send one request and read until its reply, draining the events the
 /// previous apply queued (the server writes the response first).
@@ -277,4 +283,182 @@ fn effect_kinds(serve: &mut common::Serve, n: u64) -> Vec<String> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+fn preview_intent(sandbox: &Sandbox) -> Intent {
+    let project = Project::load(&sandbox.file(P)).expect("project");
+    let mut intent = Intent::proposed(
+        "clip".into(),
+        "0.1".into(),
+        Actor::Agent("clip/0.1".into()),
+        1,
+        "Preview a split".into(),
+        project.revision,
+    );
+    intent.brief = "split the opener so the check can see both halves".into();
+    intent.actions = vec![Action::Split { track: 0, at: 1.0 }];
+    intent.expectations = vec![IntentExpectation {
+        anchor: Anchor::Timeline {
+            start: ClipPoint {
+                clip: 1,
+                source: Seconds::from_integer(0),
+            },
+            end: ClipPoint {
+                clip: 1,
+                source: Seconds::from_integer(1),
+            },
+        },
+        expect: Expectation::Cam {
+            asset: Some(1),
+            group: None,
+            tolerance_frames: 0,
+        },
+    }];
+    IntentStore::at(&sandbox.file(P))
+        .create(intent)
+        .expect("store intent")
+}
+
+fn snapshot_tree(dir: &std::path::Path) -> Vec<(std::path::PathBuf, Vec<u8>)> {
+    let mut files = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        for entry in entries {
+            let entry = entry.expect("entry");
+            let path = entry.path();
+            if path.is_dir() {
+                files.extend(snapshot_tree(&path));
+            } else {
+                files.push((path.clone(), std::fs::read(&path).expect("read state file")));
+            }
+        }
+    }
+    files.sort();
+    files
+}
+
+#[test]
+fn intent_preview_prints_evidence_without_writing_and_refuses_stale_bases() {
+    let sandbox = Sandbox::new();
+    sandbox.base();
+    let intent = preview_intent(&sandbox);
+    let id = intent.id.to_string();
+
+    let project_before = std::fs::read(sandbox.file(P)).expect("project bytes");
+    let state_before = snapshot_tree(&sandbox.path().join(".nile"));
+    let revision = Project::load(&sandbox.file(P)).expect("project").revision;
+
+    let human = sandbox.ok(&["intent", "preview", &id]);
+    assert!(human.contains("intent preview —"), "{human}");
+    assert!(
+        human.contains("provenance: intent #1 by clip/0.1 · agent:clip/0.1 · base revision"),
+        "{human}"
+    );
+    assert!(human.contains("diff:"), "{human}");
+    assert!(human.contains("sequence #1:"), "{human}");
+    assert!(human.contains("track 0:"), "{human}");
+    assert!(human.contains("playhead:"), "{human}");
+    assert!(human.contains("expectations:"), "{human}");
+    assert!(human.contains("✓ pass #1 cam on sequence #1"), "{human}");
+    assert!(human.contains("evidence refs:"), "{human}");
+    assert!(human.contains("stills:"), "{human}");
+    assert!(human.contains("contact sheet:"), "{human}");
+    assert!(human.contains("audio summaries:"), "{human}");
+    assert!(human.contains("projected reports:"), "{human}");
+
+    let json: Value = serde_json::from_str(&sandbox.ok(&["intent", "preview", &id, "--json"]))
+        .expect("preview json");
+    assert!(
+        json["desc"]
+            .as_str()
+            .is_some_and(|desc| desc.contains("split clip #1")),
+        "{json}"
+    );
+    assert_eq!(json["revision"], revision);
+    assert_eq!(json["anchor"], "0/1");
+    assert_eq!(json["changed"], true);
+    assert_eq!(
+        json["diff"]["annotations_added"].as_array().map(Vec::len),
+        Some(1)
+    );
+    assert_eq!(json["evidence"]["provenance"]["intent"], 1);
+    assert_eq!(json["evidence"]["provenance"]["expert"], "clip");
+    assert_eq!(json["evidence"]["provenance"]["expert_version"], "0.1");
+    assert_eq!(
+        json["evidence"]["provenance"]["actor"],
+        serde_json::json!({"Agent": "clip/0.1"})
+    );
+    assert_eq!(json["evidence"]["provenance"]["base_revision"], revision);
+    let sequence = &json["evidence"]["diff"]["sequences"][0];
+    assert_eq!(sequence["sequence"], 1);
+    assert_eq!(sequence["duration_delta"], "0/1");
+    assert_eq!(sequence["tracks"][0]["track"], 0);
+    assert_eq!(
+        sequence["tracks"][0]["added_clips"]
+            .as_array()
+            .map(Vec::len),
+        Some(1),
+        "{sequence}"
+    );
+    assert_eq!(
+        sequence["tracks"][0]["changed_clips"]
+            .as_array()
+            .map(Vec::len),
+        Some(1),
+        "{sequence}"
+    );
+    let playhead = &json["evidence"]["diff"]["playhead"];
+    assert_eq!(playhead["anchor"]["on"], "clip");
+    assert_eq!(playhead["anchor"]["clip"], 1);
+    let verdict = &json["evidence"]["expectations"][0];
+    assert_eq!(verdict["sequence"], 1);
+    assert_eq!(verdict["check"], "cam");
+    assert_eq!(verdict["result"], "pass");
+    assert!(
+        json["evidence"]["refs"]["stills"]
+            .as_array()
+            .is_some_and(|stills| !stills.is_empty() && stills.len() <= 8),
+        "{json}"
+    );
+    assert_eq!(json["evidence"]["refs"]["contact_sheet"]["columns"], 3);
+    assert_eq!(json["evidence"]["refs"]["audio_summary"][0]["sequence"], 1);
+    assert_eq!(json["evidence"]["refs"]["reports"][0]["sequence"], 1);
+    assert_eq!(json["evidence"]["refs"]["reports"][0]["expectations"], 1);
+
+    assert_eq!(
+        std::fs::read(sandbox.file(P)).expect("project bytes"),
+        project_before,
+        "preview did not touch nile.json"
+    );
+    assert_eq!(
+        snapshot_tree(&sandbox.path().join(".nile")),
+        state_before,
+        "preview did not write state"
+    );
+    assert_eq!(
+        Project::load(&sandbox.file(P)).expect("project").revision,
+        revision
+    );
+
+    // Any project write moves the revision: preview refuses before simulating.
+    sandbox.ok(&["sequence", "add", "Elsewhere"]);
+    let changed = Project::load(&sandbox.file(P)).expect("project after add");
+    assert_ne!(changed.revision, revision);
+    let before_refusal = std::fs::read(sandbox.file(P)).expect("project bytes");
+    for args in [
+        vec!["intent", "preview", &id],
+        vec!["intent", "preview", &id, "--json"],
+    ] {
+        let refused = sandbox.err(&args);
+        assert!(
+            refused.contains("revision conflict")
+                && refused.contains(&format!("built on {revision}"))
+                && refused.contains(&format!("project is at {}", changed.revision)),
+            "{refused}"
+        );
+    }
+    assert_eq!(
+        std::fs::read(sandbox.file(P)).expect("project bytes"),
+        before_refusal,
+        "a refused preview did not touch nile.json"
+    );
 }

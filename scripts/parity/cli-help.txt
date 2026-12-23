@@ -786,6 +786,7 @@ Usage: nile intent [OPTIONS] <COMMAND>
 Commands:
   ls       List stored intents
   show     Show one intent: brief, typed work, approval and artifacts
+  preview  Preview an intent's diff, expectation verdicts and evidence without applying
   approve  Approve an intent (human only)
   skip     Skip approval under the policy (human, or a named policy actor)
   reject   Reject an intent (human only)
@@ -827,6 +828,18 @@ Options:
       --json            Print the full intent records as JSON
   -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
       --sequence <ID>   Only intents targeting this sequence
+  -h, --help            Print help
+########## nile intent preview ##########
+Preview an intent's diff, expectation verdicts and evidence without applying
+
+Usage: nile intent preview [OPTIONS] <ID>
+
+Arguments:
+  <ID>  Intent id to preview
+
+Options:
+      --json            Print the preview evidence as JSON
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
   -h, --help            Print help
 ########## nile intent reject ##########
 Reject an intent (human only)

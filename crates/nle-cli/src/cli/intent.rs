@@ -21,6 +21,14 @@ pub(crate) enum IntentCmd {
         #[arg(long)]
         json: bool,
     },
+    /// Preview an intent's diff, expectation verdicts and evidence without applying
+    Preview {
+        /// Intent id to preview
+        id: u64,
+        /// Print the preview evidence as JSON
+        #[arg(long)]
+        json: bool,
+    },
     /// Approve an intent (human only)
     Approve {
         /// Intent id to approve
