@@ -37,6 +37,13 @@ pub(crate) fn resolve_font(style: &TextStyle) -> Result<PathBuf, CompileError> {
     resolve_font_in(style, SYSTEM_FONTS)
 }
 
+/// The font file a text style will read when rendered: its explicit path if
+/// it exists, else the first existing system candidate. Cache keys hash this
+/// resolved path and its mtime so changing a system font invalidates them.
+pub fn resolved_text_font(style: &TextStyle) -> Result<PathBuf, CompileError> {
+    resolve_font(style)
+}
+
 pub(crate) fn resolve_font_in(
     style: &TextStyle,
     candidates: &[&str],

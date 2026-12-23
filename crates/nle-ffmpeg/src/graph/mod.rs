@@ -28,6 +28,7 @@ mod export;
 mod filter;
 mod stack;
 mod text;
+pub use text::resolved_text_font;
 mod track;
 pub use export::{
     AudioCodec, ExportSpec, export, export_audio_quiet, export_quiet, export_quiet_progress,
