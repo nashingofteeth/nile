@@ -115,6 +115,30 @@ fn insert_gap_inside_adjacent_gap_region_coalesces() {
 }
 
 #[test]
+fn insert_gap_past_end_on_trailing_adjacent_region_coalesces() {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (a, _) = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset");
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        crate::testing::clip(7, a, 0, 2),
+        crate::testing::gap(1),
+        crate::testing::gap(1),
+    ];
+    let batch = insert_gap_on(&p, 0, 5.0, 30).expect("insert gap past the end");
+    let mut h = History::default();
+    h.apply(&mut p, batch, 0).unwrap();
+    assert!(p.invariants().is_ok(), "{:?}", p.invariants());
+    let segs = &p.timeline.video_track().unwrap().segments;
+    assert_eq!(segs.len(), 2, "trailing gaps folded: {segs:?}");
+    assert!(
+        matches!(&segs[1], Segment::Gap(g) if g.duration == Seconds::from_integer(4)),
+        "trailing gaps, void and payload became one 4 s gap: {segs:?}"
+    );
+}
+
+#[test]
 fn partial_trim_of_adjacent_gap_region_leaves_one_gap() {
     for (at, out) in [(0.5, false), (1.5, true)] {
         let mut p = adjacent_gap_region_fixture();
