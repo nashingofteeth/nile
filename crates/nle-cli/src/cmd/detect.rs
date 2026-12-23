@@ -98,15 +98,9 @@ pub(crate) fn detect_edits_work(args: DetectArgs) -> Result<CommandReport> {
     } else {
         None
     };
-    let snap_fps = snap_fps_for(append_project.as_ref(), fps);
-    if append && snap_fps != fps {
-        out.warn(format!(
-            "note: snapping cuts to the project grid {}/{} fps (source is {}/{})",
-            snap_fps.numer(),
-            snap_fps.denom(),
-            fps.numer(),
-            fps.denom()
-        ));
+    let (snap_fps, snap_note) = append_snap_fps(append_project.as_ref(), fps_arg, fps)?;
+    if let Some(note) = snap_note {
+        out.warn(note);
     }
 
     // The reconstruction references one asset, and export reads the first
@@ -231,7 +225,7 @@ pub(crate) fn detect_edits_work(args: DetectArgs) -> Result<CommandReport> {
             project_path.display(),
             clips,
             gaps,
-            format_seconds(&fps),
+            format_seconds(&snap_fps),
         );
         return Ok(out);
     }
@@ -340,4 +334,37 @@ pub(crate) fn append_spans(
 /// (the timeline can only cut on its frames), else the source's.
 pub(crate) fn snap_fps_for(append_project: Option<&Project>, file_fps: Seconds) -> Seconds {
     append_project.and_then(|p| p.fps).unwrap_or(file_fps)
+}
+
+/// Validate an append's requested `--fps` against the project grid and return
+/// the grid plus the snapping note when the source rate differs.
+fn append_snap_fps(
+    append_project: Option<&Project>,
+    fps_arg: Option<&str>,
+    file_fps: Seconds,
+) -> Result<(Seconds, Option<String>)> {
+    let snap_fps = snap_fps_for(append_project, file_fps);
+    let Some(project_fps) = append_project.and_then(|p| p.fps) else {
+        return Ok((snap_fps, None));
+    };
+    if let Some(arg) = fps_arg {
+        if file_fps != project_fps {
+            bail!(
+                "--append keeps the project's frame rate ({}/{}); --fps {arg:?} would rebuild the grid",
+                project_fps.numer(),
+                project_fps.denom()
+            );
+        }
+        return Ok((snap_fps, None));
+    }
+    let note = (snap_fps != file_fps).then(|| {
+        format!(
+            "note: snapping cuts to the project grid {}/{} fps (source is {}/{})",
+            snap_fps.numer(),
+            snap_fps.denom(),
+            file_fps.numer(),
+            file_fps.denom()
+        )
+    });
+    Ok((snap_fps, note))
 }
