@@ -1,4 +1,5 @@
-//! `I`/`O`: ripple trims, which drop the leftover-gap ops on a clip.
+//! `I`/`O`: ripple trims on clips skip leftover-gap ops; on gaps they shrink
+//! the region and slide followers.
 //!
 //! Targeting is the shared raw-position resolution (`target::route_at`), so a
 //! cut that the frame snap crosses no longer selects the next neighbour.

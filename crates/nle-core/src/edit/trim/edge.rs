@@ -402,9 +402,10 @@ fn trim_gap_out_at_on(
     })
 }
 
-/// Replace a text segment with one of `new_dur` and leave the `trimmed` span
-/// as a gap on the trimmed side (grow a neighbouring gap or insert a piece),
-/// coalescing any gaps the edit joins. Shared by the in/out text trims.
+/// Replace a text segment with one of `new_dur`. Unless `ripple` is set, leave
+/// the `trimmed` span as a gap on the trimmed side (grow a neighbouring gap or
+/// insert a piece), coalescing any gaps the edit joins. Shared by the in/out
+/// text trims.
 #[allow(clippy::too_many_arguments)]
 fn trim_text_edge(
     project: &Project,
@@ -504,9 +505,9 @@ fn trim_adjustment_out(
     )
 }
 
-/// Replace an adjustment segment with one of `new_dur` and leave the `trimmed`
-/// span as a gap on the trimmed side; a head trim advances key origins so the
-/// surviving frames sample the same authored line.
+/// Replace an adjustment segment with one of `new_dur`. Unless `ripple` is
+/// set, leave the `trimmed` span as a gap on the trimmed side; a head trim
+/// advances key origins so the surviving frames sample the same authored line.
 #[allow(clippy::too_many_arguments)]
 fn trim_adjustment_edge(
     project: &Project,
