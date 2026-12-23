@@ -6,8 +6,8 @@ use std::process::{Command, Stdio};
 
 use nle_core::Project;
 
-use super::compile_audio_only;
 use super::export::input_args;
+use super::{ExportPlan, compile_audio_only};
 
 /// The integrated-loudness target for the static gain (LUFS).
 const TARGET_LUFS: f64 = -16.0;
@@ -20,13 +20,7 @@ const TARGET_LUFS: f64 = -16.0;
 /// `None` when the sequence does not normalize, has no usable audio, or the
 /// measurement fails — the caller then keeps the dynamic fallback.
 pub fn measure_normalize_gain(project: &Project) -> Option<f64> {
-    if !project.audio.normalize {
-        return None;
-    }
-    // Measure the plain mix plus the sequence fades, not the normalize stage.
-    let mut measure = project.clone();
-    measure.audio.normalize = false;
-    let plan = compile_audio_only(&measure, None).ok()?;
+    let plan = measurement_plan(project)?;
     let mut args: Vec<String> = vec!["-y".into()];
     // The measurement decodes the whole programme, but not from the file's
     // start: seek each input to its in-point first.
@@ -73,6 +67,23 @@ pub fn measure_normalize_gain(project: &Project) -> Option<f64> {
     // One gain for the file. Clamp extreme lifts: +30 dB is already a lot of
     // noise, and a loud source only needs attenuation.
     Some((TARGET_LUFS - integrated).clamp(-24.0, 30.0))
+}
+
+/// Plan the measurement pass only when every input path can reach ffmpeg
+/// losslessly. The export path returns a typed `NonUtf8Input` after planning;
+/// the measurement must not spawn ffmpeg with a lossy `local_path_arg` first.
+fn measurement_plan(project: &Project) -> Option<ExportPlan> {
+    if !project.audio.normalize {
+        return None;
+    }
+    // Measure the plain mix plus the sequence fades, not the normalize stage.
+    let mut measure = project.clone();
+    measure.audio.normalize = false;
+    let plan = compile_audio_only(&measure, None).ok()?;
+    plan.inputs
+        .iter()
+        .all(|path| path.to_str().is_some())
+        .then_some(plan)
 }
 
 fn number(value: &serde_json::Value, key: &str) -> Option<f64> {
@@ -166,6 +177,42 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut p = measured_project(dir.path(), "0.05");
         p.audio.normalize = false;
+        assert_eq!(measure_normalize_gain(&p), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn non_utf8_inputs_are_refused_before_any_measurement_spawn() {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt as _;
+        use std::path::PathBuf;
+
+        let mut p = Project::new();
+        p.fps = Some(nle_core::Seconds::from_integer(30));
+        p.video = Some(VideoSettings {
+            width: 320,
+            height: 240,
+        });
+        p.audio = AudioSettings {
+            normalize: true,
+            ..AudioSettings::default()
+        };
+        let raw = PathBuf::from(OsStr::from_bytes(b"tone-\xff.mp4"));
+        let probe = nle_core::testing::Probe::new()
+            .duration("2")
+            .size(320, 240)
+            .rate("30/1")
+            .pix_fmt("yuv420p")
+            .stereo_layout()
+            .build();
+        let (asset, _) = p.add_asset(raw, probe).expect("asset");
+        p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(Clip::new(
+            1,
+            asset,
+            nle_core::Seconds::from_integer(0),
+            nle_core::Seconds::from_integer(2),
+        ))];
+        assert!(measurement_plan(&p).is_none());
         assert_eq!(measure_normalize_gain(&p), None);
     }
 }
