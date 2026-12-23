@@ -251,8 +251,9 @@ fn private_dir(dir: &Path) -> io::Result<()> {
     nle_core::state::create_private_dir(dir)
 }
 
-/// The PID and owner of an existing lock. A partial/unreadable file is `None`
-/// and therefore stale, matching the old serve behavior.
+/// The PID and owner of a readable existing lock. A partial/unreadable file is
+/// `None`; `acquire_with` treats that as a starting/foreign owner and refuses
+/// instead of clearing it.
 fn read_owner(path: &Path) -> Option<(u32, Owner)> {
     let text = std::fs::read_to_string(path).ok()?;
     let mut lines = text.lines();
