@@ -193,7 +193,8 @@ pub(super) fn frame_args(spec: &FrameSpec) -> Vec<OsString> {
 
 /// The decode window for exact source frames: from half a frame before the
 /// first index through the frame after the last. The half-frame margin keeps
-/// `-ss` (printed to six decimals by [`format_seconds`]) strictly before the
+/// `-ss` (printed exactly enough by [`format_seconds`], never rounded to zero
+/// for a positive value) strictly before the
 /// first wanted frame, so accurate seek keeps it.
 ///
 /// Every conversion is checked: `frame / rate` can overflow `i64` at a

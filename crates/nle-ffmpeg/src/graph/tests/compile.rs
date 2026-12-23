@@ -147,6 +147,30 @@ fn speed_clip_retimes_the_graph() {
 }
 
 #[test]
+fn a_sub_microsecond_span_is_formatted_nonzero_in_the_graph() {
+    let mut p = TestProject::new().with_fps("30").with_canvas(320, 240);
+    let a = p.add_media("a.mp4", probe_report("10", 320, 240, "30/1", false));
+    p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(Clip {
+        id: 1,
+        asset: a,
+        asset_in: Seconds::from_integer(0),
+        asset_out: Seconds::new(1, 8_000_000_000),
+        speed: Seconds::new(1, 1_000_000_000_000),
+        effects: Vec::new(),
+    })];
+    let plan = compile_export(&p).unwrap();
+    let g = &plan.graph;
+    assert!(
+        g.contains("trim=start=0:duration=0.000000000125,"),
+        "the tiny source span must not collapse to 0: {g}"
+    );
+    assert!(
+        g.contains("setpts=(PTS-STARTPTS)/0.000000000001"),
+        "the tiny rate must not become a zero divisor: {g}"
+    );
+}
+
+#[test]
 fn extreme_slowdown_chains_atempo() {
     let mut p = TestProject::new().with_fps("24").with_canvas(1920, 1080);
     let a = p.add_media("a.mp4", probe_report("10", 1920, 1080, "60000/1001", true));
