@@ -5,11 +5,9 @@
 
 use crate::project::Project;
 use crate::time::Seconds;
-use crate::timeline::Segment;
 
-use super::super::util::{track_at, video_track_index};
-use super::super::{Batch, EditError, EditOp};
-use super::blend::trim_beside_blend_on;
+use super::super::util::{coalesce_gaps_in_batch, video_track_index};
+use super::super::{Batch, EditError};
 use super::edge::{nothing_at, trim_in_at_on, trim_out_at_on};
 use super::finish_trim;
 use super::target::{TrimRoute, consume_segment, consume_span, edge_span, route_at};
@@ -27,8 +25,8 @@ pub fn trim_out_ripple(project: &Project, playhead: f64) -> Result<Batch, EditEr
 }
 
 /// `I` — ripple trim-in: the clip's head is cut at the playhead and the
-/// followers slide left (no gap is left behind). On a gap, identical to
-/// `i` (gap trims are inherently ripple).
+/// followers slide left (no gap is left behind). On a gap, shrink the gap
+/// region and slide followers, matching `trim_at_on(..., ripple=true)`.
 pub fn trim_in_ripple_on(
     project: &Project,
     track: usize,
@@ -56,35 +54,13 @@ pub(super) fn trim_in_ripple_at_on(
     si: usize,
     t: Seconds,
 ) -> Result<Batch, EditError> {
-    let on_clip = matches!(
-        track_at(project, track)?.segments[si],
-        Segment::Clip(_) | Segment::Text(_) | Segment::Adjustment(_)
-    );
-    // Ripple strips the leftover-gap ops, but only when the playhead is
-    // on a clip/text (gap-region trims are inherently ripple and keep theirs).
-    if on_clip && let Some(batch) = trim_beside_blend_on(project, track, si, t, false, true)? {
-        return Ok(batch);
-    }
-    let mut batch = trim_in_at_on(project, track, si, t)?;
-    if on_clip {
-        batch.ops.retain(|op| {
-            !matches!(
-                op,
-                EditOp::Insert {
-                    segment: Segment::Gap(_),
-                    ..
-                } | EditOp::Replace {
-                    before: Segment::Gap(_),
-                    ..
-                }
-            )
-        });
-    }
-    Ok(batch)
+    let batch = trim_in_at_on(project, track, si, t, true)?;
+    coalesce_gaps_in_batch(project, track, batch)
 }
 
 /// `O` — ripple trim-out: the clip's tail is cut at the playhead and the
-/// followers slide left (no gap left behind). On a gap, identical to `o`.
+/// followers slide left (no gap left behind). On a gap, shrink the gap
+/// region and slide followers, matching `trim_at_on(..., ripple=true)`.
 pub fn trim_out_ripple_on(
     project: &Project,
     track: usize,
@@ -112,27 +88,6 @@ pub(super) fn trim_out_ripple_at_on(
     si: usize,
     t: Seconds,
 ) -> Result<Batch, EditError> {
-    let on_clip = matches!(
-        track_at(project, track)?.segments[si],
-        Segment::Clip(_) | Segment::Text(_) | Segment::Adjustment(_)
-    );
-    if on_clip && let Some(batch) = trim_beside_blend_on(project, track, si, t, true, true)? {
-        return Ok(batch);
-    }
-    let mut batch = trim_out_at_on(project, track, si, t)?;
-    if on_clip {
-        batch.ops.retain(|op| {
-            !matches!(
-                op,
-                EditOp::Insert {
-                    segment: Segment::Gap(_),
-                    ..
-                } | EditOp::Replace {
-                    before: Segment::Gap(_),
-                    ..
-                }
-            )
-        });
-    }
-    Ok(batch)
+    let batch = trim_out_at_on(project, track, si, t, true)?;
+    coalesce_gaps_in_batch(project, track, batch)
 }

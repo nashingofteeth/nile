@@ -202,6 +202,25 @@ fn route_segment(
     if raw == if out { end } else { start } {
         return Ok(TrimRoute::Nothing);
     }
+    // Adjacent gaps read as one region for an unnamed trim, but trimming the
+    // region collapses its fragments and would shift the named segment's
+    // index; the named form refuses instead (like consuming any other
+    // segment).
+    if matches!(segment, Segment::Gap(_)) {
+        let mut first = index;
+        while first > 0 && matches!(tr.segments[first - 1], Segment::Gap(_)) {
+            first -= 1;
+        }
+        let mut last = index;
+        while last + 1 < tr.segments.len() && matches!(tr.segments[last + 1], Segment::Gap(_)) {
+            last += 1;
+        }
+        if first != last {
+            return Err(EditError::TrimWouldConsume {
+                target: segment_note(segment),
+            });
+        }
+    }
     route_on(project, tr, index, at, out)
 }
 

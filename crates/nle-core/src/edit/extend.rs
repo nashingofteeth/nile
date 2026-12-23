@@ -271,18 +271,22 @@ pub fn extend_gap_tail_on(
     // Shrinking, or ripple-growth: just resize the gap. Followers (prefix
     // sum) shift on their own.
     if t <= gap_end || ripple {
-        let batch = Batch {
-            ops: vec![EditOp::Replace {
-                track: ti,
-                index,
-                before: Segment::Gap(g),
-                after: Segment::Gap(Gap {
-                    duration: t - gap_start,
-                }),
-            }],
-            desc: format!("extend gap to {}", stamp(project, &t)),
-            ..Batch::default()
-        };
+        let batch = coalesce_gaps_in_batch(
+            project,
+            ti,
+            Batch {
+                ops: vec![EditOp::Replace {
+                    track: ti,
+                    index,
+                    before: Segment::Gap(g),
+                    after: Segment::Gap(Gap {
+                        duration: t - gap_start,
+                    }),
+                }],
+                desc: format!("extend gap to {}", stamp(project, &t)),
+                ..Batch::default()
+            },
+        )?;
         return planned(project, ti, batch);
     }
 
@@ -397,18 +401,22 @@ pub fn extend_gap_head_on(
     // prefix to, so a plain "push the predecessors left" is impossible.)
     if ripple {
         let delta = gap_start - t;
-        let batch = Batch {
-            ops: vec![EditOp::Replace {
-                track: ti,
-                index,
-                before: Segment::Gap(g.clone()),
-                after: Segment::Gap(Gap {
-                    duration: g.duration + delta,
-                }),
-            }],
-            desc: format!("insert gap at {}", stamp(project, &t)),
-            ..Batch::default()
-        };
+        let batch = coalesce_gaps_in_batch(
+            project,
+            ti,
+            Batch {
+                ops: vec![EditOp::Replace {
+                    track: ti,
+                    index,
+                    before: Segment::Gap(g.clone()),
+                    after: Segment::Gap(Gap {
+                        duration: g.duration + delta,
+                    }),
+                }],
+                desc: format!("insert gap at {}", stamp(project, &t)),
+                ..Batch::default()
+            },
+        )?;
         return planned(project, ti, batch);
     }
     let gap_after = Segment::Gap(Gap {

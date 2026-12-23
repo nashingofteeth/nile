@@ -20,6 +20,7 @@ mod clip;
 mod effects;
 mod extend;
 mod fade_trim;
+mod gap_trim;
 mod history;
 mod matrix;
 mod rational;

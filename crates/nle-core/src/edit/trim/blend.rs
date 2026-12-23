@@ -59,12 +59,12 @@ pub(super) fn dispatch_edge(
                 if ripple {
                     trim_out_ripple_at_on(project, track, index, edge)
                 } else {
-                    trim_out_at_on(project, track, index, edge)
+                    trim_out_at_on(project, track, index, edge, false)
                 }
             } else if ripple {
                 trim_in_ripple_at_on(project, track, index, edge)
             } else {
-                trim_in_at_on(project, track, index, edge)
+                trim_in_at_on(project, track, index, edge, false)
             }
         }
         // Text and adjustment trims clamp to one visible frame and ripple
@@ -74,12 +74,12 @@ pub(super) fn dispatch_edge(
                 if ripple {
                     trim_out_ripple_at_on(project, track, index, edge)
                 } else {
-                    trim_out_at_on(project, track, index, edge)
+                    trim_out_at_on(project, track, index, edge, false)
                 }
             } else if ripple {
                 trim_in_ripple_at_on(project, track, index, edge)
             } else {
-                trim_in_at_on(project, track, index, edge)
+                trim_in_at_on(project, track, index, edge, false)
             }
         }
         // A gap trim is inherently a ripple.
