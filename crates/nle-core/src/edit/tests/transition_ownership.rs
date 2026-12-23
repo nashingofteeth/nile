@@ -466,6 +466,108 @@ fn deleting_a_live_clip_beside_an_owned_fade_restores_the_consumed_clip() {
 }
 
 #[test]
+fn speed_change_on_a_live_neighbour_leaves_an_owned_fade_untouched() {
+    // Contiguous split sources make the owned fade's side source edge line up
+    // with the live neighbour's edge; ownership must still keep them apart.
+    let setup_tail = || {
+        let mut p = clip_pair();
+        let a = p.media[0].id;
+        p.timeline.video_track_mut().unwrap().segments = vec![
+            clip(1, a, 0, 2),
+            clip(2, a, 2, 4),
+            Segment::Gap(Gap {
+                duration: Seconds::from_integer(1),
+            }),
+        ];
+        let mut h = History::default();
+        let batch = add_transition(
+            &p,
+            0,
+            4.0,
+            TransitionKind::FadeBlack,
+            Seconds::from_integer(2),
+        )
+        .unwrap();
+        h.apply(&mut p, batch, 0).unwrap();
+        p
+    };
+    let setup_head = || {
+        let mut p = clip_pair();
+        let a = p.media[0].id;
+        p.timeline.video_track_mut().unwrap().segments = vec![
+            Segment::Gap(Gap {
+                duration: Seconds::from_integer(1),
+            }),
+            clip(2, a, 0, 2),
+            clip(3, a, 2, 4),
+        ];
+        let mut h = History::default();
+        let batch = add_transition(
+            &p,
+            0,
+            1.0,
+            TransitionKind::FadeBlack,
+            Seconds::from_integer(2),
+        )
+        .unwrap();
+        h.apply(&mut p, batch, 0).unwrap();
+        p
+    };
+
+    for (mut p, live) in [(setup_tail(), 1), (setup_head(), 3)] {
+        let owned = transition(&p, 1);
+        let mut h = History::default();
+        let batch = set_speed(&p, live, Seconds::from_integer(2)).unwrap();
+        assert!(
+            !batch.desc.contains("transition side(s) retimed"),
+            "{}",
+            batch.desc
+        );
+        h.apply(&mut p, batch, 0).unwrap();
+        assert_eq!(
+            transition(&p, 1),
+            owned,
+            "speed on the live neighbour must not retime the owned side"
+        );
+        assert_eq!(clip_by_id(&p, live).speed, Seconds::from_integer(2));
+        assert!(p.invariants().is_ok(), "{:?}", p.invariants());
+    }
+}
+
+#[test]
+fn effect_edit_on_a_live_neighbour_leaves_an_owned_fade_untouched() {
+    let mut p = clip_pair();
+    let a = p.media[0].id;
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        clip(1, a, 0, 2),
+        clip(2, a, 2, 4),
+        Segment::Gap(Gap {
+            duration: Seconds::from_integer(1),
+        }),
+    ];
+    let mut h = History::default();
+    let batch = add_transition(
+        &p,
+        0,
+        4.0,
+        TransitionKind::FadeBlack,
+        Seconds::from_integer(2),
+    )
+    .unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    let owned = transition(&p, 1);
+
+    let batch = add_effect_on(&p, 0, 1, Effect::eq(0.2, 1.0, 1.0)).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    assert_eq!(
+        transition(&p, 1),
+        owned,
+        "effects on the live neighbour must not sync into the owned side"
+    );
+    assert!(p.invariants().is_ok(), "{:?}", p.invariants());
+}
+
+#[test]
 fn saved_effect_side_is_kept_when_a_clip_is_absorbed_into_a_blend() {
     // The side's static effects mirror its clip; reconciling against the
     // surviving grower clip must not treat equal static effects as mismatch.
