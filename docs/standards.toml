@@ -530,7 +530,7 @@ enforced_by = ["test:crates/nle-ffmpeg/src/sampling/tests/cache.rs", "test:crate
 
 [[rule]]
 id = "PITFALLS.analysis.013"
-statement = "Metadata keeps both source spellings: source (canonical when the file existed) and source_arg (lexical absolute), so a symlinked \u2014 and a removed \u2014..."
+statement = "Metadata keeps canonical source and lexical source_arg so symlinked or removed sources resolve offline."
 kind = "enforced"
 doc = "docs/pitfalls/analysis.md#cache"
 enforced_by = ["test:crates/nle-ffmpeg/src/sampling/tests/cache.rs"]
@@ -565,28 +565,28 @@ enforced_by = ["test:crates/nle-ffmpeg/src/sampling/tests/cache.rs", "test:crate
 
 [[rule]]
 id = "PITFALLS.analysis.018"
-statement = "Prune: nile cache prune / :cache prune adds an analysis line \u2014 proxy::prune_at over cache/analysis (<key>.raw, <key>.json and a crashed write's..."
+statement = "Cache prune sweeps analysis sample raw/json/tmp files and staging directories, never analysis state."
 kind = "enforced"
 doc = "docs/pitfalls/analysis.md#cache"
 enforced_by = ["test:crates/nle-cli/src/analysis/tests/cache.rs", "test:crates/nle-cli/tests/behaviour_project.rs"]
 
 [[rule]]
 id = "PITFALLS.analysis.019"
-statement = "Handshake."
+statement = "The sidecar handshake is `hello` protocol 4 with analyzer identity and advertised tasks."
 kind = "enforced"
 doc = "docs/pitfalls/analysis.md#sidecar-contract"
 enforced_by = ["test:crates/nle-cli/src/analysis/tests/protocol.rs", "test:crates/nle-cli/src/analysis/tests/analyzer.rs", "test:crates/nle-cli/tests/serve_analysis_run.rs", "test:crates/nle-cli/tests/serve_analysis.rs", "test:crates/nle-cli/tests/hostile_io.rs"]
 
 [[rule]]
 id = "PITFALLS.analysis.020"
-statement = "Request."
+statement = "`analyze` carries input, request and task in one typed request line."
 kind = "enforced"
 doc = "docs/pitfalls/analysis.md#sidecar-contract"
 enforced_by = ["test:crates/nle-cli/src/analysis/tests/protocol.rs", "test:crates/nle-cli/src/analysis/tests/analyzer.rs", "test:crates/nle-cli/tests/serve_analysis_run.rs", "test:crates/nle-cli/tests/serve_analysis.rs", "test:crates/nle-cli/tests/hostile_io.rs"]
 
 [[rule]]
 id = "PITFALLS.analysis.021"
-statement = "Response."
+statement = "Every request gets exactly one response line with matching id and ok or error."
 kind = "enforced"
 doc = "docs/pitfalls/analysis.md#sidecar-contract"
 enforced_by = ["test:crates/nle-cli/src/analysis/tests/protocol.rs", "test:crates/nle-cli/src/analysis/tests/analyzer.rs", "test:crates/nle-cli/tests/serve_analysis_run.rs", "test:crates/nle-cli/tests/serve_analysis.rs", "test:crates/nle-cli/tests/hostile_io.rs"]
@@ -600,42 +600,42 @@ enforced_by = ["script:scripts/standards-boundaries.sh"]
 
 [[rule]]
 id = "PITFALLS.analysis.023"
-statement = "One staging mechanism."
+statement = "Staging uses one host-created path under cache/analysis and one mechanism."
 kind = "enforced"
 doc = "docs/pitfalls/analysis.md#sidecar-contract"
 enforced_by = ["test:crates/nle-cli/src/analysis/tests/cache.rs", "test:crates/nle-core/src/analysis/tests/product.rs", "test:crates/nle-cli/tests/behaviour_analysis.rs"]
 
 [[rule]]
 id = "PITFALLS.analysis.024"
-statement = "Bounded result."
+statement = "The host stats and caps the staged result before accepting it."
 kind = "enforced"
 doc = "docs/pitfalls/analysis.md#sidecar-contract"
 enforced_by = ["test:crates/nle-cli/src/analysis/tests/analyzer.rs", "test:crates/nle-core/src/analysis/tests/product.rs", "test:crates/nle-cli/src/analysis/tests/product.rs"]
 
 [[rule]]
 id = "PITFALLS.analysis.025"
-statement = "Landed product shape."
+statement = "A landed product validates its envelope, sample, source signature and result shape for its kind."
 kind = "enforced"
 doc = "docs/pitfalls/analysis.md#sidecar-contract"
 enforced_by = ["test:crates/nle-core/src/analysis/tests/product.rs", "test:crates/nle-core/src/analysis/tests/subject.rs", "test:crates/nle-core/src/analysis/tests/audio.rs", "test:crates/nle-core/src/analysis/tests/transcript.rs", "test:crates/nle-cli/src/analysis/tests/product.rs", "test:crates/nle-cli/src/analysis/tests/tasks.rs", "test:crates/nle-cli/tests/behaviour_analysis.rs", "test:crates/nle-cli/src/analysis/tests/analyzer.rs"]
 
 [[rule]]
 id = "PITFALLS.analysis.026"
-statement = "Subject product shape."
+statement = "A subject product carries validated boxes, labels, confidence and exact sample-grid mapping."
 kind = "enforced"
 doc = "docs/pitfalls/analysis.md#sidecar-contract"
 enforced_by = ["test:crates/nle-core/src/analysis/tests/subject.rs", "test:crates/nle-cli/src/analysis/tests/product.rs", "test:crates/nle-cli/src/analysis/tests/tasks.rs", "test:crates/nle-cli/tests/behaviour_analysis.rs"]
 
 [[rule]]
 id = "PITFALLS.analysis.027"
-statement = "Audio product shape."
+statement = "An audio product carries validated windows, rate, channels, RMS and peak within sample bounds."
 kind = "enforced"
 doc = "docs/pitfalls/analysis.md#sidecar-contract"
 enforced_by = ["test:crates/nle-core/src/analysis/tests/audio.rs", "test:crates/nle-cli/src/analysis/tests/product.rs", "test:crates/nle-cli/src/analysis/tests/tasks.rs", "test:crates/nle-cli/tests/behaviour_analysis.rs"]
 
 [[rule]]
 id = "PITFALLS.analysis.028"
-statement = "External product shape."
+statement = "An external product carries the typed external result and request params in the v2 envelope."
 kind = "enforced"
 doc = "docs/pitfalls/analysis.md#sidecar-contract"
 enforced_by = ["test:crates/nle-core/src/analysis/tests/product.rs", "test:crates/nle-cli/src/analysis/tests/product.rs", "test:crates/nle-cli/src/analysis/tests/analyzer.rs", "test:crates/nle-cli/src/analysis/tests/protocol.rs", "test:crates/nle-cli/tests/serve_analysis_run.rs"]
@@ -670,7 +670,7 @@ enforced_by = ["test:crates/nle-core/src/analysis/tests/product.rs", "test:crate
 
 [[rule]]
 id = "PITFALLS.analysis.033"
-statement = "The contract is proved before any ML: a hidden nile analysis-analyzer subcommand in the same binary (#[command(hide = true)], not a second..."
+statement = "The hidden analysis-analyzer subcommand proves the sidecar contract and external-task wire before ML."
 kind = "enforced"
 doc = "docs/pitfalls/analysis.md#out-of-process-analyzer-boundary"
 enforced_by = ["test:crates/nle-cli/tests/behaviour_analysis.rs"]
@@ -719,21 +719,21 @@ enforced_by = ["test:crates/nle-core/src/expect/tests/subject.rs"]
 
 [[rule]]
 id = "PITFALLS.analysis.040"
-statement = "Crop stability \u2014 in-tree."
+statement = "Crop stability is checked in-tree from the authored crop plan, not rendered pixels."
 kind = "enforced"
 doc = "docs/pitfalls/analysis.md#media-probes-verifyaudit"
 enforced_by = ["test:crates/nle-core/src/expect/tests/crop.rs", "test:crates/nle-cli/tests/behaviour_annotation.rs"]
 
 [[rule]]
 id = "PITFALLS.analysis.041"
-statement = "Duplicate frames \u2014 external."
+statement = "Duplicate-frame detection is external via clipgen audit --rendered."
 kind = "rationale"
 doc = "docs/pitfalls/analysis.md#media-probes-verifyaudit"
 ticket = "T-20261217-standards-manual-rationale"
 
 [[rule]]
 id = "PITFALLS.analysis.042"
-statement = "Pumping \u2014 external."
+statement = "Pumping detection is external via clipgen audit --rendered."
 kind = "rationale"
 doc = "docs/pitfalls/analysis.md#media-probes-verifyaudit"
 ticket = "T-20261217-standards-manual-rationale"
@@ -775,21 +775,21 @@ enforced_by = ["test:crates/nle-ffmpeg/src/sampling/tests/frames.rs", "test:crat
 
 [[rule]]
 id = "PITFALLS.analysis.048"
-statement = "Corrupt cache: a bad metadata parse, an unknown version, or a length mismatch is a miss and an atomic overwrite, never a panic or an indexing read..."
+statement = "Corrupt metadata parse, unknown version or length mismatch is a cache miss and atomic overwrite, never panic."
 kind = "enforced"
 doc = "docs/pitfalls/analysis.md#security-and-failure-rules"
 enforced_by = ["test:crates/nle-ffmpeg/src/sampling/tests/cache.rs"]
 
 [[rule]]
 id = "PITFALLS.analysis.049"
-statement = "Cache poisoning is local and single-user, so it is not a security boundary \u2014 but every byte-affecting input is in the key, and a raw file that..."
+statement = "Cache poisoning is local, but every byte-affecting input is keyed and self-described raw files are rejected."
 kind = "enforced"
 doc = "docs/pitfalls/analysis.md#security-and-failure-rules"
 enforced_by = ["test:crates/nle-ffmpeg/src/sampling/tests/cache.rs", "test:crates/nle-cli/src/analysis/tests/cache.rs", "test:crates/nle-core/src/analysis/tests/product.rs"]
 
 [[rule]]
 id = "PITFALLS.analysis.050"
-statement = "Analyzer failure (missing binary, nonzero exit, malformed or oversized line, id mismatch, bad stage name) leaves the sample cache and the project..."
+statement = "Analyzer failure leaves sample cache, staging candidates and project state untouched."
 kind = "enforced"
 doc = "docs/pitfalls/analysis.md#security-and-failure-rules"
 enforced_by = ["test:crates/nle-cli/src/analysis/tests/protocol.rs", "test:crates/nle-cli/src/analysis/tests/analyzer.rs", "test:crates/nle-cli/tests/serve_analysis_run.rs", "test:crates/nle-cli/tests/serve_analysis.rs", "test:crates/nle-cli/tests/hostile_io.rs"]
@@ -831,7 +831,7 @@ enforced_by = ["test:crates/nle-cli/src/analysis/tests/protocol.rs", "test:crate
 
 [[rule]]
 id = "PITFALLS.analysis.056"
-statement = "Cache-backed."
+statement = "Frame evidence stills are cache-backed packed RGB24 PPM files with a manifest."
 kind = "enforced"
 doc = "docs/pitfalls/analysis.md#frame-evidence-nile-frames"
 enforced_by = ["test:crates/nle-cli/tests/behaviour_analysis.rs", "test:crates/nle-cli/tests/behaviour_visual_cache.rs"]
@@ -873,7 +873,7 @@ enforced_by = ["test:crates/nle-ffmpeg/src/sampling/tests/frames.rs"]
 
 [[rule]]
 id = "PITFALLS.analysis.062"
-statement = "Exact indices: a moving test pattern's index sample compares byte-for-byte with the same source frames from a 30 fps grid; a case whose first..."
+statement = "Exact index samples match the same source frames from a grid, guarding half-frame-early seek at both rates."
 kind = "enforced"
 doc = "docs/pitfalls/analysis.md#test-plan"
 enforced_by = ["test:crates/nle-ffmpeg/src/sampling/tests/frames.rs"]
@@ -901,7 +901,7 @@ enforced_by = ["test:crates/nle-ffmpeg/src/sampling/tests/frames.rs", "test:crat
 
 [[rule]]
 id = "PITFALLS.analysis.066"
-statement = "Audio bytes: a generated tone at 48 kHz \u2192 the requested sample count, len == samples \u00d7 channels \u00d7 2, and a non-zero peak; an over-cap audio..."
+statement = "Audio bytes: tone at 48 kHz has requested samples, len == samples × channels × 2 and non-zero peak; overcaps refuse."
 kind = "enforced"
 doc = "docs/pitfalls/analysis.md#test-plan"
 enforced_by = ["test:crates/nle-ffmpeg/src/sampling/tests/audio.rs"]
@@ -929,35 +929,35 @@ enforced_by = ["script:scripts/standards-boundaries.sh"]
 
 [[rule]]
 id = "PITFALLS.analysis.070"
-statement = "The hidden analyzer \u2192 a1-\u2026 product via stage, with address re-hash and sample/source/times cross-checks; behaviour_analysis.rs also removes the..."
+statement = "The hidden analyzer produces an a1-… product with address re-hash and sample/source/time cross-checks."
 kind = "enforced"
 doc = "docs/pitfalls/analysis.md#test-plan"
 enforced_by = ["test:crates/nle-cli/tests/behaviour_analysis.rs"]
 
 [[rule]]
 id = "PITFALLS.analysis.071"
-statement = "A malformed line, oversized line, relative path and escaping stage name are typed errors; a grid request carrying rate/indices (or the reverse) is..."
+statement = "Malformed/oversized lines, relative path and escaping stage are typed errors; mismatched mode/fields are bad_request."
 kind = "enforced"
 doc = "docs/pitfalls/analysis.md#test-plan"
 enforced_by = ["test:crates/nle-cli/tests/hostile_io.rs"]
 
 [[rule]]
 id = "PITFALLS.analysis.072"
-statement = "Product staleness: ProductStore tests cover Fresh/Stale/Offline and an incompatible schema/sampler bump; a pruned sample leaves the product..."
+statement = "ProductStore staleness covers Fresh/Stale/Offline and schema/sampler bumps; pruned samples leave products readable."
 kind = "enforced"
 doc = "docs/pitfalls/analysis.md#test-plan"
 enforced_by = ["test:crates/nle-core/src/analysis/tests/product.rs", "test:crates/nle-cli/src/analysis/tests/cache.rs"]
 
 [[rule]]
 id = "PITFALLS.analysis.073"
-statement = "Prune: analysis::prune removes old .raw/.json/tmp files and stale staging/<pid>-<seq>/ directories (dry run included), leaves a young entry, and..."
+statement = "analysis::prune removes old raw/json/tmp files and stale staging dirs, leaves young entries, and never touches analysis/products/."
 kind = "enforced"
 doc = "docs/pitfalls/analysis.md#test-plan"
 enforced_by = ["test:crates/nle-cli/src/analysis/tests/cache.rs", "test:crates/nle-cli/tests/behaviour_project.rs"]
 
 [[rule]]
 id = "PITFALLS.analysis.074"
-statement = "Schema: subject boxes validate their grid, frame order, sorted labels and boxes, non-zero in-picture rects, the confidence floor, the exact..."
+statement = "Subject boxes validate grid, frame order, sorted labels/boxes, non-zero rects, confidence floor and exact index floor."
 kind = "enforced"
 doc = "docs/pitfalls/analysis.md#test-plan"
 enforced_by = ["test:crates/nle-core/src/analysis/tests/subject.rs"]
@@ -971,35 +971,35 @@ enforced_by = ["test:crates/nle-cli/src/analysis/tests/tasks.rs", "test:crates/n
 
 [[rule]]
 id = "PITFALLS.analysis.076"
-statement = "Evaluation: synthetic SubjectInFrame products cover inside/outside margin, a crop window, static crop+scale+offset projection, a keyed crop at..."
+statement = "SubjectInFrame evaluation covers margin, crop window, geometry projection and keyed crop on synthetic products."
 kind = "enforced"
 doc = "docs/pitfalls/analysis.md#test-plan"
 enforced_by = ["test:crates/nle-core/src/expect/tests/subject.rs", "test:crates/nle-core/src/expect/tests/crop.rs", "test:crates/nle-core/src/expect/tests/words.rs", "test:crates/nle-core/src/expect/tests/cam.rs", "test:crates/nle-core/src/expect/tests/frames.rs", "test:crates/nle-core/src/expect/tests/validation.rs", "test:crates/nle-core/src/expect/tests/sliver.rs", "test:crates/nle-cli/tests/behaviour_annotation.rs"]
 
 [[rule]]
 id = "PITFALLS.analysis.077"
-statement = "Geometry: EffectGeometry is the export's own tracker, so Effect::chain's final pad and visible/project agree..."
+statement = "EffectGeometry is the export tracker so final geometry, visible and projected boxes agree."
 kind = "enforced"
 doc = "docs/pitfalls/analysis.md#test-plan"
 enforced_by = ["test:crates/nle-core/src/timeline/tests/effects.rs", "test:crates/nle-ffmpeg/src/graph/tests/effects.rs"]
 
 [[rule]]
 id = "PITFALLS.analysis.078"
-statement = "End to end: behaviour_analysis.rs runs nile analysis detect --label red, then annotation add --expect subject-in-frame and annotation check on a..."
+statement = "End-to-end analysis detect/annotation check verifies red detection and failing crop exclusion on real export."
 kind = "enforced"
 doc = "docs/pitfalls/analysis.md#test-plan"
 enforced_by = ["test:crates/nle-cli/tests/behaviour_analysis.rs", "test:crates/nle-cli/tests/behaviour_annotation.rs"]
 
 [[rule]]
 id = "PITFALLS.analysis.079"
-statement = "Compute: a known half-scale square wave is 500 000 RMS and peak, full scale is a 1 000 000 peak, silence is 0/0; windows tile 5 samples as 2+2+1,..."
+statement = "Audio compute: half-scale square wave is 500000 RMS/peak, full scale 1000000, silence 0/0; windows tile 2+2+1."
 kind = "enforced"
 doc = "docs/pitfalls/analysis.md#test-plan"
 enforced_by = ["test:crates/nle-cli/src/analysis/tests/tasks.rs"]
 
 [[rule]]
 id = "PITFALLS.analysis.080"
-statement = "Schema: AudioLevels::validate refuses a hole, a short non-last window, zero rate/channels/window, empty windows, RMS above peak and a peak over..."
+statement = "AudioLevels::validate refuses holes, short non-last window, zero rate/channels/window, empty windows and over-range RMS/peak."
 kind = "enforced"
 doc = "docs/pitfalls/analysis.md#test-plan"
 enforced_by = ["test:crates/nle-core/src/analysis/tests/audio.rs"]
@@ -1013,28 +1013,28 @@ enforced_by = ["test:crates/nle-cli/src/analysis/tests/analyzer.rs", "test:crate
 
 [[rule]]
 id = "PITFALLS.analysis.082"
-statement = "End to end: behaviour_analysis.rs runs nile analysis analyze-audio, checks the audio_levels product shape, proves a frame sample and an audio..."
+statement = "End-to-end analyze-audio checks audio_levels shape, separate cache key and offline sample hit."
 kind = "enforced"
 doc = "docs/pitfalls/analysis.md#test-plan"
 enforced_by = ["test:crates/nle-cli/tests/behaviour_analysis.rs"]
 
 [[rule]]
 id = "PITFALLS.analysis.083"
-statement = "Catalog and replies: every new method survives encode/decode, absent window/analyzer/kind fields stay omitted, and analysis.list/get round-trip..."
+statement = "Catalog/replies round-trip every analysis method, omit absent optional fields and match the wire snapshot."
 kind = "enforced"
 doc = "docs/pitfalls/analysis.md#test-plan"
 enforced_by = ["test:crates/nle-protocol/tests/wire_call.rs"]
 
 [[rule]]
 id = "PITFALLS.analysis.084"
-statement = "Serve reads and runs: analysis.detect/audio store a1-\u2026 products, analysis.list filters by family, analysis.get returns the typed record,..."
+statement = "Serve analysis reads/runs store products, filter by family, return typed records and refuse bad addresses/keys as -32602."
 kind = "enforced"
 doc = "docs/pitfalls/analysis.md#test-plan"
 enforced_by = ["test:crates/nle-cli/tests/serve_analysis.rs"]
 
 [[rule]]
 id = "PITFALLS.analysis.085"
-statement = "Allowlist: an unknown key and a path-like value are refused; an allowlisted external script runs both a detect and an audio task; bundled needs no..."
+statement = "Allowlist refuses unknown keys and path-like values; allowlisted scripts run detect/audio, bundled needs no key."
 kind = "enforced"
 doc = "docs/pitfalls/analysis.md#test-plan"
 enforced_by = ["test:crates/nle-cli/tests/serve_analysis.rs", "test:crates/nle-cli/src/serve/analysis.rs"]
@@ -1055,42 +1055,42 @@ enforced_by = ["test:crates/nle-core/src/analysis/tests/product.rs", "test:crate
 
 [[rule]]
 id = "PITFALLS.analysis.088"
-statement = "Product schema: an external product round-trips through ProductStore, its summary carries the schema and no frame/window count, a non-token or..."
+statement = "External product schema round-trips through ProductStore, summarizes schema without counts and rejects bad payloads."
 kind = "enforced"
 doc = "docs/pitfalls/analysis.md#test-plan"
 enforced_by = ["test:crates/nle-core/src/analysis/tests/product.rs", "test:crates/nle-cli/src/analysis/tests/product.rs"]
 
 [[rule]]
 id = "PITFALLS.analysis.089"
-statement = "Sidecar contract: the hidden child's --external-task double answers an external task with the packed shape and the request params, absent params..."
+statement = "External-task double answers typed external tasks with packed shape and params; host rejects wrong result shape."
 kind = "enforced"
 doc = "docs/pitfalls/analysis.md#test-plan"
 enforced_by = ["test:crates/nle-cli/tests/serve_analysis.rs"]
 
 [[rule]]
 id = "PITFALLS.analysis.090"
-statement = "Handshake v4: an allowlisted script that execs the child with --external-task runs through analysis.run; a script answering protocol 3 is refused..."
+statement = "Handshake v4 runs an allowlisted external-task script and refuses a protocol-3 analyzer."
 kind = "enforced"
 doc = "docs/pitfalls/analysis.md#test-plan"
 enforced_by = ["test:crates/nle-cli/tests/serve_analysis_run.rs"]
 
 [[rule]]
 id = "PITFALLS.analysis.091"
-statement = "Non-blocking: a slow external analyzer's analysis.run does not delay a second connection's project.show..."
+statement = "A slow external analyzer's analysis.run does not delay a second connection's project.show."
 kind = "enforced"
 doc = "docs/pitfalls/analysis.md#test-plan"
 enforced_by = ["test:crates/nle-cli/tests/serve_analysis_run.rs", "test:crates/nle-cli/tests/serve_analysis.rs"]
 
 [[rule]]
 id = "PITFALLS.analysis.092"
-statement = "Frames: frames_writes_ppm_stills_and_a_manifest_and_reuses_the_cache pins the count, P6 header/size, exact times, geometry, source signature and..."
+statement = "Frames evidence writes PPM stills and a manifest, reuses an offline cache hit and prunes stale or over-cap runs."
 kind = "enforced"
 doc = "docs/pitfalls/analysis.md#test-plan"
 enforced_by = ["test:crates/nle-cli/tests/behaviour_analysis.rs", "test:crates/nle-cli/tests/behaviour_visual_cache.rs", "test:crates/nle-cli/src/cmd/frames.rs"]
 
 [[rule]]
 id = "PITFALLS.analysis.093"
-statement = "Crop stability: annotation_check_crop_stable_reads_the_authored_plan (behaviour_annotation.rs) fails a keyed pan at 40 %/s against a 25 %/s budget..."
+statement = "Crop-stability check reads the authored crop plan: keyed pan at 40 %/s fails 25 %/s budget, 5 %/s passes."
 kind = "enforced"
 doc = "docs/pitfalls/analysis.md#test-plan"
 enforced_by = ["test:crates/nle-cli/tests/behaviour_annotation.rs"]
@@ -1209,7 +1209,7 @@ enforced_by = ["test:crates/nle-core/src/expect/tests/subject.rs", "test:crates/
 
 [[rule]]
 id = "PITFALLS.annotations.017"
-statement = "crop-stable [--max-move P] [--no-hold-size]: the crop never moves faster than P percentage points per second (default 25) and, unless..."
+statement = "crop-stable checks max-move percentage per second and holds crop size unless --no-hold-size."
 kind = "enforced"
 doc = "docs/pitfalls/annotations.md#expectations"
 enforced_by = ["test:crates/nle-core/src/expect/tests/subject.rs", "test:crates/nle-core/src/expect/tests/crop.rs", "test:crates/nle-core/src/expect/tests/words.rs", "test:crates/nle-core/src/expect/tests/cam.rs", "test:crates/nle-core/src/expect/tests/frames.rs", "test:crates/nle-core/src/expect/tests/validation.rs", "test:crates/nle-core/src/expect/tests/sliver.rs", "test:crates/nle-cli/src/tests/annotation.rs", "test:crates/nle-cli/tests/behaviour_annotation.rs", "test:crates/nle-cli/tests/behaviour_analysis.rs"]
@@ -1223,7 +1223,7 @@ enforced_by = ["test:crates/nle-core/src/expect/tests/subject.rs", "test:crates/
 
 [[rule]]
 id = "PITFALLS.annotations.019"
-statement = "subject-in-frame --asset N --product a1-\u2026 --label NAME [--subject-id ID] [--margin P] [--min-confidence F] [--tolerance-frames N]: every detected..."
+statement = "subject-in-frame checks every detected box of a label inside the visible window with margin and confidence bounds."
 kind = "enforced"
 doc = "docs/pitfalls/annotations.md#expectations"
 enforced_by = ["test:crates/nle-core/src/expect/tests/subject.rs", "test:crates/nle-core/src/expect/tests/crop.rs", "test:crates/nle-core/src/expect/tests/words.rs", "test:crates/nle-core/src/expect/tests/cam.rs", "test:crates/nle-core/src/expect/tests/frames.rs", "test:crates/nle-core/src/expect/tests/validation.rs", "test:crates/nle-core/src/expect/tests/sliver.rs", "test:crates/nle-cli/src/tests/annotation.rs", "test:crates/nle-cli/tests/behaviour_annotation.rs", "test:crates/nle-cli/tests/behaviour_analysis.rs"]
@@ -1237,7 +1237,7 @@ enforced_by = ["test:crates/nle-core/src/expect/tests/subject.rs", "test:crates/
 
 [[rule]]
 id = "PITFALLS.annotations.021"
-statement = "absent [--asset N | --group N] [--black] [--tolerance-frames N]: none of that material appears; --black also refuses black frames and may stand..."
+statement = "absent checks material does not appear, optionally refuses black frames alone and uses tolerance frames."
 kind = "enforced"
 doc = "docs/pitfalls/annotations.md#expectations"
 enforced_by = ["test:crates/nle-core/src/expect/tests/subject.rs", "test:crates/nle-core/src/expect/tests/crop.rs", "test:crates/nle-core/src/expect/tests/words.rs", "test:crates/nle-core/src/expect/tests/cam.rs", "test:crates/nle-core/src/expect/tests/frames.rs", "test:crates/nle-core/src/expect/tests/validation.rs", "test:crates/nle-core/src/expect/tests/sliver.rs", "test:crates/nle-cli/src/tests/annotation.rs", "test:crates/nle-cli/tests/behaviour_annotation.rs", "test:crates/nle-cli/tests/behaviour_analysis.rs"]
@@ -1265,7 +1265,7 @@ enforced_by = ["test:crates/nle-core/src/action/tests/parse.rs", "test:crates/nl
 
 [[rule]]
 id = "PITFALLS.annotations.025"
-statement = "Selectors are uses."
+statement = "Expectation selectors are uses: pooled media/group removal is refused while named."
 kind = "enforced"
 doc = "docs/pitfalls/annotations.md#expectations"
 enforced_by = ["test:crates/nle-core/src/project/tests/annotation.rs", "test:crates/nle-cli/tests/behaviour_annotation.rs"]
@@ -1307,7 +1307,7 @@ enforced_by = ["test:crates/nle-core/src/analysis/tests/transcript.rs"]
 
 [[rule]]
 id = "PITFALLS.annotations.031"
-statement = "Import."
+statement = "Import stores a transcript by asset hash under analysis/transcripts from a local file."
 kind = "enforced"
 doc = "docs/pitfalls/annotations.md#transcripts"
 enforced_by = ["test:crates/nle-cli/tests/behaviour_analysis.rs", "test:crates/nle-cli/tests/serve_analysis.rs", "test:crates/nle-cli/tests/hostile_io.rs", "test:crates/nle-core/src/analysis/tests/transcript.rs"]
@@ -1321,7 +1321,7 @@ enforced_by = ["test:crates/nle-core/src/analysis/tests/transcript.rs"]
 
 [[rule]]
 id = "PITFALLS.annotations.033"
-statement = "Check."
+statement = "Check verifies words-complete against the transcript and report window without mutating state."
 kind = "enforced"
 doc = "docs/pitfalls/annotations.md#transcripts"
 enforced_by = ["test:crates/nle-core/src/expect/tests/words.rs", "test:crates/nle-cli/tests/behaviour_analysis.rs"]
@@ -1377,14 +1377,14 @@ enforced_by = ["test:crates/nle-core/src/atem.rs", "test:crates/nle-cli/tests/be
 
 [[rule]]
 id = "PITFALLS.atem.006"
-statement = "Cut rules."
+statement = "Cut rules start from the program source; later source changes cut and onAir false ends the part."
 kind = "enforced"
 doc = "docs/pitfalls/atem.md#atem-switcher-log-import"
 enforced_by = ["test:crates/nle-core/src/atem.rs", "test:crates/nle-cli/tests/behaviour_atem.rs"]
 
 [[rule]]
 id = "PITFALLS.atem.007"
-statement = "Open tails."
+statement = "Open camera tails close from the manifest or media length; program graphics close from the program table only."
 kind = "enforced"
 doc = "docs/pitfalls/atem.md#atem-switcher-log-import"
 enforced_by = ["test:crates/nle-core/src/atem.rs", "test:crates/nle-cli/tests/behaviour_atem.rs"]
@@ -1398,14 +1398,14 @@ enforced_by = ["test:crates/nle-core/src/atem.rs", "test:crates/nle-cli/tests/be
 
 [[rule]]
 id = "PITFALLS.atem.009"
-statement = "Resolve in this order: --map NAME=PATH, the log's file (absolute or beside the log), --media (path then basename), the clipgen manifest ISO for..."
+statement = "Resolve order: --map, log file, --media, then manifest ISO; missing camera is fatal and graphics become gaps."
 kind = "enforced"
 doc = "docs/pitfalls/atem.md#atem-switcher-log-import"
 enforced_by = ["test:crates/nle-core/src/atem.rs", "test:crates/nle-cli/tests/behaviour_atem.rs"]
 
 [[rule]]
 id = "PITFALLS.atem.010"
-statement = "--manifest is optional (<log dir>/.clipgen/manifest.json is picked up too): it supplies timelineFps, ISOs, and part durations for the no-off-air..."
+statement = "--manifest supplies timelineFps, ISOs and part durations; fps precedence is --fps, project, manifest, header, refusal."
 kind = "enforced"
 doc = "docs/pitfalls/atem.md#atem-switcher-log-import"
 enforced_by = ["test:crates/nle-core/src/atem.rs", "test:crates/nle-cli/tests/behaviour_atem.rs"]
@@ -1419,7 +1419,7 @@ enforced_by = ["test:crates/nle-core/src/atem.rs", "test:crates/nle-cli/tests/be
 
 [[rule]]
 id = "PITFALLS.atem.012"
-statement = "--append behaves like the EDL/OTIO importers: it uses the project's frame rate and canvas, creates or reuses tracks by kind/mute, and re-baselines..."
+statement = "--append uses project fps/canvas, reuses tracks by kind/mute, pads gaps and re-baselines history."
 kind = "enforced"
 doc = "docs/pitfalls/atem.md#atem-switcher-log-import"
 enforced_by = ["test:crates/nle-core/src/atem.rs", "test:crates/nle-cli/tests/behaviour_atem.rs"]
@@ -1517,7 +1517,7 @@ enforced_by = ["test:crates/nle-ffmpeg/src/detect.rs", "test:crates/nle-core/src
 
 [[rule]]
 id = "PITFALLS.detect-edits.002"
-statement = "select fires on consecutive frames during flashes \u2014 min_shot folds sub-threshold media spans into a neighbour; a short media span flanked by gaps..."
+statement = "select fires on consecutive flash frames; min_shot folds sub-threshold spans and keeps short spans flanked by gaps."
 kind = "enforced"
 doc = "docs/pitfalls/detect-edits.md#detect-edits-pitfalls"
 enforced_by = ["test:crates/nle-core/src/detect.rs"]
@@ -1531,7 +1531,7 @@ enforced_by = ["test:crates/nle-ffmpeg/src/detect.rs"]
 
 [[rule]]
 id = "PITFALLS.detect-edits.004"
-statement = "Detection decimals aren't rationals: showinfo prints pts_time:3.03333; Seconds::approximate_float keeps the decimal and reconstruct re-snaps to..."
+statement = "Detection decimals are approximate floats from showinfo and reconstruct re-snaps cuts to the project frame grid."
 kind = "enforced"
 doc = "docs/pitfalls/detect-edits.md#detect-edits-pitfalls"
 enforced_by = ["test:crates/nle-ffmpeg/src/detect.rs", "test:crates/nle-core/src/detect.rs"]
@@ -1671,7 +1671,7 @@ enforced_by = ["test:crates/nle-cli/tests/serve_intent.rs", "test:crates/nle-cli
 
 [[rule]]
 id = "PITFALLS.intents.006"
-statement = "Trust model."
+statement = "Trust is single-user: approve/skip/reject carry claims, MCP exposes no review tools, and provenance is server-built."
 kind = "enforced"
 doc = "docs/pitfalls/intents.md#intents-and-runs"
 enforced_by = ["test:crates/nle-core/src/intent/tests.rs", "test:crates/nle-cli/tests/serve_intent.rs", "test:crates/nle-cli/tests/mcp.rs", "test:crates/nle-cli/src/tui/tests/intent_panel.rs"]
@@ -1727,7 +1727,7 @@ enforced_by = ["test:crates/nle-cli/src/tui/tests/extend.rs"]
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.007"
-statement = "The monitor proxies whatever edl:// can't express, rendered by the *export* graph (so there is no second filter chain to drift) and cached under..."
+statement = "The monitor proxies anything edl:// cannot express via the export graph, cached under cache/proxy."
 kind = "enforced"
 doc = "docs/pitfalls/mpv-ffmpeg.md#preview-proxy-cache"
 enforced_by = ["test:crates/nle-cli/src/proxy/tests/mod.rs", "test:crates/nle-cli/src/proxy/tests/probe.rs", "test:crates/nle-cli/tests/behaviour_preview.rs", "test:crates/nle-cli/tests/hostile_io.rs", "test:crates/nle-cli/src/preview/tests/composite.rs"]
@@ -1748,14 +1748,14 @@ enforced_by = ["test:crates/nle-cli/src/preview/tests/composite.rs", "test:crate
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.010"
-statement = "a proxy carries the clip's plain audio; the sequence audio post (normalize/fades) belongs to the one continuous master, so changing it does not..."
+statement = "A proxy carries plain clip audio; sequence audio post belongs to the continuous master so changes do not re-render proxies."
 kind = "enforced"
 doc = "docs/pitfalls/mpv-ffmpeg.md#preview-proxy-cache"
 enforced_by = ["test:crates/nle-cli/src/proxy/tests/mod.rs", "test:crates/nle-cli/src/proxy/tests/probe.rs", "test:crates/nle-cli/src/preview/tests/audio.rs", "test:crates/nle-cli/src/preview/stream.rs"]
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.011"
-statement = "Each asset's path and mtime are in the hash, so a replaced file re-renders \u2014 and so is each LUT file an effect reads (the segment JSON carries..."
+statement = "Proxy hash includes asset path/mtime and each LUT file read by an effect so replacements re-render."
 kind = "enforced"
 doc = "docs/pitfalls/mpv-ffmpeg.md#preview-proxy-cache"
 enforced_by = ["test:crates/nle-cli/src/proxy/tests/mod.rs", "test:crates/nle-cli/src/proxy/tests/probe.rs"]
@@ -1769,7 +1769,7 @@ enforced_by = ["script:scripts/standards-boundaries.sh", "test:crates/nle-ffmpeg
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.013"
-statement = "Proxies are capped to a 1280-px long edge (proxy_canvas, proxy/render.rs): the monitor is a small window and upscales the file anyway, so a..."
+statement = "Proxies cap to a 1280-px long edge and hash the capped canvas, so 1080p and 1440p share a 720p entry."
 kind = "enforced"
 doc = "docs/pitfalls/mpv-ffmpeg.md#preview-proxy-cache"
 enforced_by = ["test:crates/nle-cli/src/proxy/tests/mod.rs", "test:crates/nle-cli/src/proxy/tests/probe.rs", "test:crates/nle-cli/tests/behaviour_preview.rs"]
@@ -1860,14 +1860,14 @@ enforced_by = ["test:crates/nle-ffmpeg/src/graph/tests/export.rs", "test:crates/
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.026"
-statement = "The hash includes RENDER_VERSION (proxy/mod.rs), the segment/track JSON, each used asset's path + mtime and its stored probe (the graph reads..."
+statement = "Proxy hash includes RENDER_VERSION, segment/track JSON, asset path/mtime/probe and LUTs so all bytes are keyed."
 kind = "enforced"
 doc = "docs/pitfalls/mpv-ffmpeg.md#preview-proxy-cache"
 enforced_by = ["test:crates/nle-cli/src/proxy/tests/mod.rs", "test:crates/nle-cli/src/proxy/tests/probe.rs", "test:crates/nle-cli/src/preview/tests/windows.rs"]
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.027"
-statement = "crates/nle-cli/src/preview/stream.rs slices the project at the playhead, caps the canvas with proxy_canvas (720p for a 16:9 show), muxes AAC..."
+statement = "The preview stream slices at the playhead, caps canvas with proxy_canvas, muxes AAC and exports MPEG-TS."
 kind = "enforced"
 doc = "docs/pitfalls/mpv-ffmpeg.md#playback-stream-loopback-tcp"
 enforced_by = ["test:crates/nle-cli/src/preview/stream.rs"]
@@ -2007,7 +2007,7 @@ enforced_by = ["test:crates/nle-cli/src/cmd/schedule/tests.rs", "test:crates/nle
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.047"
-statement = "The monitor's continuous audio master hashes the settings (AUDIO_PREVIEW_VERSION bumped), so changing them re-renders the preview mix, and..."
+statement = "The monitor audio master hashes settings under AUDIO_PREVIEW_VERSION so audio changes re-render the preview mix."
 kind = "enforced"
 doc = "docs/pitfalls/mpv-ffmpeg.md#sequence-audio-post"
 enforced_by = ["test:crates/nle-cli/src/preview/tests/audio.rs"]
@@ -2028,7 +2028,7 @@ enforced_by = ["test:crates/nle-ffmpeg/src/paths.rs"]
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.050"
-statement = "Use local_path_arg_os wherever the argv is already an OsString (Command::arg): it prefixes by pushing onto path.as_os_str(), so a non-UTF-8 asset..."
+statement = "Use local_path_arg_os for OsString argv helpers so non-UTF-8 asset paths keep their bytes."
 kind = "enforced"
 doc = "docs/pitfalls/mpv-ffmpeg.md#paths"
 enforced_by = ["test:crates/nle-ffmpeg/src/paths.rs", "test:crates/nle-ffmpeg/src/sampling/tests/frames.rs", "test:crates/nle-ffmpeg/src/sampling/tests/audio.rs", "test:crates/nle-cli/src/waveform.rs", "test:crates/nle-cli/src/thumbnails.rs", "test:crates/nle-cli/src/filmstrip.rs", "test:crates/nle-cli/src/cmd/sheet.rs", "script:scripts/standards-boundaries.sh"]
@@ -2042,7 +2042,7 @@ enforced_by = ["script:scripts/standards-boundaries.sh", "test:crates/nle-ffmpeg
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.052"
-statement = "crop/scale are masks: they keep the canvas and pad black@0 on yuva420p, so the export overlay (and the monitor's composite, gated by..."
+statement = "crop and scale are masks that keep the canvas and pad black@0 on yuva420p, revealing lower tracks."
 kind = "enforced"
 doc = "docs/pitfalls/mpv-ffmpeg.md#filter-graph-gotchas"
 enforced_by = ["test:crates/nle-ffmpeg/src/graph/tests/effects.rs", "test:crates/nle-ffmpeg/src/graph/tests/compile.rs", "test:crates/nle-cli/src/preview/tests/composite.rs", "test:crates/nle-cli/tests/behaviour_export_crops.rs", "test:crates/nle-cli/tests/behaviour_preview.rs"]
@@ -2056,7 +2056,7 @@ enforced_by = ["test:crates/nle-ffmpeg/src/graph/tests/compile.rs", "test:crates
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.054"
-statement = "Crop is a window {x, y, w, h} in percentages of the current picture box (x/y top-left, w/h size), not four independent insets; later effects see..."
+statement = "Crop is a canvas-space window in percentages of the current picture box, composed in effect order."
 kind = "enforced"
 doc = "docs/pitfalls/mpv-ffmpeg.md#filter-graph-gotchas"
 enforced_by = ["test:crates/nle-ffmpeg/src/graph/tests/effects.rs", "test:crates/nle-core/src/timeline/tests/effects.rs", "test:crates/nle-cli/tests/behaviour_fit.rs"]
@@ -2077,7 +2077,7 @@ enforced_by = ["test:crates/nle-ffmpeg/src/graph/tests/compile.rs"]
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.057"
-statement = "overlay's format option accepts only yuv420/yuv422/yuv444/rgb/gbrp/ auto \u2014 yuva420p is rejected as invalid, but the overlay's alpha plane still..."
+statement = "Overlay format rejects yuva420p but uses its alpha plane; pad must not silently break reveal-below."
 kind = "enforced"
 doc = "docs/pitfalls/mpv-ffmpeg.md#filter-graph-gotchas"
 enforced_by = ["test:crates/nle-ffmpeg/src/graph/tests/compile.rs", "test:crates/nle-ffmpeg/src/graph/tests/text.rs", "test:crates/nle-cli/tests/behaviour_preview.rs"]
@@ -2147,7 +2147,7 @@ enforced_by = ["test:crates/nle-core/src/otio_export/tests.rs", "test:crates/nle
 
 [[rule]]
 id = "PITFALLS.otio.008"
-statement = "Ranges are timecode-absolute."
+statement = "OTIO ranges are timecode-absolute and resolve against the sequence rate."
 kind = "enforced"
 doc = "docs/pitfalls/otio.md#export-resolve"
 enforced_by = ["test:crates/nle-core/src/otio_export/tests.rs", "test:crates/nle-ffmpeg/src/probe.rs", "test:crates/nle-cli/tests/behaviour_export_otio.rs", "test:crates/nle-core/src/otio/tests.rs"]
@@ -2182,7 +2182,7 @@ enforced_by = ["test:crates/nle-core/src/otio_export/tests.rs", "test:crates/nle
 
 [[rule]]
 id = "PITFALLS.otio.013"
-statement = "Read-only and atomic."
+statement = "OTIO export is read-only for the project and writes atomically."
 kind = "enforced"
 doc = "docs/pitfalls/otio.md#export-resolve"
 enforced_by = ["test:crates/nle-cli/tests/behaviour_export_otio.rs"]
@@ -2217,14 +2217,14 @@ ticket = "T-20261217-standards-manual-rationale"
 
 [[rule]]
 id = "PITFALLS.playhead.001"
-statement = "The TUI checks project_changed() before a project/history write and register_changed() before the register; external_change() is their union, used..."
+statement = "TUI checks project_changed before project/history writes and register_changed before register writes."
 kind = "enforced"
 doc = "docs/pitfalls/playhead.md#playhead-anchoring"
 enforced_by = ["test:crates/nle-cli/src/tui/tests/playhead.rs", "test:crates/nle-cli/src/tui/tests/sync.rs", "test:crates/nle-cli/src/tui/tests/extend.rs", "test:crates/nle-cli/src/tui/tests/extend_sides.rs", "test:crates/nle-core/src/edit/tests/trim.rs", "test:crates/nle-core/src/action/tests/run/sync_trim.rs", "test:crates/nle-core/src/action/tests/run/targeting.rs", "test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs"]
 
 [[rule]]
 id = "PITFALLS.playhead.002"
-statement = "Normal edits follow the media frame (clip id + source), not the timecode: a ripple head trim moves the playhead back by the trim; a gap-left head..."
+statement = "Normal edits follow the media frame: ripple head trims move back, gap-left and tail trims leave playhead put."
 kind = "enforced"
 doc = "docs/pitfalls/playhead.md#playhead-anchoring"
 enforced_by = ["test:crates/nle-cli/src/tui/tests/playhead.rs", "test:crates/nle-cli/src/tui/tests/sync.rs", "test:crates/nle-cli/src/tui/tests/extend.rs", "test:crates/nle-cli/src/tui/tests/extend_sides.rs", "test:crates/nle-core/src/edit/tests/trim.rs", "test:crates/nle-core/src/action/tests/run/sync_trim.rs", "test:crates/nle-core/src/action/tests/run/targeting.rs", "test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs"]
@@ -2259,14 +2259,14 @@ enforced_by = ["test:crates/nle-cli/src/tui/tests/playhead.rs", "test:crates/nle
 
 [[rule]]
 id = "PITFALLS.playhead.007"
-statement = "Every playhead write clamps to last_frame (dur - 1/fps), never end: an edit that shortens the timeline \u2014 or a redo restoring a pre-edit position..."
+statement = "Every playhead write clamps to last_frame (dur - 1/fps), never end, including undo/redo and every sequence."
 kind = "enforced"
 doc = "docs/pitfalls/playhead.md#playhead-anchoring"
 enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs", "test:crates/nle-core/src/document/tests/persist.rs", "test:crates/nle-core/src/project/tests/sequence.rs", "test:crates/nle-cli/src/session/playhead.rs"]
 
 [[rule]]
 id = "PITFALLS.playhead.008"
-statement = "A track or pool change leaves the playhead put (reanchors for tracks; the pool is a Mode, not an Action): it doesn't move the active track's..."
+statement = "A track or pool change leaves the playhead put; reanchoring uses the current track identity."
 kind = "enforced"
 doc = "docs/pitfalls/playhead.md#playhead-anchoring"
 enforced_by = ["test:crates/nle-cli/src/tui/tests/playhead.rs", "test:crates/nle-cli/src/tui/tests/sync.rs", "test:crates/nle-cli/src/tui/tests/extend.rs", "test:crates/nle-cli/src/tui/tests/extend_sides.rs", "test:crates/nle-core/src/edit/tests/trim.rs", "test:crates/nle-core/src/action/tests/run/sync_trim.rs", "test:crates/nle-core/src/action/tests/run/targeting.rs", "test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs"]
@@ -2308,7 +2308,7 @@ enforced_by = ["test:crates/nle-cli/src/tui/tests/playhead.rs", "test:crates/nle
 
 [[rule]]
 id = "PITFALLS.playhead.014"
-statement = "trim_in_on/trim_out_on on a gap *extend the neighbour into it* (extend mode's non-ripple grow); the trim keys and CLI ripple gaps first via..."
+statement = "trim_in_on and trim_out_on on a gap extend the neighbour; trim keys and CLI ripple gaps first."
 kind = "enforced"
 doc = "docs/pitfalls/playhead.md#edge-trims"
 enforced_by = ["test:crates/nle-cli/src/tui/tests/playhead.rs", "test:crates/nle-cli/src/tui/tests/sync.rs", "test:crates/nle-cli/src/tui/tests/extend.rs", "test:crates/nle-cli/src/tui/tests/extend_sides.rs", "test:crates/nle-core/src/edit/tests/trim.rs", "test:crates/nle-core/src/action/tests/run/sync_trim.rs", "test:crates/nle-core/src/action/tests/run/targeting.rs", "test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs"]
@@ -2343,7 +2343,7 @@ enforced_by = ["test:crates/nle-core/src/action/tests/wire.rs", "test:crates/nle
 
 [[rule]]
 id = "PITFALLS.protocol.004"
-statement = "annotation_add: kind is {\"kind\":\"note\",\"text\":\u2026} or {\"kind\":\"marker\"}, and anchor is {\"on\":\"source\", \"source\":{\"of\":\"asset\",\"id\":1},\"time\":\"1/2\"}..."
+statement = "annotation_add accepts note or marker kinds and source/sequence/timeline anchors with exact time forms."
 kind = "enforced"
 doc = "docs/pitfalls/protocol.md#action-vocabulary"
 enforced_by = ["test:crates/nle-core/src/action/tests/wire.rs", "test:crates/nle-protocol/tests/parity.rs"]
@@ -2532,7 +2532,7 @@ enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs", "test:crat
 
 [[rule]]
 id = "PITFALLS.sequences.003"
-statement = "History sidecars are v36 (stacks keyed by id, plus grouped changes, media groups, annotations, timeline anchors, per-effect keyed stacks and..."
+statement = "History sidecars are v36 with per-id stacks, grouped changes, media groups, annotations, anchors and keyed stacks."
 kind = "enforced"
 doc = "docs/pitfalls/sequences.md#one-active-sequence-one-undo-stack"
 enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs", "test:crates/nle-core/src/project/tests/sequence.rs", "test:crates/nle-core/src/document/tests/editing.rs", "test:crates/nle-core/src/edit/tests/history/sidecar.rs", "test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/nle-cli/tests/serve_sequence.rs", "test:crates/nle-cli/tests/serve_sequence_preset.rs", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs", "test:crates/nle-cli/src/tui/tests/command/sequence.rs", "test:crates/nle-cli/src/tui/tests/settings_panel.rs"]
@@ -2546,7 +2546,7 @@ enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs", "test:crat
 
 [[rule]]
 id = "PITFALLS.sequences.005"
-statement = "history.list/nile history derive their log from that sequence's stack: project-wide changes (assets, groups) appear in whichever stack was active..."
+statement = "history.list and nile history derive logs from the active sequence stack, showing project-wide changes in whichever stack was active."
 kind = "enforced"
 doc = "docs/pitfalls/sequences.md#one-active-sequence-one-undo-stack"
 enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs", "test:crates/nle-core/src/project/tests/sequence.rs", "test:crates/nle-core/src/document/tests/editing.rs", "test:crates/nle-core/src/edit/tests/history/sidecar.rs", "test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/nle-cli/tests/serve_sequence.rs", "test:crates/nle-cli/tests/serve_sequence_preset.rs", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs", "test:crates/nle-cli/src/tui/tests/command/sequence.rs", "test:crates/nle-cli/src/tui/tests/settings_panel.rs"]
@@ -2567,7 +2567,7 @@ enforced_by = ["test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/n
 
 [[rule]]
 id = "PITFALLS.sequences.008"
-statement = "S toggles the settings panel for the active sequence: j/k select a row; Enter/Space cycles fit, export_preset, audio_source and normalize (the..."
+statement = "S toggles the active-sequence settings panel; j/k select, Enter/Space cycles settings and confirms."
 kind = "enforced"
 doc = "docs/pitfalls/sequences.md#one-active-sequence-one-undo-stack"
 enforced_by = ["test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/nle-cli/tests/serve_sequence.rs", "test:crates/nle-cli/tests/serve_sequence_preset.rs", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs", "test:crates/nle-cli/src/tui/tests/command/sequence.rs", "test:crates/nle-cli/src/tui/tests/settings_panel.rs"]
@@ -2581,7 +2581,7 @@ enforced_by = ["test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/n
 
 [[rule]]
 id = "PITFALLS.sequences.010"
-statement = "Project::validate walks every sequence and checks unique ids, a valid active, a positive fps no larger than i64::MAX / 86400 (one frame must let a..."
+statement = "Project::validate checks unique sequence ids, active validity and positive fps bounded by i64::MAX / 86400."
 kind = "enforced"
 doc = "docs/pitfalls/sequences.md#save-and-validation-span-sequences"
 enforced_by = ["test:crates/nle-core/src/project/tests/sequence.rs", "test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-cli/tests/behaviour_sequence.rs"]
@@ -2623,7 +2623,7 @@ enforced_by = ["test:crates/nle-core/src/project/tests/sequence.rs", "test:crate
 
 [[rule]]
 id = "PITFALLS.sequences.016"
-statement = "Adopting first is what keeps the edit and its undo entry consistent: the insert is clamped and snapshotted on the adopted grid, so a later..."
+statement = "Adopt fps before the insert so clamping and undo snapshot share the adopted grid; refusal restores previous fps."
 kind = "enforced"
 doc = "docs/pitfalls/sequences.md#inserting-into-a-rate-less-sequence"
 enforced_by = ["test:crates/nle-core/src/project/tests/sequence.rs", "test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/nle-core/src/document/tests/sequence.rs"]
@@ -2637,21 +2637,21 @@ enforced_by = ["test:crates/nle-core/src/project/tests/sequence.rs", "test:crate
 
 [[rule]]
 id = "PITFALLS.sequences.018"
-statement = "TUI: :sequence ls, :sequence N/:sequence use N, :sequence add NAME [--width W --height H|--canvas P] [--fit F] [--fps RATE] [--preset TIER],..."
+statement = "TUI provides :sequence ls/use/add/derive/fit/audio-source/preset/regenerate with snapshot switcher."
 kind = "enforced"
 doc = "docs/pitfalls/sequences.md#front-ends"
 enforced_by = ["test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/nle-cli/tests/serve_sequence.rs", "test:crates/nle-cli/tests/serve_sequence_preset.rs", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs", "test:crates/nle-cli/src/tui/tests/command/sequence.rs", "test:crates/nle-cli/src/tui/tests/settings_panel.rs"]
 
 [[rule]]
 id = "PITFALLS.sequences.019"
-statement = "CLI: nile sequence ls|add|use|derive|preset|regenerate|audio|audio-source; --sequence N on show, edl and export reads/renders that timeline..."
+statement = "CLI provides sequence ls/add/use/derive/preset/regenerate/audio/audio-source and --sequence selection on show/edl/export."
 kind = "enforced"
 doc = "docs/pitfalls/sequences.md#front-ends"
 enforced_by = ["test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/nle-cli/tests/serve_sequence.rs", "test:crates/nle-cli/tests/serve_sequence_preset.rs", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs", "test:crates/nle-cli/src/tui/tests/command/sequence.rs", "test:crates/nle-cli/src/tui/tests/settings_panel.rs"]
 
 [[rule]]
 id = "PITFALLS.sequences.020"
-statement = "sequence audio [--normalize [BOOL]] [--fade-in S] [--fade-out S] changes the active sequence's AudioSettings and records a Change::Audio (undoable..."
+statement = "sequence audio sets normalize/fades on the active sequence as undoable Change::Audio; negative fades refuse."
 kind = "enforced"
 doc = "docs/pitfalls/sequences.md#front-ends"
 enforced_by = ["test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/nle-cli/tests/serve_sequence.rs", "test:crates/nle-cli/tests/serve_sequence_preset.rs", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs", "test:crates/nle-cli/src/tui/tests/command/sequence.rs", "test:crates/nle-cli/src/tui/tests/settings_panel.rs"]
@@ -2679,7 +2679,7 @@ enforced_by = ["test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/n
 
 [[rule]]
 id = "PITFALLS.sequences.024"
-statement = "nile job submit with no --preset reads the target sequence's tier from sequence.list; nile job batch without the flag gives each sequence its own..."
+statement = "job submit without --preset uses the target sequence tier; job batch uses each sequence's own tier."
 kind = "enforced"
 doc = "docs/pitfalls/sequences.md#export-preset"
 enforced_by = ["test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/nle-cli/tests/serve_sequence.rs", "test:crates/nle-cli/tests/serve_sequence_preset.rs", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs", "test:crates/nle-cli/src/tui/tests/command/sequence.rs", "test:crates/nle-cli/src/tui/tests/settings_panel.rs", "test:crates/nle-cli/tests/serve_jobs.rs"]
@@ -2742,7 +2742,7 @@ enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs", "test:crat
 
 [[rule]]
 id = "PITFALLS.sequences.033"
-statement = "It copies the source's timeline, fps, video, audio and default preset, then reapplies the spec's explicit fps/video/preset: a chosen override..."
+statement = "Sequence derive copies source timeline/fps/video/audio/preset then applies explicit spec overrides."
 kind = "enforced"
 doc = "docs/pitfalls/sequences.md#regenerating-a-derived-sequence"
 enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs", "test:crates/nle-core/src/project/tests/sequence.rs", "test:crates/nle-core/src/document/tests/editing.rs", "test:crates/nle-core/src/edit/tests/history/sidecar.rs", "test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/nle-cli/tests/serve_sequence.rs", "test:crates/nle-cli/tests/serve_sequence_preset.rs", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs", "test:crates/nle-cli/src/tui/tests/command/sequence.rs", "test:crates/nle-cli/src/tui/tests/settings_panel.rs"]
@@ -2777,7 +2777,7 @@ enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs", "test:crat
 
 [[rule]]
 id = "PITFALLS.sequences.038"
-statement = "Regeneration is a whole-sequence write, not an undo entry: the target's history is replaced with an empty stack (its old entries name a timeline..."
+statement = "Regeneration replaces the target history with an empty stack because old entries name a dead timeline."
 kind = "enforced"
 doc = "docs/pitfalls/sequences.md#regenerating-a-derived-sequence"
 enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs", "test:crates/nle-core/src/project/tests/sequence.rs", "test:crates/nle-core/src/document/tests/editing.rs", "test:crates/nle-core/src/edit/tests/history/sidecar.rs", "test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/nle-cli/tests/serve_sequence.rs", "test:crates/nle-cli/tests/serve_sequence_preset.rs", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs", "test:crates/nle-cli/src/tui/tests/command/sequence.rs", "test:crates/nle-cli/src/tui/tests/settings_panel.rs"]
@@ -2791,7 +2791,7 @@ enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs", "test:crat
 
 [[rule]]
 id = "PITFALLS.sequences.040"
-statement = "Regeneration adds no project field (the spec is a JSON value), so it needs no version bump of its own; PROTOCOL_VERSION stays 6 (the method is..."
+statement = "Regeneration adds no project field; PROTOCOL_VERSION stays 6 for the additive method."
 kind = "enforced"
 doc = "docs/pitfalls/sequences.md#regenerating-a-derived-sequence"
 enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs", "test:crates/nle-core/src/project/tests/sequence.rs", "test:crates/nle-core/src/document/tests/editing.rs", "test:crates/nle-core/src/edit/tests/history/sidecar.rs", "test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/nle-cli/tests/serve_sequence.rs", "test:crates/nle-cli/tests/serve_sequence_preset.rs", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs", "test:crates/nle-cli/src/tui/tests/command/sequence.rs", "test:crates/nle-cli/src/tui/tests/settings_panel.rs"]
@@ -2857,112 +2857,112 @@ id = "PITFALLS.transitions.001"
 statement = "A blend is part of both neighbours."
 kind = "enforced"
 doc = "docs/pitfalls/transitions.md#transitions"
-enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs", "test:crates/nle-core/src/action/tests/run/transition.rs", "test:crates/nle-core/src/action/tests/run/sync_blend.rs", "test:crates/nle-core/src/edit/tests/trim.rs", "test:crates/nle-cli/tests/behaviour_edit.rs", "test:crates/nle-cli/src/tui/tests/render/timeline.rs"]
+enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs", "test:crates/nle-core/src/action/tests/run/transition.rs", "test:crates/nle-core/src/action/tests/run/sync_blend.rs", "test:crates/nle-core/src/edit/tests/trim.rs", "test:crates/nle-cli/tests/behaviour_edit.rs", "test:crates/nle-cli/src/tui/tests/render/timeline.rs", "test:crates/nle-core/src/edit/tests/transitions.rs"]
 
 [[rule]]
 id = "PITFALLS.transitions.002"
 statement = "The ends of a neighbour clip are the ends of the transition."
 kind = "enforced"
 doc = "docs/pitfalls/transitions.md#transitions"
-enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs", "test:crates/nle-core/src/action/tests/run/transition.rs", "test:crates/nle-core/src/action/tests/run/sync_blend.rs", "test:crates/nle-core/src/edit/tests/trim.rs", "test:crates/nle-cli/tests/behaviour_edit.rs", "test:crates/nle-cli/src/tui/tests/render/timeline.rs"]
+enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs", "test:crates/nle-core/src/action/tests/run/transition.rs", "test:crates/nle-core/src/action/tests/run/sync_blend.rs", "test:crates/nle-core/src/edit/tests/trim.rs", "test:crates/nle-cli/tests/behaviour_edit.rs", "test:crates/nle-cli/src/tui/tests/render/timeline.rs", "test:crates/nle-core/src/edit/tests/transitions.rs"]
 
 [[rule]]
 id = "PITFALLS.transitions.003"
 statement = "Trim beside a blend moves its near edge, not a gap: o on the preceding clip moves the blend's left edge, i on the following its right edge; clips never move owned full-fade spans."
 kind = "enforced"
 doc = "docs/pitfalls/transitions.md#transitions"
-enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs", "test:crates/nle-core/src/action/tests/run/transition.rs", "test:crates/nle-core/src/action/tests/run/sync_blend.rs", "test:crates/nle-core/src/edit/tests/trim.rs", "test:crates/nle-core/src/edit/tests/blend_trim.rs", "test:crates/nle-core/src/edit/tests/fade_trim.rs", "test:crates/nle-core/src/edit/tests/transition_ownership.rs", "test:crates/nle-cli/tests/behaviour_edit.rs", "test:crates/nle-cli/src/tui/tests/render/timeline.rs"]
+enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs", "test:crates/nle-core/src/action/tests/run/transition.rs", "test:crates/nle-core/src/action/tests/run/sync_blend.rs", "test:crates/nle-core/src/edit/tests/trim.rs", "test:crates/nle-cli/tests/behaviour_edit.rs", "test:crates/nle-cli/src/tui/tests/render/timeline.rs", "test:crates/nle-core/src/edit/tests/blend_trim.rs", "test:crates/nle-core/src/edit/tests/fade_trim.rs", "test:crates/nle-core/src/edit/tests/transition_ownership.rs"]
 
 [[rule]]
 id = "PITFALLS.transitions.004"
 statement = "Extend moves the side with the edge (move_blend_edge); a *ripple* extend shifts the side (shift_blend_side), or the material plays twice."
 kind = "enforced"
 doc = "docs/pitfalls/transitions.md#transitions"
-enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs", "test:crates/nle-core/src/action/tests/run/transition.rs", "test:crates/nle-core/src/action/tests/run/sync_blend.rs", "test:crates/nle-core/src/edit/tests/trim.rs", "test:crates/nle-cli/tests/behaviour_edit.rs", "test:crates/nle-cli/src/tui/tests/render/timeline.rs"]
+enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs", "test:crates/nle-core/src/action/tests/run/transition.rs", "test:crates/nle-core/src/action/tests/run/sync_blend.rs", "test:crates/nle-core/src/edit/tests/trim.rs", "test:crates/nle-cli/tests/behaviour_edit.rs", "test:crates/nle-cli/src/tui/tests/render/timeline.rs", "test:crates/nle-core/src/edit/tests/blend_trim.rs"]
 
 [[rule]]
 id = "PITFALLS.transitions.005"
 statement = "A side carries its neighbour's effects."
 kind = "enforced"
 doc = "docs/pitfalls/transitions.md#transitions"
-enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs", "test:crates/nle-core/src/action/tests/run/transition.rs", "test:crates/nle-core/src/action/tests/run/sync_blend.rs", "test:crates/nle-core/src/edit/tests/trim.rs", "test:crates/nle-cli/tests/behaviour_edit.rs", "test:crates/nle-cli/src/tui/tests/render/timeline.rs"]
+enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs", "test:crates/nle-core/src/action/tests/run/transition.rs", "test:crates/nle-core/src/action/tests/run/sync_blend.rs", "test:crates/nle-core/src/edit/tests/trim.rs", "test:crates/nle-cli/tests/behaviour_edit.rs", "test:crates/nle-cli/src/tui/tests/render/timeline.rs", "test:crates/nle-core/src/edit/tests/transition_ownership.rs"]
 
 [[rule]]
 id = "PITFALLS.transitions.006"
 statement = "Retime resizes the blend, not the sides' rates."
 kind = "enforced"
 doc = "docs/pitfalls/transitions.md#transitions"
-enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs", "test:crates/nle-core/src/action/tests/run/transition.rs", "test:crates/nle-core/src/action/tests/run/sync_blend.rs", "test:crates/nle-core/src/edit/tests/trim.rs", "test:crates/nle-cli/tests/behaviour_edit.rs", "test:crates/nle-cli/src/tui/tests/render/timeline.rs"]
+enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs", "test:crates/nle-core/src/action/tests/run/transition.rs", "test:crates/nle-core/src/action/tests/run/sync_blend.rs", "test:crates/nle-core/src/edit/tests/trim.rs", "test:crates/nle-cli/tests/behaviour_edit.rs", "test:crates/nle-cli/src/tui/tests/render/timeline.rs", "test:crates/nle-core/src/edit/tests/transitions.rs", "test:crates/nle-core/src/edit/tests/fade_trim.rs"]
 
 [[rule]]
 id = "PITFALLS.transitions.007"
 statement = "Retime scales side spans by new/old, never side rates; speed changes retime the clip's own side to its new rate, keep the other side's rate, and shrink blends to one frame."
 kind = "enforced"
 doc = "docs/pitfalls/transitions.md#transitions"
-enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs", "test:crates/nle-core/src/action/tests/run/transition.rs", "test:crates/nle-core/src/action/tests/run/sync_blend.rs", "test:crates/nle-core/src/edit/tests/trim.rs", "test:crates/nle-core/src/edit/tests/blend_speed.rs", "test:crates/nle-core/src/edit/tests/fade_trim.rs", "test:crates/nle-cli/tests/behaviour_edit.rs", "test:crates/nle-cli/src/tui/tests/render/timeline.rs"]
+enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs", "test:crates/nle-core/src/action/tests/run/transition.rs", "test:crates/nle-core/src/action/tests/run/sync_blend.rs", "test:crates/nle-core/src/edit/tests/trim.rs", "test:crates/nle-cli/tests/behaviour_edit.rs", "test:crates/nle-cli/src/tui/tests/render/timeline.rs", "test:crates/nle-core/src/edit/tests/blend_speed.rs", "test:crates/nle-core/src/edit/tests/blend_trim.rs", "test:crates/nle-core/src/edit/tests/fade_trim.rs"]
 
 [[rule]]
 id = "PITFALLS.transitions.008"
 statement = "Deleting a segment beside a blend removes the blend too."
 kind = "enforced"
 doc = "docs/pitfalls/transitions.md#transitions"
-enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs", "test:crates/nle-core/src/action/tests/run/transition.rs", "test:crates/nle-core/src/action/tests/run/sync_blend.rs", "test:crates/nle-core/src/edit/tests/trim.rs", "test:crates/nle-cli/tests/behaviour_edit.rs", "test:crates/nle-cli/src/tui/tests/render/timeline.rs"]
+enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs", "test:crates/nle-core/src/action/tests/run/transition.rs", "test:crates/nle-core/src/action/tests/run/sync_blend.rs", "test:crates/nle-core/src/edit/tests/trim.rs", "test:crates/nle-cli/tests/behaviour_edit.rs", "test:crates/nle-cli/src/tui/tests/render/timeline.rs", "test:crates/nle-core/src/edit/tests/transitions.rs", "test:crates/nle-core/src/edit/tests/transition_ownership.rs"]
 
 [[rule]]
 id = "PITFALLS.transitions.009"
 statement = "Removing a transition gives its trimmed frames back."
 kind = "enforced"
 doc = "docs/pitfalls/transitions.md#transitions"
-enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs", "test:crates/nle-core/src/action/tests/run/transition.rs", "test:crates/nle-core/src/action/tests/run/sync_blend.rs", "test:crates/nle-core/src/edit/tests/trim.rs", "test:crates/nle-cli/tests/behaviour_edit.rs", "test:crates/nle-cli/src/tui/tests/render/timeline.rs"]
+enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs", "test:crates/nle-core/src/action/tests/run/transition.rs", "test:crates/nle-core/src/action/tests/run/sync_blend.rs", "test:crates/nle-core/src/edit/tests/trim.rs", "test:crates/nle-cli/tests/behaviour_edit.rs", "test:crates/nle-cli/src/tui/tests/render/timeline.rs", "test:crates/nle-core/src/edit/tests/transitions.rs", "test:crates/nle-core/src/edit/tests/fade_trim.rs"]
 
 [[rule]]
 id = "PITFALLS.transitions.010"
 statement = "Range delete looks only at the range boundary."
 kind = "enforced"
 doc = "docs/pitfalls/transitions.md#transitions"
-enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs", "test:crates/nle-core/src/action/tests/run/transition.rs", "test:crates/nle-core/src/action/tests/run/sync_blend.rs", "test:crates/nle-core/src/edit/tests/trim.rs", "test:crates/nle-cli/tests/behaviour_edit.rs", "test:crates/nle-cli/src/tui/tests/render/timeline.rs"]
+enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs", "test:crates/nle-core/src/action/tests/run/transition.rs", "test:crates/nle-core/src/action/tests/run/sync_blend.rs", "test:crates/nle-core/src/edit/tests/trim.rs", "test:crates/nle-cli/tests/behaviour_edit.rs", "test:crates/nle-cli/src/tui/tests/render/timeline.rs", "test:crates/nle-core/src/edit/tests/clip/delete.rs"]
 
 [[rule]]
 id = "PITFALLS.transitions.011"
 statement = "A range Lift leaves a gap, not a ripple."
 kind = "enforced"
 doc = "docs/pitfalls/transitions.md#transitions"
-enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs", "test:crates/nle-core/src/action/tests/run/transition.rs", "test:crates/nle-core/src/action/tests/run/sync_blend.rs", "test:crates/nle-core/src/edit/tests/trim.rs", "test:crates/nle-cli/tests/behaviour_edit.rs", "test:crates/nle-cli/src/tui/tests/render/timeline.rs"]
+enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs", "test:crates/nle-core/src/action/tests/run/transition.rs", "test:crates/nle-core/src/action/tests/run/sync_blend.rs", "test:crates/nle-core/src/edit/tests/trim.rs", "test:crates/nle-cli/tests/behaviour_edit.rs", "test:crates/nle-cli/src/tui/tests/render/timeline.rs", "test:crates/nle-core/src/edit/tests/clip/lift.rs", "test:crates/nle-core/src/edit/tests/matrix.rs"]
 
 [[rule]]
 id = "PITFALLS.transitions.012"
 statement = "A blend is opaque in the edit model and video-only."
 kind = "enforced"
 doc = "docs/pitfalls/transitions.md#transitions"
-enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs", "test:crates/nle-core/src/action/tests/run/transition.rs", "test:crates/nle-core/src/action/tests/run/sync_blend.rs", "test:crates/nle-core/src/edit/tests/trim.rs", "test:crates/nle-cli/tests/behaviour_edit.rs", "test:crates/nle-cli/src/tui/tests/render/timeline.rs"]
+enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs", "test:crates/nle-core/src/action/tests/run/transition.rs", "test:crates/nle-core/src/action/tests/run/sync_blend.rs", "test:crates/nle-core/src/edit/tests/trim.rs", "test:crates/nle-cli/tests/behaviour_edit.rs", "test:crates/nle-cli/src/tui/tests/render/timeline.rs", "test:crates/nle-ffmpeg/src/graph/tests/compile.rs"]
 
 [[rule]]
 id = "PITFALLS.transitions.013"
 statement = "An edge edit never separates a blend from its clip."
 kind = "enforced"
 doc = "docs/pitfalls/transitions.md#transitions"
-enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs", "test:crates/nle-core/src/action/tests/run/transition.rs", "test:crates/nle-core/src/action/tests/run/sync_blend.rs", "test:crates/nle-core/src/edit/tests/trim.rs", "test:crates/nle-cli/tests/behaviour_edit.rs", "test:crates/nle-cli/src/tui/tests/render/timeline.rs"]
+enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs", "test:crates/nle-core/src/action/tests/run/transition.rs", "test:crates/nle-core/src/action/tests/run/sync_blend.rs", "test:crates/nle-core/src/edit/tests/trim.rs", "test:crates/nle-cli/tests/behaviour_edit.rs", "test:crates/nle-cli/src/tui/tests/render/timeline.rs", "test:crates/nle-core/src/edit/tests/blend_trim.rs", "test:crates/nle-core/src/edit/tests/fade_trim.rs", "test:crates/nle-core/src/edit/tests/transition_ownership.rs", "test:crates/nle-core/src/edit/tests/clip/insert.rs"]
 
 [[rule]]
 id = "PITFALLS.transitions.014"
 statement = "A full-clip fade is a transition-only span."
 kind = "enforced"
 doc = "docs/pitfalls/transitions.md#transitions"
-enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs", "test:crates/nle-core/src/action/tests/run/transition.rs", "test:crates/nle-core/src/action/tests/run/sync_blend.rs", "test:crates/nle-core/src/edit/tests/trim.rs", "test:crates/nle-cli/tests/behaviour_edit.rs", "test:crates/nle-cli/src/tui/tests/render/timeline.rs"]
+enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs", "test:crates/nle-core/src/action/tests/run/transition.rs", "test:crates/nle-core/src/action/tests/run/sync_blend.rs", "test:crates/nle-core/src/edit/tests/trim.rs", "test:crates/nle-cli/tests/behaviour_edit.rs", "test:crates/nle-cli/src/tui/tests/render/timeline.rs", "test:crates/nle-core/src/edit/tests/transitions.rs", "test:crates/nle-core/src/edit/tests/fade_trim.rs"]
 
 [[rule]]
 id = "PITFALLS.transitions.015"
 statement = "A retime may shrink an adjacent blend to one frame."
 kind = "enforced"
 doc = "docs/pitfalls/transitions.md#transitions"
-enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs", "test:crates/nle-core/src/action/tests/run/transition.rs", "test:crates/nle-core/src/action/tests/run/sync_blend.rs", "test:crates/nle-core/src/edit/tests/trim.rs", "test:crates/nle-cli/tests/behaviour_edit.rs", "test:crates/nle-cli/src/tui/tests/render/timeline.rs"]
+enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs", "test:crates/nle-core/src/action/tests/run/transition.rs", "test:crates/nle-core/src/action/tests/run/sync_blend.rs", "test:crates/nle-core/src/edit/tests/trim.rs", "test:crates/nle-cli/tests/behaviour_edit.rs", "test:crates/nle-cli/src/tui/tests/render/timeline.rs", "test:crates/nle-core/src/edit/tests/blend_speed.rs"]
 
 [[rule]]
 id = "PITFALLS.transitions.016"
 statement = "A blend trim needs only a clip on the moved side."
 kind = "enforced"
 doc = "docs/pitfalls/transitions.md#transitions"
-enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs", "test:crates/nle-core/src/action/tests/run/transition.rs", "test:crates/nle-core/src/action/tests/run/sync_blend.rs", "test:crates/nle-core/src/edit/tests/trim.rs", "test:crates/nle-cli/tests/behaviour_edit.rs", "test:crates/nle-cli/src/tui/tests/render/timeline.rs"]
+enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs", "test:crates/nle-core/src/action/tests/run/transition.rs", "test:crates/nle-core/src/action/tests/run/sync_blend.rs", "test:crates/nle-core/src/edit/tests/trim.rs", "test:crates/nle-cli/tests/behaviour_edit.rs", "test:crates/nle-cli/src/tui/tests/render/timeline.rs", "test:crates/nle-core/src/edit/tests/fade_trim.rs", "test:crates/nle-core/src/edit/tests/blend_trim.rs"]
 
 [[rule]]
 id = "PITFALLS.transitions.017"

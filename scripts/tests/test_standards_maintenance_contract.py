@@ -3,8 +3,11 @@
 
 from __future__ import annotations
 
+import os
 import re
+import shutil
 import subprocess
+import tempfile
 import tomllib
 import unittest
 from pathlib import Path
@@ -94,7 +97,195 @@ class StandardsMaintenanceContract(unittest.TestCase):
 
     def test_registry_statements_are_real_rules_not_stubs(self):
         for rule in rules():
-            self.assertNotRegex(rule["statement"].strip(), r"^\d+\.?$", rule["id"])
+            statement = rule["statement"].strip()
+            self.assertNotRegex(statement, r"^\d+\.?$", rule["id"])
+            words = re.findall(r"[A-Za-z0-9]+(?:['’-][A-Za-z0-9]+)*", statement)
+            self.assertGreaterEqual(len(words), 4, f"{rule['id']} is a stub: {statement!r}")
+            self.assertFalse(
+                statement.endswith(("...", "…")),
+                f"{rule['id']} is truncated: {statement!r}",
+            )
+
+    def test_registry_cannot_drop_a_rule(self):
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td) / "repo"
+            copy_repo(repo)
+            registry = repo / "docs" / "standards.toml"
+            text = registry.read_text()
+            pattern = re.compile(
+                r'\[\[rule\]\]\nid = "PITFALLS\.edl\.001"\n.*?(?=\n\[\[rule\]\])',
+                re.S,
+            )
+            mutated, count = pattern.subn("", text, count=1)
+            self.assertEqual(count, 1, "fixture did not find PITFALLS.edl.001")
+            registry.write_text(mutated)
+            result = run_standards(repo)
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertIn("required rule dropped", result.stderr)
+
+    def test_transitions_rules_cite_doc_guard_files(self):
+        required = {
+            "PITFALLS.transitions.001": ["crates/nle-core/src/edit/tests/transitions.rs"],
+            "PITFALLS.transitions.002": ["crates/nle-core/src/edit/tests/transitions.rs"],
+            "PITFALLS.transitions.003": [
+                "crates/nle-core/src/edit/tests/blend_trim.rs",
+                "crates/nle-core/src/edit/tests/fade_trim.rs",
+                "crates/nle-core/src/edit/tests/transition_ownership.rs",
+            ],
+            "PITFALLS.transitions.004": ["crates/nle-core/src/edit/tests/blend_trim.rs"],
+            "PITFALLS.transitions.005": [
+                "crates/nle-core/src/edit/tests/transition_ownership.rs"
+            ],
+            "PITFALLS.transitions.006": [
+                "crates/nle-core/src/edit/tests/transitions.rs",
+                "crates/nle-core/src/edit/tests/fade_trim.rs",
+            ],
+            "PITFALLS.transitions.007": [
+                "crates/nle-core/src/edit/tests/blend_speed.rs",
+                "crates/nle-core/src/edit/tests/blend_trim.rs",
+                "crates/nle-core/src/edit/tests/fade_trim.rs",
+            ],
+            "PITFALLS.transitions.008": [
+                "crates/nle-core/src/edit/tests/transitions.rs",
+                "crates/nle-core/src/edit/tests/transition_ownership.rs",
+            ],
+            "PITFALLS.transitions.009": [
+                "crates/nle-core/src/edit/tests/transitions.rs",
+                "crates/nle-core/src/edit/tests/fade_trim.rs",
+            ],
+            "PITFALLS.transitions.010": [
+                "crates/nle-core/src/edit/tests/clip/delete.rs"
+            ],
+            "PITFALLS.transitions.011": [
+                "crates/nle-core/src/edit/tests/clip/lift.rs",
+                "crates/nle-core/src/edit/tests/matrix.rs",
+            ],
+            "PITFALLS.transitions.012": [
+                "crates/nle-ffmpeg/src/graph/tests/compile.rs"
+            ],
+            "PITFALLS.transitions.013": [
+                "crates/nle-core/src/edit/tests/blend_trim.rs",
+                "crates/nle-core/src/edit/tests/fade_trim.rs",
+                "crates/nle-core/src/edit/tests/transition_ownership.rs",
+                "crates/nle-core/src/edit/tests/clip/insert.rs",
+            ],
+            "PITFALLS.transitions.014": [
+                "crates/nle-core/src/edit/tests/transitions.rs",
+                "crates/nle-core/src/edit/tests/fade_trim.rs",
+            ],
+            "PITFALLS.transitions.015": [
+                "crates/nle-core/src/edit/tests/blend_speed.rs"
+            ],
+            "PITFALLS.transitions.016": [
+                "crates/nle-core/src/edit/tests/fade_trim.rs",
+                "crates/nle-core/src/edit/tests/blend_trim.rs",
+            ],
+            "PITFALLS.transitions.018": [
+                "crates/nle-ffmpeg/src/graph/tests/compile.rs"
+            ],
+        }
+        by_id = {rule["id"]: rule for rule in rules()}
+        for rule_id, paths in required.items():
+            refs = by_id[rule_id]["enforced_by"]
+            for path in paths:
+                self.assertIn(f"test:{path}", refs, f"{rule_id} must cite {path}")
+
+    def test_boundary_guard_checks_mpv_spawn_args_not_test_code(self):
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td) / "repo"
+            copy_repo(repo)
+            mpv = repo / "crates/nle-cli/src/mpv.rs"
+            text = mpv.read_text()
+            old = '        "--no-config".to_string(),\n'
+            self.assertIn(old, text)
+            mpv.write_text(text.replace(old, "", 1))
+            result = run_boundaries(repo)
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertIn("spawn_args must include --no-config", result.stderr)
+
+    def test_boundary_guard_rejects_const_tainted_expert_paths(self):
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td) / "repo"
+            copy_repo(repo)
+            (repo / "experts/clip/src/bad_const.rs").write_text(
+                'const TOOL: &str = "ffmpeg";\n'
+                'const PROJECT: &str = "nile.json";\n'
+                "fn bad() {\n"
+                "    let _ = Command::new(TOOL);\n"
+                '    std::fs::write(PROJECT, b"x");\n'
+                "}\n"
+            )
+            result = run_boundaries(repo)
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertIn("experts must not spawn ffmpeg/mpv", result.stderr)
+            self.assertIn("experts must not read/write nile.json", result.stderr)
+
+    def test_boundary_guard_rejects_nonliteral_ffmpeg_and_mpv_spawns(self):
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td) / "repo"
+            copy_repo(repo)
+            (repo / "crates/nle-cli/src/bad_spawn.rs").write_text(
+                'const TOOL: &str = "ffmpeg";\n'
+                'fn bad() { let _ = Command::new(TOOL).args(["-i", "x"]); }\n'
+            )
+            (repo / "crates/nle-cli/src/bad_mpv.rs").write_text(
+                'fn bad() { let _ = Command::new("mpv"); }\n'
+            )
+            result = run_boundaries(repo)
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertIn("ffmpeg/ffprobe spawn", result.stderr)
+            self.assertIn("mpv spawn site", result.stderr)
+
+    def test_boundary_guard_scans_build_rs_and_grouped_process_imports(self):
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td) / "repo"
+            copy_repo(repo)
+            (repo / "crates/nle-core/src/bad_alias.rs").write_text(
+                'use std::{process::Command as C};\n'
+                'fn bad() { let _ = C::new("sh"); }\n'
+            )
+            (repo / "crates/nle-protocol/build.rs").write_text(
+                'fn main() { let _ = std::fs::read_to_string("nile.json"); }\n'
+            )
+            result = run_boundaries(repo)
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertIn("nle-core must not import process command", result.stderr)
+            self.assertIn("nle-protocol must not do filesystem I/O", result.stderr)
+
+
+def copy_repo(dst: Path) -> None:
+    shutil.copytree(
+        ROOT,
+        dst,
+        symlinks=True,
+        ignore=shutil.ignore_patterns(
+            "target", ".git", ".worktrees", ".review", "demo-sandbox", "__pycache__"
+        ),
+    )
+
+
+def run_standards(repo: Path) -> subprocess.CompletedProcess:
+    env = os.environ.copy()
+    env["STANDARDS_ROOT"] = str(repo)
+    return subprocess.run(
+        ["bash", "scripts/standards.sh"],
+        cwd=repo,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+
+
+def run_boundaries(repo: Path) -> subprocess.CompletedProcess:
+    env = os.environ.copy()
+    env["BOUNDARY_ROOT"] = str(repo)
+    return subprocess.run(
+        ["bash", "scripts/standards-boundaries.sh"],
+        cwd=repo,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
 
 
 if __name__ == "__main__":
