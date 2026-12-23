@@ -81,7 +81,8 @@ pub(crate) fn sequence_command(
             if let Err(e) = f.finish(USAGE) {
                 return Some(e.to_string());
             }
-            select_sequence(app, player, id)
+            select_sequence(app, player, id);
+            None
         }
         Some("fit") => {
             let Some(id) = f.positional() else {
@@ -452,7 +453,8 @@ pub(crate) fn sequence_command(
             if let Err(e) = f.finish(USAGE) {
                 return Some(e.to_string());
             }
-            select_sequence(app, player, id)
+            select_sequence(app, player, id);
+            None
         }
     }
 }

@@ -331,6 +331,65 @@ fn reload_is_uppercase_r() {
     assert!(matches!(app.mode, Mode::Command(ref s) if s == "speed "));
 }
 
+#[test]
+fn e_and_upper_e_enter_extend_with_the_ripple_default_and_toggle() {
+    let fake = FakeMpv::new();
+    let mut app = App::new(watchable_project(), temp_project_path("extend-e"));
+    app.loaded = true;
+    app.playhead = 3.0; // boundary between clip #1 and the gap
+    handle_key(&mut app, &fake, key('e'));
+    assert!(
+        matches!(&app.mode, Mode::Extend(st) if !st.ripple),
+        "e enters extend without ripple: {}",
+        app.message
+    );
+
+    let mut upper = App::new(watchable_project(), temp_project_path("extend-E"));
+    upper.loaded = true;
+    upper.playhead = 3.0;
+    handle_key(&mut upper, &fake, key('E'));
+    assert!(
+        matches!(&upper.mode, Mode::Extend(st) if st.ripple),
+        "E enters extend with ripple: {}",
+        upper.message
+    );
+    handle_key(&mut upper, &fake, key('E'));
+    assert!(
+        matches!(&upper.mode, Mode::Extend(st) if !st.ripple),
+        "E toggles ripple off"
+    );
+    assert!(upper.message.contains("preserve"), "{}", upper.message);
+    handle_key(&mut upper, &fake, key('E'));
+    assert!(
+        matches!(&upper.mode, Mode::Extend(st) if st.ripple),
+        "E toggles ripple on"
+    );
+    assert!(upper.message.contains("ripple ON"), "{}", upper.message);
+}
+
+#[test]
+fn a_refused_colon_command_writes_one_notice() {
+    let mut app = App::new(asset_project(), temp_project_path("cmd-refusal-one"));
+    app.loaded = true;
+    let fake = FakeMpv::new();
+    app.notice_writes = 0;
+    handle_key(&mut app, &fake, key(':'));
+    for c in "split --at".chars() {
+        handle_key(&mut app, &fake, key(c));
+    }
+    handle_key(
+        &mut app,
+        &fake,
+        KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+    );
+    assert!(!app.message.is_empty(), "the refusal has a message");
+    assert_eq!(
+        app.notice_writes, 1,
+        "the refusal writes one notice, not two: {}",
+        app.message
+    );
+}
+
 // `}` / `{` are `:marker next` / `:marker prev` through the real normal-mode
 // handler. One shared step means the same strict rule, the same persisted
 // cursor, and the same single notice.

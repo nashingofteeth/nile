@@ -474,7 +474,6 @@ fn panels_take_key_lines_from_hints_for() {
         "no effects yet",
         "the clip is gone",
         "no sequences",
-        "a adds one at the playhead",
     ];
     // Effect/history/job rows and marker rows are data, not legends.
     let data_row = |line: &str| {

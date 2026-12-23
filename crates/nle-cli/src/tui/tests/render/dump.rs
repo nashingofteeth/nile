@@ -12,6 +12,56 @@ fn the_dump_prints_state_and_grid() {
     assert!(out.contains("playhead: 2 s"), "{out}");
 }
 
+#[test]
+fn the_dump_decodes_documented_key_escapes() {
+    let out = |keys: &str| {
+        dump(
+            asset_project(),
+            temp_project_path("dump-esc"),
+            (40, 8),
+            keys,
+        )
+        .unwrap()
+    };
+    let first_field = |keys: &str| {
+        let text = out(keys);
+        text.lines()
+            .find(|line| line.starts_with("mode: "))
+            .unwrap_or_default()
+            .split(" · ")
+            .next()
+            .unwrap_or_default()
+            .to_string()
+    };
+    let assert_normal = |keys: &str, needle: &str| {
+        let text = out(keys);
+        assert!(
+            text.contains("mode: Normal") && text.contains(needle),
+            "{keys:?} should leave Normal mode with {needle:?}:\n{text}"
+        );
+    };
+
+    // Literal \e and a raw ESC both cancel the command line.
+    assert_normal(":x\\e", "message:");
+    assert_normal(":x\x1b", "message:");
+    // Literal \n and a raw newline both submit the command.
+    assert_normal(":x\\n", "unknown command: x");
+    assert_normal(":x\n", "unknown command: x");
+
+    // A raw tab reaches Tab; only the documented escapes are decoded, so a
+    // literal backslash-t stays two ordinary characters.
+    assert_eq!(
+        first_field(":\t"),
+        r#"mode: Command("")"#,
+        "a raw tab reaches Tab"
+    );
+    assert_eq!(
+        first_field(":\\t"),
+        r#"mode: Command("\\t")"#,
+        "literal \\t is not a documented escape"
+    );
+}
+
 // The dump is read-only: it runs on a copy, so an editing key changes
 // nothing in the source project and a second dump sees the same model.
 #[test]

@@ -220,9 +220,11 @@ pub(crate) fn run_command(app: &mut App, player: &dyn Mpv, cmd: &str) -> Option<
                 None
             }
             // The verb is an edit, the arguments are not: a refusal.
+            // `app.fail` already writes the notice; return None so
+            // `command_key` does not write it a second time.
             Err(ParseError::Invalid(msg)) => {
                 app.fail(&msg);
-                Some(msg)
+                None
             }
             // Not an edit action: the front-end's own (query/IO) commands.
             Err(ParseError::Unknown(_)) => io_command(app, player, cmd),

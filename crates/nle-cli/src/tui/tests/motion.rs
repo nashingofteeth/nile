@@ -3,7 +3,7 @@ use super::super::motion::{
     next_gap_start, on_boundary, prev_clip_start, prev_cut, prev_gap_start, snap_to_cut,
     truncate_label,
 };
-use super::super::panels::timeline::render_timeline;
+use super::super::panels::timeline::{TRACK_GUTTER_W, render_timeline};
 use super::super::view_state;
 use nle_core::time::Seconds;
 
@@ -69,6 +69,70 @@ fn clip_edges_align_with_cut_positions() {
             "divider at cut {cut} → col {want}, got {divider_cols:?}"
         );
     }
+}
+
+#[test]
+fn multi_track_timeline_width_matches_rendered_bar() {
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+
+    let mut p = asset_project();
+    p.timeline.add_track(TrackKind::Audio);
+    p.timeline.add_track(TrackKind::Audio);
+    p.timeline.video_track_mut().unwrap().segments = (1..=4)
+        .map(|id| {
+            TimelineSegment::Clip(Clip {
+                id,
+                asset: 1,
+                asset_in: Seconds::from_integer(0),
+                asset_out: Seconds::from_integer(3),
+                speed: Seconds::from_integer(1),
+                effects: Vec::new(),
+            })
+        })
+        .collect();
+    let mut app = App::new(p, temp_project_path("gutter-width"));
+    app.note_terminal_width(60);
+    let inner = Block::bordered().inner(Rect {
+        x: 0,
+        y: 0,
+        width: 60,
+        height: 12,
+    });
+    let rendered = inner.width - TRACK_GUTTER_W;
+    assert_eq!(
+        app.timeline_width, rendered,
+        "the viewport starts from the rendered inner width and gutter"
+    );
+
+    let mut term = Terminal::new(TestBackend::new(60, 12)).unwrap();
+    term.draw(|f| {
+        render_timeline(
+            f,
+            Rect {
+                x: 0,
+                y: 0,
+                width: 60,
+                height: 12,
+            },
+            &app,
+        )
+    })
+    .unwrap();
+    let buf = term.backend().buffer().clone();
+    let dividers: Vec<u16> = (0..60).filter(|&x| buf[(x, 1)].symbol() == "▏").collect();
+    let view = app.timeline_viewport(app.timeline_width);
+    for cut in [3.0, 6.0, 9.0] {
+        let want = inner.x + TRACK_GUTTER_W + view.col(cut, app.timeline_width);
+        assert!(
+            dividers.contains(&want),
+            "rendered cut {cut} at column {want}, got {dividers:?}"
+        );
+    }
+
+    let mut single = App::new(asset_project(), temp_project_path("gutter-single"));
+    single.note_terminal_width(60);
+    assert_eq!(single.timeline_width, 58, "one track has no label gutter");
 }
 
 #[test]

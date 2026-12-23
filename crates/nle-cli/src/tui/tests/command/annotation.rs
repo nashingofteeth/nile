@@ -208,12 +208,12 @@ fn check_verdicts_survive_a_switch_and_drop_on_an_edit() {
 
     seed(&mut app, 1, 10);
     seed(&mut app, second, 11);
-    assert!(select_sequence(&mut app, &fake, second).is_some());
+    assert!(select_sequence(&mut app, &fake, second));
     assert!(
         app.checks.contains_key(&1),
         "the sequence we left keeps its map"
     );
-    assert!(select_sequence(&mut app, &fake, 1).is_some());
+    assert!(select_sequence(&mut app, &fake, 1));
     assert!(app.checks[&1].contains_key(&10), "it is there on return");
     assert!(app.checks[&second].contains_key(&11));
 

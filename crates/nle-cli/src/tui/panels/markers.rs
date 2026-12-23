@@ -38,13 +38,10 @@ pub(crate) fn render_markers(f: &mut Frame, area: Rect, app: &App) {
         .collect();
     if markers.is_empty() {
         f.render_widget(
-            Paragraph::new(vec![
-                Line::from(Span::styled(
-                    format!("no markers on sequence #{sequence}"),
-                    Style::default().fg(Color::DarkGray),
-                )),
-                Line::from("a adds one at the playhead"),
-            ]),
+            Paragraph::new(Line::from(Span::styled(
+                format!("no markers on sequence #{sequence}"),
+                Style::default().fg(Color::DarkGray),
+            ))),
             inner,
         );
         return;

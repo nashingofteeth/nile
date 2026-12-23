@@ -29,6 +29,21 @@ fn text(app: &App) -> String {
 }
 
 #[test]
+fn empty_markers_panel_leaves_key_legend_to_hints_for() {
+    let mut app = markers_app(0.0);
+    app.mode = Mode::Markers(MarkersState {
+        sel: None,
+        composer: None,
+    });
+    let grid = text(&app);
+    assert!(grid.contains("no markers on sequence #1"), "{grid}");
+    assert!(
+        !grid.contains("a adds one"),
+        "the key legend belongs to hints_for, not the panel prose:\n{grid}"
+    );
+}
+
+#[test]
 fn markers_open_through_the_command_and_add_at_a_gap() {
     let fake = FakeMpv::new();
     let mut app = markers_app(4.0);
