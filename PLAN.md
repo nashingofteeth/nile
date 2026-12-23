@@ -7,7 +7,8 @@ milestone history is in `docs/history.md`; this file is the forward roadmap.
 the build refuses); sidecar v36 (history v36). The schema pair
 (project v33 / history v36) is recorded in `docs/history.md`.
 
-**Next up:** open work lives in `tickets/`; the 2026-12-22 audit ledger (S00–S21) is closed with 0 open findings. Framing (`T-20261221-clip-first-draft-framing`), selection tightening (`T-20261221-clip-selection-tightening`) and judge sheet policy (`T-20261221-clip-judge-sheet-policy`) landed.
+**Next up:** the 2026-12-22 audit ledger (S00–S21) is closed with 0 open
+findings; `T-20261217-verifiable-edit-loop` is the open design direction and `tickets/` lists the remaining features. Framing, selection tightening and judge sheet policy landed.
 `T-20261213-full-fade-clip-identity` landed in project v32/history v35: a consumed clip's id stays on the full-fade transition side as `owner`, so effects, annotations and `dd` keep addressing it.
 The text tool,
 keyed-effect stack, clip-expert canvas-space reframe, preview stream,
@@ -45,7 +46,7 @@ T6's close measured 56,964 production / 68,363 test lines against T1's
 reports current counts). The −3% tree target was therefore not met; per the plan's kill criteria it closes
 here instead of inventing slices, and T6 freezes the shapes that remain.
 
-**Remaining:** the near-term trio landed — `T-20261210-intent-assemble-cas`
+**Recent landings and backlog:** the near-term trio landed — `T-20261210-intent-assemble-cas`
 (batch `assemble` CAS naming), `T-20261210-clipgen-cv-rows` (`luma3`/`vivid`/
 `subject`, `--crop-analysis`) and `T-20261210-dual-apply-undo` (one history
 entry per aspect). The docs/CLI guard (`T-20261212-docs-cli-parity`) also
@@ -64,11 +65,12 @@ and range Lift. Its residual cleanups: the structural `track_shift` plan
 (`T-20261213-linked-av-pairs`, open). The agentic protocol hardening
 (`T-20261213-agentic-protocol-hardening`) landed on protocol v6: the stdio
 lock, stale-writer CAS, structured apply/error kinds, and `hello`
-ownership/poison state. The rest of the backlog from the 2026-12-09
-project note is in `tickets/` too (`scripts/tickets.sh list`). Course
-`init`/`transcribe` are inputs and `--no-steps` is structural (the step pass is
-`steps-run`). The tickets hold the detail; this file only links them.
-Ingest/EDL/OTIO and rendering are engine features, not expert gaps.
+ownership/poison state. Open backlog in `tickets/` (`scripts/tickets.sh list`):
+linked A/V pairs, text-based editing, nested sequences, select-mode drag, mattes,
+GPU offload, GUI, two merge tickets and standards rationale owners; the
+verifiable edit loop is the direction plan. Tickets hold detail; course
+`init`/`transcribe` are inputs, `--no-steps` is `steps-run`, not expert gaps;
+ingest/EDL/OTIO and rendering are engine features.
 
 The README is the user-facing how-to; `AGENTS.md` carries the operating rules;
 `docs/` holds the per-area notes. Keep this file in sync as milestones land.
@@ -142,7 +144,7 @@ editing (`i/o`, `I/O`, `s`, `_`, `dd/D`, `yy/p/P`, `u`), and extend
 
 ## Open / deferred
 
-- M7 GUI.
+- **Open backlog:** `T-20261217-verifiable-edit-loop` plan; linked A/V pairs, text-based editing, nested sequences, select-mode drag, mattes, GPU offload, GUI and two merge tickets; standards rationale owners; all in `tickets/`.
 - The gate guard covers a live `nile serve` (and any TUI attached to it) via
   `serve.lock`; a standalone local TUI now takes the same lock, so it is
   detected too (a remote TUI still uses its server's lock).
@@ -199,4 +201,4 @@ editing (`i/o`, `I/O`, `s`, `_`, `dd/D`, `yy/p/P`, `u`), and extend
 
 ## Open decisions (non-blocking)
 
-1. M7 GUI technology.
+1. M7 GUI technology (`T-20261214-gui`).
