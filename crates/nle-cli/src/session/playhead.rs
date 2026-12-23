@@ -25,18 +25,28 @@ pub struct MediaAnchor {
     pub at: f64,
 }
 
-/// A position anchor for a gap or transition — neither is media, so the
-/// playhead cannot be re-found by frame. It stays put while the segment
-/// survives; a removal leaves the seam (`start`).
+/// A non-media segment that keeps an id across ripples. A gap has no id and
+/// is identified by its length and clip neighbours instead.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum AnchoredSegment {
+    Text(u32),
+    Adjustment(u32),
+    Transition(u32),
+}
+
+/// A position anchor for a gap, text, adjustment or transition — none is
+/// media, so the playhead cannot be re-found by frame. It stays put while the
+/// segment survives; a removal leaves the seam (`start`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct GapAnchor {
-    /// The seam a removal leaves: a gap's start, a transition's end.
+    /// The seam a removal leaves: a gap/text/adjustment's start, a
+    /// transition's end.
     pub start: f64,
     /// The playhead before the edit.
     pub at: f64,
-    /// The anchored transition's id. Ids survive a ripple and a removal
-    /// leaves none; `None` means the anchor is a gap.
-    pub transition: Option<u32>,
+    /// The anchored non-gap segment's identity. Ids survive a ripple and a
+    /// removal leaves none; `None` means the anchor is a gap.
+    pub anchored: Option<AnchoredSegment>,
     /// For a gap, the nearest clip id on each side (past gaps/transitions).
     /// Clips keep their ids across ripples, so the pair identifies a moved
     /// surviving gap without needing a gap id.
@@ -71,13 +81,19 @@ fn clip_after(track: &Track, idx: usize) -> Option<u32> {
     })
 }
 
-/// The gap or transition whose span *ends* exactly at `t`.
-fn gap_ending_at(track: &Track, t: Seconds) -> Option<usize> {
+/// The non-media segment whose span *ends* exactly at `t`.
+fn segment_ending_at(track: &Track, t: Seconds) -> Option<usize> {
     let mut acc = Seconds::from_integer(0);
     for (i, s) in track.segments.iter().enumerate() {
         acc += s.duration();
-        if acc == t && matches!(s, Segment::Gap(_) | Segment::Transition(_)) {
-            return Some(i);
+        if acc == t {
+            match s {
+                Segment::Clip(_) => {}
+                Segment::Gap(_)
+                | Segment::Transition(_)
+                | Segment::Text(_)
+                | Segment::Adjustment(_) => return Some(i),
+            }
         }
     }
     None
@@ -102,9 +118,9 @@ pub fn edit_anchor(project: &Project, playhead: f64, ti: usize) -> Option<Anchor
             i - 1
         }
         Some(i) => i,
-        // Only the timeline end has no containing segment; the gap or
-        // transition that ends there is the anchor.
-        None => gap_ending_at(track, t)?,
+        // Only the timeline end has no containing segment; the non-media
+        // segment that ends there is the anchor.
+        None => segment_ending_at(track, t)?,
     };
     let at = secs_f64(&t);
     match &track.segments[idx] {
@@ -118,7 +134,7 @@ pub fn edit_anchor(project: &Project, playhead: f64, ti: usize) -> Option<Anchor
         Segment::Text(t) => Some(Anchor::Gap(GapAnchor {
             start: secs_f64(&track.start_of(idx)),
             at,
-            transition: None,
+            anchored: Some(AnchoredSegment::Text(t.id)),
             left: clip_before(track, idx),
             right: clip_after(track, idx),
             dur: t.duration,
@@ -126,7 +142,7 @@ pub fn edit_anchor(project: &Project, playhead: f64, ti: usize) -> Option<Anchor
         Segment::Adjustment(a) => Some(Anchor::Gap(GapAnchor {
             start: secs_f64(&track.start_of(idx)),
             at,
-            transition: None,
+            anchored: Some(AnchoredSegment::Adjustment(a.id)),
             left: clip_before(track, idx),
             right: clip_after(track, idx),
             dur: a.duration,
@@ -134,7 +150,7 @@ pub fn edit_anchor(project: &Project, playhead: f64, ti: usize) -> Option<Anchor
         Segment::Gap(g) => Some(Anchor::Gap(GapAnchor {
             start: secs_f64(&track.start_of(idx)),
             at,
-            transition: None,
+            anchored: None,
             left: clip_before(track, idx),
             right: clip_after(track, idx),
             dur: g.duration,
@@ -144,7 +160,7 @@ pub fn edit_anchor(project: &Project, playhead: f64, ti: usize) -> Option<Anchor
         Segment::Transition(tr) => Some(Anchor::Gap(GapAnchor {
             start: secs_f64(&(track.start_of(idx) + tr.dur)),
             at,
-            transition: Some(tr.id),
+            anchored: Some(AnchoredSegment::Transition(tr.id)),
             left: None,
             right: None,
             dur: tr.dur,
@@ -200,16 +216,19 @@ fn fallback_position(
     a.start
 }
 
-/// Does the anchored segment still exist? A transition carries its id. A gap
-/// has none, so it matches on length plus its clip neighbours. A neighbour
-/// that is no longer in the track was deleted (the gap survives without it);
-/// a stored `None` means the gap was at the track edge and must stay there.
+/// Does the anchored segment still exist? A text, adjustment or transition
+/// carries its id. A gap has none, so it matches on length plus its clip
+/// neighbours. A neighbour that is no longer in the track was deleted (the gap
+/// survives without it); a stored `None` means the gap was at the track edge
+/// and must stay there.
 fn anchor_survives(track: &Track, g: &GapAnchor) -> bool {
-    if let Some(id) = g.transition {
-        return track
-            .segments
-            .iter()
-            .any(|s| matches!(s, Segment::Transition(t) if t.id == id));
+    if let Some(anchored) = g.anchored {
+        return track.segments.iter().any(|s| match (anchored, s) {
+            (AnchoredSegment::Text(id), Segment::Text(t)) => t.id == id,
+            (AnchoredSegment::Adjustment(id), Segment::Adjustment(a)) => a.id == id,
+            (AnchoredSegment::Transition(id), Segment::Transition(t)) => t.id == id,
+            _ => false,
+        });
     }
     let present: HashSet<u32> = track
         .segments
@@ -235,8 +254,8 @@ fn anchor_survives(track: &Track, g: &GapAnchor) -> bool {
 }
 
 /// Apply an anchor to the post-edit project, returning the playhead position
-/// clamped into the current timeline. `playhead` is used when there is no
-/// anchor.
+/// clamped into the current timeline. `playhead` is used (and clamped) when
+/// there is no anchor.
 pub fn reanchor(
     project: &Project,
     playhead: f64,
@@ -245,7 +264,7 @@ pub fn reanchor(
     delete_ripples: Option<bool>,
 ) -> f64 {
     let Some(anchor) = anchor else {
-        return playhead;
+        return playhead.clamp(0.0, secs_f64(&project.last_frame()));
     };
     let pos = match anchor {
         Anchor::Media(a) => resolve_anchor(project, a.id, a.source, ti)
@@ -254,7 +273,7 @@ pub fn reanchor(
             let track = project.timeline.track(ti);
             let idx = track.and_then(|track| {
                 let t = nle_core::grid_time(project.fps.as_ref(), g.at);
-                gap_ending_at(track, t).or_else(|| track.index_at(t))
+                segment_ending_at(track, t).or_else(|| track.index_at(t))
             });
             match idx {
                 Some(i) if !matches!(project.timeline.tracks[ti].segments[i], Segment::Clip(_)) => {
@@ -383,9 +402,11 @@ pub fn reanchors(action: &Action) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nle_core::Target;
     use nle_core::annotation::{Anchor as AnnotationAnchor, AnnotationKind, SourceRef};
-    use nle_core::timeline::{Ease, Gap, Timeline, TrackKind};
+    use nle_core::timeline::{
+        AdjustmentSegment, Clip, Ease, Gap, TextSegment, TextStyle, Timeline, TrackKind,
+    };
+    use nle_core::{Edge, Target};
 
     /// The keep list in `reanchors` is the contract, so every excluded
     /// variant must classify as "leave it put". `TrackRm` is the
@@ -520,7 +541,7 @@ mod tests {
         let anchor = Some(Anchor::Gap(GapAnchor {
             start: 0.0,
             at: 1.0,
-            transition: None,
+            anchored: None,
             left: None,
             right: None,
             dur: Seconds::from_integer(2),
@@ -550,7 +571,7 @@ mod tests {
         let anchor = Some(Anchor::Gap(GapAnchor {
             start: 0.0,
             at: 1.0,
-            transition: None,
+            anchored: None,
             left: None,
             right: None,
             dur: Seconds::from_integer(2),
@@ -584,6 +605,126 @@ mod tests {
             Some(last),
             "a multi-action batch clamps the cursor, never reanchoring the old media"
         );
+    }
+
+    #[test]
+    fn non_media_anchors_identify_moved_segments_and_trailing_ends() {
+        let mut p = Project::new();
+        p.fps = Some(Seconds::from_integer(30));
+        let clip = |id, out: i64| {
+            Segment::Clip(Clip::new(
+                id,
+                1,
+                Seconds::from_integer(0),
+                Seconds::from_integer(out),
+            ))
+        };
+        let text = |id, dur: i64| {
+            Segment::Text(TextSegment {
+                id,
+                duration: Seconds::from_integer(dur),
+                text: "T".into(),
+                style: TextStyle::default(),
+            })
+        };
+        let adjustment = |id, dur: i64| {
+            Segment::Adjustment(AdjustmentSegment {
+                id,
+                duration: Seconds::from_integer(dur),
+                effects: Vec::new(),
+            })
+        };
+
+        // A surviving text moved left by a ripple keeps the playhead put; a
+        // removed text falls back to its seam.
+        p.timeline.tracks[0].segments = vec![clip(1, 2), text(3, 2), clip(2, 2)];
+        let anchor = edit_anchor(&p, 3.5, 0);
+        assert!(
+            matches!(
+                anchor,
+                Some(Anchor::Gap(GapAnchor {
+                    anchored: Some(AnchoredSegment::Text(3)),
+                    ..
+                }))
+            ),
+            "{anchor:?}"
+        );
+        let mut moved = p.clone();
+        moved.timeline.tracks[0].segments = vec![text(3, 2), clip(2, 2)];
+        assert_eq!(reanchor(&moved, 3.5, 0, anchor, None), 3.5);
+        let mut removed = p.clone();
+        removed.timeline.tracks[0].segments = vec![clip(1, 2), clip(2, 2)];
+        assert_eq!(
+            reanchor(&removed, 3.5, 0, anchor, None),
+            2.0,
+            "a removed text leaves its seam"
+        );
+
+        // The same identity rule covers adjustment layers.
+        let mut a = p.clone();
+        a.timeline.tracks[0].segments = vec![clip(1, 2), adjustment(4, 2), clip(2, 2)];
+        let anchor_a = edit_anchor(&a, 3.5, 0);
+        assert!(
+            matches!(
+                anchor_a,
+                Some(Anchor::Gap(GapAnchor {
+                    anchored: Some(AnchoredSegment::Adjustment(4)),
+                    ..
+                }))
+            ),
+            "{anchor_a:?}"
+        );
+        let mut a_moved = a.clone();
+        a_moved.timeline.tracks[0].segments = vec![adjustment(4, 2), clip(2, 2)];
+        assert_eq!(reanchor(&a_moved, 3.5, 0, anchor_a, None), 3.5);
+
+        // Text/adjustment ending at the timeline end still anchor there.
+        let mut t = p.clone();
+        t.timeline.tracks[0].segments = vec![clip(1, 2), text(3, 2)];
+        assert!(matches!(
+            edit_anchor(&t, 4.0, 0),
+            Some(Anchor::Gap(GapAnchor {
+                anchored: Some(AnchoredSegment::Text(3)),
+                ..
+            }))
+        ));
+        t.timeline.tracks[0].segments = vec![clip(1, 2), adjustment(5, 2)];
+        assert!(matches!(
+            edit_anchor(&t, 4.0, 0),
+            Some(Anchor::Gap(GapAnchor {
+                anchored: Some(AnchoredSegment::Adjustment(5)),
+                ..
+            }))
+        ));
+    }
+
+    /// A media edit with no anchor (the extend-mode commit path) still
+    /// clamps its landing: `reanchor`'s no-anchor return cannot bypass the
+    /// `last_frame` bound.
+    #[test]
+    fn a_no_anchor_edit_clamps_to_last_frame() {
+        let project = shortened_project(); // 2 s
+        let last = secs_f64(&project.last_frame());
+        assert!(last < 6.0, "the pre-edit cursor is past the end");
+        let landed = land(
+            &project,
+            6.0,
+            0,
+            None,
+            &Action::Extend {
+                track: 0,
+                target: Target::Clip(1),
+                edge: Edge::Out,
+                to: 7.0,
+                ripple: false,
+            },
+            &Outcome {
+                desc: "extend".into(),
+                changed: true,
+                playhead: None,
+            },
+        );
+        assert_eq!(landed, Some(last), "clamped to the final frame");
     }
 
     /// `land`'s own clamp: a recorded undo/redo frame past the shortened
