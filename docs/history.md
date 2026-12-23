@@ -524,8 +524,9 @@ below.)
   change; reloads wait for Normal mode.
 - **Undo covers track and pool edits:** `Change::Tracks` makes add/mute/rm and
   `purge-stumps` undoable, `History::add_asset` makes imports (and an `add`
-  that auto-imports) undoable (`HISTORY_VERSION` 10); only whole-project
-  rebuilds (`init`, EDL/OTIO/detect) re-baseline.
+  that auto-imports) undoable (`HISTORY_VERSION` 10); whole-project
+  rebuilds (`init`, EDL/OTIO/ATEM/detect) and `nile project migrate`'s
+  pre-v35 history reset re-baseline.
 - **Hardening pass:** an edge-case sweep and then an expected-behaviour sweep
   (hostile input first, then normal workflows asserted on *results*) found 18
   bugs — the CLI's SIGPIPE panic on `| head`, a register that pasted the wrong

@@ -18,8 +18,9 @@ The project and command are **nile**; **`nle` remains as a symlink alias**.
   transitions, and mixed/overlaid spans are rendered once into a proxy cache.
 - **One action catalog** — keys, `:cmd`, the CLI and serve share one model, one
   undo history, one playhead and one yank register.
-- **Expert proposals with a human gate** — an expert proposes, a person
-  approves, and applying is one undoable edit.
+- **Experts over the protocol** — an expert plans and applies derived
+  sequences directly (or `--propose-only` stops at proposals); each applied
+  intent is one undoable edit you review in the TUI.
 - **Interoperability** — CMX3600 EDL and OpenTimelineIO import,
   OpenTimelineIO export for DaVinci Resolve, cut detection from a rendered
   file, frame-exact export.
@@ -294,7 +295,7 @@ Most verbs are `nile <verb>`; these are not: `:detect` (`nile detect-edits`),
 
 The project is `nile.json` unless this directory sets another default. The
 directory setting lives at `.nile/config.json` (written by `nile default`);
-everything else is grouped beside the project by stem:
+everything else is grouped beside the project by project file name:
 
 ```text
 video/
