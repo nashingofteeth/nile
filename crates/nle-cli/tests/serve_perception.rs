@@ -165,6 +165,11 @@ fn listen_transcript_returns_bounded_words_silences_and_refusals() {
             json!({"asset": 1, "transcript": "t1-0000000000000000"}),
             "not found",
         ),
+        (
+            9,
+            json!({"asset": 1, "transcript": "bad"}),
+            "not a transcript hash",
+        ),
     ] {
         let reply = call(&mut serve, n, "listen.transcript", Some(params));
         assert_eq!(reply["error"]["code"], -32602, "{reply}");
@@ -245,6 +250,41 @@ fn listen_levels_slices_audio_products_and_catalog_checks_are_deterministic() {
             .as_str()
             .is_some_and(|message| message.contains("audio_levels")),
         "{wrong}"
+    );
+
+    // An oversized stored product is refused by `listen.levels` and stays
+    // unverifiable (not loaded) in `expectation.check`.
+    let product_dir = ProductStore::at(&sandbox.file(P))
+        .dir()
+        .expect("product dir")
+        .to_path_buf();
+    std::fs::create_dir_all(&product_dir).unwrap();
+    let oversized = product_dir.join("a1-0000000000000001");
+    let file = std::fs::File::create(&oversized).unwrap();
+    file.set_len(48 * 1024 * 1024 + 1).unwrap();
+    let too_big = call(
+        &mut serve,
+        13,
+        "listen.levels",
+        Some(json!({"product": "a1-0000000000000001"})),
+    );
+    assert_eq!(too_big["error"]["code"], -32603, "{too_big}");
+    let check_big = call(
+        &mut serve,
+        14,
+        "expectation.check",
+        Some(json!({"check": {
+            "name": "audio_levels",
+            "product": "a1-0000000000000001",
+            "min_rms_millionths": 0
+        }})),
+    );
+    assert_eq!(check_big["result"]["result"], "unverifiable", "{check_big}");
+    assert!(
+        check_big["result"]["detail"]
+            .as_str()
+            .is_some_and(|detail| detail.contains("audio product unavailable")),
+        "{check_big}"
     );
 
     let catalog = call(&mut serve, 6, "expectation.catalog", None);

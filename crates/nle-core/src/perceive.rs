@@ -461,6 +461,9 @@ pub fn slice_levels(
             "max_windows must be between 1 and {MAX_LEVEL_WINDOWS}"
         ));
     }
+    product
+        .validate()
+        .map_err(|error| format!("product is invalid: {error}"))?;
     let ProductResult::AudioLevels {
         sample_rate,
         channels,

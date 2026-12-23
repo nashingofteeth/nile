@@ -38,7 +38,7 @@ mod work_in_frame;
 
 pub use catalog::{
     CATALOG_VERSION, CatalogCheck, CatalogEntry, CatalogKind, CatalogVerdict,
-    MAX_AUDIO_LEVEL_MILLIONTHS, catalog, evaluate_catalog,
+    MAX_AUDIO_LEVEL_MILLIONTHS, MAX_CATALOG_PRODUCT_BYTES, catalog, evaluate_catalog,
 };
 pub use evaluate::{evaluate, evaluate_with};
 pub use types::{

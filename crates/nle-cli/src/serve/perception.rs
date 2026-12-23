@@ -6,8 +6,8 @@
 //! project and its analysis stores: no project revision, save, history or
 //! event.
 
-use nle_core::analysis::{ProductStore, TranscriptStore, is_product_hash};
-use nle_core::expect::{CATALOG_VERSION, CatalogCheck, CatalogVerdict, catalog, evaluate_catalog};
+use nle_core::analysis::{ProductStore, TranscriptStore, is_product_hash, is_transcript_hash};
+use nle_core::expect::{CATALOG_VERSION, CatalogCheck, catalog, evaluate_catalog};
 use nle_core::perceive::{
     DEFAULT_LEVEL_WINDOWS, DEFAULT_SHEET_CELL_WIDTH, DEFAULT_TRANSCRIPT_WORDS, MAX_LEVEL_WINDOWS,
     MAX_SHEET_BYTES, MAX_SHEET_CELL_HEIGHT, MAX_SHEET_CELL_WIDTH, MAX_SHEET_COLUMNS,
@@ -82,6 +82,39 @@ impl LookSheetJob {
     }
 }
 
+/// One perception call resolved under the handler lock and ready to run
+/// without it.
+pub(super) enum PerceptionJob {
+    Sheet(LookSheetJob),
+    Expectation(ExpectationCheckJob),
+}
+
+impl PerceptionJob {
+    pub(super) fn run(self) -> Result<Reply, RpcError> {
+        match self {
+            Self::Sheet(job) => job.run(),
+            Self::Expectation(job) => job.run(),
+        }
+    }
+}
+
+/// A deterministic expectation check over an owned project snapshot.
+pub(super) struct ExpectationCheckJob {
+    project: Project,
+    sequence: Option<u32>,
+    check: CatalogCheck,
+    project_path: PathBuf,
+}
+
+impl ExpectationCheckJob {
+    pub(super) fn run(self) -> Result<Reply, RpcError> {
+        let analysis = AnalysisStores::at(&self.project_path);
+        let verdict = evaluate_catalog(&self.project, self.sequence, &self.check, &analysis)
+            .map_err(RpcError::invalid_params)?;
+        Ok(Reply::ExpectationCheck(verdict))
+    }
+}
+
 /// Parse the exact P6 PPM ffmpeg writes and return tightly packed RGB24.
 fn parse_ppm(data: &[u8], width: u32, height: u32) -> Result<Vec<u8>, RpcError> {
     let mut index = 0usize;
@@ -141,13 +174,12 @@ fn parse_ppm(data: &[u8], width: u32, height: u32) -> Result<Vec<u8>, RpcError> 
 
 impl ServeHandler {
     /// Dispatch perception/catalog calls (stdio path; socket mode intercepts
-    /// `look.sheet` earlier to drop the lock before rendering).
+    /// the owned jobs earlier to drop the lock before rendering/reading).
     pub(super) fn perception_call(&mut self, call: &Call) -> Result<Reply, RpcError> {
+        if let Some(job) = self.prepare_perception(call)? {
+            return job.run();
+        }
         match call {
-            Call::LookSheet { .. } => match self.prepare_perception(call)? {
-                Some(job) => job.run(),
-                None => unreachable!("only look.sheet prepares a perception job"),
-            },
             Call::ListenTranscript {
                 asset,
                 transcript,
@@ -170,27 +202,57 @@ impl ServeHandler {
                 max_windows,
             } => self.listen_levels(product, *start, *duration, *max_windows),
             Call::ExpectationCatalog => Ok(self.expectation_catalog()),
-            Call::ExpectationCheck { check, sequence } => self.expectation_check(check, *sequence),
             _ => unreachable!("perception_call only sees perception calls"),
         }
     }
 
-    /// Resolve `look.sheet` under the handler lock into an owned job.
-    pub(super) fn prepare_perception(&self, call: &Call) -> Result<Option<LookSheetJob>, RpcError> {
-        let Call::LookSheet {
-            sequence,
-            times,
-            cuts,
-            columns,
-            width,
-            height,
-        } = call
-        else {
-            return Ok(None);
-        };
+    /// Resolve owned perception jobs under the handler lock.
+    pub(super) fn prepare_perception(
+        &self,
+        call: &Call,
+    ) -> Result<Option<PerceptionJob>, RpcError> {
+        match call {
+            Call::ExpectationCheck { check, sequence } => {
+                check.validate().map_err(RpcError::invalid_params)?;
+                if let Some(id) = sequence
+                    && self.session.project().sequence(*id).is_none()
+                {
+                    return Err(RpcError::invalid_params(format!(
+                        "sequence #{id} not found"
+                    )));
+                }
+                Ok(Some(PerceptionJob::Expectation(ExpectationCheckJob {
+                    project: self.session.project().clone(),
+                    sequence: *sequence,
+                    check: check.clone(),
+                    project_path: self.session.path().to_path_buf(),
+                })))
+            }
+            Call::LookSheet {
+                sequence,
+                times,
+                cuts,
+                columns,
+                width,
+                height,
+            } => self.prepare_look_sheet(*sequence, times, *cuts, *columns, *width, *height),
+            _ => Ok(None),
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn prepare_look_sheet(
+        &self,
+        sequence: Option<u32>,
+        times: &[nle_core::Seconds],
+        cuts: bool,
+        columns: Option<u32>,
+        width: Option<u32>,
+        height: Option<u32>,
+    ) -> Result<Option<PerceptionJob>, RpcError> {
         let project = self.session.project();
         let cells =
-            sheet_cells(project, *sequence, times, *cuts).map_err(RpcError::invalid_params)?;
+            sheet_cells(project, sequence, times, cuts).map_err(RpcError::invalid_params)?;
         if cells.is_empty() {
             return Err(RpcError::invalid_params("no contact-sheet cells"));
         }
@@ -229,10 +291,7 @@ impl ServeHandler {
                 "contact sheet is {raw_bytes} raw bytes; the limit is {MAX_SHEET_BYTES}"
             )));
         }
-        let sequence_id = match sequence {
-            Some(id) => *id,
-            None => project.active_id(),
-        };
+        let sequence_id = sequence.unwrap_or_else(|| project.active_id());
         let mut scoped = project.clone();
         scoped
             .select_sequence(sequence_id)
@@ -251,8 +310,8 @@ impl ServeHandler {
         );
         let image_path = nle_core::state::cache_dir(self.session.path())
             .join("perception")
-            .join(format!("sheet-{key:016x}.ppm"));
-        Ok(Some(LookSheetJob {
+            .join(format!("{key:016x}.ppm"));
+        Ok(Some(PerceptionJob::Sheet(LookSheetJob {
             project: scoped,
             sequence: sequence_id,
             cells,
@@ -260,7 +319,7 @@ impl ServeHandler {
             cell_width,
             cell_height,
             image_path,
-        }))
+        })))
     }
 
     pub(super) fn listen_transcript(
@@ -280,6 +339,11 @@ impl ServeHandler {
         let limit = MAX_ANALYSIS_RECORD_BYTES as u64;
         let (hash, loaded) = match transcript {
             Some(hash) => {
+                if !is_transcript_hash(hash) {
+                    return Err(RpcError::invalid_params(format!(
+                        "not a transcript hash: {hash:?}"
+                    )));
+                }
                 let loaded = store
                     .get_with_limit(hash, limit)
                     .map_err(transcript_read_error)?;
@@ -409,18 +473,6 @@ impl ServeHandler {
             version: CATALOG_VERSION,
             entries: catalog(),
         })
-    }
-
-    pub(super) fn expectation_check(
-        &self,
-        check: &CatalogCheck,
-        sequence: Option<u32>,
-    ) -> Result<Reply, RpcError> {
-        let analysis = AnalysisStores::at(self.session.path());
-        let verdict: CatalogVerdict =
-            evaluate_catalog(self.session.project(), sequence, check, &analysis)
-                .map_err(RpcError::invalid_params)?;
-        Ok(Reply::ExpectationCheck(verdict))
     }
 }
 

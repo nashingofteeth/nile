@@ -12,7 +12,7 @@ Frames are tightly packed RGB24 (`width × height × 3` per frame), row-major; a
 
 ## Cache
 
-Key = request + source signature, with `SAMPLE_VERSION` and raw/metadata atomic writes (`.raw` first, temp files per entry). A hit is served only when metadata parses, version/params/key/source match, byte length matches, and the file is complete; a corrupt cache entry is a miss and atomic overwrite, never a panic or stale hit. `nile cache prune` removes old `.raw`/`.json`/tmp entries and stale products. Guards: `crates/nle-ffmpeg/src/sampling/cache.rs` tests, `crates/nle-core/src/analysis/tests/`.
+Key = request + source signature, with `SAMPLE_VERSION` and raw/metadata atomic writes (`.raw` first, temp files per entry). A hit is served only when metadata parses, version/params/key/source match, byte length matches, and the file is complete; a corrupt cache entry is a miss and atomic overwrite, never a panic or stale hit. `nile cache prune` removes old `.raw`/`.json`/tmp entries and stale products; perception PPMs in `cache/perception` are disposable cache files swept by the same prune. Guards: `crates/nle-ffmpeg/src/sampling/cache.rs` tests, `crates/nle-core/src/analysis/tests/`.
 
 ## Sidecar contract
 

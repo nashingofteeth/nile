@@ -197,7 +197,7 @@ fn level_slice_maps_source_times_and_summarizes() {
     let product = audio_product(
         vec![
             window(0, 100, 500),
-            window(1, 200, 0),
+            window(1, 200, 300),
             window(2, 0, 0),
             window(3, 300, 700),
         ],
@@ -212,7 +212,7 @@ fn level_slice_maps_source_times_and_summarizes() {
     assert_eq!(slice.summary.max_rms_millionths, Some(300));
     assert_eq!(slice.summary.min_peak_millionths, Some(0));
     assert_eq!(slice.summary.max_peak_millionths, Some(700));
-    assert_eq!(slice.summary.silent_windows, 2);
+    assert_eq!(slice.summary.silent_windows, 1);
     assert!(!slice.truncated);
 
     let windowed = slice_levels(&hash, &product, Some(s(1)), Some(s(2)), 10).unwrap();
@@ -239,4 +239,24 @@ fn level_slice_refuses_bad_products_windows_and_caps() {
         luma_milli: vec![1],
     };
     assert!(slice_levels(&hash, &wrong, None, None, 10).is_err());
+}
+
+#[test]
+fn level_slice_refuses_invalid_product() {
+    let product = audio_product(
+        vec![
+            window(0, 100, 500),
+            AudioWindowLevel {
+                start: 100,
+                samples: 10,
+                rms_millionths: 200,
+                peak_millionths: 300,
+            },
+        ],
+        s(0),
+    );
+    assert!(product.validate().is_err(), "fixture is non-contiguous");
+    let hash = product.hash();
+    let error = slice_levels(&hash, &product, None, None, 10).unwrap_err();
+    assert!(error.contains("product is invalid"), "{error}");
 }

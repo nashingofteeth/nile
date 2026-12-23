@@ -351,3 +351,29 @@ fn audio_levels_wrong_kind_is_unverifiable() {
     assert_eq!(verdict.result, CheckResult::Unverifiable);
     assert!(verdict.detail.unwrap().contains("not audio_levels"));
 }
+
+#[test]
+fn audio_levels_check_respects_record_cap() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("p.json");
+    let root = ProductStore::at(&path).dir().unwrap().to_path_buf();
+    std::fs::create_dir_all(&root).unwrap();
+    let oversized = root.join("a1-0000000000000001");
+    let file = std::fs::File::create(&oversized).unwrap();
+    file.set_len(MAX_CATALOG_PRODUCT_BYTES + 1).unwrap();
+    let analysis = AnalysisStores::at(&path);
+    let check = CatalogCheck::AudioLevels {
+        product: "a1-0000000000000001".into(),
+        start: None,
+        duration: None,
+        min_rms_millionths: Some(0),
+        max_rms_millionths: None,
+        min_peak_millionths: None,
+        max_peak_millionths: None,
+    };
+    let verdict = evaluate_catalog(&project(), None, &check, &analysis).unwrap();
+    assert_eq!(verdict.result, CheckResult::Unverifiable);
+    let detail = verdict.detail.unwrap();
+    assert!(detail.contains("audio product unavailable"), "{detail}");
+    assert!(detail.contains("limit"), "{detail}");
+}

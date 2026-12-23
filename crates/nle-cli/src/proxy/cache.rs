@@ -142,7 +142,7 @@ pub(super) fn is_entry_name(name: &str) -> bool {
     };
     if !matches!(
         ext,
-        "mp4" | "mkv" | "m4a" | "wave" | "wav" | "json" | "jsonl" | "rgb" | "raw" | "png"
+        "mp4" | "mkv" | "m4a" | "wave" | "wav" | "json" | "jsonl" | "rgb" | "raw" | "png" | "ppm"
     ) {
         return false;
     }

@@ -337,6 +337,16 @@ fn cache_prune_is_explicit_and_age_based() {
         .unwrap()
         .set_times(fs::FileTimes::new().set_modified(now - Duration::from_secs(31 * 24 * 3600)))
         .unwrap();
+    let perception = s.cache_dir().join("perception");
+    fs::create_dir_all(&perception).unwrap();
+    let stale_sheet = perception.join("0000000000000000.ppm");
+    fs::write(&stale_sheet, b"P6\n1 1\n255\n\0\0\0").unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&stale_sheet)
+        .unwrap()
+        .set_times(fs::FileTimes::new().set_modified(now - Duration::from_secs(31 * 24 * 3600)))
+        .unwrap();
 
     // An ordinary command sweeps nothing: pruning is explicit.
     s.ok(&["show"]);
@@ -362,8 +372,13 @@ fn cache_prune_is_explicit_and_age_based() {
         out.contains("analysis:"),
         "the analysis sample sweep is reported too:\n{out}"
     );
+    assert!(
+        out.contains("perception:"),
+        "the perception sheet sweep is reported too:\n{out}"
+    );
     assert!(!dir.join("aaaa.mp4").exists(), "the old entry is gone");
     assert!(!visual.exists(), "the old visual entry is gone");
+    assert!(!stale_sheet.exists(), "the old perception sheet is gone");
     assert!(dir.join("bbbb.mp4").exists(), "the young entry is kept");
 
     let out = s.err(&["cache", "prune", "--days", "0"]);

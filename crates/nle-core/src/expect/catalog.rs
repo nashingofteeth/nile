@@ -19,6 +19,8 @@ use super::{CheckResult, Expectation};
 pub const CATALOG_VERSION: u32 = 1;
 /// Largest allowed audio threshold (millionths of full scale).
 pub const MAX_AUDIO_LEVEL_MILLIONTHS: u32 = 1_000_000;
+/// Largest stored analysis product one catalog check loads (48 MiB).
+pub const MAX_CATALOG_PRODUCT_BYTES: u64 = 48 * 1024 * 1024;
 
 /// Where a catalog name is evaluated.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -471,7 +473,10 @@ fn evaluate_audio(
     max_peak: Option<u32>,
     analysis: &AnalysisStores,
 ) -> CatalogVerdict {
-    let product = match analysis.products.get(product) {
+    let product = match analysis
+        .products
+        .get_with_limit(product, MAX_CATALOG_PRODUCT_BYTES)
+    {
         Ok(product) => product,
         Err(error) => {
             return verdict(
