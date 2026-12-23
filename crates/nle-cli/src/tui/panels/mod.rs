@@ -19,6 +19,7 @@ use self::sequences::render_sequences;
 use self::settings::render_settings;
 use self::status::render_status;
 use self::timeline::{filmstrip_rows, render_timeline, track_has_audio};
+use super::state::IntentComposerKind;
 use super::{
     App, Mode, fx_state, is_effect_keys, is_fx, is_history, is_intents, is_jobs, is_markers,
     is_pool, is_sequences, is_settings, pool_strip_active,
@@ -306,11 +307,14 @@ fn elide_to_width(text: &str, width: usize) -> String {
 
 /// Intent-panel hints: composer mode first, else the review-queue keys.
 fn intent_hints(app: &App) -> Vec<&'static str> {
-    if matches!(&app.mode, Mode::Intents(state) if state.composer.is_some()) {
-        return vec![
-            "intents — review note: type · enter save · esc cancel",
-            "backend store only; the project is untouched",
-        ];
+    if let Mode::Intents(state) = &app.mode
+        && let Some(composer) = &state.composer
+    {
+        let first = match composer.kind {
+            IntentComposerKind::Note => "intents — review note: type · enter save · esc cancel",
+            IntentComposerKind::Reject => "intents — reject reason: type · enter save · esc cancel",
+        };
+        return vec![first, "backend store only; the project is untouched"];
     }
     vec![
         "intents — review proposals; enter applies one undo step",

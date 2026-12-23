@@ -56,7 +56,7 @@ pub(crate) fn refresh_review(app: &mut App) {
         None => IntentReview::None,
         Some(id) => match app.project.preview_intent(id) {
             Ok(preview) => IntentReview::Ready(Box::new(preview)),
-            Err(error) => IntentReview::Refused(error.to_string()),
+            Err(error) => IntentReview::Refused(clean_error(&error)),
         },
     };
     if let Mode::Intents(state) = &mut app.mode {
@@ -175,6 +175,7 @@ pub(crate) fn accept_selected(app: &mut App, _player: &dyn crate::mpv::Mpv) -> b
             if !app.project.is_remote() {
                 app.note_project();
                 app.note_history();
+                app.note_register();
             }
             if app.project.active_id() != before_active {
                 app.active_track = 0;
@@ -197,7 +198,7 @@ pub(crate) fn accept_selected(app: &mut App, _player: &dyn crate::mpv::Mpv) -> b
             true
         }
         Err(error) => {
-            app.fail(&format!("intent #{id}: {error}"));
+            app.fail(&intent_error(id, &error));
             refresh_review(app);
             false
         }
@@ -263,9 +264,9 @@ pub(crate) fn open_composer(app: &mut App, kind: IntentComposerKind) {
         app.set_message("no intents");
         return;
     };
-    if matches!(kind, IntentComposerKind::Reject) && !is_reviewable(summary.state) {
+    if !is_reviewable(summary.state) {
         app.fail(&format!(
-            "intent #{} is {} and cannot be rejected",
+            "intent #{} is {} — not reviewable",
             summary.id,
             state_label(summary.state)
         ));
@@ -326,7 +327,7 @@ pub(crate) fn commit_composer(app: &mut App) {
             if let Mode::Intents(state) = &mut app.mode {
                 state.composer = Some(composer);
             }
-            app.fail(&format!("intent #{id}: {error}"));
+            app.fail(&intent_error(id, &error));
         }
     }
 }
@@ -336,6 +337,22 @@ pub(crate) fn cancel_composer(app: &mut App) {
         state.composer = None;
     }
     app.set_message("intents");
+}
+
+/// Render a session error without the remote protocol prefix, naming the
+/// intent once.
+fn intent_error(id: u64, error: &crate::session::SessionError) -> String {
+    let text = clean_error(error);
+    if text.starts_with(&format!("intent #{id}:")) {
+        text
+    } else {
+        format!("intent #{id}: {text}")
+    }
+}
+
+fn clean_error(error: &crate::session::SessionError) -> String {
+    let text = error.to_string();
+    text.strip_prefix("protocol: ").unwrap_or(&text).to_string()
 }
 
 fn state_label(state: IntentState) -> &'static str {

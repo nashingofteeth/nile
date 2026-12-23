@@ -147,6 +147,18 @@ fn mode_hint_cases() -> Vec<(&'static str, App)> {
             });
             a
         }),
+        ("intents reject composer", {
+            let mut a = App::new(asset_project(), temp_project_path("t"));
+            a.mode = Mode::Intents(IntentsState {
+                composer: Some(IntentComposer {
+                    id: 2,
+                    kind: IntentComposerKind::Reject,
+                    text: "wrong take".into(),
+                }),
+                ..Default::default()
+            });
+            a
+        }),
         ("crop keys", {
             let mut a = App::new(asset_project(), temp_project_path("t"));
             set_effects(

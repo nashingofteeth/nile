@@ -182,6 +182,12 @@ fn push_review(rows: &mut Vec<Line>, state: &IntentsState, intent: &IntentSummar
             push_wrapped(rows, "    ", message, Style::default().fg(Color::Red), 72);
         }
         IntentReview::Ready(preview) => {
+            for warning in &preview.warnings {
+                rows.push(Line::from(Span::styled(
+                    format!("  warning: {}", shorten(warning, 92)),
+                    Style::default().fg(Color::Yellow),
+                )));
+            }
             if let Some(evidence) = &preview.evidence {
                 push_evidence(rows, evidence);
             } else {

@@ -4,9 +4,10 @@
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 
+use nle_core::timeline::{Clip, Segment};
 use nle_core::{
     Action, Actor, Anchor, ClipPoint, Expectation, Intent, IntentExpectation, IntentSequence,
-    IntentState, IntentStore, IntentWork, Seconds,
+    IntentState, IntentStore, IntentWork, Seconds, Target,
 };
 
 use super::super::keys::handle_key;
@@ -63,6 +64,47 @@ fn add_split_intent(app: &App, title: &str, at: f64) -> u64 {
             group: None,
             tolerance_frames: 0,
         },
+    }];
+    store.create(intent).expect("intent").id
+}
+
+fn add_clamp_intent(app: &App, title: &str) -> u64 {
+    let store = IntentStore::at(app.project.path());
+    let mut intent = Intent::proposed(
+        "clip".into(),
+        "0.1".into(),
+        Actor::Agent("clip/0.1".into()),
+        1,
+        title.into(),
+        app.project.revision(),
+    );
+    intent.actions = vec![Action::Paste {
+        track: 0,
+        at: 0.0,
+        ripple: false,
+        segment: Some(Segment::Clip(Clip::new(
+            0,
+            1,
+            Seconds::from_integer(0),
+            Seconds::from_integer(99),
+        ))),
+    }];
+    store.create(intent).expect("intent").id
+}
+
+fn add_yank_intent(app: &App, title: &str) -> u64 {
+    let store = IntentStore::at(app.project.path());
+    let mut intent = Intent::proposed(
+        "clip".into(),
+        "0.1".into(),
+        Actor::Agent("clip/0.1".into()),
+        1,
+        title.into(),
+        app.project.revision(),
+    );
+    intent.actions = vec![Action::Yank {
+        track: 0,
+        target: Target::Clip(1),
     }];
     store.create(intent).expect("intent").id
 }
@@ -382,4 +424,76 @@ fn the_selected_rows_details_stay_visible_in_a_long_list() {
     assert!(text.contains("Intent 11"), "{text}");
     assert!(text.contains("approval not required"), "{text}");
     assert!(text.contains("action(s)"), "{text}");
+}
+
+#[test]
+fn the_panel_shows_preview_clamp_warnings() {
+    let mut app = intent_app();
+    add_clamp_intent(&app, "Paste past media end");
+    cmd(&mut app, "intent");
+    let text = grid(&app, 120, 30);
+    assert!(text.contains("warning:"), "{text}");
+    assert!(
+        text.contains("out 99") || text.contains("99"),
+        "the clamp warning is visible before apply: {text}"
+    );
+}
+
+#[test]
+fn accept_reports_clamp_warnings() {
+    let mut app = intent_app();
+    let id = add_clamp_intent(&app, "Paste past media end");
+    let player = FakeMpv::new();
+    cmd(&mut app, "intent");
+    press(&mut app, &player, KeyCode::Enter);
+    assert!(
+        app.message.contains(&format!("intent #{id} applied")),
+        "{}",
+        app.message
+    );
+    assert!(
+        app.message.contains("out 99") || app.message.contains("99"),
+        "the applied message carries the clamp repair: {}",
+        app.message
+    );
+    let store = IntentStore::at(app.project.path());
+    assert_eq!(store.get(id).unwrap().state, IntentState::Applied);
+}
+
+#[test]
+fn note_composer_refuses_an_applied_intent() {
+    let mut app = intent_app();
+    let id = add_intent(&app, "Already accepted");
+    let player = FakeMpv::new();
+    cmd(&mut app, "intent");
+    press(&mut app, &player, KeyCode::Enter);
+    let store = IntentStore::at(app.project.path());
+    assert_eq!(store.get(id).unwrap().state, IntentState::Applied);
+    press(&mut app, &player, KeyCode::Char('n'));
+    assert!(
+        matches!(&app.mode, Mode::Intents(state) if state.composer.is_none()),
+        "an applied intent cannot open a doomed note composer"
+    );
+    assert!(app.message.contains("applied"), "{}", app.message);
+    assert!(app.message.contains("not reviewable"), "{}", app.message);
+}
+
+#[test]
+fn accepting_a_register_intent_keeps_stamps_in_sync() {
+    let mut app = intent_app();
+    let path = app.project.path().to_path_buf();
+    add_yank_intent(&app, "Yank the opener");
+    let player = FakeMpv::new();
+    cmd(&mut app, "intent");
+    press(&mut app, &player, KeyCode::Enter);
+    assert!(app.message.contains("no project change"), "{}", app.message);
+    assert!(
+        app.project.register().is_some(),
+        "the yank wrote the register"
+    );
+    assert!(
+        !app.external_change(),
+        "accepting a register intent re-baselines the register stamp"
+    );
+    let _ = std::fs::remove_file(nle_core::register_path(&path));
 }

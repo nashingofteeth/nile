@@ -257,14 +257,16 @@ impl Session {
                     .unwrap_or(0);
                 let anchor = super::playhead::edit_anchor(self.project(), current, track);
                 let batch = self.apply_intent_plan(&intent, current)?;
-                let explicit = batch.outcome.playhead.is_some();
+                let outcome = batch.outcome;
+                let mut warnings = batch.warnings;
+                let explicit = outcome.playhead.is_some();
                 let target = super::playhead::land_batch(
                     self.project(),
                     current,
                     track,
                     anchor,
                     &intent.actions,
-                    &batch.outcome,
+                    &outcome,
                 );
                 let before = self.project().playhead;
                 if let Some(at) = target {
@@ -272,8 +274,7 @@ impl Session {
                 }
                 let now = self.project().playhead;
                 let playhead = target.and_then(|_| (explicit || now != before).then_some(now));
-                self.save_if(batch.outcome.changed, playhead.is_some())?;
-                let mut warnings = Vec::new();
+                self.save_if(outcome.changed, playhead.is_some())?;
                 let mut stored = intent.clone();
                 if let Err(error) = stored.mark_applied().and_then(|()| store.save(&stored)) {
                     warnings.push(format!(
@@ -284,7 +285,7 @@ impl Session {
                 }
                 Ok(AppliedIntent {
                     intent,
-                    outcome: batch.outcome,
+                    outcome,
                     warnings,
                 })
             }
