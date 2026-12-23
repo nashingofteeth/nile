@@ -126,6 +126,6 @@ writes clamp to `last_frame`, never `end`; track/pool changes leave it. Guards: 
 Integration batteries (`tests/behaviour_*.rs`, `hostile_*.rs`, `fixtures.rs`) back unit tests; shared media at
 `~/.cache/nile/fixtures-media` (bump `FIXTURE_REV` or delete). Split decide/apply (`plan_for_armed`/`apply_extend_plan`,
 `commit_batch`/`run_commit_action`, `pool_step_target`/`pool_step`, `edit_anchor`/`reanchor_playhead`) so logic runs
-without mpv/ffmpeg. TUI render tests use `ratatui::backend::TestBackend` and print the grid. Build distinguishing cases
+without mpv/ffmpeg. TUI render tests use `ratatui::backend::TestBackend`; failures include the captured grid. Build distinguishing cases
 (id≠index; two assets). The monitor sits behind `Mpv`; routing tests use `FakeMpv`. Guards: `scripts/check.sh`,
 `crates/nle-core/src/document/tests/invariants*.rs`, `crates/nle-cli/tests/**` (`AGENTS.46`–`AGENTS.50`).
