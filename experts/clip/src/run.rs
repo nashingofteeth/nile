@@ -54,42 +54,49 @@ pub fn run(context: &mut ExpertContext, options: &RunOptions) -> Result<RunSumma
         return Err(Error::NoSelectionCandidate);
     }
     let mut run = begin_run(context, options.prompt.clone(), source_sequence)?;
-    for index in 0..count {
-        let mut opts = options.options.clone();
-        opts.selection_index = index;
-        let mut attempts = 0;
-        loop {
-            attempts += 1;
-            if let Some(source) = source_sequence {
-                context.use_sequence(source)?;
-            }
-            let plans = plan(context, &opts)?;
-            let draft = draft_for_plans(context, &plans)?;
-            let intent = context.propose(draft)?;
-            if options.propose_only {
-                let state = intent.state;
-                record_outputs(&mut run, index, &plans, intent.id, state, None);
-                break;
-            }
-            match context.apply_intent(intent.id) {
-                Ok(applied) => {
-                    record_outputs(
-                        &mut run,
-                        index,
-                        &plans,
-                        applied.intent.id,
-                        applied.intent.state,
-                        Some(&applied.sequences),
-                    );
+    let result = (|| -> Result<(), Error> {
+        for index in 0..count {
+            let mut opts = options.options.clone();
+            opts.selection_index = index;
+            let mut attempts = 0;
+            loop {
+                attempts += 1;
+                if let Some(source) = source_sequence {
+                    context.use_sequence(source)?;
+                }
+                let plans = plan(context, &opts)?;
+                let draft = draft_for_plans(context, &plans)?;
+                let intent = context.propose(draft)?;
+                if options.propose_only {
+                    let state = intent.state;
+                    record_outputs(&mut run, index, &plans, intent.id, state, None);
                     break;
                 }
-                Err(error) if is_conflict(&error) && attempts < 4 => {
-                    context.refresh()?;
-                    continue;
+                match context.apply_intent(intent.id) {
+                    Ok(applied) => {
+                        record_outputs(
+                            &mut run,
+                            index,
+                            &plans,
+                            applied.intent.id,
+                            applied.intent.state,
+                            Some(&applied.sequences),
+                        );
+                        break;
+                    }
+                    Err(error) if is_conflict(&error) && attempts < 4 => {
+                        context.refresh()?;
+                        continue;
+                    }
+                    Err(error) => return Err(error.into()),
                 }
-                Err(error) => return Err(error.into()),
             }
         }
+        Ok(())
+    })();
+    if let Err(error) = result {
+        let _ = run.finish(RunStatus::Failed, context.revision());
+        return Err(error);
     }
     let status = if options.propose_only {
         RunStatus::Proposed
