@@ -4,7 +4,7 @@ Read before touching `crates/nle-ffmpeg/src/sampling/`, `crates/nle-cli/src/anal
 
 ## Purpose and where it lands
 
-Sampling decodes bytes and knows nothing about timelines: a request names a source, window/mode and caps, and packed samples land under `.nile/<project-id>/cache/analysis/` (products under `.nile/<project-id>/analysis/products/`) as content-addressed state beside the project. ML stays out of process and out of the dependency graph; the only process is the allowlisted child analyzer (or the compiled hidden `analysis-analyzer` child). Guards: `crates/nle-ffmpeg/src/sampling/tests/**`, `crates/nle-cli/tests/behaviour_analysis.rs`, `hostile_edit.rs`, `scripts/standards-boundaries.sh`.
+Sampling decodes bytes and knows nothing about timelines: a request names a source, window/mode and caps, and packed samples land under `.nile/<project-id>/cache/analysis/` (products under `.nile/<project-id>/analysis/products/`) as content-addressed state beside the project. ML stays out of process and out of the dependency graph; the only process is the allowlisted child analyzer (or the compiled hidden `analysis-analyzer` child). Guards: `crates/nle-ffmpeg/src/sampling/tests/**`, `crates/nle-cli/tests/behaviour_analysis.rs`, `hostile_io.rs`, `scripts/standards-boundaries.sh`.
 
 ## Packed formats
 
@@ -32,7 +32,7 @@ Crop stability is in-tree (`Expectation::CropStable`, `crop-stable`); duplicate 
 
 ## Security and failure rules
 
-The sampler bounds every request before spawn (`MAX_SAMPLE_BYTES`, frame/audio/window caps; `MAX_INDEX_FRAMES` for index requests); oversized/missing-source/index-past-end requests are typed refusals with no cache dir or ffmpeg spawn. Malformed JSON, unknown methods, bad types, relative paths, escaping stage names and over-cap payloads are `-32602`/typed errors; corrupt stores are misses or internal errors, never panics. Wire length caps are enforced in the transport. Guards: `crates/nle-ffmpeg/src/sampling/tests/`, `crates/nle-core/src/analysis/tests/`, `crates/nle-cli/tests/hostile_edit.rs`.
+The sampler bounds every request before spawn (`MAX_SAMPLE_BYTES`, frame/audio/window caps; `MAX_INDEX_FRAMES` for index requests); oversized/missing-source/index-past-end requests are typed refusals with no cache dir or ffmpeg spawn. Malformed JSON, unknown methods, bad types, relative paths, escaping stage names and over-cap payloads are `-32602`/typed errors; corrupt stores are misses or internal errors, never panics. Wire length caps are enforced in the transport. Guards: `crates/nle-ffmpeg/src/sampling/tests/`, `crates/nle-core/src/analysis/tests/`, `crates/nle-cli/tests/hostile_io.rs`.
 
 ## Wire and allowlist
 

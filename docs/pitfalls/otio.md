@@ -1,6 +1,6 @@
 # OTIO import pitfalls
 
-Read before touching `crates/nle-core/src/otio.rs` or `import-otio`. Registry: `PITFALLS.otio.*`. `--group NAME=FILE,FILE` is explicit and ordered (`~` expands), with explicit parts pooled. Dispatch on OTIO schema **name**, not tag; `Clip.2` nests media under `media_references.DEFAULT_MEDIA`; Kdenlive encodes a rate conform through clip duration rather than `LinearTimeWarp`; dissolves/sequence point markers round-trip; `--append` imports after the current sequence end with project fps/canvas, track reuse and history re-baseline. Guards: `crates/nle-core/src/otio.rs` tests, `crates/nle-cli/tests/behaviour_import.rs`, `hostile_edit.rs`.
+Read before touching `crates/nle-core/src/otio.rs` or `import-otio`. Registry: `PITFALLS.otio.*`. `--group NAME=FILE,FILE` is explicit and ordered (`~` expands), with explicit parts pooled. Dispatch on OTIO schema **name**, not tag; `Clip.2` nests media under `media_references.DEFAULT_MEDIA`; Kdenlive encodes a rate conform through clip duration rather than `LinearTimeWarp`; dissolves/sequence point markers round-trip; `--append` imports after the current sequence end with project fps/canvas, track reuse and history re-baseline. Guards: `crates/nle-core/src/otio.rs` tests, `crates/nle-cli/tests/behaviour_import.rs`, `hostile_io.rs`.
 
 ## Export (Resolve)
 
