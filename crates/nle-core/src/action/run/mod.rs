@@ -7,7 +7,7 @@ use crate::edit::{self, EditError, History};
 use crate::extend;
 use crate::project::Project;
 use crate::time::{Seconds, format_seconds, frame_of, secs_f64};
-use crate::timeline::{Segment, TrackKind, TransitionSource};
+use crate::timeline::{Segment, TextSegment, TrackKind, TransitionSource};
 
 mod adjustment;
 mod annotations;
@@ -480,14 +480,7 @@ pub(super) fn validate_paste_segment(
                 }
             }
         }
-        Segment::Text(text) => {
-            if kind != TrackKind::Video {
-                return Err(EditError::TextNeedsVideo);
-            }
-            if let Some(why) = text.validation_error() {
-                return Err(EditError::InvalidText(why));
-            }
-        }
+        Segment::Text(text) => validate_paste_text(project, kind, text)?,
         Segment::Adjustment(adjustment) => {
             if kind != TrackKind::Video {
                 return Err(EditError::AdjustmentNeedsVideo);
@@ -552,6 +545,30 @@ pub(super) fn validate_paste_segment(
                 }
             }
         }
+    }
+    Ok(())
+}
+
+/// Check a wire/persisted text segment's track kind, payload and one-frame
+/// minimum duration against the target sequence's frame grid.
+fn validate_paste_text(
+    project: &Project,
+    kind: TrackKind,
+    text: &TextSegment,
+) -> Result<(), EditError> {
+    if kind != TrackKind::Video {
+        return Err(EditError::TextNeedsVideo);
+    }
+    if let Some(why) = text.validation_error() {
+        return Err(EditError::InvalidText(why));
+    }
+    if let Some(fps) = project.fps
+        && fps > Seconds::from_integer(0)
+        && text.duration < Seconds::from_integer(1) / fps
+    {
+        return Err(EditError::InvalidText(
+            "a text needs at least one frame".to_string(),
+        ));
     }
     Ok(())
 }

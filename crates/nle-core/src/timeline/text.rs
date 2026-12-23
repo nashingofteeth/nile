@@ -38,7 +38,7 @@ impl Rgb {
     /// Parse `#rrggbb` or `rrggbb` (case-insensitive).
     pub fn parse(input: &str) -> Option<Self> {
         let hex = input.trim().strip_prefix('#').unwrap_or(input.trim());
-        if hex.len() != 6 || !hex.is_ascii() {
+        if hex.len() != 6 || !hex.is_ascii() || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
             return None;
         }
         let byte = |at: usize| u8::from_str_radix(&hex[at..at + 2], 16).ok();

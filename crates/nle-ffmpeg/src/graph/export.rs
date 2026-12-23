@@ -706,8 +706,8 @@ mod tests {
             materialized.graph
         );
         assert!(
-            materialized.graph.contains("fontfile='/fonts/a:b.ttf'"),
-            "a colon in a font path stays a quoted option value: {}",
+            materialized.graph.contains(r"fontfile='/fonts/a\:b.ttf'"),
+            "a colon in a font path is escaped for the option parser before graph quoting: {}",
             materialized.graph
         );
         assert_eq!(materialized._files.len(), 1);

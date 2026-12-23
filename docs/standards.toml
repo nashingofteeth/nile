@@ -2801,14 +2801,14 @@ id = "PITFALLS.text.001"
 statement = "A title is a segment, not an annotation."
 kind = "enforced"
 doc = "docs/pitfalls/text.md#text-titles"
-enforced_by = ["test:crates/nle-ffmpeg/src/graph/tests/text.rs", "test:crates/nle-ffmpeg/src/graph/export.rs", "test:crates/nle-core/src/action/tests/run/text.rs", "test:crates/nle-cli/tests/behaviour_text.rs", "test:crates/nle-cli/tests/hostile_text.rs", "test:crates/nle-cli/src/preview/tests/composite.rs", "test:crates/nle-cli/src/proxy/tests/mod.rs"]
+enforced_by = ["test:crates/nle-ffmpeg/src/graph/tests/text.rs", "test:crates/nle-ffmpeg/src/graph/export.rs", "test:crates/nle-core/src/action/tests/run/text.rs", "test:crates/nle-core/src/project/tests/validate_text.rs", "test:crates/nle-cli/tests/behaviour_text.rs", "test:crates/nle-cli/tests/hostile_text.rs", "test:crates/nle-cli/src/preview/tests/composite.rs", "test:crates/nle-cli/src/proxy/tests/mod.rs"]
 
 [[rule]]
 id = "PITFALLS.text.002"
 statement = "Style is typed data, never ffmpeg syntax."
 kind = "enforced"
 doc = "docs/pitfalls/text.md#text-titles"
-enforced_by = ["test:crates/nle-ffmpeg/src/graph/tests/text.rs", "test:crates/nle-ffmpeg/src/graph/export.rs", "test:crates/nle-core/src/action/tests/run/text.rs", "test:crates/nle-cli/tests/behaviour_text.rs", "test:crates/nle-cli/tests/hostile_text.rs", "test:crates/nle-cli/src/preview/tests/composite.rs", "test:crates/nle-cli/src/proxy/tests/mod.rs"]
+enforced_by = ["test:crates/nle-ffmpeg/src/graph/tests/text.rs", "test:crates/nle-ffmpeg/src/graph/export.rs", "test:crates/nle-core/src/action/tests/run/text.rs", "test:crates/nle-core/src/project/tests/validate_text.rs", "test:crates/nle-core/src/timeline/tests/text.rs", "test:crates/nle-cli/tests/behaviour_text.rs", "test:crates/nle-cli/tests/hostile_text.rs", "test:crates/nle-cli/src/preview/tests/composite.rs", "test:crates/nle-cli/src/proxy/tests/mod.rs"]
 
 [[rule]]
 id = "PITFALLS.text.003"

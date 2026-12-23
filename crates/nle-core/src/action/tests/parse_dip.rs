@@ -35,7 +35,7 @@ fn dip_defaults_to_white_and_accepts_named_or_hex_colors() {
     );
     assert!(parse("transition fade --color #ffffff", &defaults()).is_err());
     // Malformed/unknown colors refuse at parse time, not in the graph.
-    for bad in ["red", "#fff", "12abff", "#gggggg", "white#"] {
+    for bad in ["red", "#fff", "12abff", "#gggggg", "#+f0000", "white#"] {
         let err = parse(&format!("transition dip --color {bad}"), &defaults()).unwrap_err();
         assert!(
             err.to_string()

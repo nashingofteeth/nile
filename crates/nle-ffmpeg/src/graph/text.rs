@@ -82,20 +82,21 @@ fn position_xy(position: TextPosition, align: TextAlign) -> (&'static str, &'sta
     (x, y)
 }
 
-/// Escape a filter-option value for the filtergraph script. Single-quoting
-/// the value protects `:`, `,`, `;`, `[`, `]` and spaces; a literal backslash
-/// or single quote is backslash-escaped inside the quotes.
+/// Escape a filter-option value for the filtergraph script. The value crosses
+/// two parsers, so it takes two escapes in this order (the same rule as LUT
+/// paths): the option parser reads `\` as an escape (so `\`, `:` and `'` each
+/// need one), then the graph parser needs the whole value single-quoted, where
+/// a literal `'` is `'\''` and quotes protect `,`, `;`, `[`, `]` and spaces.
 pub(crate) fn filter_value(value: &str) -> String {
-    let mut out = String::with_capacity(value.len() + 2);
-    out.push('\'');
+    let mut option = String::with_capacity(value.len() + 4);
     for ch in value.chars() {
-        if matches!(ch, '\\' | '\'') {
-            out.push('\\');
+        if matches!(ch, '\\' | ':' | '\'') {
+            option.push('\\');
         }
-        out.push(ch);
+        option.push(ch);
     }
-    out.push('\'');
-    out
+    let quoted = option.replace('\'', r"'\''");
+    format!("'{quoted}'")
 }
 
 /// Compile one text segment into the filter chain producing `out_label`, and
@@ -203,7 +204,7 @@ mod tests {
             position_xy(TextPosition::Center, TextAlign::Center),
             ("(w-text_w)/2", "(h-text_h)/2")
         );
-        assert_eq!(filter_value("a'b\\c"), "'a\\'b\\\\c'");
+        assert_eq!(filter_value("a'b\\:c"), r"'a\'\''b\\\:c'");
     }
 
     #[test]
