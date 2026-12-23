@@ -244,6 +244,7 @@
           "intent.approve",
           "intent.skip",
           "intent.reject",
+          "intent.annotate",
           "intent.apply"
         ],
         "project_version": 33,
@@ -271,6 +272,61 @@
           }
         ],
         "sequence": 1
+      }
+    },
+    {
+      "method": "intent.annotate",
+      "params": {
+        "by": "Human",
+        "id": 4,
+        "note": "tighten the opening"
+      },
+      "result": {
+        "actions": [],
+        "actor": {
+          "Agent": "clip/0.1"
+        },
+        "approval": {
+          "at": 0,
+          "by": "Human",
+          "reason": "",
+          "required": false,
+          "skipped": false
+        },
+        "artifacts": [],
+        "base_revision": 7,
+        "brief": "keep the best take",
+        "created": 0,
+        "expectations": [
+          {
+            "anchor": {
+              "on": "source",
+              "source": {
+                "id": 1,
+                "of": "asset"
+              },
+              "time": "0/1"
+            },
+            "expect": {
+              "asset": 1,
+              "check": "cam",
+              "tolerance_frames": 0
+            }
+          }
+        ],
+        "expert": "clip",
+        "expert_version": "0.1",
+        "id": 4,
+        "payload": null,
+        "review_note": "tighten the opening",
+        "scope": {
+          "ranges": []
+        },
+        "sequence": 1,
+        "state": "proposed",
+        "title": "Cut the opener",
+        "updated": 0,
+        "version": 1
       }
     },
     {

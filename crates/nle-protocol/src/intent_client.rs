@@ -124,6 +124,23 @@ impl<R: BufRead, W: Write> Client<R, W> {
         }
     }
 
+    /// Attach or clear a human reviewer note (`intent.annotate`).
+    pub fn annotate_intent(
+        &mut self,
+        id: u64,
+        by: Actor,
+        note: impl Into<String>,
+    ) -> Result<Intent, ClientError> {
+        match self.call(Call::IntentAnnotate {
+            id,
+            by,
+            note: note.into(),
+        })? {
+            Reply::Intent(intent) => Ok(intent),
+            other => Err(ClientError::UnexpectedReply(other.kind())),
+        }
+    }
+
     /// Apply an approved/skipped intent (`intent.apply`) under CAS.
     pub fn apply_intent(
         &mut self,

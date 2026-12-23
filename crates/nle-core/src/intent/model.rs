@@ -17,6 +17,8 @@ pub const APPROVAL_VERSION: u32 = 1;
 pub const MAX_PAYLOAD_BYTES: usize = 1024 * 1024;
 /// Maximum actions in one intent; a larger batch should be split.
 pub const MAX_ACTIONS: usize = 256;
+/// Maximum UTF-8 byte length of a human review note.
+pub const MAX_REVIEW_NOTE_BYTES: usize = 4096;
 
 /// One proposed edit, from proposal to apply.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -65,6 +67,9 @@ pub struct Intent {
     pub state: IntentState,
     /// Legacy approval record (kept as data; expert runs apply directly).
     pub approval: Approval,
+    /// Human reviewer note; absent on old records and when empty.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub review_note: String,
     /// Creation time (unix milliseconds).
     pub created: u64,
     /// Last transition time (unix milliseconds).

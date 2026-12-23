@@ -152,6 +152,9 @@ fn print_intent(intent: &Intent) {
     if !intent.brief.is_empty() {
         say!("  {}", intent.brief);
     }
+    if !intent.review_note.is_empty() {
+        say!("  note: {}", intent.review_note);
+    }
     if let Some(plan) = &intent.sequence_plan {
         say!(
             "  plan: {}",

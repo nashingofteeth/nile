@@ -387,6 +387,7 @@ impl Handler for ServeHandler {
                 reason,
             } => self.intent_skip(*id, by.clone(), policy.clone(), reason),
             Call::IntentReject { id, by, reason } => self.intent_reject(*id, by.clone(), reason),
+            Call::IntentAnnotate { id, by, note } => self.intent_annotate(*id, by.clone(), note),
             Call::IntentApply { id, base_revision } => self.intent_apply(*id, *base_revision),
         }
     }

@@ -25,6 +25,9 @@ pub struct IntentSummary {
     /// The human-facing brief.
     #[serde(default)]
     pub brief: String,
+    /// Human reviewer note, when present.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub review_note: String,
     /// Lifecycle state.
     pub state: IntentState,
     /// Approval/skip record.
@@ -81,6 +84,7 @@ impl From<&Intent> for IntentSummary {
             sequence: intent.sequence,
             title: intent.title.clone(),
             brief: intent.brief.clone(),
+            review_note: intent.review_note.clone(),
             state: intent.state,
             approval: intent.approval.clone(),
             sequence_plan: intent.sequence_plan.is_some(),

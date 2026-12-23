@@ -16,13 +16,52 @@ pub(crate) struct JobsState {
     pub sel: usize,
 }
 
-/// Intent-review panel state: the stored summaries and the selected row.
-/// Approve/skip/reject write the store; the panel refreshes after each
-/// transition so the state label cannot go stale.
-#[derive(Debug, Clone, PartialEq)]
+/// Intent-review panel state: stored summaries, the selected row, the cached
+/// selected preview/evidence and an optional note/reject composer.
+#[derive(Debug, Clone, PartialEq, Default)]
 pub(crate) struct IntentsState {
     pub items: Vec<nle_protocol::IntentSummary>,
     pub sel: usize,
+    pub review: IntentReview,
+    pub composer: Option<IntentComposer>,
+}
+
+/// The selected proposal's read-only preview, or why it refused.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub(crate) enum IntentReview {
+    /// No reviewable proposal selected (empty list or decided row).
+    #[default]
+    None,
+    /// The hypothetical preview outcome and evidence bundle.
+    Ready(Box<nle_core::PreviewOutcome>),
+    /// The preview refused (a stale baseline or a model error).
+    Refused(String),
+}
+
+/// A one-line reviewer input opened from the intents panel.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct IntentComposer {
+    pub id: u64,
+    pub kind: IntentComposerKind,
+    pub text: String,
+}
+
+/// Which intent write the composer commits on Enter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum IntentComposerKind {
+    /// Save a reviewer note without changing lifecycle state.
+    Note,
+    /// Reject the intent, storing the text as the rejection reason.
+    Reject,
+}
+
+impl IntentComposerKind {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Note => "note",
+            Self::Reject => "reject reason",
+        }
+    }
 }
 
 /// Sequence-switcher panel state: a snapshot of every sequence's rows and

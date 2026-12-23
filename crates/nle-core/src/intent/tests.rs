@@ -250,3 +250,41 @@ fn get_refuses_a_hand_edited_invalid_intent() {
         "a future-version intent is refused on load"
     );
 }
+
+#[test]
+fn annotate_is_human_only_and_persists_a_review_note() {
+    let dir = project();
+    let store = IntentStore::at(&dir.path().join("nile.json"));
+    let intent = store.create(proposed()).unwrap();
+    let id = intent.id;
+    let empty = serde_json::to_value(&intent).unwrap();
+    assert!(
+        empty.get("review_note").is_none(),
+        "an empty note keeps the old JSON shape"
+    );
+
+    let mut stored = store.get(id).unwrap();
+    assert!(
+        stored
+            .annotate(&Actor::Agent("clip/0.1".into()), "nope")
+            .is_err()
+    );
+    stored
+        .annotate(&Actor::Human, "  tighten the opening  ")
+        .unwrap();
+    store.save(&stored).unwrap();
+    assert_eq!(store.get(id).unwrap().review_note, "tighten the opening");
+
+    let mut huge = store.get(id).unwrap();
+    let error = huge
+        .annotate(&Actor::Human, &"x".repeat(MAX_REVIEW_NOTE_BYTES + 1))
+        .unwrap_err();
+    assert!(error.to_string().contains("review note"), "{error}");
+
+    let mut cleared = store.get(id).unwrap();
+    cleared.annotate(&Actor::Human, "   ").unwrap();
+    store.save(&cleared).unwrap();
+    assert_eq!(store.get(id).unwrap().review_note, "");
+    let cleared_json = serde_json::to_value(store.get(id).unwrap()).unwrap();
+    assert!(cleared_json.get("review_note").is_none());
+}

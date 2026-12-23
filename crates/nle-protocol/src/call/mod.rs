@@ -603,6 +603,17 @@ wire_catalog! {
             #[serde(default)]
             reason: String,
         } = "intent.reject";
+        /// Attach or clear a human reviewer note on an intent. Store-only:
+        /// no project write, revision bump or event.
+        IntentAnnotate {
+            /// The intent to annotate.
+            id: u64,
+            /// The trust-based actor claim; `Agent` is refused.
+            by: Actor,
+            /// Reviewer note; empty clears it.
+            #[serde(default)]
+            note: String,
+        } = "intent.annotate";
         /// Apply an approved/skipped intent as one undo batch. The only
         /// intent call that writes the project, guarded by CAS.
         IntentApply {

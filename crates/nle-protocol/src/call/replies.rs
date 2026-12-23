@@ -237,7 +237,8 @@ impl Reply {
                 | Call::IntentPropose { .. }
                 | Call::IntentApprove { .. }
                 | Call::IntentSkip { .. }
-                | Call::IntentReject { .. },
+                | Call::IntentReject { .. }
+                | Call::IntentAnnotate { .. },
             ) => serde_json::to_value(intent)
                 .map_err(|e| RpcError::internal(format!("intent is not serializable: {e}"))),
             (Reply::IntentApply(applied), Call::IntentApply { .. }) => {
@@ -297,7 +298,8 @@ impl Reply {
             | Call::IntentPropose { .. }
             | Call::IntentApprove { .. }
             | Call::IntentSkip { .. }
-            | Call::IntentReject { .. } => serde_json::from_value(result).map(Reply::Intent),
+            | Call::IntentReject { .. }
+            | Call::IntentAnnotate { .. } => serde_json::from_value(result).map(Reply::Intent),
             Call::IntentApply { .. } => {
                 serde_json::from_value(result).map(|applied| Reply::IntentApply(Box::new(applied)))
             }

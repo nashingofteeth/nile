@@ -2,7 +2,7 @@ use super::*;
 use nle_core::Seconds;
 
 use crate::tui::keys::crop_keys::open_key_form;
-use crate::tui::state::MarkerComposer;
+use crate::tui::state::{IntentComposer, IntentComposerKind, MarkerComposer};
 
 // The keys panel reserves six inner rows (panel_heights gives it 8 with
 // borders) and wraps at the inner width (78 at 80 columns) — one row of
@@ -132,9 +132,30 @@ fn mode_hint_cases() -> Vec<(&'static str, App)> {
         }),
         ("intents", {
             let mut a = App::new(asset_project(), temp_project_path("t"));
+            a.mode = Mode::Intents(IntentsState::default());
+            a
+        }),
+        ("intents composer", {
+            let mut a = App::new(asset_project(), temp_project_path("t"));
             a.mode = Mode::Intents(IntentsState {
-                items: Vec::new(),
-                sel: 0,
+                composer: Some(IntentComposer {
+                    id: 1,
+                    kind: IntentComposerKind::Note,
+                    text: "needs a tighter cut".into(),
+                }),
+                ..Default::default()
+            });
+            a
+        }),
+        ("intents reject composer", {
+            let mut a = App::new(asset_project(), temp_project_path("t"));
+            a.mode = Mode::Intents(IntentsState {
+                composer: Some(IntentComposer {
+                    id: 2,
+                    kind: IntentComposerKind::Reject,
+                    text: "wrong take".into(),
+                }),
+                ..Default::default()
             });
             a
         }),

@@ -218,8 +218,11 @@ also sets the sequence's frame rate and canvas.
 `m` (or `:markers`) follows the playhead so every navigation key keeps its
 meaning; a point marker is sequence-level, survives the clip under it, and
 follows the timeline span a length-changing ripple inserts or removes.
-`:history` shows the active sequence's undo stack, `:intent` reviews expert
-proposals (`a` approve, `s` skip, `x` reject), and `q`/Esc closes either.
+`:history` shows the active sequence's undo stack; `:intent` is the review
+queue: the selected proposal shows its diff, verdicts and bounded stills/audio/
+report refs, `enter` accepts as one undoable edit, `a` approves, `s` skips,
+`x` rejects with a reason, `n` annotates, and Tab compares same-base alternates.
+`q`/Esc closes either.
 
 A project can hold several **sequences** — separate timelines with their own
 frame rate, canvas, fit, playhead, export preset and undo stack, sharing one
