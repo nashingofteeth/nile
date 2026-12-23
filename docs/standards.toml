@@ -2868,7 +2868,7 @@ enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:cr
 
 [[rule]]
 id = "PITFALLS.transitions.003"
-statement = "Trim beside a blend moves its near edge, not a gap (o: preceding clip's left edge, i: following clip's right); a live clip never moves an owned full-fade span."
+statement = "Trim beside a blend moves its near edge, not a gap: o on the preceding clip moves the blend's left edge, i on the following its right edge; clips never move owned full-fade spans."
 kind = "enforced"
 doc = "docs/pitfalls/transitions.md#transitions"
 enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs", "test:crates/nle-core/src/action/tests/run/transition.rs", "test:crates/nle-core/src/action/tests/run/sync_blend.rs", "test:crates/nle-core/src/edit/tests/trim.rs", "test:crates/nle-core/src/edit/tests/blend_trim.rs", "test:crates/nle-core/src/edit/tests/fade_trim.rs", "test:crates/nle-core/src/edit/tests/transition_ownership.rs", "test:crates/nle-cli/tests/behaviour_edit.rs", "test:crates/nle-cli/src/tui/tests/render/timeline.rs"]
@@ -2896,7 +2896,7 @@ enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:cr
 
 [[rule]]
 id = "PITFALLS.transitions.007"
-statement = "Retime scales side spans by new/old, never side rates; speed changes retime sides the clip owns, keep each side's rate and shrink blends to one frame when needed."
+statement = "Retime scales side spans by new/old, never side rates; speed changes retime the clip's own side to its new rate, keep the other side's rate, and shrink blends to one frame."
 kind = "enforced"
 doc = "docs/pitfalls/transitions.md#transitions"
 enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs", "test:crates/nle-core/src/action/tests/run/transition.rs", "test:crates/nle-core/src/action/tests/run/sync_blend.rs", "test:crates/nle-core/src/edit/tests/trim.rs", "test:crates/nle-core/src/edit/tests/blend_speed.rs", "test:crates/nle-core/src/edit/tests/fade_trim.rs", "test:crates/nle-cli/tests/behaviour_edit.rs", "test:crates/nle-cli/src/tui/tests/render/timeline.rs"]
