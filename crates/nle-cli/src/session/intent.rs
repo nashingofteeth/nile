@@ -11,10 +11,12 @@ use nle_core::{
     IntentStore, PlayheadAnchor, PlayheadEvidence, Seconds, TrackKind, frame_to_secs, grid_time,
     secs_f64,
 };
-use nle_protocol::{IntentApplied as WireIntentApplied, IntentSummary, Preview as WirePreview};
+use nle_protocol::{
+    ClientError, IntentApplied as WireIntentApplied, IntentSummary, Preview as WirePreview,
+};
 
 use super::playhead;
-use super::remote::{remote_action_outcome, remote_edit_error};
+use super::remote::remote_action_outcome;
 use super::{Backend, Session, SessionError};
 
 /// A local apply's result: the applied intent, the edit outcome and any
@@ -46,7 +48,7 @@ impl Session {
             }
             Backend::Remote(remote) => Ok(remote
                 .call(|client| client.intents(sequence))
-                .map_err(remote_edit_error)?
+                .map_err(remote_intent_error)?
                 .intents),
         }
     }
@@ -57,7 +59,7 @@ impl Session {
             Backend::Direct { .. } => Ok(self.intent_store().get(id)?),
             Backend::Remote(remote) => Ok(remote
                 .call(|client| client.intent(id))
-                .map_err(remote_edit_error)?),
+                .map_err(remote_intent_error)?),
         }
     }
 
@@ -133,7 +135,7 @@ impl Session {
             Backend::Remote(remote) => {
                 let preview = remote
                     .call(|client| client.preview_intent(id))
-                    .map_err(remote_edit_error)?;
+                    .map_err(remote_intent_error)?;
                 Ok(preview_outcome(preview, remote.project.fps.as_ref())?)
             }
         }
@@ -151,7 +153,7 @@ impl Session {
             }
             Backend::Remote(remote) => Ok(remote
                 .call(|client| client.approve_intent(id, by))
-                .map_err(remote_edit_error)?),
+                .map_err(remote_intent_error)?),
         }
     }
 
@@ -174,7 +176,29 @@ impl Session {
             }
             Backend::Remote(remote) => Ok(remote
                 .call(|client| client.skip_intent(id, by, policy, reason))
-                .map_err(remote_edit_error)?),
+                .map_err(remote_intent_error)?),
+        }
+    }
+
+    /// Attach or clear a human reviewer note on an intent. Store-only.
+    #[cfg(feature = "tui")]
+    pub(crate) fn annotate_intent(
+        &mut self,
+        id: u64,
+        by: Actor,
+        note: &str,
+    ) -> Result<Intent, SessionError> {
+        let store = self.intent_store();
+        match &mut self.backend {
+            Backend::Direct { .. } => {
+                let mut intent = store.get(id)?;
+                intent.annotate(&by, note)?;
+                store.save(&intent)?;
+                Ok(intent)
+            }
+            Backend::Remote(remote) => remote
+                .call(|client| client.annotate_intent(id, by, note))
+                .map_err(remote_intent_error),
         }
     }
 
@@ -195,7 +219,7 @@ impl Session {
             }
             Backend::Remote(remote) => Ok(remote
                 .call(|client| client.reject_intent(id, by, reason))
-                .map_err(remote_edit_error)?),
+                .map_err(remote_intent_error)?),
         }
     }
 
@@ -267,7 +291,7 @@ impl Session {
             Backend::Remote(remote) => {
                 let applied: WireIntentApplied = remote
                     .call(|client| client.apply_intent(id, base_revision))
-                    .map_err(remote_edit_error)?;
+                    .map_err(remote_intent_error)?;
                 remote
                     .refresh_after(&applied.outcome)
                     .map_err(|e| SessionError::Remote(e.to_string()))?;
@@ -321,6 +345,27 @@ fn policy_id<'a>(policy: Option<&'a str>, actor: &'a Actor) -> Option<&'a str> {
     })
 }
 
+/// Keep a typed revision conflict's expected/actual revisions in the CLI/TUI
+/// message, matching the direct session's wording.
+fn remote_intent_error(error: ClientError) -> SessionError {
+    match error {
+        ClientError::Server(rpc) => match rpc.revision_conflict_data() {
+            Some(conflict) => {
+                let id = conflict
+                    .intent
+                    .map(|id| format!("intent #{id}: "))
+                    .unwrap_or_default();
+                SessionError::Remote(format!(
+                    "{id}revision conflict: built on {}, the project is at {}",
+                    conflict.expected, conflict.actual
+                ))
+            }
+            None => SessionError::Rpc(rpc),
+        },
+        other => SessionError::Remote(other.to_string()),
+    }
+}
+
 fn conflict(base_revision: u64, live: u64) -> SessionError {
     SessionError::Remote(format!(
         "revision conflict: built on {base_revision}, the project is at {live}"
@@ -358,4 +403,21 @@ fn evidence_anchor(anchor: &playhead::Anchor) -> PlayheadAnchor {
 /// The playhead a real apply would store: snapped to the grid and clamped.
 fn predicted_playhead(project: &nle_core::Project, at: f64) -> Seconds {
     grid_time(project.fps.as_ref(), at).clamp(Seconds::from_integer(0), project.last_frame())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::remote_intent_error;
+    use nle_protocol::{ClientError, RpcError};
+
+    #[test]
+    fn a_remote_revision_conflict_keeps_expected_actual_and_intent() {
+        let error = remote_intent_error(ClientError::Server(RpcError::revision_conflict_for(
+            3, 7, 9,
+        )));
+        let text = error.to_string();
+        assert!(text.contains("intent #3"), "{text}");
+        assert!(text.contains("built on 7"), "{text}");
+        assert!(text.contains("project is at 9"), "{text}");
+    }
 }

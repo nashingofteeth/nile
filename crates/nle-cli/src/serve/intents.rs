@@ -157,6 +157,19 @@ impl ServeHandler {
         Ok(Reply::Intent(intent))
     }
 
+    pub(super) fn intent_annotate(
+        &mut self,
+        id: u64,
+        by: Actor,
+        note: &str,
+    ) -> Result<Reply, RpcError> {
+        let store = self.intent_store();
+        let mut intent = store.get(id).map_err(intent_rpc)?;
+        intent.annotate(&by, note).map_err(intent_rpc)?;
+        store.save(&intent).map_err(intent_rpc)?;
+        Ok(Reply::Intent(intent))
+    }
+
     pub(super) fn intent_apply(&mut self, id: u64, base_revision: u64) -> Result<Reply, RpcError> {
         self.ensure_writable()?;
         self.check_revision(base_revision)?;

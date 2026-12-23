@@ -39,6 +39,7 @@ impl Intent {
             base_revision,
             state: IntentState::Proposed,
             approval: Approval::default(),
+            review_note: String::new(),
             created: now,
             updated: now,
         }
@@ -59,6 +60,12 @@ impl Intent {
         }
         if self.title.trim().is_empty() {
             return Err(IntentError::Invalid("title is empty".into()));
+        }
+        if self.review_note.len() > MAX_REVIEW_NOTE_BYTES {
+            return Err(IntentError::Invalid(format!(
+                "review note is {} bytes; the limit is {MAX_REVIEW_NOTE_BYTES}",
+                self.review_note.len()
+            )));
         }
         if self.sequence == 0 && self.sequence_plan.is_none() {
             return Err(IntentError::Invalid(
@@ -192,6 +199,29 @@ impl Intent {
         });
         self.approval.reason = reason.to_string();
         self.approval.at = now_ms();
+        self.updated = now_ms();
+        Ok(())
+    }
+
+    /// Attach or clear a human review note. Does not change the lifecycle
+    /// state or touch the project; an empty note clears it.
+    pub fn annotate(&mut self, actor: &Actor, note: &str) -> Result<(), IntentError> {
+        if !matches!(actor, Actor::Human) {
+            return Err(IntentError::Refused(actor.clone(), "annotate"));
+        }
+        if matches!(self.state, IntentState::Applied) {
+            return Err(IntentError::Invalid(
+                "cannot annotate an applied intent".into(),
+            ));
+        }
+        let note = note.trim();
+        if note.len() > MAX_REVIEW_NOTE_BYTES {
+            return Err(IntentError::Invalid(format!(
+                "review note is {} bytes; the limit is {MAX_REVIEW_NOTE_BYTES}",
+                note.len()
+            )));
+        }
+        self.review_note = note.to_string();
         self.updated = now_ms();
         Ok(())
     }

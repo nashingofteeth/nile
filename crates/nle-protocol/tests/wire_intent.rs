@@ -276,3 +276,28 @@ fn preview_evidence_is_additive_and_keeps_action_preview_unchanged() {
     .expect("legacy preview decode");
     assert_eq!(legacy.evidence, None);
 }
+
+#[test]
+fn annotate_round_trips_and_refuses_agents() {
+    let call = Call::IntentAnnotate {
+        id: 1,
+        by: Actor::Human,
+        note: "tighten the opening".into(),
+    };
+    let params = call.params().expect("params");
+    assert_eq!(params["note"], "tighten the opening");
+    assert_eq!(Call::decode(call.method(), params).expect("decode"), call);
+    let (reply, _) = exchange(&mut Fake::new(7), call);
+    let Reply::Intent(intent) = reply.expect("annotate") else {
+        panic!("expected an intent");
+    };
+    assert_eq!(intent.review_note, "tighten the opening");
+
+    let agent = Call::IntentAnnotate {
+        id: 1,
+        by: Actor::Agent("clip/0.1".into()),
+        note: "trust me".into(),
+    };
+    let (reply, _) = exchange(&mut Fake::new(7), agent);
+    assert!(reply.is_err(), "an agent must not annotate");
+}

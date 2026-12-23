@@ -73,8 +73,8 @@ pub use intent::{
     ContactSheetRef, EvidenceBundle, EvidenceDiff, EvidenceProvenance, EvidenceRefs,
     ExpectationVerdict, Intent, IntentError, IntentExpectation, IntentRange, IntentScope,
     IntentSequence, IntentState, IntentStore, IntentWork, MAX_EVIDENCE_AUDIO_SUMMARIES,
-    MAX_EVIDENCE_REPORTS, MAX_EVIDENCE_STILLS, PlayheadAnchor, PlayheadEvidence, ReportEvidenceRef,
-    SequenceEvidence, StillRef, TrackEvidence,
+    MAX_EVIDENCE_REPORTS, MAX_EVIDENCE_STILLS, MAX_REVIEW_NOTE_BYTES, PlayheadAnchor,
+    PlayheadEvidence, ReportEvidenceRef, SequenceEvidence, StillRef, TrackEvidence,
 };
 pub use jobs::{
     BatchId, ExportPreset, JOB_VERSION, JobError, JobExport, JobProgress, JobRecord, JobState,
