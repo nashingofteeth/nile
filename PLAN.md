@@ -7,9 +7,8 @@ milestone history is in `docs/history.md`; this file is the forward roadmap.
 the build refuses); sidecar v36 (history v36). The schema pair
 (project v33 / history v36) is recorded in `docs/history.md`.
 
-**Next up:** framing (`T-20261221-clip-first-draft-framing`), selection tightening (`T-20261221-clip-selection-tightening`) and judge sheet policy (`T-20261221-clip-judge-sheet-policy`) landed.
-`T-20261213-full-fade-clip-identity` is implemented on `feat/full-fade-clip-identity`: a consumed clip's id stays on the full-fade
-transition side as `owner`, so effects, annotations and `dd` keep addressing it.
+**Next up:** open work lives in `tickets/`; audit remediation is in progress. Framing (`T-20261221-clip-first-draft-framing`), selection tightening (`T-20261221-clip-selection-tightening`) and judge sheet policy (`T-20261221-clip-judge-sheet-policy`) landed.
+`T-20261213-full-fade-clip-identity` landed in project v32/history v35: a consumed clip's id stays on the full-fade transition side as `owner`, so effects, annotations and `dd` keep addressing it.
 The text tool,
 keyed-effect stack, clip-expert canvas-space reframe, preview stream,
 static/linear audio normalization, `nile project migrate` and the macOS Rex
@@ -40,10 +39,10 @@ the 440-line `to_action`: the CLI now runs catalog verbs through the shared
 ceiling test measured 114 wrapper lines, short of the ≥100 saving, so it is
 dropped; T6 (`T-20261212-complexity-ratchet`, merged `b321b225`) added the
 function/pub/dead-code ratchet. **The plan is closed.** The child slices
-removed 1,108 lines in their own bases (677 + 28 + 403); the final tree
-measures 56,964 production / 68,363 test lines against T1's 56,656 / 68,403,
-because sibling 2026-12-12 tickets added code between T1 and T2. The −3%
-tree target was therefore not met; per the plan's kill criteria it closes
+removed 1,108 lines in their own bases (677 + 28 + 403); the final tree at
+T6's close measured 56,964 production / 68,363 test lines against T1's
+56,656 / 68,403 (later tickets and audit fixes grew it; `scripts/measure-code.sh`
+reports current counts). The −3% tree target was therefore not met; per the plan's kill criteria it closes
 here instead of inventing slices, and T6 freezes the shapes that remain.
 
 **Remaining:** the near-term trio landed — `T-20261210-intent-assemble-cas`
@@ -59,10 +58,10 @@ The 2026-12-12 parallel batch landed
 Outcomes are in `tickets/done/`. The timeline NLE alignment
 (`T-20261212-timeline-nle-alignment`) added unsnapped targeting, the one-frame
 trim clamp, transition/paste sync fixes, full-clip fades, blend-aware retimes
-and range Lift. Its residual cleanups are filed: the structural
-`track_shift` plan (`T-20261213-track-shift-plan`), the full-fade span's clip
-identity (`T-20261213-full-fade-clip-identity`) and linked A/V pairs
-(`T-20261213-linked-av-pairs`). The agentic protocol hardening
+and range Lift. Its residual cleanups: the structural `track_shift` plan
+(`T-20261213-track-shift-plan`, landed), the full-fade span's clip identity
+(`T-20261213-full-fade-clip-identity`, landed) and linked A/V pairs
+(`T-20261213-linked-av-pairs`, open). The agentic protocol hardening
 (`T-20261213-agentic-protocol-hardening`) landed on protocol v6: the stdio
 lock, stale-writer CAS, structured apply/error kinds, and `hello`
 ownership/poison state. The rest of the backlog from the 2026-12-09
@@ -150,8 +149,8 @@ editing (`i/o`, `I/O`, `s`, `_`, `dd/D`, `yy/p/P`, `u`), and extend
 - **Preview stream (landed):** Play streams 720p MPEG-TS over loopback TCP
   from the playhead, muxes AAC, and pause/seek cancels straight back to the
   cached EDL. A stream window is 60 s; press Play again for a fresh one.
-  Parallel proxy windows (2–4 workers) remain the fallback when the stream
-  cannot start, and the windowed cache keeps scrubbing/replay instant.
+  Sequential proxy-window builds on the monitor worker remain the fallback when
+  the stream cannot start, and the windowed cache keeps scrubbing/replay instant.
 - **Monitor pane (landed):** `nile edit --monitor-pane` puts mpv in a Rex split
   above the TUI with `--vo=kitty`; without the flag the monitor stays the
   separate window. The image is pinned to the pane's pixel box and terminal
