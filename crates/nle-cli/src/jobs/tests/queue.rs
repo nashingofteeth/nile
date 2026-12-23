@@ -494,3 +494,51 @@ fn batch_submit_records_and_prune_is_scoped_to_that_batch() {
         assert!(store.job_dir(kept).exists(), "job #{kept} survives");
     }
 }
+
+#[test]
+fn get_and_list_read_durable_state_under_queue_lock() {
+    let (_dir, path) = seeded();
+    let store = JobStore::at(&path);
+    let project = Project::load(&path).unwrap();
+    let queue = JobQueue::read_only_on(&path, crate::serve::new_bus()).unwrap();
+
+    for (name, use_list) in [("get", false), ("list", true)] {
+        let mut job = store
+            .create(
+                &project,
+                1,
+                path.with_file_name(format!("{name}.mp4")),
+                JobExport::default(),
+            )
+            .unwrap();
+        let id = job.id;
+        let guard = queue.lock();
+        let (started_tx, started_rx) = mpsc::channel();
+        let reader = Arc::clone(&queue);
+        let handle = std::thread::spawn(move || {
+            started_tx.send(()).unwrap();
+            if use_list {
+                reader
+                    .list()
+                    .unwrap()
+                    .into_iter()
+                    .find(|record| record.id == id)
+                    .unwrap()
+            } else {
+                reader.get(id).unwrap()
+            }
+        });
+        wait_for(&started_rx, "reader thread");
+        std::thread::sleep(Duration::from_millis(50));
+        job.state = JobState::Done;
+        job.finished_at = Some(nle_core::jobs::now_secs());
+        store.update(&job).unwrap();
+        drop(guard);
+        let record = handle.join().expect("reader thread");
+        assert_eq!(
+            record.state,
+            JobState::Done,
+            "{name} must read durable state only after acquiring the queue lock"
+        );
+    }
+}
