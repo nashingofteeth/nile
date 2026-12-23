@@ -307,9 +307,8 @@ pub fn crop_passes(effect: &Effect, duration: Seconds) -> Vec<CropPass> {
 }
 
 /// [`crop_passes`] with checked authored timestamps: `None` when an origin or
-/// key makes `origin + duration` or a local bound unrepresentable. The
-/// exporter refuses that as a typed crop-span error instead of panicking or
-/// silently approximating.
+/// key makes `origin + duration` or a local bound unrepresentable. Legacy
+/// diagnostics drop such a pass list instead of panicking or approximating.
 fn crop_passes_checked(effect: &Effect, duration: Seconds) -> Option<Vec<CropPass>> {
     let Effect::Crop {
         x,
@@ -424,7 +423,8 @@ pub fn crop_passes_at(effect: &Effect, duration: Seconds, fps: Seconds) -> Vec<C
 }
 
 /// [`crop_passes_at`] with checked timestamps: `None` when the authored line
-/// or a dense pass span is unrepresentable (the exporter's `CropSpan` path).
+/// or a dense pass span is unrepresentable (used by `crop_stable`'s dense
+/// rate checks).
 pub fn checked_crop_passes_at(
     effect: &Effect,
     duration: Seconds,
@@ -468,7 +468,7 @@ fn densify_pass(pass: CropPass, w1: f64, h1: f64, fps: Seconds) -> Option<Vec<Cr
     // Only the pass's rendered window exists on the timeline: a key past the
     // clip end still defines the interpolation slope (`pass.end` can be far
     // in the future), but densifying must stop at `render_end` or a
-    // hand-edited huge key spins the exporter forever.
+    // hand-edited huge key spins the legacy dense planner forever.
     let visible_start = checked_add(&pass.origin, &pass.render_start)?.max(pass.start);
     let visible_end = checked_add(&pass.origin, &pass.render_end)?.min(pass.end);
     if visible_end <= visible_start {

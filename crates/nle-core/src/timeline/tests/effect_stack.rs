@@ -378,6 +378,46 @@ fn retime_keeps_key_source_frame_when_asset_in_moves() {
 }
 
 #[test]
+fn retime_keeps_keys_valid_when_asset_in_moves_later() {
+    let mut effect = Effect::Crop {
+        x: 0.0,
+        y: 0.0,
+        w: 50.0,
+        h: 50.0,
+        keys: vec![CropKey::of(
+            Seconds::from_integer(1),
+            0.0,
+            0.0,
+            50.0,
+            50.0,
+            Ease::Linear,
+        )],
+        origin: Seconds::from_integer(0),
+    };
+    effect.retime_keys(
+        Seconds::from_integer(1),
+        Seconds::from_integer(1),
+        Seconds::from_integer(2),
+        Seconds::from_integer(2),
+    );
+    let origin = effect.origin();
+    let key_at = key_times(&effect)[0];
+    assert!(key_at >= Seconds::from_integer(0));
+    assert_eq!(key_at - origin, Seconds::from_integer(0));
+    assert_eq!(key_at, origin);
+    assert_eq!(
+        crate::timeline::source_time(
+            Seconds::from_integer(2),
+            Seconds::from_integer(2),
+            key_at - origin
+        ),
+        Seconds::from_integer(2),
+        "key stays on source frame 2"
+    );
+    assert_eq!(effect.validation_error(), None);
+}
+
+#[test]
 fn eq_colour_controls_survive_origin_retime_and_scale() {
     let params = EqParams {
         brightness: 0.1,
