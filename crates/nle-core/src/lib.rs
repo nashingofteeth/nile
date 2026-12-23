@@ -69,8 +69,12 @@ pub use extend::{
 };
 pub use group::{MediaGroup, MediaPart};
 pub use intent::{
-    Approval, ApprovalPolicy, ArtifactRef, Intent, IntentError, IntentExpectation, IntentRange,
-    IntentScope, IntentSequence, IntentState, IntentStore, IntentWork,
+    Approval, ApprovalPolicy, ArtifactRef, AudioSnapshot, AudioSummaryRef, CONTACT_SHEET_COLUMNS,
+    ContactSheetRef, EvidenceBundle, EvidenceDiff, EvidenceProvenance, EvidenceRefs,
+    ExpectationVerdict, Intent, IntentError, IntentExpectation, IntentRange, IntentScope,
+    IntentSequence, IntentState, IntentStore, IntentWork, MAX_EVIDENCE_AUDIO_SUMMARIES,
+    MAX_EVIDENCE_REPORTS, MAX_EVIDENCE_STILLS, PlayheadAnchor, PlayheadEvidence, ReportEvidenceRef,
+    SequenceEvidence, StillRef, TrackEvidence,
 };
 pub use jobs::{
     BatchId, ExportPreset, JOB_VERSION, JobError, JobExport, JobProgress, JobRecord, JobState,

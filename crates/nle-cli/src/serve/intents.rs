@@ -83,20 +83,36 @@ impl ServeHandler {
 
     pub(super) fn intent_preview(&mut self, id: u64) -> Result<Reply, RpcError> {
         let intent = self.intent_store().get(id).map_err(intent_rpc)?;
+        let live = self.session.revision();
+        if intent.base_revision != live {
+            return Err(RpcError::revision_conflict_for(
+                id,
+                intent.base_revision,
+                live,
+            ));
+        }
         let actions: Vec<&nle_core::Action> = intent_actions(&intent).collect();
         self.check_register_actions(actions.iter().copied())?;
         let anchor = self.session.project().playhead;
         let preview = self.session.preview_intent(id).map_err(session_rpc)?;
-        let playhead = preview
-            .outcome
-            .playhead
-            .map(|frame| self.frame_seconds(frame))
-            .transpose()?;
+        let playhead = match preview
+            .evidence
+            .as_ref()
+            .and_then(|evidence| evidence.diff.playhead.explicit)
+        {
+            Some(at) => Some(at),
+            None => preview
+                .outcome
+                .playhead
+                .map(|frame| self.frame_seconds(frame))
+                .transpose()?,
+        };
+        let evidence = preview.evidence;
         let mut outcome = self.wire_outcome(preview.outcome, self.session.revision(), playhead);
         outcome.diff = Some(preview.diff);
         outcome.warnings = preview.warnings;
         outcome.anchor = Some(anchor);
-        Ok(Reply::Preview(nle_protocol::Preview { outcome }))
+        Ok(Reply::Preview(nle_protocol::Preview { outcome, evidence }))
     }
 
     pub(super) fn intent_approve(&mut self, id: u64, by: Actor) -> Result<Reply, RpcError> {

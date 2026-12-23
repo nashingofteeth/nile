@@ -20,7 +20,9 @@ The project and command are **nile**; **`nle` remains as a symlink alias**.
   undo history, one playhead and one yank register.
 - **Experts over the protocol** — an expert plans and applies derived
   sequences directly (or `--propose-only` stops at proposals); each applied
-  intent is one undoable edit you review in the TUI.
+  intent is one undoable edit you review in the TUI. `nile intent preview`
+  shows the exact clip diff, expectation verdicts and bounded evidence refs
+  without writing the project.
 - **Interoperability** — CMX3600 EDL and OpenTimelineIO import,
   OpenTimelineIO export for DaVinci Resolve, cut detection from a rendered
   file, frame-exact export.

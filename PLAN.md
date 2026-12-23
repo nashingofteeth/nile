@@ -8,7 +8,7 @@ the build refuses); sidecar v36 (history v36). The schema pair
 (project v33 / history v36) is recorded in `docs/history.md`.
 
 **Next up:** the 2026-12-22 audit ledger (S00–S21) is closed with 0 open
-findings; `T-20261217-verifiable-edit-loop` is the open design direction and `tickets/` lists the remaining features. Framing, selection tightening and judge sheet policy landed.
+findings; verifiable edit loop Stage 0 (`T-20261223-verifiable-evidence-bundle`) landed `intent.preview` evidence bundles and `nile intent preview`, and `T-20261217-verifiable-edit-loop` remains the design direction for the next stages. Framing, selection tightening and judge sheet policy landed.
 `T-20261213-full-fade-clip-identity` landed in project v32/history v35: a consumed clip's id stays on the full-fade transition side as `owner`, so effects, annotations and `dd` keep addressing it.
 The text tool,
 keyed-effect stack, clip-expert canvas-space reframe, preview stream,

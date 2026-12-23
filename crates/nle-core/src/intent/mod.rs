@@ -9,11 +9,13 @@
 //! an optional `IntentSequence` (create/derive), catalog `Action`s and timeline
 
 mod error;
+mod evidence;
 mod model;
 mod store;
 mod validation;
 
 pub use error::*;
+pub use evidence::*;
 pub use model::*;
 pub use store::*;
 

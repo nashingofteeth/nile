@@ -71,6 +71,7 @@ fn apply_moves_the_revision_and_preview_does_not() {
                 diff: Some(ProjectDiff::default()),
                 ..Default::default()
             },
+            evidence: None,
         })
     );
 

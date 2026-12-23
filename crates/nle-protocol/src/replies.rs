@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use nle_core::jobs::JobRecord;
-use nle_core::{Intent, Seconds};
+use nle_core::{EvidenceBundle, Intent, Seconds};
 
 use crate::call::Outcome;
 
@@ -103,4 +103,8 @@ pub struct Preview {
     /// The outcome the batch would produce.
     #[serde(flatten)]
     pub outcome: Outcome,
+    /// Intent preview evidence bundle; absent for action previews and older
+    /// servers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<EvidenceBundle>,
 }

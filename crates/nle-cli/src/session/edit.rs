@@ -240,6 +240,7 @@ impl Session {
                     outcome: batch.outcome,
                     diff: before.diff(document.project()),
                     warnings: batch.warnings,
+                    evidence: None,
                 })
             }
             Backend::Remote(remote) => {
@@ -265,6 +266,7 @@ impl Session {
                     outcome: remote_action_outcome(&outcome, remote.project.fps.as_ref())?,
                     diff,
                     warnings,
+                    evidence: None,
                 })
             }
         }

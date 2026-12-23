@@ -18,6 +18,7 @@ use std::ops::Deref;
 
 use crate::action::Outcome;
 use crate::edit::{self, Actor, Histories, History};
+use crate::intent::EvidenceBundle;
 use crate::jobs::ExportPreset;
 use crate::project::{Fit, Project, ProjectDiff, ProjectError, VideoSettings, check_sequence_fps};
 use crate::time::Seconds;
@@ -56,6 +57,8 @@ pub struct PreviewOutcome {
     pub diff: ProjectDiff,
     /// Clamp warnings the real apply would have to repair.
     pub warnings: Vec<String>,
+    /// Intent preview evidence bundle; absent for action previews.
+    pub evidence: Option<EvidenceBundle>,
 }
 
 impl Default for Document {

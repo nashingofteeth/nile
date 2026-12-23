@@ -6,9 +6,14 @@
 //! intent's sequence plan and typed work as one undo batch, saves through the
 //! usual guarded path, then marks the intent applied.
 
-use nle_core::{Actor, ApprovalPolicy, BatchOutcome, Intent, IntentState, IntentStore, secs_f64};
+use nle_core::{
+    Actor, AnalysisStores, ApprovalPolicy, BatchOutcome, EvidenceBundle, Intent, IntentState,
+    IntentStore, PlayheadAnchor, PlayheadEvidence, Seconds, TrackKind, frame_to_secs, grid_time,
+    secs_f64,
+};
 use nle_protocol::{IntentApplied as WireIntentApplied, IntentSummary, Preview as WirePreview};
 
+use super::playhead;
 use super::remote::{remote_action_outcome, remote_edit_error};
 use super::{Backend, Session, SessionError};
 
@@ -65,15 +70,65 @@ impl Session {
         match &mut self.backend {
             Backend::Direct { document, register } => {
                 let intent = store.get(id)?;
-                Ok(document.preview_intent_with_alternate(
-                    intent.sequence_plan.as_ref(),
-                    intent.sequence,
+                let live = document.revision();
+                if intent.base_revision != live {
+                    return Err(SessionError::Intent(nle_core::IntentError::Invalid(
+                        format!(
+                            "intent #{id}: revision conflict (built on {}, project is at {live}); re-propose it",
+                            intent.base_revision
+                        ),
+                    )));
+                }
+                let before = document.project().clone();
+                let before_playhead = before.playhead;
+                let current = secs_f64(&before_playhead);
+                let track = before
+                    .timeline
+                    .tracks
+                    .iter()
+                    .position(|track| track.kind == TrackKind::Video)
+                    .unwrap_or(0);
+                let anchor = playhead::edit_anchor(&before, current, track);
+                let evidence_anchor = anchor.as_ref().map(evidence_anchor);
+                let (mut preview, after, new_expectations) =
+                    document.preview_intent_run(&intent, current, register)?;
+                let target = playhead::land_batch(
+                    &after,
+                    current,
+                    track,
+                    anchor,
                     &intent.actions,
-                    &intent.expectations,
-                    intent.alternate.as_ref(),
-                    secs_f64(&document.project().playhead),
-                    register,
-                )?)
+                    &preview.outcome,
+                );
+                let explicit = preview.outcome.playhead.map(|frame| {
+                    predicted_playhead(&after, frame_to_secs(after.fps.as_ref(), frame))
+                });
+                let after_playhead = if let Some(at) = target {
+                    let mut landed = after.clone();
+                    landed.set_playhead(at);
+                    landed.playhead
+                } else {
+                    after.playhead
+                };
+                let evidence = EvidenceBundle::build(
+                    &before,
+                    &after,
+                    &new_expectations,
+                    &intent,
+                    PlayheadEvidence {
+                        sequence_before: before.active_id(),
+                        sequence_after: after.active_id(),
+                        before: before_playhead,
+                        anchor: evidence_anchor,
+                        explicit,
+                        after: after_playhead,
+                        moved: before.active_id() != after.active_id()
+                            || after_playhead != before_playhead,
+                    },
+                    &AnalysisStores::at(&self.path),
+                );
+                preview.evidence = Some(evidence);
+                Ok(preview)
             }
             Backend::Remote(remote) => {
                 let preview = remote
@@ -280,5 +335,27 @@ fn preview_outcome(
         outcome: remote_action_outcome(&preview.outcome, fps)?,
         diff: preview.outcome.diff.clone().unwrap_or_default(),
         warnings: preview.outcome.warnings.clone(),
+        evidence: preview.evidence,
     })
+}
+
+/// What the playhead policy anchored to, for the evidence bundle.
+fn evidence_anchor(anchor: &playhead::Anchor) -> PlayheadAnchor {
+    match anchor {
+        playhead::Anchor::Media(media) => PlayheadAnchor::Clip {
+            clip: media.id,
+            source: media.source,
+        },
+        playhead::Anchor::Gap(gap) => match gap.anchored {
+            Some(playhead::AnchoredSegment::Text(id)) => PlayheadAnchor::Text { id },
+            Some(playhead::AnchoredSegment::Adjustment(id)) => PlayheadAnchor::Adjustment { id },
+            Some(playhead::AnchoredSegment::Transition(id)) => PlayheadAnchor::Transition { id },
+            None => PlayheadAnchor::Gap,
+        },
+    }
+}
+
+/// The playhead a real apply would store: snapped to the grid and clamped.
+fn predicted_playhead(project: &nle_core::Project, at: f64) -> Seconds {
+    grid_time(project.fps.as_ref(), at).clamp(Seconds::from_integer(0), project.last_frame())
 }

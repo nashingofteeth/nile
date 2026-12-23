@@ -8,6 +8,7 @@ use std::path::Path;
 
 mod adoption;
 mod editing;
+mod evidence;
 mod intent;
 mod invariant_cases;
 mod invariants;

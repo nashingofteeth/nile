@@ -74,6 +74,7 @@ impl Handler for Fake {
                             None,
                         )
                     },
+                    evidence: None,
                 }))
             }
             Call::ActionApply {
@@ -398,6 +399,7 @@ impl Handler for Fake {
                     diff: Some(ProjectDiff::default()),
                     ..outcome(self.revision, 0, format!("preview intent #{id}"), None)
                 },
+                evidence: None,
             })),
             Call::IntentApprove { id, by } => {
                 let mut intent = sample_intent(*id);

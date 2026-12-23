@@ -364,6 +364,7 @@ that stops before applying. Intents live beside the project under
 ```sh
 nile intent ls [--sequence N] [--json]  # id, state, expert, target, counts, alternate
 nile intent show 1 [--json]             # brief, primary + alternate actions, expectations, artifacts
+nile intent preview 1 [--json]          # diff, expectation verdicts, bounded evidence refs, provenance
 nile intent apply 1 [--base-revision R] # one undoable edit; CAS against the project
 nile intent approve 1                   # optional legacy human transition
 nile intent skip 1 [--policy ID] [--reason TEXT]
@@ -373,13 +374,12 @@ nile intent reject 1 [--reason TEXT]    # human only
 Propose, approve, skip and reject never bump the project revision. Expert runs
 apply proposed intents directly; the legacy approve/skip transitions stay
 optional, with approve/reject human-only and skip gated by the approval policy
-(`skip_by` allowing `"human"`, or `"policy"` with a matching expert policy). `nile intent apply` refuses a stale proposal and a
+(`skip_by` allowing `"human"`, or `"policy"` with a matching expert policy). `nile intent preview` is a read that refuses a stale proposal before simulating: it prints the
+structured diff, playhead/anchor consequence, expectation verdicts, bounded evidence refs (stills, contact sheet, audio summary, projected reports) and provenance without writing the project; `--json` prints the wire-shaped preview object. `nile intent apply` refuses a stale proposal and a
 moved project, applies the intent's sequence plan and action batch as one undo
-entry, attaches its expectations as ordinary annotations, saves, and marks it
-applied. The store contract is `docs/pitfalls/intents.md`.
+entry, attaches its expectations as ordinary annotations, saves, and marks it applied. The store contract is `docs/pitfalls/intents.md`.
 
-The client-side expert toolkit (`crates/nle-expert-kit`), the post-review run
-contract and its API are `docs/experts.md`.
+The client-side expert toolkit (`crates/nle-expert-kit`), the post-review run contract and its API are `docs/experts.md`.
 
 ## One-shot tools and logging
 

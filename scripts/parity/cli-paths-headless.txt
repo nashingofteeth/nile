@@ -45,6 +45,7 @@ nile intent
 nile intent apply
 nile intent approve
 nile intent ls
+nile intent preview
 nile intent reject
 nile intent show
 nile intent skip

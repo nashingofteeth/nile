@@ -155,6 +155,7 @@ impl Handler for FakeNile {
                         diff: Some(ProjectDiff::default()),
                         ..Default::default()
                     },
+                    evidence: None,
                 }))
             }
             Call::IntentApply { id, base_revision } => {
