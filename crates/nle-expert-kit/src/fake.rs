@@ -8,10 +8,12 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
+use nle_core::expect::{CATALOG_VERSION, CatalogVerdict, CheckResult, catalog};
+use nle_core::perceive::{AudioLevelSlice, LevelSummary, SheetCell, TranscriptSlice};
 use nle_core::{Actor, Intent, IntentError, ProjectDiff, Seconds};
 use nle_protocol::{
-    Call, Event, Handler, Hello, IntentApplied, IntentListReply, IntentSummary, Outcome, Preview,
-    Reply, RpcError,
+    Call, Event, ExpectationCatalogReply, Handler, Hello, IntentApplied, IntentListReply,
+    IntentSummary, LookSheetReply, Outcome, Preview, Reply, RpcError,
 };
 
 /// A fake nile server over a small in-memory intent store.
@@ -190,11 +192,67 @@ impl Handler for FakeNile {
                     },
                 })))
             }
-            _ => Err(RpcError::method_not_found(call.method())),
+            _ => match perception_reply(call) {
+                Some(reply) => Ok(reply),
+                None => Err(RpcError::method_not_found(call.method())),
+            },
         }
     }
 
     fn take_events(&mut self) -> Vec<Event> {
         std::mem::take(&mut self.lock().events)
     }
+}
+
+fn perception_reply(call: &Call) -> Option<Reply> {
+    Some(match call {
+        Call::LookSheet { sequence, .. } => Reply::LookSheet(LookSheetReply {
+            sequence: sequence.unwrap_or(1),
+            image: "/tmp/fake-kit-sheet.ppm".into(),
+            format: "ppm".into(),
+            width: 160,
+            height: 90,
+            cell_width: 160,
+            cell_height: 90,
+            columns: 1,
+            cells: vec![SheetCell {
+                time: Seconds::from_integer(0),
+                frame: 0,
+                label: "0s".into(),
+            }],
+            bytes: 160 * 90 * 3,
+        }),
+        Call::ListenTranscript { asset, .. } => Reply::Transcript(TranscriptSlice {
+            asset: *asset,
+            transcript: "t1-0000000000000000".into(),
+            start: Seconds::from_integer(0),
+            end: Seconds::from_integer(1),
+            words: Vec::new(),
+            silences: Vec::new(),
+            total_words: 0,
+            truncated: false,
+        }),
+        Call::ListenLevels { product, .. } => Reply::Levels(AudioLevelSlice {
+            product: product.clone(),
+            start: Seconds::from_integer(0),
+            end: Seconds::from_integer(1),
+            sample_rate: 48_000,
+            channels: 1,
+            window_samples: 4_800,
+            windows: Vec::new(),
+            summary: LevelSummary::default(),
+            total_windows: 0,
+            truncated: false,
+        }),
+        Call::ExpectationCatalog => Reply::Catalog(ExpectationCatalogReply {
+            version: CATALOG_VERSION,
+            entries: catalog(),
+        }),
+        Call::ExpectationCheck { check, .. } => Reply::ExpectationCheck(CatalogVerdict {
+            name: check.name().into(),
+            result: CheckResult::Pass,
+            detail: Some("fake pass".into()),
+        }),
+        _ => return None,
+    })
 }

@@ -331,6 +331,52 @@ pub(crate) fn compose_ppm_labeled(
     ppm
 }
 
+/// Compose arbitrary labeled cells into a fixed-column PPM grid. Missing
+/// trailing cells are black; each cell gets its own timestamp label.
+pub(crate) fn compose_cell_grid(
+    cells: &[Vec<u8>],
+    columns: u32,
+    width: u32,
+    height: u32,
+    labels: &[String],
+) -> Vec<u8> {
+    let rows_count = cells.len().div_ceil(columns as usize).max(1);
+    let blank = black_cell(width, height);
+    let padded = rows_count * columns as usize;
+    let mut rows = Vec::with_capacity(rows_count);
+    for row in 0..rows_count {
+        let mut buf = Vec::with_capacity(columns as usize * width as usize * height as usize * 3);
+        for column in 0..columns as usize {
+            let index = row * columns as usize + column;
+            if let Some(cell) = cells.get(index) {
+                buf.extend_from_slice(cell);
+            } else {
+                buf.extend_from_slice(&blank);
+            }
+        }
+        rows.push(buf);
+    }
+    let mut ppm = compose_ppm(&rows, columns, width, height);
+    let image_width = width * columns;
+    let image_height = height * rows_count as u32;
+    let header_len = format!("P6\n{image_width} {image_height}\n255\n").len();
+    let pixels = &mut ppm[header_len..];
+    for (index, label) in labels.iter().enumerate().take(padded) {
+        let column = index as u32 % columns;
+        let row = index as u32 / columns;
+        draw_timestamp(
+            pixels,
+            image_width,
+            column * width,
+            row * height,
+            width,
+            height,
+            label,
+        );
+    }
+    ppm
+}
+
 fn black_cell(width: u32, height: u32) -> Vec<u8> {
     vec![0; width as usize * height as usize * 3]
 }

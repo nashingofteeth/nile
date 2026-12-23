@@ -336,7 +336,12 @@ fn reply_revision(reply: &Reply) -> Option<u64> {
         | Reply::Pruned(_)
         | Reply::History(_)
         | Reply::Intents(_)
-        | Reply::Intent(_) => None,
+        | Reply::Intent(_)
+        | Reply::LookSheet(_)
+        | Reply::Transcript(_)
+        | Reply::Levels(_)
+        | Reply::Catalog(_)
+        | Reply::ExpectationCheck(_) => None,
     }
 }
 

@@ -12,10 +12,13 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 
 use nle_core::analysis::Transcript;
-use nle_core::{Actor, Intent, Project, Word};
+use nle_core::expect::{CatalogCheck, CatalogVerdict};
+use nle_core::perceive::{AudioLevelSlice, TranscriptSlice};
+use nle_core::{Actor, Intent, Project, Seconds, Word};
 use nle_protocol::{
-    AnalysisKind, AnalysisListReply, AnalysisRecord, Call, Client, ClientError, Handler, Hello,
-    IntentApplied, IntentListReply, MediaList, Outcome, Preview, Reply, SequenceList,
+    AnalysisKind, AnalysisListReply, AnalysisRecord, Call, Client, ClientError,
+    ExpectationCatalogReply, Handler, Hello, IntentApplied, IntentListReply, LookSheetReply,
+    MediaList, Outcome, Preview, Reply, SequenceList,
 };
 
 use crate::artifact::ArtifactStore;
@@ -371,6 +374,88 @@ impl ExpertContext {
     pub fn preview_intent(&mut self, id: u64) -> Result<Preview, ContextError> {
         match self.transport.call(Call::IntentPreview { id })? {
             Reply::Preview(preview) => Ok(preview),
+            other => Err(ContextError::UnexpectedReply(other.kind())),
+        }
+    }
+
+    /// Render a bounded contact sheet at exact times and/or cut points.
+    pub fn look_sheet(
+        &mut self,
+        sequence: Option<u32>,
+        times: Vec<Seconds>,
+        cuts: bool,
+    ) -> Result<LookSheetReply, ContextError> {
+        match self.transport.call(Call::LookSheet {
+            sequence,
+            times,
+            cuts,
+            columns: None,
+            width: None,
+            height: None,
+        })? {
+            Reply::LookSheet(reply) => Ok(reply),
+            other => Err(ContextError::UnexpectedReply(other.kind())),
+        }
+    }
+
+    /// Read a bounded transcript/silence slice for one asset window.
+    pub fn listen_transcript(
+        &mut self,
+        asset: u32,
+        transcript: Option<String>,
+        start: Option<Seconds>,
+        duration: Option<Seconds>,
+    ) -> Result<TranscriptSlice, ContextError> {
+        match self.transport.call(Call::ListenTranscript {
+            asset,
+            transcript,
+            start,
+            duration,
+            silence_min: None,
+            max_words: None,
+        })? {
+            Reply::Transcript(slice) => Ok(slice),
+            other => Err(ContextError::UnexpectedReply(other.kind())),
+        }
+    }
+
+    /// Read a bounded loudness/silence slice from a stored audio product.
+    pub fn listen_levels(
+        &mut self,
+        product: impl Into<String>,
+        start: Option<Seconds>,
+        duration: Option<Seconds>,
+    ) -> Result<AudioLevelSlice, ContextError> {
+        match self.transport.call(Call::ListenLevels {
+            product: product.into(),
+            start,
+            duration,
+            max_windows: None,
+        })? {
+            Reply::Levels(slice) => Ok(slice),
+            other => Err(ContextError::UnexpectedReply(other.kind())),
+        }
+    }
+
+    /// List the named expectation catalog.
+    pub fn expectation_catalog(&mut self) -> Result<ExpectationCatalogReply, ContextError> {
+        match self.transport.call(Call::ExpectationCatalog)? {
+            Reply::Catalog(reply) => Ok(reply),
+            other => Err(ContextError::UnexpectedReply(other.kind())),
+        }
+    }
+
+    /// Evaluate one standalone catalog expectation deterministically.
+    pub fn expectation_check(
+        &mut self,
+        check: CatalogCheck,
+        sequence: Option<u32>,
+    ) -> Result<CatalogVerdict, ContextError> {
+        match self
+            .transport
+            .call(Call::ExpectationCheck { check, sequence })?
+        {
+            Reply::ExpectationCheck(verdict) => Ok(verdict),
             other => Err(ContextError::UnexpectedReply(other.kind())),
         }
     }

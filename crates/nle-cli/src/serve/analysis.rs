@@ -412,7 +412,7 @@ fn too_large_for_wire(hash: &str) -> RpcError {
 }
 
 /// Leave room for the JSON-RPC envelope inside [`nle_protocol::MAX_LINE`].
-const MAX_ANALYSIS_RECORD_BYTES: usize = 48 * 1024 * 1024;
+pub(super) const MAX_ANALYSIS_RECORD_BYTES: usize = 48 * 1024 * 1024;
 
 /// The `analysis.get` payload cap, shared by the handler and its test.
 fn record_fits_one_line(bytes: usize) -> bool {
@@ -431,7 +431,7 @@ fn analysis_run_error(error: SidecarError) -> RpcError {
     }
 }
 
-fn transcript_read_error(error: AnalysisError) -> RpcError {
+pub(super) fn transcript_read_error(error: AnalysisError) -> RpcError {
     match error {
         // The address was valid but names nothing: the request is wrong.
         AnalysisError::NotFound(_) => RpcError::invalid_params(error.to_string()),
@@ -442,7 +442,7 @@ fn transcript_read_error(error: AnalysisError) -> RpcError {
     }
 }
 
-fn product_read_error(error: ProductError) -> RpcError {
+pub(super) fn product_read_error(error: ProductError) -> RpcError {
     match error {
         ProductError::NotFound(_) => RpcError::invalid_params(error.to_string()),
         ProductError::TooLarge { hash, .. } => too_large_for_wire(&hash),
