@@ -54,7 +54,7 @@ pub(crate) fn seek_clip_end(app: &mut App, player: &dyn Mpv, head: bool) {
 
 pub(crate) use crate::session::playhead::edit_anchor;
 #[cfg(test)]
-pub(crate) use crate::session::playhead::{Anchor, GapAnchor, MediaAnchor};
+pub(crate) use crate::session::playhead::{Anchor, AnchoredSegment, GapAnchor, MediaAnchor};
 
 #[cfg(test)]
 pub(crate) fn clip_anchor(project: &Project, playhead: f64) -> Option<MediaAnchor> {

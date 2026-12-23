@@ -2231,10 +2231,10 @@ enforced_by = ["test:crates/nle-cli/src/tui/tests/playhead.rs", "test:crates/nle
 
 [[rule]]
 id = "PITFALLS.playhead.003"
-statement = "A TUI extend commit lands on the edge (the committed target) \u2014 otherwise a tail extend lands one frame short; nile extend keeps the caller's cursor."
+statement = "A TUI extend commit lands on the edge; nile/serve extend use the caller's from and undo returns there."
 kind = "enforced"
 doc = "docs/pitfalls/playhead.md#playhead-anchoring"
-enforced_by = ["test:crates/nle-cli/src/tui/tests/playhead.rs", "test:crates/nle-cli/src/tui/tests/sync.rs", "test:crates/nle-cli/src/tui/tests/extend.rs", "test:crates/nle-cli/src/tui/tests/extend_sides.rs", "test:crates/nle-core/src/edit/tests/trim.rs", "test:crates/nle-core/src/action/tests/run/sync_trim.rs", "test:crates/nle-core/src/action/tests/run/targeting.rs", "test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs"]
+enforced_by = ["test:crates/nle-cli/src/tui/tests/playhead.rs", "test:crates/nle-cli/src/tui/tests/sync.rs", "test:crates/nle-cli/src/tui/tests/extend.rs", "test:crates/nle-cli/src/tui/tests/extend_sides.rs", "test:crates/nle-cli/tests/behaviour_history.rs", "test:crates/nle-cli/src/serve/tests/actions.rs", "test:crates/nle-core/src/edit/tests/trim.rs", "test:crates/nle-core/src/action/tests/run/sync_trim.rs", "test:crates/nle-core/src/action/tests/run/targeting.rs", "test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs"]
 
 [[rule]]
 id = "PITFALLS.playhead.004"
@@ -2252,17 +2252,17 @@ enforced_by = ["test:crates/nle-cli/src/tui/tests/playhead.rs", "test:crates/nle
 
 [[rule]]
 id = "PITFALLS.playhead.006"
-statement = "A gap/transition anchor keeps the playhead while the segment survives."
+statement = "A non-media anchor (gap/text/adjustment/transition) keeps the playhead while the segment survives."
 kind = "enforced"
 doc = "docs/pitfalls/playhead.md#playhead-anchoring"
-enforced_by = ["test:crates/nle-cli/src/tui/tests/playhead.rs", "test:crates/nle-cli/src/tui/tests/sync.rs", "test:crates/nle-cli/src/tui/tests/extend.rs", "test:crates/nle-cli/src/tui/tests/extend_sides.rs", "test:crates/nle-core/src/edit/tests/trim.rs", "test:crates/nle-core/src/action/tests/run/sync_trim.rs", "test:crates/nle-core/src/action/tests/run/targeting.rs", "test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs"]
+enforced_by = ["test:crates/nle-cli/src/tui/tests/playhead.rs", "test:crates/nle-cli/src/tui/tests/sync.rs", "test:crates/nle-cli/src/tui/tests/extend.rs", "test:crates/nle-cli/src/tui/tests/extend_sides.rs", "test:crates/nle-cli/src/session/playhead.rs", "test:crates/nle-cli/src/serve/tests/actions.rs", "test:crates/nle-core/src/edit/tests/trim.rs", "test:crates/nle-core/src/action/tests/run/sync_trim.rs", "test:crates/nle-core/src/action/tests/run/targeting.rs", "test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs"]
 
 [[rule]]
 id = "PITFALLS.playhead.007"
 statement = "Every playhead write clamps to last_frame (dur - 1/fps), never end: an edit that shortens the timeline \u2014 or a redo restoring a pre-edit position..."
 kind = "enforced"
 doc = "docs/pitfalls/playhead.md#playhead-anchoring"
-enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs", "test:crates/nle-core/src/document/tests/persist.rs", "test:crates/nle-core/src/project/tests/sequence.rs"]
+enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs", "test:crates/nle-core/src/document/tests/persist.rs", "test:crates/nle-core/src/project/tests/sequence.rs", "test:crates/nle-cli/src/session/playhead.rs"]
 
 [[rule]]
 id = "PITFALLS.playhead.008"

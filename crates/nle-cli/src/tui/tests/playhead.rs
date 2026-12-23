@@ -1,6 +1,6 @@
 use super::super::actions::{
-    Anchor, GapAnchor, MediaAnchor, clip_anchor, edit_anchor, edit_yank, reanchor_playhead,
-    run_action, trim_key,
+    Anchor, AnchoredSegment, GapAnchor, MediaAnchor, clip_anchor, edit_anchor, edit_yank,
+    reanchor_playhead, run_action, trim_key,
 };
 use super::super::keys::handle_key;
 use super::*;
@@ -365,7 +365,7 @@ fn playhead_reanchors_to_the_media_frame() {
         Some(Anchor::Gap(GapAnchor {
             start: 3.0,
             at: 4.0,
-            transition: None,
+            anchored: None,
             left: Some(1),
             right: Some(2),
             dur: Seconds::from_integer(2)
@@ -441,7 +441,7 @@ fn playhead_lands_on_the_seam_a_deleted_transition_leaves() {
         Some(Anchor::Gap(GapAnchor {
             start: 3.0,
             at: 2.5,
-            transition: Some(tr_id),
+            anchored: Some(AnchoredSegment::Transition(tr_id)),
             left: None,
             right: None,
             dur: Seconds::from_integer(1)

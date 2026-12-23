@@ -2,7 +2,7 @@ use super::super::actions::edit_rpc;
 use super::super::sequences::analysis_error;
 use super::*;
 use nle_core::analysis::AnalysisError;
-use nle_core::timeline::{Clip, Gap, Segment};
+use nle_core::timeline::{Clip, Gap, Segment, TextSegment};
 use nle_core::{Action, Edge, EditError, Project, Seconds, Target, frame_of};
 
 #[test]
@@ -223,6 +223,142 @@ fn serve_applies_media_anchor_to_a_sole_extend() {
         Seconds::new(17, 2),
         "the stored cursor moved with the follower"
     );
+}
+
+#[test]
+fn a_moved_text_anchor_keeps_the_playhead() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("p.json");
+    let mut project = Project::new();
+    project.fps = Some(Seconds::from_integer(30));
+    let (asset, _) = project
+        .add_asset(
+            "/media/red.mp4".into(),
+            nle_core::testing::probe_video("10"),
+        )
+        .expect("asset");
+    let clip = |id, out: i64| {
+        Segment::Clip(Clip::new(
+            id,
+            asset,
+            Seconds::from_integer(0),
+            Seconds::from_integer(out),
+        ))
+    };
+    // [Clip#1 0..2][Text#3 2..4][Clip#2 4..6], playhead 3.5 inside the text.
+    project.timeline.video_track_mut().unwrap().segments = vec![
+        clip(1, 2),
+        Segment::Text(TextSegment {
+            id: 3,
+            duration: Seconds::from_integer(2),
+            text: "Hello".into(),
+            style: Default::default(),
+        }),
+        clip(2, 2),
+    ];
+    project.playhead = Seconds::new(7, 2);
+    project.save(&path).expect("save");
+    let session = Session::load(&path).expect("load");
+    let jobs = JobQueue::start(&path).expect("queue");
+    let mut h = ServeHandler {
+        session,
+        events: Vec::new(),
+        poisoned: None,
+        ownership: SessionOwnership::default(),
+        bus: jobs.bus(),
+        jobs,
+        analyzers: crate::serve::AnalyzerAllowlist::default(),
+    };
+    let base = h.session.revision();
+    let reply = h
+        .apply(
+            base,
+            &[Action::Delete {
+                track: 0,
+                target: Target::Clip(1),
+                ripple: true,
+            }],
+            None,
+        )
+        .expect("the ripple delete applies");
+    let Reply::Outcome(outcome) = reply else {
+        panic!("expected an outcome reply");
+    };
+    assert_eq!(
+        outcome.playhead, None,
+        "the playhead did not move, so the reply carries no new position"
+    );
+    assert_eq!(
+        h.session.project().playhead,
+        Seconds::new(7, 2),
+        "the moved text anchor keeps the stored playhead put"
+    );
+    assert_eq!(
+        Project::load(&path).expect("load").playhead,
+        Seconds::new(7, 2),
+        "the saved project keeps the playhead put"
+    );
+}
+
+#[test]
+fn serve_extend_undo_restores_the_request_from() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("p.json");
+    let mut project = Project::new();
+    project.fps = Some(Seconds::from_integer(30));
+    let (asset, _) = project
+        .add_asset(
+            "/media/red.mp4".into(),
+            nle_core::testing::probe_video("10"),
+        )
+        .expect("asset");
+    project.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(Clip::new(
+        1,
+        asset,
+        Seconds::from_integer(0),
+        Seconds::from_integer(2),
+    ))];
+    project.playhead = Seconds::new(3, 2);
+    project.save(&path).expect("save");
+    let session = Session::load(&path).expect("load");
+    let jobs = JobQueue::start(&path).expect("queue");
+    let mut h = ServeHandler {
+        session,
+        events: Vec::new(),
+        poisoned: None,
+        ownership: SessionOwnership::default(),
+        bus: jobs.bus(),
+        jobs,
+        analyzers: crate::serve::AnalyzerAllowlist::default(),
+    };
+    let base = h.session.revision();
+    let reply = h
+        .apply(
+            base,
+            &[Action::Extend {
+                track: 0,
+                target: Target::Clip(1),
+                edge: Edge::Out,
+                to: 3.0,
+                ripple: false,
+            }],
+            Some(Seconds::new(3, 2)),
+        )
+        .expect("the extend applies");
+    assert!(matches!(reply, Reply::Outcome(_)));
+    let revision = h.session.revision();
+    let reply = h
+        .apply(revision, &[Action::Undo], None)
+        .expect("the undo applies");
+    let Reply::Outcome(outcome) = reply else {
+        panic!("expected an outcome reply");
+    };
+    assert_eq!(
+        outcome.playhead,
+        Some(Seconds::new(3, 2)),
+        "undo restores the request's from cursor, not the old edge"
+    );
+    assert_eq!(h.session.project().playhead, Seconds::new(3, 2));
 }
 
 #[test]
