@@ -66,6 +66,50 @@ fn sequence_command_switches_undo_and_adds() {
 }
 
 #[test]
+fn sequence_switch_writes_one_notice() {
+    let path = temp_project_path("sequence-one-notice");
+    let mut p = asset_project();
+    let second = p
+        .add_sequence("Vertical", Some(Seconds::new(30, 1)), None)
+        .unwrap();
+    p.save(&path).unwrap();
+    let mut app = App::new(p, path.clone());
+    app.loaded = true;
+    let fake = FakeMpv::new();
+    let type_line = |app: &mut App, line: &str| {
+        handle_key(app, &fake, key(':'));
+        for c in line.chars() {
+            handle_key(app, &fake, key(c));
+        }
+        handle_key(
+            app,
+            &fake,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        );
+    };
+
+    app.notice_writes = 0;
+    type_line(&mut app, &format!("sequence use {second}"));
+    assert_eq!(app.project.active_id(), second);
+    assert_eq!(
+        app.notice_writes, 1,
+        "`:sequence use` writes one notice: {}",
+        app.message
+    );
+    assert!(app.message.contains("Vertical"), "{}", app.message);
+
+    app.notice_writes = 0;
+    type_line(&mut app, "sequence 1");
+    assert_eq!(app.project.active_id(), 1);
+    assert_eq!(
+        app.notice_writes, 1,
+        "bare `:sequence N` writes one notice: {}",
+        app.message
+    );
+    assert!(app.message.contains("Sequence 1"), "{}", app.message);
+}
+
+#[test]
 fn sequence_derive_copies_without_switching() {
     let path = temp_project_path("sequence-derive");
     let mut p = asset_project();

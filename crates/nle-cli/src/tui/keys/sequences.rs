@@ -163,7 +163,7 @@ fn switch_to_id(app: &mut App, player: &dyn Mpv, id: u32) {
         close(app);
         return;
     }
-    if select_sequence(app, player, id).is_some() {
+    if select_sequence(app, player, id) {
         app.mode = Mode::Normal;
     }
 }

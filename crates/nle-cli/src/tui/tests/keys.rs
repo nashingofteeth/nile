@@ -331,6 +331,29 @@ fn reload_is_uppercase_r() {
     assert!(matches!(app.mode, Mode::Command(ref s) if s == "speed "));
 }
 
+#[test]
+fn a_refused_colon_command_writes_one_notice() {
+    let mut app = App::new(asset_project(), temp_project_path("cmd-refusal-one"));
+    app.loaded = true;
+    let fake = FakeMpv::new();
+    app.notice_writes = 0;
+    handle_key(&mut app, &fake, key(':'));
+    for c in "split --at".chars() {
+        handle_key(&mut app, &fake, key(c));
+    }
+    handle_key(
+        &mut app,
+        &fake,
+        KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+    );
+    assert!(!app.message.is_empty(), "the refusal has a message");
+    assert_eq!(
+        app.notice_writes, 1,
+        "the refusal writes one notice, not two: {}",
+        app.message
+    );
+}
+
 // `}` / `{` are `:marker next` / `:marker prev` through the real normal-mode
 // handler. One shared step means the same strict rule, the same persisted
 // cursor, and the same single notice.

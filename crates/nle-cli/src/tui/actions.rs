@@ -431,7 +431,7 @@ fn persist_and_refresh_outcome(app: &mut App, player: &dyn Mpv) -> PersistOutcom
 /// target sequence's stored playhead becomes the session cursor, and the
 /// monitor reloads the new timeline. Tracks are per sequence, so the active
 /// track resets to the first rather than pointing into another timeline.
-pub(crate) fn select_sequence(app: &mut App, player: &dyn Mpv, id: u32) -> Option<String> {
+pub(crate) fn select_sequence(app: &mut App, player: &dyn Mpv, id: u32) -> bool {
     let ui_before = app.snapshot_ui();
     // Flush the cursor into the sequence we are leaving; otherwise a move
     // since the last idle save is lost when it is reloaded later.
@@ -439,7 +439,7 @@ pub(crate) fn select_sequence(app: &mut App, player: &dyn Mpv, id: u32) -> Optio
     if let Err(e) = app.project.select_sequence(id) {
         let msg = e.to_string();
         app.fail(&msg);
-        return None;
+        return false;
     }
     app.active_track = 0;
     app.playhead = secs(&app.project.playhead);
@@ -456,11 +456,11 @@ pub(crate) fn select_sequence(app: &mut App, player: &dyn Mpv, id: u32) -> Optio
         .unwrap_or_else(|| "no size".into());
     let note = format!("sequence #{id} {} · {fps} · {video}", sequence.name);
     if !persist_with_ui(app, player, ui_before) {
-        return None;
+        return false;
     }
     app.save_session_state();
     app.set_message(&note);
-    Some(note)
+    true
 }
 
 pub(crate) fn edit_delete(app: &mut App, player: &dyn Mpv) {
