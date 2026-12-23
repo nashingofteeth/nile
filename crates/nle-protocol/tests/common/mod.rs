@@ -9,18 +9,23 @@ use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
 use nle_core::analysis::{AnalyzerInfo, ProductKind, Transcript, Word};
-use nle_core::expect::{CheckOutcome, CheckReport, CheckSummary, ReportRef};
+use nle_core::expect::{
+    CATALOG_VERSION, CatalogCheck, CatalogVerdict, CheckOutcome, CheckReport, CheckSummary,
+    ReportRef, catalog,
+};
 use nle_core::jobs::{BatchId, ExportPreset, JobExport, JobProgress, JobRecord, JobState};
+use nle_core::perceive::{AudioLevelSlice, LevelSummary, SheetCell, TranscriptSlice};
 use nle_core::{
     Action, Actor, AnnotationStatus, ArtifactRef, AudioSettings, CheckResult, Intent,
     IntentExpectation, IntentScope, IntentSequence, Project, ProjectDiff, Seconds,
 };
 use nle_protocol::{
     AnalysisHash, AnalysisKind, AnalysisListReply, AnalysisRecord, AnalysisSummary, AnnotationList,
-    Call, Client, ClientError, Event, Handler, HistoryList, Id, IntentApplied, IntentListReply,
-    IntentSummary, JobList, JobPruneReply, MediaAsset, MediaList, MediaUsage, Outcome,
-    PlayheadReply, Preview, Reply, Request, Response, RpcError, SequenceList,
-    SequenceOriginSummary, SequenceReply, SequenceSummary, Server, TranscribeReply,
+    Call, Client, ClientError, Event, ExpectationCatalogReply, Handler, HistoryList, Id,
+    IntentApplied, IntentListReply, IntentSummary, JobList, JobPruneReply, LookSheetReply,
+    MediaAsset, MediaList, MediaUsage, Outcome, PlayheadReply, Preview, Reply, Request, Response,
+    RpcError, SequenceList, SequenceOriginSummary, SequenceReply, SequenceSummary, Server,
+    TranscribeReply,
 };
 
 pub struct Fake {
@@ -437,6 +442,73 @@ impl Handler for Fake {
                     .map_err(|e| RpcError::invalid_params(e.to_string()))?;
                 Ok(Reply::Intent(intent))
             }
+            Call::LookSheet {
+                sequence,
+                columns,
+                width,
+                height,
+                ..
+            } => {
+                let columns = columns.unwrap_or(1);
+                let cell_width = width.unwrap_or(160);
+                let cell_height = height.unwrap_or(90);
+                let bytes = u64::from(columns) * u64::from(cell_width) * u64::from(cell_height) * 3;
+                Ok(Reply::LookSheet(LookSheetReply {
+                    sequence: sequence.unwrap_or(1),
+                    image: "/tmp/fake-sheet.ppm".into(),
+                    format: "ppm".into(),
+                    width: columns * cell_width,
+                    height: cell_height,
+                    cell_width,
+                    cell_height,
+                    columns,
+                    cells: vec![SheetCell {
+                        time: Seconds::from_integer(0),
+                        frame: 0,
+                        label: "0s".into(),
+                    }],
+                    bytes,
+                }))
+            }
+            Call::ListenTranscript {
+                asset, transcript, ..
+            } => Ok(Reply::Transcript(TranscriptSlice {
+                asset: *asset,
+                transcript: transcript
+                    .clone()
+                    .unwrap_or_else(|| "t1-0000000000000000".into()),
+                start: Seconds::from_integer(0),
+                end: Seconds::from_integer(1),
+                words: vec![Word {
+                    text: "hello".into(),
+                    start: Seconds::from_integer(0),
+                    end: Seconds::new(1, 2),
+                }],
+                silences: Vec::new(),
+                total_words: 1,
+                truncated: false,
+            })),
+            Call::ListenLevels { product, .. } => Ok(Reply::Levels(AudioLevelSlice {
+                product: product.clone(),
+                start: Seconds::from_integer(0),
+                end: Seconds::from_integer(1),
+                sample_rate: 48_000,
+                channels: 1,
+                window_samples: 4_800,
+                windows: Vec::new(),
+                summary: LevelSummary::default(),
+                total_windows: 0,
+                truncated: false,
+            })),
+            Call::ExpectationCatalog => Ok(Reply::Catalog(ExpectationCatalogReply {
+                version: CATALOG_VERSION,
+                entries: catalog(),
+            })),
+            Call::ExpectationCheck { check, .. } => Ok(Reply::ExpectationCheck(CatalogVerdict {
+                name: check.name().into(),
+                result: CheckResult::Pass,
+                detail: Some("ok".into()),
+            })),
             Call::IntentApply { id, base_revision } => {
                 self.check(*base_revision)?;
                 self.revision += 1;

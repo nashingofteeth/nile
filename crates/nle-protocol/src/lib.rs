@@ -32,6 +32,8 @@ mod catalog;
 mod analysis_client;
 mod intent_client;
 mod intent_summary;
+mod perception;
+mod perception_client;
 mod replies;
 mod sequence_summary;
 
@@ -48,6 +50,7 @@ pub use call::{
 pub use error::{ClientError, ServerError};
 pub use event::{EVENTS, Event};
 pub use intent_summary::{IntentListReply, IntentSummary, IntentWorkSummary};
+pub use perception::{ExpectationCatalogReply, LookSheetReply};
 pub use replies::{
     AnalysisHash, IntentApplied, JobList, JobPruneFailure, JobPruneReply, MediaUsage,
     PlayheadReply, Preview, TranscribeReply,
