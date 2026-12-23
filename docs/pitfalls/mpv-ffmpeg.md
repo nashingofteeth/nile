@@ -16,7 +16,7 @@ The monitor proxies whatever `edl://` cannot express (effects, non-1×, transiti
 
 ## Playback stream (loopback TCP)
 
-mpv cannot read a named pipe, so Play of proxy-needed content streams MPEG-TS over ephemeral `127.0.0.1` TCP on a worker: the one allowed network path, loopback-only, started per Play. Play prefers cached EDL when the playhead is in a rendered window; `sync` adds the stream offset back to timeline time and `--no-stream` disables it. Seek cancels back to cached EDL. Guards: `crates/nle-cli/src/preview/stream.rs` tests, `hostile_io.rs`.
+mpv cannot read a named pipe, so Play of proxy-needed content streams MPEG-TS over ephemeral `127.0.0.1` TCP on a worker: the one allowed network path, loopback-only, started per Play. Play prefers cached EDL when the playhead is in a rendered window; `sync` adds the stream offset back to timeline time and `--no-stream` disables it. Seek cancels back to cached EDL. Guards: `crates/nle-cli/src/preview/stream.rs` tests, `crates/nle-cli/src/tui/tests/preview.rs`, `crates/nle-cli/src/tui/tests/sync.rs`.
 
 ## Monitor pane (Rex)
 
