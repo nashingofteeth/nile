@@ -6,7 +6,6 @@ use crate::analysis::{ProductResult, SAMPLE_VERSION};
 use crate::project::Fit;
 use crate::report::FrameLocation;
 use crate::time::format_seconds;
-use crate::timeline::Effect;
 
 use super::geometry::{geometry_chain_at, geometry_scale};
 use super::run::clip_start;
@@ -183,7 +182,7 @@ pub(super) fn check_subject_in_frame(
                     ));
                     return out;
                 };
-                let geometry = Effect::geometry_scaled(&chain, canvas, supersample);
+                let geometry = crate::timeline::EffectGeometry::scaled(&chain, canvas, supersample);
                 if geometry.is_empty() {
                     return failed(
                         out,

@@ -681,29 +681,6 @@ impl Effect {
         EffectGeometry { picture }
     }
 
-    /// The geometry tracker for a chain compiled on a `scale`× supersampled
-    /// source canvas (keyed deliverables use 2×). Use the geometry's
-    /// `*_scaled` accessors to read boxes/projections back in source pixels.
-    pub(crate) fn geometry_scaled(
-        effects: &[Effect],
-        canvas: (u32, u32),
-        scale: u32,
-    ) -> EffectGeometry {
-        let scale = scale.max(1);
-        if scale == 1 {
-            return Self::geometry(effects, canvas);
-        }
-        let scaled = (
-            canvas.0.saturating_mul(scale),
-            canvas.1.saturating_mul(scale),
-        );
-        let mut picture = Picture::full(scaled);
-        for effect in effects {
-            picture = effect.apply(scaled, picture, false).1;
-        }
-        EffectGeometry { picture }
-    }
-
     /// Does the chain leave any transparent canvas? The monitor composites the
     /// layer below when it does; the export's overlay handles it directly.
     pub fn masks(effects: &[Effect], canvas: (u32, u32)) -> bool {
@@ -783,7 +760,12 @@ impl Effect {
     /// One effect: its filter and the picture box it leaves behind. Computing
     /// both together keeps the emitted geometry and the tracked box from
     /// drifting apart.
-    fn apply(&self, canvas: (u32, u32), picture: Picture, exact: bool) -> (String, Picture) {
+    pub(super) fn apply(
+        &self,
+        canvas: (u32, u32),
+        picture: Picture,
+        exact: bool,
+    ) -> (String, Picture) {
         match self {
             Effect::Crop { x, y, w, h, .. } => {
                 if picture.content.is_empty() {

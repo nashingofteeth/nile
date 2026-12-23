@@ -5,7 +5,6 @@
 
 use crate::project::{Fit, VideoSettings};
 use crate::report::FrameLocation;
-use crate::timeline::Effect;
 
 use super::geometry::{geometry_chain_at, geometry_scale};
 use super::run::clip_start;
@@ -62,7 +61,7 @@ pub(super) fn check_work_in_frame(
             return out;
         };
         let scale = geometry_scale(&clip.effects);
-        let geometry = Effect::geometry_scaled(&chain, source_size, scale);
+        let geometry = crate::timeline::EffectGeometry::scaled(&chain, source_size, scale);
         if geometry.is_empty() {
             return failed(
                 out,

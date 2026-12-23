@@ -451,3 +451,35 @@ fn zoom_and_offset_clip_the_visible_box_to_the_canvas() {
     assert!(off.is_empty());
     assert!(off.changes_picture());
 }
+
+#[test]
+fn validation_rejects_an_empty_lut_path() {
+    let lut = |path: &str, key_path: Option<&str>| Effect::Lut {
+        path: path.into(),
+        keys: key_path
+            .map(|p| {
+                vec![Keyframe::new(
+                    Seconds::from_integer(1),
+                    Ease::Linear,
+                    LutParams { path: p.into() },
+                )]
+            })
+            .unwrap_or_default(),
+        origin: Seconds::from_integer(0),
+    };
+    for bad in [
+        lut("", None),
+        lut(" \t", Some("/luts/ok.cube")),
+        lut("/luts/ok.cube", Some("  ")),
+    ] {
+        assert_eq!(
+            bad.validation_error(),
+            Some("lut path must not be empty"),
+            "{bad:?}"
+        );
+    }
+    assert_eq!(
+        lut("/luts/a.cube", Some("/luts/b.cube")).validation_error(),
+        None
+    );
+}

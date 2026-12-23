@@ -100,7 +100,7 @@ fn keyed_geometry_matches_two_x_export_pass_rounding() {
         .into_iter()
         .map(|effect| effect.to_effect())
         .collect();
-    let geometry = Effect::geometry_scaled(&chain, (321, 241), scale);
+    let geometry = crate::timeline::EffectGeometry::scaled(&chain, (321, 241), scale);
     assert_eq!(geometry.visible_scaled(scale), (0.0, 0.0, 160.5, 241.0));
     let one_x = Effect::geometry(&chain, (321, 241));
     assert_eq!(
