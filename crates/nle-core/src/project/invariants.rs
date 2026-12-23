@@ -174,6 +174,14 @@ impl SideCheck<'_> {
         if owner.is_some() && other_black {
             return Ok(());
         }
+        // Keyed effects are refused adjacent to blends by `sync_effect_sides`;
+        // skip only that synthetic state, catch every stale static effect list.
+        let static_effects = |list: &[Effect]| -> Vec<Effect> {
+            list.iter()
+                .filter(|effect| !effect.is_keyed())
+                .cloned()
+                .collect()
+        };
         let Some(clip) = neighbour_clip else {
             // Only a black-sided fade may consume a clip whole
             // (`transition_only_span`). A clip↔clip blend moved across a gap keeps
@@ -193,6 +201,7 @@ impl SideCheck<'_> {
                             candidate.asset == *asset
                                 && candidate.asset_out == *src_in
                                 && Some(candidate.speed) == side_rate
+                                && static_effects(&candidate.effects) == static_effects(effects)
                         }),
                     Side::Incoming => neighbour_index_in(segments, neighbour)
                         .and_then(|i| first_clip_after(segments, i))
@@ -200,6 +209,7 @@ impl SideCheck<'_> {
                             candidate.asset == *asset
                                 && candidate.asset_in == *src_out
                                 && Some(candidate.speed) == side_rate
+                                && static_effects(&candidate.effects) == static_effects(effects)
                         }),
                 };
             if matched {
@@ -208,14 +218,6 @@ impl SideCheck<'_> {
             return Err(InvariantError(format!(
                 "{where_}: transition side {name} has no matching clip on the track"
             )));
-        };
-        // Keyed effects are refused adjacent to blends by `sync_effect_sides`;
-        // skip only that synthetic state, catch every stale static effect list.
-        let static_effects = |list: &[Effect]| -> Vec<Effect> {
-            list.iter()
-                .filter(|effect| !effect.is_keyed())
-                .cloned()
-                .collect()
         };
         if clip.asset != *asset || static_effects(&clip.effects) != static_effects(effects) {
             return Err(InvariantError(format!(
