@@ -181,7 +181,7 @@ id = "AGENTS.26"
 statement = "The active track drives navigation/edits, not the monitor; digits are vim counts so selection is t/T/<N>t, not bare 1..9."
 kind = "enforced"
 doc = "AGENTS.md#monitor-and-export"
-enforced_by = ["test:crates/nle-cli/src/tests/grammar.rs"]
+enforced_by = ["test:crates/nle-cli/src/tui/tests/keys.rs", "test:crates/nle-cli/src/tui/tests/sync.rs"]
 
 [[rule]]
 id = "AGENTS.27"
@@ -2276,7 +2276,7 @@ id = "PITFALLS.playhead.009"
 statement = ":marker next|prev are explicit seeks."
 kind = "enforced"
 doc = "docs/pitfalls/playhead.md#playhead-anchoring"
-enforced_by = ["test:crates/nle-cli/src/tui/tests/playhead.rs", "test:crates/nle-cli/src/tui/tests/sync.rs", "test:crates/nle-cli/src/tui/tests/extend.rs", "test:crates/nle-cli/src/tui/tests/extend_sides.rs", "test:crates/nle-core/src/edit/tests/trim.rs", "test:crates/nle-core/src/action/tests/run/sync_trim.rs", "test:crates/nle-core/src/action/tests/run/targeting.rs", "test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs"]
+enforced_by = ["test:crates/nle-cli/src/tui/tests/command/annotation.rs", "test:crates/nle-cli/src/tui/tests/markers_panel.rs"]
 
 [[rule]]
 id = "PITFALLS.playhead.010"
