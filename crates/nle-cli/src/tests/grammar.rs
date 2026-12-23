@@ -881,3 +881,19 @@ fn ease_is_rejected_on_effect_rm_and_clear() {
         assert!(result.is_err(), "{argv:?} accepted --ease: {result:?}");
     }
 }
+
+#[test]
+fn leading_dash_path_flag_values_match_or_refuse_in_both_front_ends() {
+    let defaults = nle_core::ParseDefaults::default();
+    for argv in [
+        &[
+            "text", "add", "Hi", "--at", "0", "--dur", "1", "--font", "-x.ttf",
+        ][..],
+        &["effect", "lut", "--clip", "1", "--path", "-x.cube"][..],
+    ] {
+        let cli = clap_action(argv);
+        let catalog = nle_core::action::parse(&argv.join(" "), &defaults)
+            .unwrap_or_else(|e| panic!("{argv:?}: {e}"));
+        assert_eq!(cli, catalog, "{argv:?} and its `:cmd` line disagree");
+    }
+}
