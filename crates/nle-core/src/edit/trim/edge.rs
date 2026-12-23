@@ -14,7 +14,7 @@ use super::super::util::{
 use super::super::{Batch, EditError, EditOp};
 use super::blend::trim_beside_blend_on;
 use super::finish_trim;
-use super::gap::shrink_gap_region;
+use super::gap::{ripple_gap_in_at, ripple_gap_out_at, shrink_gap_region};
 use super::target::{TrimRoute, consume_segment, consume_span, edge_span, route_at};
 
 /// `i` — trim the in-point of the clip ending at the playhead on the first
@@ -44,7 +44,7 @@ pub fn trim_in_on(project: &Project, track: usize, playhead: f64) -> Result<Batc
         }
         TrimRoute::Edge { index, edge } => {
             let removed = edge_span(project, track, index, edge, false);
-            let batch = trim_in_at_on(project, track, index, edge)?;
+            let batch = trim_in_at_on(project, track, index, edge, false)?;
             finish_trim(project, track, batch, removed)
         }
     }
@@ -56,6 +56,7 @@ pub(super) fn trim_in_at_on(
     ti: usize,
     si: usize,
     t: Seconds,
+    ripple: bool,
 ) -> Result<Batch, EditError> {
     let track = track_at(project, ti)?;
 
@@ -67,7 +68,7 @@ pub(super) fn trim_in_at_on(
         }
         // A blend on the left is part of this clip: the trim moves its right
         // edge instead of leaving a gap.
-        if let Some(batch) = trim_beside_blend_on(project, ti, si, t, false, false)? {
+        if let Some(batch) = trim_beside_blend_on(project, ti, si, t, false, ripple)? {
             return Ok(batch);
         }
         let mut after = Clip {
@@ -80,12 +81,20 @@ pub(super) fn trim_in_at_on(
         };
         after.rebase_crop_keys(delta);
         at_least_a_frame(project, &after.duration())?;
+        let desc = format!("trim in to {}", stamp(project, &t));
         let mut ops = vec![EditOp::Replace {
             track: ti,
             index: si,
             before: Segment::Clip(c.clone()),
             after: Segment::Clip(after),
         }];
+        if ripple {
+            return Ok(Batch {
+                ops,
+                desc,
+                ..Batch::default()
+            });
+        }
         // The trimmed head becomes gap: grow the neighboring gap when
         // there is one instead of fragmenting the track with an adjacent
         // second gap.
@@ -100,7 +109,6 @@ pub(super) fn trim_in_at_on(
                     duration: g.duration + delta,
                 }),
             });
-            let desc = format!("trim in to {}", stamp(project, &t));
             return coalesce_gaps_in_batch(
                 project,
                 ti,
@@ -120,7 +128,7 @@ pub(super) fn trim_in_at_on(
         }
         return Ok(Batch {
             ops,
-            desc: format!("trim in to {}", stamp(project, &t)),
+            desc,
             ..Batch::default()
         });
     }
@@ -140,6 +148,7 @@ pub(super) fn trim_in_at_on(
             delta,
             true,
             t,
+            ripple,
         );
     }
 
@@ -158,9 +167,13 @@ pub(super) fn trim_in_at_on(
             delta,
             true,
             t,
+            ripple,
         );
     }
 
+    if ripple {
+        return ripple_gap_in_at(project, ti, &t);
+    }
     trim_gap_in_at_on(project, track, ti, t)
 }
 
@@ -209,14 +222,7 @@ fn trim_gap_in_at_on(
     }
 
     // The region loses `delta` from its front.
-    ops.extend(shrink_gap_region(
-        ti,
-        &track.segments,
-        first,
-        last,
-        delta,
-        true,
-    ));
+    ops.extend(shrink_gap_region(ti, &track.segments, first, last, delta)?);
     Ok(Batch {
         ops,
         desc: format!("trim gap in to {}", stamp(project, &t)),
@@ -239,7 +245,7 @@ pub fn trim_out_on(project: &Project, track: usize, playhead: f64) -> Result<Bat
         }
         TrimRoute::Edge { index, edge } => {
             let removed = edge_span(project, track, index, edge, true);
-            let batch = trim_out_at_on(project, track, index, edge)?;
+            let batch = trim_out_at_on(project, track, index, edge, false)?;
             finish_trim(project, track, batch, removed)
         }
     }
@@ -251,6 +257,7 @@ pub(super) fn trim_out_at_on(
     ti: usize,
     si: usize,
     t: Seconds,
+    ripple: bool,
 ) -> Result<Batch, EditError> {
     let track = track_at(project, ti)?;
 
@@ -262,7 +269,7 @@ pub(super) fn trim_out_at_on(
         }
         // A blend on the right is part of this clip: the trim moves its left
         // edge instead of leaving a gap.
-        if let Some(batch) = trim_beside_blend_on(project, ti, si, t, true, false)? {
+        if let Some(batch) = trim_beside_blend_on(project, ti, si, t, true, ripple)? {
             return Ok(batch);
         }
         let after = Clip {
@@ -275,12 +282,20 @@ pub(super) fn trim_out_at_on(
         };
         at_least_a_frame(project, &after.duration())?;
         let trimmed = seg_start + c.duration() - t;
+        let desc = format!("trim out to {}", stamp(project, &t));
         let mut ops = vec![EditOp::Replace {
             track: ti,
             index: si,
             before: Segment::Clip(c.clone()),
             after: Segment::Clip(after),
         }];
+        if ripple {
+            return Ok(Batch {
+                ops,
+                desc,
+                ..Batch::default()
+            });
+        }
         // The trimmed tail becomes gap: grow the neighboring gap when
         // there is one instead of fragmenting the track.
         if si + 1 < track.segments.len()
@@ -294,7 +309,6 @@ pub(super) fn trim_out_at_on(
                     duration: g.duration + trimmed,
                 }),
             });
-            let desc = format!("trim out to {}", stamp(project, &t));
             return coalesce_gaps_in_batch(
                 project,
                 ti,
@@ -314,7 +328,7 @@ pub(super) fn trim_out_at_on(
         }
         return Ok(Batch {
             ops,
-            desc: format!("trim out to {}", stamp(project, &t)),
+            desc,
             ..Batch::default()
         });
     }
@@ -325,13 +339,27 @@ pub(super) fn trim_out_at_on(
             return Err(EditError::NothingToTrim(stamp(project, &t)));
         }
         let trimmed = text.duration - new_len;
-        return trim_text_edge(project, track, ti, si, text, new_len, trimmed, false, t);
+        return trim_text_edge(
+            project, track, ti, si, text, new_len, trimmed, false, t, ripple,
+        );
     }
 
     if let Segment::Adjustment(adjustment) = &track.segments[si] {
-        return trim_adjustment_out(project, track, ti, si, adjustment, t);
+        return trim_adjustment_out(project, track, ti, si, adjustment, t, ripple);
     }
 
+    if ripple {
+        return ripple_gap_out_at(project, ti, &t);
+    }
+    trim_gap_out_at_on(project, ti, track, t)
+}
+
+fn trim_gap_out_at_on(
+    project: &Project,
+    ti: usize,
+    track: &crate::timeline::Track,
+    t: Seconds,
+) -> Result<Batch, EditError> {
     // Gap region: the playhead trims the region's out-edge.
     let (ti, first, last, _rs, re) = gap_region_at(project, ti, &t)?;
     let delta = re - t;
@@ -366,14 +394,7 @@ pub(super) fn trim_out_at_on(
     }
 
     // The region loses `delta` from its back.
-    ops.extend(shrink_gap_region(
-        ti,
-        &track.segments,
-        first,
-        last,
-        delta,
-        false,
-    ));
+    ops.extend(shrink_gap_region(ti, &track.segments, first, last, delta)?);
     Ok(Batch {
         ops,
         desc: format!("trim gap out to {}", stamp(project, &t)),
@@ -381,9 +402,10 @@ pub(super) fn trim_out_at_on(
     })
 }
 
-/// Replace a text segment with one of `new_dur` and leave the `trimmed` span
-/// as a gap on the trimmed side (grow a neighbouring gap or insert a piece),
-/// coalescing any gaps the edit joins. Shared by the in/out text trims.
+/// Replace a text segment with one of `new_dur`. Unless `ripple` is set, leave
+/// the `trimmed` span as a gap on the trimmed side (grow a neighbouring gap or
+/// insert a piece), coalescing any gaps the edit joins. Shared by the in/out
+/// text trims.
 #[allow(clippy::too_many_arguments)]
 fn trim_text_edge(
     project: &Project,
@@ -395,6 +417,7 @@ fn trim_text_edge(
     trimmed: Seconds,
     head: bool,
     t: Seconds,
+    ripple: bool,
 ) -> Result<Batch, EditError> {
     at_least_a_frame(project, &new_dur)?;
     let mut after = text.clone();
@@ -405,6 +428,18 @@ fn trim_text_edge(
         before: Segment::Text(text.clone()),
         after: Segment::Text(after),
     }];
+    let desc = if head {
+        format!("trim in to {}", stamp(project, &t))
+    } else {
+        format!("trim out to {}", stamp(project, &t))
+    };
+    if ripple {
+        return Ok(Batch {
+            ops,
+            desc,
+            ..Batch::default()
+        });
+    }
     let gap_index = if head {
         si.checked_sub(1)
     } else {
@@ -430,11 +465,6 @@ fn trim_text_edge(
             segment: g,
         });
     }
-    let desc = if head {
-        format!("trim in to {}", stamp(project, &t))
-    } else {
-        format!("trim out to {}", stamp(project, &t))
-    };
     if grew_gap {
         coalesce_gaps_in_batch(
             project,
@@ -455,6 +485,7 @@ fn trim_text_edge(
 }
 
 /// Trim an adjustment layer's out-edge to `t`, keeping key origins.
+#[allow(clippy::too_many_arguments)]
 fn trim_adjustment_out(
     project: &Project,
     track: &crate::timeline::Track,
@@ -462,6 +493,7 @@ fn trim_adjustment_out(
     si: usize,
     adjustment: &crate::timeline::AdjustmentSegment,
     t: Seconds,
+    ripple: bool,
 ) -> Result<Batch, EditError> {
     let new_len = t - track.start_of(si);
     if new_len <= Seconds::from_integer(0) || new_len >= adjustment.duration {
@@ -469,13 +501,13 @@ fn trim_adjustment_out(
     }
     let trimmed = adjustment.duration - new_len;
     trim_adjustment_edge(
-        project, track, ti, si, adjustment, new_len, trimmed, false, t,
+        project, track, ti, si, adjustment, new_len, trimmed, false, t, ripple,
     )
 }
 
-/// Replace an adjustment segment with one of `new_dur` and leave the `trimmed`
-/// span as a gap on the trimmed side; a head trim advances key origins so the
-/// surviving frames sample the same authored line.
+/// Replace an adjustment segment with one of `new_dur`. Unless `ripple` is
+/// set, leave the `trimmed` span as a gap on the trimmed side; a head trim
+/// advances key origins so the surviving frames sample the same authored line.
 #[allow(clippy::too_many_arguments)]
 fn trim_adjustment_edge(
     project: &Project,
@@ -487,6 +519,7 @@ fn trim_adjustment_edge(
     trimmed: Seconds,
     head: bool,
     t: Seconds,
+    ripple: bool,
 ) -> Result<Batch, EditError> {
     at_least_a_frame(project, &new_dur)?;
     let mut after = adjustment.clone();
@@ -500,6 +533,18 @@ fn trim_adjustment_edge(
         before: Segment::Adjustment(adjustment.clone()),
         after: Segment::Adjustment(after),
     }];
+    let desc = if head {
+        format!("trim in to {}", stamp(project, &t))
+    } else {
+        format!("trim out to {}", stamp(project, &t))
+    };
+    if ripple {
+        return Ok(Batch {
+            ops,
+            desc,
+            ..Batch::default()
+        });
+    }
     let gap_index = if head {
         si.checked_sub(1)
     } else {
@@ -525,11 +570,6 @@ fn trim_adjustment_edge(
             segment: g,
         });
     }
-    let desc = if head {
-        format!("trim in to {}", stamp(project, &t))
-    } else {
-        format!("trim out to {}", stamp(project, &t))
-    };
     if grew_gap {
         coalesce_gaps_in_batch(
             project,

@@ -477,6 +477,42 @@ fn a_named_trim_refuses_to_consume_a_gap() {
 }
 
 #[test]
+fn named_trim_on_adjacent_gap_region_does_not_delete_fragment() {
+    // [Gap 1][Gap 1][Clip #7 2..4][Gap 1][Clip #9]: trimming the second
+    // fragment as a named target would collapse the region and shift every
+    // later `--seg`, so it must refuse without touching the track.
+    let mut p = Project::new();
+    p.fps = Some(Seconds::new(30, 1));
+    let a = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset")
+        .0;
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        crate::testing::gap(1),
+        crate::testing::gap(1),
+        crate::testing::clip(7, a, 0, 2),
+        crate::testing::gap(1),
+        crate::testing::clip(9, a, 0, 2),
+    ];
+    let before = p.timeline.video_track().unwrap().segments.clone();
+    for at in [1.0, 1.5] {
+        let err = run(
+            &mut p,
+            &mut None,
+            &Action::TrimOut {
+                track: 0,
+                at,
+                ripple: false,
+                target: Some(TrimTarget::Segment(1)),
+            },
+        )
+        .expect_err("a named trim on a multi-fragment gap region");
+        assert!(matches!(err, EditError::TrimWouldConsume { .. }), "{err}");
+        assert_eq!(p.timeline.video_track().unwrap().segments, before);
+    }
+}
+
+#[test]
 fn a_repeated_trim_at_the_same_named_edge_refuses() {
     let mut p = cut_fixture();
     let trim = |p: &mut Project| {

@@ -6,7 +6,8 @@ use crate::timeline::{Gap, MAX_TIMELINE_SECONDS, Segment, Track};
 
 use super::super::extend::extend_gap_ending_at;
 use super::super::util::{
-    replace_with_many, secs_f64, snap, split_sides, stamp, track_at, video_track_index,
+    coalesce_gaps_in_batch, replace_with_many, secs_f64, snap, split_sides, stamp, track_at,
+    video_track_index,
 };
 use super::super::{Batch, EditError, EditOp, planned};
 use super::insert::plain_insert;
@@ -106,6 +107,29 @@ pub(super) fn append_at_end(
     })
 }
 
+/// Append a gap payload at/past the track end, coalescing any trailing
+/// adjacent-gap region with the void and payload.
+fn insert_gap_at_end(
+    project: &Project,
+    ti: usize,
+    track: &Track,
+    t: Seconds,
+    gap: Segment,
+) -> Result<Batch, EditError> {
+    let end = track.end();
+    let void = checked_sub(&t, &end).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+    let batch = coalesce_gaps_in_batch(
+        project,
+        ti,
+        Batch {
+            ops: append_at_end(ti, track, void, gap)?,
+            desc: format!("insert gap at {}", stamp(project, &t)),
+            ..Batch::default()
+        },
+    )?;
+    planned(project, ti, batch)
+}
+
 /// `_` — insert `frames` of gap at the playhead. Over a clip it splits
 /// the clip and inserts the gap between the halves (the tail slides
 /// right); over a gap it lengthens that gap; past the end the void plus
@@ -181,14 +205,7 @@ pub fn insert_gap_on(
 
     // At/past the end: bridge the void (if any), coalesced with the new gap.
     if track.segments.is_empty() || t >= track.end() {
-        let end = track.end();
-        let void = checked_sub(&t, &end).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
-        let batch = Batch {
-            ops: append_at_end(ti, track, void, gap)?,
-            desc: format!("insert gap at {}", stamp(project, &t)),
-            ..Batch::default()
-        };
-        return planned(project, ti, batch);
+        return insert_gap_at_end(project, ti, track, t, gap);
     }
 
     let si = track.index_at(t).ok_or(EditError::NoSegment)?;
@@ -206,11 +223,20 @@ pub fn insert_gap_on(
         Segment::Gap(g) => {
             let grown = checked_add(&g.duration, &gap.duration())
                 .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
-            let batch = Batch {
-                ops: replace_with_many(ti, si, &seg, vec![Segment::Gap(Gap { duration: grown })]),
-                desc: format!("insert gap at {}", stamp(project, &t)),
-                ..Batch::default()
-            };
+            let batch = coalesce_gaps_in_batch(
+                project,
+                ti,
+                Batch {
+                    ops: replace_with_many(
+                        ti,
+                        si,
+                        &seg,
+                        vec![Segment::Gap(Gap { duration: grown })],
+                    ),
+                    desc: format!("insert gap at {}", stamp(project, &t)),
+                    ..Batch::default()
+                },
+            )?;
             planned(project, ti, batch)
         }
         // Over a clip: split it at the playhead, gap between the halves.

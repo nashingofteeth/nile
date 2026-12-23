@@ -1,0 +1,156 @@
+//! Gap-region trims and ripple paths across adjacent-gap fragments.
+
+use super::*;
+use crate::time::Seconds;
+use crate::timeline::{Gap, Segment};
+
+/// `[Gap 1][Gap 1][Clip #7 2..4][Gap 1][Clip #9]` at 30 fps: a hostile
+/// two-fragment gap region that every gap operation must fold to one gap.
+fn adjacent_gap_region_fixture() -> Project {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (a, _) = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset");
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        crate::testing::gap(1),
+        crate::testing::gap(1),
+        crate::testing::clip(7, a, 0, 2),
+        crate::testing::gap(1),
+        crate::testing::clip(9, a, 0, 2),
+    ];
+    p
+}
+
+#[test]
+fn ripple_trim_on_gap_matches_trim_at_on() {
+    use crate::testing::without_revision;
+
+    let leading = || {
+        let mut p = Project::new();
+        p.fps = Some(Seconds::from_integer(30));
+        let (a, _) = p
+            .add_asset("/media/red.mp4".into(), probe_report("10"))
+            .expect("asset");
+        p.timeline.video_track_mut().unwrap().segments = vec![
+            Segment::Gap(Gap {
+                duration: Seconds::from_integer(2),
+            }),
+            crate::testing::clip(7, a, 1, 3),
+            crate::testing::clip(9, a, 0, 2),
+        ];
+        p
+    };
+    let compare = |p: &Project, ripple_batch: Batch, at_batch: Batch| {
+        let mut a = p.clone();
+        History::default().apply(&mut a, ripple_batch, 0).unwrap();
+        let mut b = p.clone();
+        History::default().apply(&mut b, at_batch, 0).unwrap();
+        assert_eq!(
+            without_revision(&a),
+            without_revision(&b),
+            "ripple form must agree with trim_at_on(..., ripple=true)"
+        );
+        assert!(a.invariants().is_ok(), "{:?}", a.invariants());
+    };
+
+    // Leading gap: `trim_out_ripple` used to try to grow the following clip
+    // and fail with BeforeAsset instead of shrinking the gap.
+    let p = leading();
+    compare(
+        &p,
+        trim_out_ripple(&p, 0.5).unwrap(),
+        trim_at_on(&p, 0, 0.5, true, true).unwrap(),
+    );
+    compare(
+        &p,
+        trim_in_ripple(&p, 0.5).unwrap(),
+        trim_at_on(&p, 0, 0.5, false, true).unwrap(),
+    );
+
+    // Middle gap: both forms shrink the gap and slide followers instead of
+    // growing the preceding clip while preserving length.
+    let p = fixture();
+    compare(
+        &p,
+        trim_in_ripple(&p, 2.5).unwrap(),
+        trim_at_on(&p, 0, 2.5, false, true).unwrap(),
+    );
+    compare(
+        &p,
+        trim_out_ripple(&p, 2.5).unwrap(),
+        trim_at_on(&p, 0, 2.5, true, true).unwrap(),
+    );
+}
+
+#[test]
+fn ripple_trim_beside_adjacent_gaps_survives_coalesce() {
+    for (at, out) in [(2.0, true), (3.0, false), (3.0, true), (4.0, false)] {
+        let mut p = adjacent_gap_region_fixture();
+        let batch = trim_at_on(&p, 0, at, out, true).expect("ripple trim beside gaps");
+        let mut h = History::default();
+        h.apply(&mut p, batch, 0).unwrap();
+        assert!(p.invariants().is_ok(), "{:?}", p.invariants());
+        let segs = &p.timeline.video_track().unwrap().segments;
+        assert!(
+            matches!(&segs[0], Segment::Gap(g) if g.duration == Seconds::from_integer(2)),
+            "the adjacent gap region folded to one gap: {segs:?}"
+        );
+    }
+}
+
+#[test]
+fn insert_gap_inside_adjacent_gap_region_coalesces() {
+    let mut p = adjacent_gap_region_fixture();
+    let batch = insert_gap_on(&p, 0, 0.5, 30).expect("insert inside a gap region");
+    let mut h = History::default();
+    h.apply(&mut p, batch, 0).unwrap();
+    assert!(p.invariants().is_ok(), "{:?}", p.invariants());
+    let segs = &p.timeline.video_track().unwrap().segments;
+    assert_eq!(segs.len(), 4, "the region folded to one gap: {segs:?}");
+    assert!(
+        matches!(&segs[0], Segment::Gap(g) if g.duration == Seconds::from_integer(3)),
+        "adjacent gaps plus the inserted second became one 3 s gap: {segs:?}"
+    );
+}
+
+#[test]
+fn insert_gap_past_end_on_trailing_adjacent_region_coalesces() {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (a, _) = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset");
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        crate::testing::clip(7, a, 0, 2),
+        crate::testing::gap(1),
+        crate::testing::gap(1),
+    ];
+    let batch = insert_gap_on(&p, 0, 5.0, 30).expect("insert gap past the end");
+    let mut h = History::default();
+    h.apply(&mut p, batch, 0).unwrap();
+    assert!(p.invariants().is_ok(), "{:?}", p.invariants());
+    let segs = &p.timeline.video_track().unwrap().segments;
+    assert_eq!(segs.len(), 2, "trailing gaps folded: {segs:?}");
+    assert!(
+        matches!(&segs[1], Segment::Gap(g) if g.duration == Seconds::from_integer(4)),
+        "trailing gaps, void and payload became one 4 s gap: {segs:?}"
+    );
+}
+
+#[test]
+fn partial_trim_of_adjacent_gap_region_leaves_one_gap() {
+    for (at, out) in [(0.5, false), (1.5, true)] {
+        let mut p = adjacent_gap_region_fixture();
+        let batch = trim_at_on(&p, 0, at, out, false).unwrap();
+        let mut h = History::default();
+        h.apply(&mut p, batch, 0).unwrap();
+        assert!(p.invariants().is_ok(), "{:?}", p.invariants());
+        let segs = &p.timeline.video_track().unwrap().segments;
+        assert_eq!(segs.len(), 4, "two gaps collapsed to one: {segs:?}");
+        assert!(
+            matches!(&segs[0], Segment::Gap(g) if g.duration == Seconds::new(3, 2)),
+            "the surviving gap is 1.5 s: {segs:?}"
+        );
+    }
+}

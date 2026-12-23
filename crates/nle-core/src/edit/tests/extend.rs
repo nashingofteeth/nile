@@ -411,6 +411,71 @@ fn absorb_sub_frame_remainder_removes_whole() {
     assert_eq!(clip_ids(&p), vec![1, 2]);
 }
 
+/// `[Gap 1][Gap 1][Clip #7][Gap 1][Clip #9]` at 30 fps: the hostile
+/// adjacent-gap seam ripple growth and insert must fold back to one gap.
+fn adjacent_gap_growth_fixture() -> Project {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (a, _) = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset");
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        crate::testing::gap(1),
+        crate::testing::gap(1),
+        crate::testing::clip(7, a, 0, 2),
+        crate::testing::gap(1),
+        crate::testing::clip(9, a, 0, 2),
+    ];
+    p
+}
+
+#[test]
+fn ripple_gap_growth_coalesces_adjacent_region() {
+    let check = |mut p: Project, batch: Batch, total: Seconds| {
+        let mut h = History::default();
+        h.apply(&mut p, batch, 0).unwrap();
+        assert!(p.invariants().is_ok(), "{:?}", p.invariants());
+        let segs = &p.timeline.video_track().unwrap().segments;
+        assert_eq!(segs.len(), 4, "adjacent gaps folded into one: {segs:?}");
+        assert!(
+            matches!(&segs[0], Segment::Gap(g) if g.duration == total),
+            "folded gap duration: {segs:?}"
+        );
+    };
+
+    let p = adjacent_gap_growth_fixture();
+    let batch = extend_gap_tail_on(&p, 0, 0, 3.0, true).unwrap();
+    check(p, batch, Seconds::from_integer(4));
+
+    let p = adjacent_gap_growth_fixture();
+    let batch = extend_gap_head_on(&p, 0, 1, 0.0, true).unwrap();
+    check(p, batch, Seconds::from_integer(3));
+
+    let p = adjacent_gap_growth_fixture();
+    let batch = insert_gap_on(&p, 0, 1.0, 30).unwrap();
+    check(p, batch, Seconds::from_integer(3));
+
+    // Trailing adjacent gaps likewise fold when `extend_gap_end` grows the
+    // last one.
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (a, _) = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset");
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        crate::testing::clip(7, a, 0, 2),
+        crate::testing::gap(1),
+        crate::testing::gap(1),
+    ];
+    let batch = extend_gap_end_on(&p, 0, 5.0).unwrap();
+    let mut h = History::default();
+    h.apply(&mut p, batch, 0).unwrap();
+    assert!(p.invariants().is_ok(), "{:?}", p.invariants());
+    let segs = &p.timeline.video_track().unwrap().segments;
+    assert_eq!(segs.len(), 2, "trailing gaps folded: {segs:?}");
+    assert!(matches!(&segs[1], Segment::Gap(g) if g.duration == Seconds::from_integer(3)));
+}
+
 #[test]
 fn absorb_validates_direction_and_material() {
     let p = fixture();
