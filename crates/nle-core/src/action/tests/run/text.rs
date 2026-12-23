@@ -392,6 +392,38 @@ fn text_added_to_the_base_track_syncs_other_tracks() {
 }
 
 #[test]
+fn sub_frame_text_paste_is_refused_typed() {
+    let mut p = fixture();
+    let mut reg = None;
+    let mut h = History::default();
+    let before = p.timeline.clone();
+    let paste = |duration: Seconds| Action::Paste {
+        track: 0,
+        at: 2.0,
+        ripple: true,
+        segment: Some(Segment::Text(TextSegment {
+            id: 0,
+            duration,
+            text: "Hi".into(),
+            style: TextStyle::default(),
+        })),
+    };
+    let err = run_action(&mut p, &mut h, &mut reg, &paste(Seconds::new(1, 60)), 2.0).unwrap_err();
+    assert!(
+        matches!(err, EditError::InvalidText(ref why) if why.contains("at least one frame")),
+        "{err:?}"
+    );
+    assert_eq!(p.timeline, before, "refused paste leaves the track unchanged");
+    assert_eq!(h.depth(), 0);
+
+    // Exactly one frame is accepted and keeps its exact duration.
+    run_action(&mut p, &mut h, &mut reg, &paste(Seconds::new(1, 30)), 2.0).unwrap();
+    let pasted = text_segments(&p);
+    assert_eq!(pasted.len(), 1);
+    assert_eq!(pasted[0].duration, Seconds::new(1, 30));
+}
+
+#[test]
 fn add_text_past_the_end_leaves_a_gap() {
     let mut p = fixture(); // ends at 8 s
     let mut reg = None;

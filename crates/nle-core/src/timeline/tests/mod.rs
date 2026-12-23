@@ -6,6 +6,7 @@ mod effect_stack;
 mod effects;
 mod keyed_effect;
 mod model;
+mod text;
 
 fn clip(id: u32, dur: i64) -> Segment {
     Segment::Clip(Clip {

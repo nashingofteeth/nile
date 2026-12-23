@@ -113,3 +113,4 @@ mod last_frame;
 mod preset;
 mod sequence;
 mod validate;
+mod validate_text;

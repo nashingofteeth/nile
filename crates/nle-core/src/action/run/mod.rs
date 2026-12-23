@@ -487,6 +487,14 @@ pub(super) fn validate_paste_segment(
             if let Some(why) = text.validation_error() {
                 return Err(EditError::InvalidText(why));
             }
+            if let Some(fps) = project.fps
+                && fps > Seconds::from_integer(0)
+                && text.duration < Seconds::from_integer(1) / fps
+            {
+                return Err(EditError::InvalidText(
+                    "a text needs at least one frame".to_string(),
+                ));
+            }
         }
         Segment::Adjustment(adjustment) => {
             if kind != TrackKind::Video {
