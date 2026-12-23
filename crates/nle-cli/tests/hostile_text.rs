@@ -27,6 +27,26 @@ fn drawtext_path() -> String {
     panic!("the text hostile test needs an ffmpeg build with drawtext (libfreetype)");
 }
 
+fn system_font() -> String {
+    const CANDIDATES: &[&str] = &[
+        "/System/Library/Fonts/Supplemental/Arial.ttf",
+        "/System/Library/Fonts/Supplemental/Verdana.ttf",
+        "/System/Library/Fonts/Supplemental/Helvetica.ttc",
+        "/Library/Fonts/Arial.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+        "/usr/share/fonts/truetype/freefont/FreeSans.ttf",
+        "/usr/share/fonts/TTF/DejaVuSans.ttf",
+        "/usr/share/fonts/dejavu/DejaVuSans.ttf",
+    ];
+    CANDIDATES
+        .iter()
+        .copied()
+        .find(|path| Path::new(path).is_file())
+        .map(str::to_string)
+        .unwrap_or_else(|| panic!("a system font is needed for the drawtext font-path test"))
+}
+
 fn ok_path(s: &Sandbox, path: &str, args: &[&str]) -> String {
     let out = s.run_with_env(&[("PATH", path)], args);
     assert!(
@@ -123,6 +143,41 @@ fn filter_syntax_lookalikes_stay_literal_and_do_not_expand() {
         "the hostile text still rendered: {early} ink pixels"
     );
     assert_eq!(early, late, "expansion=none kept %{{n}} literal");
+}
+
+#[test]
+fn a_font_path_with_special_characters_exports() {
+    let path = drawtext_path();
+    let s = Sandbox::new();
+    s.base();
+    let font_name = "font:a'b.ttf";
+    let font = s.path().join(font_name);
+    std::fs::copy(system_font(), &font).expect("copy a real font to the special path");
+    ok_path(
+        &s,
+        &path,
+        &[
+            "text",
+            "add",
+            "HI",
+            "--at",
+            "0",
+            "--dur",
+            "1",
+            "--size-pct",
+            "20",
+            "--background",
+            "#000000",
+            "--font",
+            font_name,
+        ],
+    );
+    ok_path(&s, &path, &["export", "-o", "special-font.mp4"]);
+    let ink = white_count(&s, "special-font.mp4", 0.5);
+    assert!(
+        ink > 20,
+        "a font path containing ':' and \"'\" still renders: {ink} ink pixels"
+    );
 }
 
 #[test]
