@@ -335,8 +335,9 @@ fn non_utf8_inputs_refuse_before_running() {
         Seconds::from_integer(0),
         Seconds::from_integer(1),
     ))];
+    p.audio.normalize = true;
     let out = dir.path().join("out.mp4");
-    let spec = ExportSpec {
+    let preview = ExportSpec {
         output: out.clone(),
         encoder: Encoder::Cpu,
         crf: 18,
@@ -346,8 +347,14 @@ fn non_utf8_inputs_refuse_before_running() {
         gain_db: None,
         preview: true,
     };
+    let deliverable = ExportSpec {
+        preview: false,
+        ..preview.clone()
+    };
     for result in [
-        export_quiet(&p, &spec),
+        export_quiet(&p, &preview),
+        export_quiet(&p, &deliverable),
+        export_audio_quiet(&p, &out),
         still_quiet(&p, Seconds::from_integer(0), &out),
         still_export_quiet(&p, Seconds::from_integer(0), &out),
     ] {
