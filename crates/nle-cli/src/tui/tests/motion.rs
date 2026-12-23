@@ -3,7 +3,7 @@ use super::super::motion::{
     next_gap_start, on_boundary, prev_clip_start, prev_cut, prev_gap_start, snap_to_cut,
     truncate_label,
 };
-use super::super::panels::timeline::render_timeline;
+use super::super::panels::timeline::{TRACK_GUTTER_W, render_timeline};
 use super::super::view_state;
 use nle_core::time::Seconds;
 
@@ -69,6 +69,24 @@ fn clip_edges_align_with_cut_positions() {
             "divider at cut {cut} → col {want}, got {divider_cols:?}"
         );
     }
+}
+
+#[test]
+fn multi_track_timeline_width_matches_rendered_bar() {
+    let mut p = asset_project();
+    p.timeline.add_track(TrackKind::Audio);
+    p.timeline.add_track(TrackKind::Audio);
+    let mut app = App::new(p, temp_project_path("gutter-width"));
+    app.note_terminal_width(60);
+    assert_eq!(
+        app.timeline_width,
+        60 - 2 - TRACK_GUTTER_W,
+        "the viewport starts from the same inner width and gutter as render_timeline"
+    );
+
+    let mut single = App::new(asset_project(), temp_project_path("gutter-single"));
+    single.note_terminal_width(60);
+    assert_eq!(single.timeline_width, 58, "one track has no label gutter");
 }
 
 #[test]

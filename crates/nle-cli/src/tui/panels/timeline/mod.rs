@@ -19,7 +19,7 @@ use super::super::{App, Mode, clip_location, pool_strip_active, secs};
 use super::pool::render_pool_strip;
 
 /// Multi-track gutter width: three-char label (`v10`), sync marker, one pad.
-const TRACK_GUTTER_W: u16 = 5;
+pub(crate) const TRACK_GUTTER_W: u16 = 5;
 
 pub(crate) fn render_timeline(f: &mut Frame, area: Rect, app: &App) {
     // While the pool is open the monitor is off the project, so the timeline

@@ -763,7 +763,7 @@ impl App {
     /// Record the terminal width and derive the timeline bar's usable width.
     pub(crate) fn note_terminal_width(&mut self, terminal_width: u16) {
         let label = if self.project.timeline.tracks.len() > 1 {
-            4
+            panels::timeline::TRACK_GUTTER_W
         } else {
             0
         };
