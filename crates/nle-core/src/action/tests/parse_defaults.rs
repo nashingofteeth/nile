@@ -56,6 +56,10 @@ fn defaults_fill_the_same_fields_as_explicit_flags_for_every_defaultable_verb() 
             "text add Hello --dur 2",
             "text add Hello --at 7.5 --dur 2 --track 6",
         ),
+        (
+            "adjustment add --dur 2",
+            "adjustment add --at 7.5 --dur 2 --track 6",
+        ),
         ("text set New", "text set New --at 7.5 --track 6"),
         (
             "replace-range --to 2 --segments '[{\"Gap\":{\"duration\":\"1/1\"}}]'",
