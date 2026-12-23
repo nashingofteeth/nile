@@ -1,7 +1,7 @@
-//! Legacy crop-pass planning: the authored/rendered pass plan `crop_stable`
-//! still reads (the exporter now resolves `Effect::at` per frame through the
-//! general stack compiler), plus the clip methods that move an effect's
-//! origin, cut or retime it.
+//! Legacy crop-pass planning: the authored pass plan `crop_stable` and crop
+//! diagnostics still read (the exporter resolves `Effect::at` per frame
+//! through the general stack compiler and the CV checks use `Effect::geometry`),
+//! plus the clip methods that move an effect's origin, cut or retime it.
 
 use super::{Clip, CropKey, CropWindow, Ease, Effect, Keyframe, checked_source_time};
 use crate::time::{
@@ -10,11 +10,12 @@ use crate::time::{
 };
 
 impl Effect {
-    /// The crop window at clip-relative timeline `at`, sampled from the same
-    /// [`crop_passes`] plan the exporter renders. `duration` only limits which
-    /// passes are rendered: a key past the clip end is still an interpolation
-    /// endpoint, so a pass crossing the end keeps its authored slope and is
-    /// merely cut at `render_end`.
+    /// The crop window at clip-relative timeline `at`, sampled from the
+    /// legacy [`crop_passes`] authored plan (`crop_stable` and edits read it;
+    /// export now resolves `Effect::at` through the general stack). `duration`
+    /// only limits which passes are rendered: a key past the clip end is still
+    /// an interpolation endpoint, so a pass crossing the end keeps its authored
+    /// slope and is merely cut at `render_end`.
     ///
     /// The authored timeline is `at + origin`: a split/trim-in moves
     /// `origin`, never the keys, so both halves sample the same line. Before
@@ -633,12 +634,11 @@ pub(super) fn keyed_passes(
     passes
 }
 
-/// The one keyed-crop size quantizer: round `value` down to an even pixel count
+/// Legacy keyed-crop size quantizer: round `value` down to an even pixel count
 /// in `2..=max`, clamped so a crop is never zero, odd, or wider than `max`.
-///
-/// The exporter emits these pixels in `crop=pw:ph`; `subject-in-frame` reads
-/// the same size for its window, so a judged window's size cannot drift from
-/// the rendered one. `max` is the room left from the window's x/y (usually
+/// The general stack compiler/the CV checks no longer call these legacy
+/// helper paths (`Effect::geometry` is the tracker); kept for diagnostics and
+/// tests. `max` is the room left from the window's x/y (usually
 /// `source - px`), so an even value is also trimmed back to an even bound.
 /// Kept private: only [`window_size_pixels`] owns the size relationship.
 fn even(value: i64, max: i64) -> i64 {
@@ -647,7 +647,7 @@ fn even(value: i64, max: i64) -> i64 {
     even.max(2).min(max & !1).max(2)
 }
 
-/// The even-floored x/y start of a keyed window on one source axis.
+/// The even-floored x/y start of a legacy keyed window on one source axis.
 ///
 /// A source dimension below 2 has no valid even travel (an inverted
 /// `clamp(0, dim - 2)` would panic), so the usable range collapses to 0 and the
@@ -658,12 +658,12 @@ fn even_start(dim: i64, pct: f64) -> i64 {
     raw.clamp(0, (dim - 2).max(0)) & !1
 }
 
-/// The chroma-aligned source-pixel start of a keyed window.
+/// The chroma-aligned source-pixel start of a legacy keyed window.
 ///
-/// FFmpeg rounds the fractional `crop` x/y to an integer, then aligns it to
-/// the chroma plane (an even pixel); this is that start, so a check does not
-/// inherit an odd authored coordinate. The size comes from
-/// [`window_size_pixels`].
+/// FFmpeg rounds a fractional `crop` x/y to an integer then aligns it to the
+/// chroma plane (an even pixel); the legacy helper reproduces that rounding.
+/// The size comes from [`window_size_pixels`]; current CV checks resolve
+/// `Effect::geometry` instead.
 pub fn window_start_pixels(canvas: (u32, u32), x: f64, y: f64) -> (i64, i64) {
     (
         even_start(canvas.0 as i64, x),
@@ -671,18 +671,13 @@ pub fn window_start_pixels(canvas: (u32, u32), x: f64, y: f64) -> (i64, i64) {
     )
 }
 
-/// The rendered keyed-window size on its source canvas: `(width, height)`.
+/// The legacy keyed-window size on its source canvas: `(width, height)`.
 ///
 /// Width/height are rounded, even-floored, and clamped to the room left from
-/// the window's own even-clamped start. Return only the size: the filter graph
-/// emits `crop=pw:ph:x:y` with the moving x/y kept fractional and rounded per
-/// frame, so a caller that needs a box (the `subject-in-frame` pan check) takes
-/// the chroma-aligned start from [`window_start_pixels`] and reserves half a
-/// source pixel around the margin, never a returned start.
-///
-/// The helper is total: any source dimension (even a hand-edited 1-pixel one)
-/// yields a positive size instead of a panic. The graph math for normal source
-/// sizes is unchanged.
+/// the window's own even-clamped start. The current exporter resolves the
+/// general stack and CV checks use `Effect::geometry`; this helper only backs
+/// the older authored-plan diagnostics. It is total: any source dimension
+/// (even a hand-edited 1-pixel one) yields a positive size instead of a panic.
 pub fn window_size_pixels(canvas: (u32, u32), x: f64, y: f64, w: f64, h: f64) -> (i64, i64) {
     let (cw, ch) = (canvas.0 as i64, canvas.1 as i64);
     let px = even_start(cw, x);
