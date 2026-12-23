@@ -252,7 +252,8 @@ fn armed_on_side_picks_clip_by_side() {
         Some((Armed::Clip { id: 2, head: true }, 3.0)),
         "[ is the clip starting at the cut"
     );
-    // Against a gap, the gap is armed at its tail from either side.
+    // Against a gap, the gap's head is armed from the right and its tail from
+    // the left.
     let q = asset_project(); // [C1] [gap] [C2]
     assert_eq!(
         armed_on_side(&q, 3.0, Side::Left, 0),
