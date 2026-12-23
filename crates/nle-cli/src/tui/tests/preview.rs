@@ -364,6 +364,32 @@ fn a_failed_handoff_gives_the_hand_off_up() {
 }
 
 #[test]
+fn media_title_follows_clip_under_playhead() {
+    let fake = FakeMpv::new();
+    let app = App::new(asset_project(), temp_project_path("media-title"));
+    let mut last = None;
+
+    crate::tui::run::sync_media_title(&app.project, 1.0, 0, &mut last, &fake);
+    assert_eq!(fake.calls(), vec![Call::SetTitle("red.mp4 — nile".into())]);
+
+    // Same clip: the cached title is not re-sent.
+    crate::tui::run::sync_media_title(&app.project, 2.0, 0, &mut last, &fake);
+    assert_eq!(fake.calls().len(), 1, "an unchanged title is cached");
+
+    // Gap: gap title; then clip again after the gap.
+    crate::tui::run::sync_media_title(&app.project, 4.0, 0, &mut last, &fake);
+    assert_eq!(
+        fake.calls().last(),
+        Some(&Call::SetTitle("gap — nile".into()))
+    );
+    crate::tui::run::sync_media_title(&app.project, 5.5, 0, &mut last, &fake);
+    assert_eq!(
+        fake.calls().last(),
+        Some(&Call::SetTitle("red.mp4 — nile".into()))
+    );
+}
+
+#[test]
 fn the_warmed_scope_rebuilds_before_its_edge() {
     let scope = (2.0, 9.0);
     assert!(!scope_needs_rebuild(scope, 3.0));

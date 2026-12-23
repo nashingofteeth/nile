@@ -162,8 +162,28 @@ pub(crate) fn dump_with_dir(
     app.loaded = true;
     app.note_terminal_width(size.0);
     let player = NullMpv;
-    for k in keys.chars() {
+    let mut chars = keys.chars().peekable();
+    while let Some(k) = chars.next() {
         let code = match k {
+            '\\' => match chars.peek().copied() {
+                Some('n') => {
+                    chars.next();
+                    KeyCode::Enter
+                }
+                Some('e') => {
+                    chars.next();
+                    KeyCode::Esc
+                }
+                Some('t') => {
+                    chars.next();
+                    KeyCode::Tab
+                }
+                Some('\\') => {
+                    chars.next();
+                    KeyCode::Char('\\')
+                }
+                _ => KeyCode::Char('\\'),
+            },
             '\n' => KeyCode::Enter,
             '\t' => KeyCode::Tab,
             '\x1b' => KeyCode::Esc,
@@ -245,6 +265,30 @@ pub(super) fn lock_for_tui(
         return Ok(None);
     }
     SessionLock::acquire(project_path, Owner::Tui).map(Some)
+}
+
+/// Update the monitor's media title to the clip (or gap) under the playhead,
+/// caching the last title so an unchanged clip sends no duplicate call.
+pub(crate) fn sync_media_title(
+    project: &Project,
+    playhead: f64,
+    active: usize,
+    last_title: &mut Option<String>,
+    player: &dyn Mpv,
+) {
+    let current = clip_under(project, playhead, active)
+        .map(|c| {
+            project
+                .asset(c.asset)
+                .and_then(|a| a.path.file_name().map(|n| n.to_string_lossy().into_owned()))
+                .unwrap_or_else(|| "clip".to_string())
+        })
+        .unwrap_or_else(|| "gap".to_string());
+    let title = format!("{current} — nile");
+    if last_title.as_deref() != Some(title.as_str()) {
+        player.set_media_title(&title);
+        *last_title = Some(title);
+    }
 }
 
 pub(crate) fn run<P: Mpv>(
@@ -346,19 +390,13 @@ pub(crate) fn run<P: Mpv>(
 
         // Keep the desktop's "Now playing" in sync with the clip playing.
         if st.file_loaded {
-            let current = clip_under(&app.project, app.playhead, app.active())
-                .map(|c| {
-                    app.project
-                        .asset(c.asset)
-                        .and_then(|a| a.path.file_name().map(|n| n.to_string_lossy().into_owned()))
-                        .unwrap_or_else(|| "clip".to_string())
-                })
-                .unwrap_or_else(|| "gap".to_string());
-            let title = format!("{current} — nile");
-            if last_media_title.as_deref() != Some(title.as_str()) {
-                player.set_media_title(&title);
-                last_media_title = Some(title);
-            }
+            sync_media_title(
+                &app.project,
+                app.playhead,
+                app.active(),
+                &mut last_media_title,
+                &player,
+            );
         }
 
         if app.quit {

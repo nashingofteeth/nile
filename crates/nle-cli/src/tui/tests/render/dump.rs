@@ -12,6 +12,33 @@ fn the_dump_prints_state_and_grid() {
     assert!(out.contains("playhead: 2 s"), "{out}");
 }
 
+#[test]
+fn the_dump_decodes_documented_key_escapes() {
+    let out = dump(
+        asset_project(),
+        temp_project_path("dump-esc"),
+        (40, 8),
+        ":x\\e",
+    )
+    .unwrap();
+    assert!(
+        out.contains("mode: Normal"),
+        "literal \\e acts as Esc and cancels the command line:\n{out}"
+    );
+
+    let out = dump(
+        asset_project(),
+        temp_project_path("dump-enter"),
+        (40, 8),
+        ":x\\n",
+    )
+    .unwrap();
+    assert!(
+        out.contains("mode: Normal") && out.contains("unknown command: x"),
+        "literal \\n acts as Enter and runs the command:\n{out}"
+    );
+}
+
 // The dump is read-only: it runs on a copy, so an editing key changes
 // nothing in the source project and a second dump sees the same model.
 #[test]
