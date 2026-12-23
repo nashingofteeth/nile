@@ -67,9 +67,76 @@ pub struct EffectArgs {
     pub path: Option<String>,
 }
 
+/// The effect parameters that were set on this call, by long flag name.
+fn effect_flags_set(a: &EffectArgs) -> Vec<&'static str> {
+    let mut set = Vec::new();
+    if a.w.is_some() {
+        set.push("w");
+    }
+    if a.h.is_some() {
+        set.push("h");
+    }
+    if a.x.is_some() {
+        set.push("x");
+    }
+    if a.y.is_some() {
+        set.push("y");
+    }
+    if a.brightness.is_some() {
+        set.push("brightness");
+    }
+    if a.contrast.is_some() {
+        set.push("contrast");
+    }
+    if a.saturation.is_some() {
+        set.push("saturation");
+    }
+    if a.temperature.is_some() {
+        set.push("temperature");
+    }
+    if a.tint.is_some() {
+        set.push("tint");
+    }
+    if a.highlights.is_some() {
+        set.push("highlights");
+    }
+    if a.shadows.is_some() {
+        set.push("shadows");
+    }
+    if a.path.is_some() {
+        set.push("path");
+    }
+    set
+}
+
 /// Build a typed [`Effect`] from `kind` and its parameters. The one place the
-/// defaults and accepted ranges live.
+/// defaults, accepted ranges and per-kind flag ownership live.
 pub fn effect_from_args(kind: &str, a: EffectArgs) -> Result<Effect, ParseError> {
+    // A parameter belonging to another effect kind is a typo, not a silent
+    // no-op: name it the way `expect_from_args` refuses foreign check flags.
+    let owned: &[&str] = match kind {
+        "crop" => &["x", "y", "w", "h"],
+        "scale" => &["w", "h"],
+        "offset" => &["x", "y"],
+        "eq" => &[
+            "brightness",
+            "contrast",
+            "saturation",
+            "temperature",
+            "tint",
+            "highlights",
+            "shadows",
+        ],
+        "lut" => &["path"],
+        _ => return Err(ParseError::Invalid(EFFECT_USAGE.to_string())),
+    };
+    for flag in effect_flags_set(&a) {
+        if !owned.contains(&flag) {
+            return Err(ParseError::Invalid(format!(
+                "effect {kind} does not use --{flag}"
+            )));
+        }
+    }
     let pct = |v: Option<f64>, n: &str, default: f64, min: f64, max: f64| {
         let v = v.unwrap_or(default);
         if !(min..=max).contains(&v) {
@@ -192,6 +259,11 @@ pub(super) fn parse(f: &mut Flags, d: &ParseDefaults) -> Result<Action, ParseErr
         _ => {
             let index = opt_usize(f, "index")?;
             let at = opt_time(f, "at")?;
+            if at.is_some() && index.is_some() {
+                return Err(ParseError::Invalid(
+                    "--index does not apply to an --at keyframe — drop --index".to_string(),
+                ));
+            }
             let ease_name = f.take("ease");
             let ease = match ease_name.as_deref() {
                 Some(name) => parse_ease(name)?,
