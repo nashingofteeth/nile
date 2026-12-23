@@ -8,41 +8,60 @@ use crate::parse_fps_arg;
 use nle_core::time::checked_add;
 use nle_core::{Actor, Anchor, AnnotationKind, Provenance};
 
-/// Locate a clip's media: an explicit `--remap OLD=NEW`, then the path
-/// itself (relative paths resolved against the `.otio` file), then a
-/// same-named file already pooled from `--media`.
-pub(crate) fn resolve_otio_path(
+/// Locate a clip's media, trying both the raw `file://` path Resolve keeps and
+/// its percent-decoded spelling. Explicit remaps and direct existing files are
+/// checked for every spelling before the pooled-basename fallback, so a pooled
+/// raw `%XX` decoy cannot shadow an existing decoded file.
+fn resolve_otio_clip_path(
     project: &Project,
-    raw: &Path,
+    clip: &otio::OtioClip,
     remap: &HashMap<String, PathBuf>,
     base: &Path,
 ) -> Result<PathBuf> {
-    if let Some(new) = remap.get(&raw.to_string_lossy().into_owned()) {
-        return Ok(new.clone());
+    let mut spellings = vec![&clip.raw_path];
+    if clip.path != clip.raw_path {
+        spellings.push(&clip.path);
     }
-    let candidate = if raw.is_absolute() {
-        raw.to_path_buf()
-    } else {
-        base.join(raw)
-    };
-    if candidate.exists() {
-        return Ok(candidate);
+    for raw in &spellings {
+        if let Some(new) = remap.get(&raw.to_string_lossy().into_owned()) {
+            return Ok(new.clone());
+        }
     }
-    if let Some(name) = raw.file_name() {
-        let needle = name.to_string_lossy();
-        for a in &project.media {
-            if a.path
-                .file_name()
-                .map(|n| n.to_string_lossy() == needle)
-                .unwrap_or(false)
-            {
-                return Ok(a.path.clone());
+    let mut candidates = Vec::with_capacity(spellings.len());
+    for raw in &spellings {
+        let candidate = if raw.is_absolute() {
+            raw.to_path_buf()
+        } else {
+            base.join(raw)
+        };
+        if candidate.exists() {
+            return Ok(candidate);
+        }
+        candidates.push(candidate);
+    }
+    for raw in &spellings {
+        if let Some(name) = raw.file_name() {
+            let needle = name.to_string_lossy();
+            for asset in &project.media {
+                if asset
+                    .path
+                    .file_name()
+                    .map(|n| n.to_string_lossy() == needle)
+                    .unwrap_or(false)
+                {
+                    return Ok(asset.path.clone());
+                }
             }
         }
     }
+    let shown = candidates
+        .last()
+        .or_else(|| candidates.first())
+        .cloned()
+        .unwrap_or_else(|| clip.path.clone());
     bail!(
         "{} not found (use --remap or --media to relocate it)",
-        candidate.display()
+        shown.display()
     )
 }
 
@@ -150,7 +169,7 @@ pub(crate) fn import_otio_work(args: OtioImport<'_>) -> Result<CommandReport> {
             if by_path.contains_key(&c.path) {
                 continue;
             }
-            let located = resolve_otio_path(&project, &c.path, &remap, base)
+            let located = resolve_otio_clip_path(&project, c, &remap, base)
                 .with_context(|| format!("clip {:?}", c.name))?;
             let canonical = located
                 .canonicalize()

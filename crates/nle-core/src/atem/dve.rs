@@ -62,7 +62,7 @@ pub struct DveOverlay {
     pub samples: Vec<DveSample>,
     /// True when the session had no explicit program off-air and this span
     /// remained on air at the end of the log; the importer extends `end` to
-    /// the open part's media/manifest tail.
+    /// the open program tail.
     pub open_tail: bool,
 }
 

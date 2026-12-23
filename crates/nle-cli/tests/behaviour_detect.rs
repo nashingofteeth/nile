@@ -114,6 +114,11 @@ fn detect_edits_append_snaps_to_the_project_grid() {
         text.contains("snapping cuts to the project grid 30/1 fps"),
         "append must snap to the project grid: {text}"
     );
+    assert!(
+        text.lines()
+            .any(|line| line.trim_end().ends_with("gap(s) @ 30")),
+        "append summary reports the project grid, not the source: {text}"
+    );
     let project: serde_json::Value =
         serde_json::from_str(&s.ok(&["show", "--json"])).expect("project JSON");
     let clips = project["sequences"][0]["timeline"]["tracks"][0]["segments"]
@@ -123,4 +128,17 @@ fn detect_edits_append_snaps_to_the_project_grid() {
         .filter(|s| s.get("Clip").is_some())
         .count();
     assert!(clips >= 4, "base clips plus detected shots: {project}");
+}
+
+#[test]
+fn detect_edits_append_refuses_a_conflicting_fps() {
+    let s = Sandbox::new();
+    s.local_base();
+    let out = s.run(&["detect-edits", "red.mp4", "--append", "--fps", "60"]);
+    let text = merged(&out);
+    assert!(!out.status.success(), "{text}");
+    assert!(
+        text.contains("--append keeps the project's frame rate (30/1)"),
+        "conflicting --fps is refused like other imports: {text}"
+    );
 }

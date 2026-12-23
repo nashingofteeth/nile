@@ -74,23 +74,15 @@ pub(super) fn add_overlay_tracks(
                 }
             };
             let asset = probe_cached(project, &resolved.path)?;
-            let mut end_frame = overlay.end;
-            if overlay.open_tail && session.end.is_none() {
-                let part_frames = nle_core::atem::manifest_part_frames(manifest, session.part, fps)
-                    .or_else(|| {
-                        project.asset(asset).and_then(|a| a.duration()).map(|d| {
-                            (nle_core::secs_f64(&d) * nle_core::secs_f64(&fps)).round() as i64
-                        })
-                    });
-                if let Some(tail) = part_frames
-                    .filter(|frames| *frames > 0)
-                    .and_then(|frames| session.start.checked_add(frames))
-                {
-                    end_frame = tail;
-                }
-            }
             let start = seconds_between(session.start, overlay.start, fps)?;
-            let end = seconds_between(session.start, end_frame, fps)?;
+            let mut end = seconds_between(session.start, overlay.end, fps)?;
+            if overlay.open_tail && session.end.is_none() {
+                let program_end = session_offsets
+                    .get(si + 1)
+                    .copied()
+                    .unwrap_or_else(|| timeline.end());
+                end = program_end - timeline_start;
+            }
             if end <= start {
                 continue;
             }
@@ -164,39 +156,36 @@ fn overlay_effects(overlay: &DveOverlay, fps: Seconds, canvas: (u32, u32)) -> Re
     let mut scale_keys = Vec::new();
     let mut offset_keys = Vec::new();
     let (mut prev_scale, mut prev_offset) = (scale0, offset0);
+    let (mut last_scale_at, mut last_offset_at) = (zero, zero);
     let mut prev_frame = overlay.start;
     for sample in &overlay.samples[1..] {
         if sample.frames <= prev_frame {
             continue;
         }
-        let gap = sample.frames - prev_frame;
         let step = frames_to_seconds(sample.frames - overlay.start, fps)
+            .context("DVE keyframe time is too large to represent")?;
+        let hold = frames_to_seconds(sample.frames - 1 - overlay.start, fps)
             .context("DVE keyframe time is too large to represent")?;
         // ATEM logs state changes at frame precision: hold the previous
         // transform until the frame before a change, then reach the new value
         // on the change frame (one frame of ramp only when changes are
-        // adjacent). This avoids a long fake ramp across a held state.
-        let hold = if gap > 1 {
-            Some(
-                frames_to_seconds(sample.frames - 1 - overlay.start, fps)
-                    .context("DVE keyframe time is too large to represent")?,
-            )
-        } else {
-            None
-        };
+        // adjacent). Each effect tracks its own last key, so a change to the
+        // other effect does not shorten this effect's hold.
         let (scale, offset) = convert(sample.transform);
         if scale != prev_scale {
-            if let Some(hold) = hold {
+            if hold > last_scale_at {
                 scale_keys.push(ScaleKey::new(hold, Ease::Linear, prev_scale));
             }
             scale_keys.push(ScaleKey::new(step, Ease::Linear, scale));
+            last_scale_at = step;
             prev_scale = scale;
         }
         if offset != prev_offset {
-            if let Some(hold) = hold {
+            if hold > last_offset_at {
                 offset_keys.push(OffsetKey::new(hold, Ease::Linear, prev_offset));
             }
             offset_keys.push(OffsetKey::new(step, Ease::Linear, offset));
+            last_offset_at = step;
             prev_offset = offset;
         }
         prev_frame = sample.frames;
@@ -288,6 +277,84 @@ mod tests {
             (stepped.x, stepped.y),
             (0.0, 0.0),
             "state steps on frame 24"
+        );
+    }
+    #[test]
+    fn alternating_effect_changes_keep_each_effects_own_hold_key() {
+        let overlay = DveOverlay {
+            key: 0,
+            key_type: "DVE".into(),
+            fill_source: 2,
+            start: 0,
+            end: 30,
+            samples: vec![
+                DveSample {
+                    frames: 0,
+                    transform: DveTransform {
+                        x_size: 1.0,
+                        y_size: 1.0,
+                        x_pos: 0.0,
+                        y_pos: 0.0,
+                    },
+                },
+                DveSample {
+                    frames: 12,
+                    transform: DveTransform {
+                        x_size: 1.2,
+                        y_size: 1.2,
+                        x_pos: 0.0,
+                        y_pos: 0.0,
+                    },
+                },
+                DveSample {
+                    frames: 23,
+                    transform: DveTransform {
+                        x_size: 1.2,
+                        y_size: 1.2,
+                        x_pos: -2.0,
+                        y_pos: 0.0,
+                    },
+                },
+                DveSample {
+                    frames: 24,
+                    transform: DveTransform {
+                        x_size: 1.5,
+                        y_size: 1.5,
+                        x_pos: -2.0,
+                        y_pos: 0.0,
+                    },
+                },
+            ],
+            open_tail: false,
+        };
+        let effects = overlay_effects(&overlay, Seconds::from_integer(30), (1920, 1080)).unwrap();
+        let [
+            Effect::Offset { keys: offset, .. },
+            Effect::Scale { keys: scale, .. },
+        ] = effects.as_slice()
+        else {
+            panic!("expected Offset then Scale");
+        };
+        let times = |keys: &[ScaleKey]| -> Vec<Seconds> { keys.iter().map(|key| key.at).collect() };
+        assert_eq!(
+            times(scale),
+            vec![
+                Seconds::new(11, 30),
+                Seconds::new(12, 30),
+                Seconds::new(23, 30),
+                Seconds::new(24, 30)
+            ],
+            "an offset-only update does not shorten the scale hold"
+        );
+        let offset_times: Vec<Seconds> = offset.iter().map(|key| key.at).collect();
+        assert_eq!(
+            offset_times,
+            vec![
+                Seconds::new(22, 30),
+                Seconds::new(23, 30),
+                Seconds::new(24, 30)
+            ],
+            "position change holds, then scaling changes the pre-scaled mapping"
         );
     }
 }

@@ -120,8 +120,11 @@ pub struct OtioTransition {
 pub struct OtioClip {
     /// The clip's display name.
     pub name: String,
-    /// Path of the referenced media file.
+    /// Path of the referenced media file (percent-decoded for `file://` URLs).
     pub path: PathBuf,
+    /// The referenced path before percent-decoding, so Resolve's raw `file://`
+    /// spellings (including literal `%XX` filenames) also resolve.
+    pub raw_path: PathBuf,
     /// Source in-point in media seconds.
     pub asset_in: Seconds,
     /// Source out-point in media seconds.
@@ -576,8 +579,10 @@ fn parse_clip(ch: &Value) -> Result<OtioClip, OtioError> {
     let media_span = checked_mul(&dur, &speed).ok_or_else(bad)?;
     let asset_out = checked_add(&asset_in, &media_span).ok_or_else(bad)?;
 
+    let (path, raw_path) = url_path_variants(&url);
     Ok(OtioClip {
-        path: url_to_path(&url),
+        path,
+        raw_path,
         name,
         // Start is in project time; scale into media seconds; the duration
         // above already accounts for playback speed.
@@ -654,14 +659,17 @@ fn media_reference(ch: &Value, name: &str) -> Result<MediaRef, OtioError> {
     Ok((url, rate, available))
 }
 
-/// `file://` URL or plain path → filesystem path.
-fn url_to_path(url: &str) -> PathBuf {
+/// `(percent-decoded path, raw path)` for a `file://` URL or plain path.
+fn url_path_variants(url: &str) -> (PathBuf, PathBuf) {
     match url.strip_prefix("file://") {
         Some(rest) => {
             let rest = rest.strip_prefix("localhost").unwrap_or(rest);
-            PathBuf::from(percent_decode(rest))
+            (PathBuf::from(percent_decode(rest)), PathBuf::from(rest))
         }
-        None => PathBuf::from(url),
+        None => {
+            let path = PathBuf::from(url);
+            (path.clone(), path)
+        }
     }
 }
 
