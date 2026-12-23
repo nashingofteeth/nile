@@ -837,3 +837,17 @@ fn a_dump_renders_an_audio_only_timeline() {
     assert!(text.contains("timeline"), "{text}");
     assert!(!text.contains("panicked"), "{text}");
 }
+
+#[test]
+fn import_batch_with_zero_byte_media_pins_partial_import() {
+    let s = Sandbox::new();
+    s.ok(&["init"]);
+    fs::write(s.file("empty.mp4"), b"").expect("empty file");
+    let out = s.run(&["import", "red.mp4", "empty.mp4"]);
+    let text = merged(&out);
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    assert!(text.contains("empty.mp4"), "{text}");
+    let project = nle_core::Project::load(&s.file(P)).expect("project loads");
+    assert_eq!(project.media.len(), 1, "only the valid sibling imported");
+    assert!(project.media[0].path.ends_with("red.mp4"));
+}

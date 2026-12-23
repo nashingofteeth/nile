@@ -150,3 +150,30 @@ fn symlink_loop_and_dangling_project_paths_refuse_cleanly() {
         "refused garbage paths do not create state"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn a_symlinked_project_directory_shares_one_state_dir() {
+    use std::os::unix::fs::symlink;
+
+    let s = Sandbox::new();
+    let root = s.path();
+    std::fs::create_dir_all(root.join("real")).expect("real dir");
+    symlink("real", root.join("link")).expect("link -> real");
+    for argv in [
+        &["init"][..],
+        &["import", "red.mp4"][..],
+        &["add", "red.mp4", "--in", "0", "--out", "2"][..],
+        &["split", "--at", "1"][..],
+        &["undo"][..],
+    ] {
+        s.ok_on("link/p.json", argv);
+    }
+    let real = std::fs::canonicalize(root.join("real")).expect("canonical real dir");
+    let history = real.join(".nile/project-p.json/history.json");
+    assert!(history.is_file(), "history lives under the real directory");
+    assert!(
+        !root.join(".nile").exists(),
+        "the symlinked spelling creates no parallel state dir"
+    );
+}
