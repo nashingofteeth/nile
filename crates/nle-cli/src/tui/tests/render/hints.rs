@@ -40,8 +40,8 @@ fn mode_hint_cases() -> Vec<(&'static str, App)> {
                 lo: 0.0,
                 hi: Some(9.0),
                 mat: None,
-                preview_off: -1.0,
-                preview_speed: 1.0,
+                preview_off: Seconds::from_integer(-1),
+                preview_speed: Seconds::from_integer(1),
             });
             a
         }),

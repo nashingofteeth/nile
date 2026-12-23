@@ -1,7 +1,7 @@
 use super::super::keys::extend::{
     ExtendPreviewSpec, Side, apply_extend_plan, armed_on_side, clamp_extend, commit_extend,
-    extend_state, extend_step_index, plan_extend, plan_for_armed, run_commit_action, seek_to_mode,
-    snap_extend_target,
+    extend_state, extend_step_index, plan_extend, plan_for_armed, preview_clock_at,
+    preview_timeline_at, run_commit_action, seek_to_mode, snap_extend_target, step_mode,
 };
 use super::super::keys::handle_key;
 use super::super::motion::on_boundary;
@@ -92,7 +92,7 @@ fn plan_extend_clip_bounds() {
         } => {
             assert_eq!(src_start, Seconds::from_integer(0));
             assert_eq!(length, Seconds::from_integer(10));
-            assert_eq!(origin, -1.0);
+            assert_eq!(origin, Seconds::from_integer(-1));
         }
         _ => panic!("expected clip preview"),
     }
@@ -108,7 +108,7 @@ fn plan_extend_clip_bounds() {
     match plan.preview {
         ExtendPreviewSpec::Clip { length, origin, .. } => {
             assert_eq!(length, Seconds::from_integer(4), "trimmed to aout");
-            assert_eq!(origin, -1.0);
+            assert_eq!(origin, Seconds::from_integer(-1));
         }
         _ => panic!("expected clip preview"),
     }
@@ -128,7 +128,7 @@ fn plan_extend_clip_bounds() {
         } => {
             assert_eq!(src_start, Seconds::from_integer(1));
             assert_eq!(length, Seconds::from_integer(3));
-            assert_eq!(origin, 0.0);
+            assert_eq!(origin, Seconds::from_integer(0));
         }
         _ => panic!("expected clip preview"),
     }
@@ -185,8 +185,8 @@ fn a_2x_extend_preview_maps_the_monitor_clock_back() {
         lo: 0.0,
         hi: Some(9.0),
         mat: None,
-        preview_off: -1.0,
-        preview_speed: 2.0,
+        preview_off: Seconds::from_integer(-1),
+        preview_speed: Seconds::from_integer(2),
     });
     app.sync(&PlaybackState {
         time_pos: Some(5.0),
@@ -197,6 +197,76 @@ fn a_2x_extend_preview_maps_the_monitor_clock_back() {
     assert_eq!(
         app.playhead, 1.5,
         "5 s of source at 2× is timeline 2.5, offset by -1"
+    );
+}
+
+// Non-binary rational rates must cross through the exact model helpers, not
+// f64 multiplication/division. At 1/3× a 1 s head is 3 timeline seconds; the
+// preview origin/rate are exact and seeking to -0.5 maps to 5/6, not the
+// one-ulp-off f64 product.
+#[test]
+fn extend_preview_maps_a_speed_clip_through_its_rate() {
+    let fake = FakeMpv::new();
+    let mut p = asset_project(); // C1 [0..3) src 1..4
+    let TimelineSegment::Clip(c) = &mut p.timeline.tracks[0].segments[0] else {
+        panic!("C1 is a clip");
+    };
+    c.speed = Seconds::new(1, 3); // timeline 0..9
+    let mut app = App::new(p, temp_project_path("extend-third-speed"));
+    app.loaded = true;
+    let plan = plan_for_armed(&app.project, Armed::Clip { id: 1, head: true }, 0.0, 0).unwrap();
+    assert_eq!(plan.lo, -3.0, "1 s of head source at 1/3× is 3 s");
+    assert_eq!(plan.hi, Some(9.0));
+    match &plan.preview {
+        ExtendPreviewSpec::Clip {
+            src_start,
+            length,
+            origin,
+            speed,
+            ..
+        } => {
+            assert_eq!(*src_start, Seconds::from_integer(0));
+            assert_eq!(*length, Seconds::from_integer(4));
+            assert_eq!(*origin, Seconds::from_integer(-3));
+            assert_eq!(*speed, Seconds::new(1, 3));
+        }
+        _ => panic!("expected clip preview"),
+    }
+    app.playhead = plan.edge_pos;
+    apply_extend_plan(&mut app, &fake, plan, false);
+    assert!(matches!(app.mode, Mode::Extend(_)), "{}", app.message);
+    let calls = fake.calls();
+    assert!(
+        calls
+            .iter()
+            .any(|call| matches!(call, Call::Load(_, Some(start)) if *start == 1.0)),
+        "head edge is source 1.0 at 1/3×: {calls:?}"
+    );
+    let st = extend_state(&app).expect("extend mode");
+    assert_eq!(
+        preview_clock_at(&st.preview_off, &st.preview_speed, -0.5),
+        5.0 / 6.0,
+        "exact (timeline - origin) × speed"
+    );
+    assert_eq!(
+        preview_timeline_at(&st.preview_off, &st.preview_speed, 0.5),
+        -1.5,
+        "exact origin + clock / speed"
+    );
+    let odd_speed = Seconds::new(3, 7);
+    assert_eq!(
+        preview_timeline_at(&Seconds::from_integer(-3), &odd_speed, -10.0),
+        -26.333333333333332,
+        "the inverse uses the exact rational rate, not f64 division"
+    );
+    seek_to_mode(&mut app, &fake, &st, -0.5);
+    let expected = 5.0 / 6.0 + 0.004;
+    let calls = fake.calls();
+    assert!(
+        calls
+            .iter()
+            .any(|call| matches!(call, Call::SeekAbs(pos) if *pos == expected)),
+        "seek maps to exact 5/6 + eps: {calls:?}"
     );
 }
 
@@ -223,7 +293,11 @@ fn plan_extend_clip_bounds_scale_with_speed() {
     );
     match head.preview {
         ExtendPreviewSpec::Clip { origin, .. } => {
-            assert_eq!(origin, -0.5, "preview origin is edge - source / 2");
+            assert_eq!(
+                origin,
+                Seconds::new(-1, 2),
+                "preview origin is edge - source / 2"
+            );
         }
         _ => panic!("expected clip preview"),
     }
@@ -279,8 +353,8 @@ fn extend_head_below_zero_renders() {
         lo: plan.lo,
         hi: plan.hi,
         mat: plan.mat,
-        preview_off: -1.0, // edge 0 at source 1
-        preview_speed: 1.0,
+        preview_off: Seconds::from_integer(-1), // edge 0 at source 1
+        preview_speed: Seconds::from_integer(1),
     });
     let mut term = Terminal::new(TestBackend::new(60, 4)).unwrap();
     term.draw(|f| {
@@ -359,8 +433,8 @@ fn gap_head_below_zero_renders() {
         lo: plan.lo,
         hi: plan.hi,
         mat: plan.mat,
-        preview_off: 0.0,
-        preview_speed: 1.0,
+        preview_off: Seconds::from_integer(0),
+        preview_speed: Seconds::from_integer(1),
     });
     let mut term = Terminal::new(TestBackend::new(60, 4)).unwrap();
     term.draw(|f| {
@@ -393,7 +467,9 @@ fn plan_extend_virtual_edges() {
     assert_eq!(plan.lo, 7.0);
     assert_eq!(plan.hi, None);
     assert_eq!(plan.mat, None);
-    assert!(matches!(plan.preview, ExtendPreviewSpec::Black { origin } if origin == 7.0));
+    assert!(
+        matches!(plan.preview, ExtendPreviewSpec::Black { origin } if origin == Seconds::from_integer(7))
+    );
     // Leading gap: unbounded head range, black preview, no material.
     let mut s = asset_project();
     s.timeline.video_track_mut().unwrap().segments.insert(
@@ -418,8 +494,8 @@ fn clamp_extend_holds_both_modes() {
         lo: 7.0,
         hi: Some(9.0),
         mat: None,
-        preview_off: 7.0,
-        preview_speed: 1.0,
+        preview_off: Seconds::from_integer(7),
+        preview_speed: Seconds::from_integer(1),
     };
     assert_eq!(clamp_extend(&st, 5.0), 7.0);
     assert_eq!(clamp_extend(&st, 8.0), 8.0);
@@ -445,8 +521,8 @@ fn extend_head_nav_clamps_at_segment_end() {
         lo: -1.0,
         hi: Some(3.0),
         mat: None,
-        preview_off: -1.0,
-        preview_speed: 1.0,
+        preview_off: Seconds::from_integer(-1),
+        preview_speed: Seconds::from_integer(1),
     };
     assert_eq!(
         snap_extend_target(Some(&fps), &st, 99.0),
@@ -526,8 +602,8 @@ fn extend_to_material_end_lands_on_grid() {
         lo: plan.lo,
         hi: plan.hi,
         mat: plan.mat,
-        preview_off: edge - 3.5,
-        preview_speed: 1.0,
+        preview_off: Seconds::new(5, 2),
+        preview_speed: Seconds::from_integer(1),
     };
     // Navigating past the end clamps to the material bound and snaps
     // to the frame grid, staying within the reachable range.
@@ -678,8 +754,8 @@ fn a_rippling_extend_lands_on_the_committed_target() {
         lo: 0.0,
         hi: Some(9.0),
         mat: None,
-        preview_off: -1.0,
-        preview_speed: 1.0,
+        preview_off: Seconds::from_integer(-1),
+        preview_speed: Seconds::from_integer(1),
     });
     app.playhead = 6.0; // the committed target, now inside clip #2
     let fake = FakeMpv::new();
@@ -704,8 +780,8 @@ fn extend_commit_undo_returns_to_entry() {
         lo: 0.0,
         hi: Some(9.0),
         mat: None,
-        preview_off: -1.0,
-        preview_speed: 1.0,
+        preview_off: Seconds::from_integer(-1),
+        preview_speed: Seconds::from_integer(1),
     });
     // Commit through the production path (`commit_extend` → `run_action` →
     // `playhead::land`), then undo through the TUI key: the recorded undo
@@ -719,5 +795,35 @@ fn extend_commit_undo_returns_to_entry() {
     assert_eq!(
         app.playhead, 3.0,
         "undo returns to where extend mode was entered"
+    );
+}
+
+#[test]
+fn extend_frame_step_seeks_the_preview_clock() {
+    let fake = FakeMpv::new();
+    let mut p = asset_project();
+    let TimelineSegment::Clip(c) = &mut p.timeline.tracks[0].segments[0] else {
+        panic!("C1 is a clip");
+    };
+    c.speed = Seconds::new(1, 3);
+    let mut app = App::new(p, temp_project_path("extend-step-clock"));
+    app.loaded = true;
+    let plan = plan_for_armed(&app.project, Armed::Clip { id: 1, head: true }, 0.0, 0).unwrap();
+    app.playhead = plan.edge_pos;
+    apply_extend_plan(&mut app, &fake, plan, false);
+    let st = extend_state(&app).expect("extend mode");
+    step_mode(&mut app, &fake, &st, -1, 1);
+    let next = -1.0 / 30.0;
+    assert_eq!(
+        app.playhead, next,
+        "Frame-step reaches the negative head range"
+    );
+    let expected = preview_clock_at(&st.preview_off, &st.preview_speed, next) + 0.004;
+    let calls = fake.calls();
+    assert!(
+        calls
+            .iter()
+            .any(|call| matches!(call, Call::SeekAbs(pos) if *pos == expected)),
+        "frame-step maps through the preview clock, not timeline coords: {calls:?}"
     );
 }

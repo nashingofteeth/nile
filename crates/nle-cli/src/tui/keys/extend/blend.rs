@@ -199,7 +199,7 @@ pub(crate) fn blend_edge_source(
     clip_idx: usize,
     edge: f64,
     head: bool,
-) -> Option<f64> {
+) -> Option<Seconds> {
     let ni = if head {
         clip_idx.checked_sub(1)?
     } else {
@@ -218,7 +218,7 @@ pub(crate) fn blend_edge_source(
     match side {
         TransitionSource::Clip {
             src_in, src_out, ..
-        } => Some(secs(if head { src_in } else { src_out })),
+        } => Some(if head { *src_in } else { *src_out }),
         TransitionSource::Black => None,
     }
 }

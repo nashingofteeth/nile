@@ -30,8 +30,8 @@ fn ctrl_c_quits_from_every_panel() {
                 lo: 0.0,
                 hi: Some(9.0),
                 mat: None,
-                preview_off: -1.0,
-                preview_speed: 1.0,
+                preview_off: Seconds::from_integer(-1),
+                preview_speed: Seconds::from_integer(1),
             });
             a
         }),
@@ -516,8 +516,8 @@ fn extend_ctrl_keys_cancel_a_pending_sequence() {
         lo: 0.0,
         hi: Some(9.0),
         mat: None,
-        preview_off: -1.0,
-        preview_speed: 1.0,
+        preview_off: Seconds::from_integer(-1),
+        preview_speed: Seconds::from_integer(1),
     });
     let fake = FakeMpv::new();
     handle_key(&mut app, &fake, key('g'));

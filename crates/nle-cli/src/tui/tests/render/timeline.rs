@@ -593,8 +593,8 @@ fn extend_overlays_the_timeline() {
         lo: plan.lo,
         hi: plan.hi,
         mat: plan.mat,
-        preview_off: 2.0,
-        preview_speed: 1.0,
+        preview_off: Seconds::from_integer(2),
+        preview_speed: Seconds::from_integer(1),
     });
 
     let mut term = Terminal::new(TestBackend::new(60, 4)).unwrap();

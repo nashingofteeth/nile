@@ -656,7 +656,7 @@ impl App {
                 // already Normal, but the asynchronous EDL reload has not
                 // landed yet and mpv is still reporting the pooled file.
                 let t = match &self.mode {
-                    Mode::Extend(st) => st.preview_off + t / st.preview_speed,
+                    Mode::Extend(st) => preview_timeline_at(&st.preview_off, &st.preview_speed, t),
                     // Until `poll_stream` has loaded the URL, mpv is still
                     // reporting the cached EDL's absolute clock: adding the
                     // stream offset there would double it.
@@ -983,7 +983,7 @@ mod keys;
 #[cfg(test)]
 pub(crate) use keys::command::COMMAND_HELP;
 
-use keys::extend::clamp_extend;
+use keys::extend::{clamp_extend, preview_timeline_at};
 use keys::pool::{load_pool_preview_at, pool_last_frame, pool_strip_active};
 
 // ------------------------------------------------------------ keys

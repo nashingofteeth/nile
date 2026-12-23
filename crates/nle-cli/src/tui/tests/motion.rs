@@ -352,8 +352,8 @@ fn an_extend_seek_keeps_the_playhead_in_view() {
         lo: 0.0,
         hi: Some(9.0),
         mat: None,
-        preview_off: -1.0,
-        preview_speed: 1.0,
+        preview_off: Seconds::from_integer(-1),
+        preview_speed: Seconds::from_integer(1),
     });
     let fake = FakeMpv::new();
     for _ in 0..6 {
@@ -391,8 +391,8 @@ fn the_extend_notch_is_hidden_when_the_playhead_is_offscreen() {
         lo: 0.0,
         hi: Some(9.0),
         mat: None,
-        preview_off: -1.0,
-        preview_speed: 1.0,
+        preview_off: Seconds::from_integer(-1),
+        preview_speed: Seconds::from_integer(1),
     });
     app.timeline_view.zoom = 8.0; // span ≈ 0.875 s
     app.timeline_view.start = 5.0; // window [5, 5.875), playhead at 3 s
