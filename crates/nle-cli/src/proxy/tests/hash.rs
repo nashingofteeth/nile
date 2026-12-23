@@ -57,6 +57,86 @@ fn hashes_cover_render_version_tracks_and_asset_path_mtime() {
 }
 
 #[test]
+fn proxy_hash_tracks_text_font_path_and_mtime() {
+    let dir = tempfile::tempdir().unwrap();
+    let font = dir.path().join("font.ttf");
+    std::fs::write(&font, b"a").unwrap();
+    let seg = Segment::Text(nle_core::timeline::TextSegment {
+        id: 1,
+        duration: Seconds::from_integer(2),
+        text: "Hi".into(),
+        style: nle_core::timeline::TextStyle {
+            font: Some(font.to_string_lossy().into_owned()),
+            ..Default::default()
+        },
+    });
+    let p = Project::new();
+    let base = proxy_hash(&p, &seg, 320, 240);
+    std::fs::File::options()
+        .write(true)
+        .open(&font)
+        .unwrap()
+        .set_modified(SystemTime::now() + Duration::from_secs(5))
+        .unwrap();
+    assert_ne!(
+        proxy_hash(&p, &seg, 320, 240),
+        base,
+        "editing an explicit font in place invalidates the proxy"
+    );
+}
+
+#[test]
+fn proxy_hash_tracks_the_resolved_system_font() {
+    use super::super::key::hash_text_font_with;
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::Hasher;
+
+    let dir = tempfile::tempdir().unwrap();
+    let first = dir.path().join("first.ttf");
+    let second = dir.path().join("second.ttf");
+    for path in [&first, &second] {
+        std::fs::write(path, b"a").unwrap();
+    }
+    let mtime = SystemTime::now() - Duration::from_secs(100);
+    for path in [&first, &second] {
+        std::fs::File::options()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(mtime)
+            .unwrap();
+    }
+    let seg = Segment::Text(nle_core::timeline::TextSegment {
+        id: 1,
+        duration: Seconds::from_integer(2),
+        text: "Hi".into(),
+        style: nle_core::timeline::TextStyle::default(),
+    });
+    let hash_for = |path: &std::path::Path| {
+        let mut h = DefaultHasher::new();
+        hash_text_font_with(&seg, &mut h, |_| Some(path.to_path_buf()));
+        h.finish()
+    };
+    let base = hash_for(&first);
+    assert_ne!(
+        hash_for(&second),
+        base,
+        "the resolved font path is part of the key"
+    );
+    std::fs::File::options()
+        .write(true)
+        .open(&first)
+        .unwrap()
+        .set_modified(mtime + Duration::from_secs(5))
+        .unwrap();
+    assert_ne!(
+        hash_for(&first),
+        base,
+        "the resolved font's mtime invalidates the key"
+    );
+}
+
+#[test]
 fn proxy_hash_tracks_eq_colour_controls() {
     let p = Project::new();
     let with_effect = |effect: Effect| {

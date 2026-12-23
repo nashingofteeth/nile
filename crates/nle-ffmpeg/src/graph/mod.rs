@@ -42,6 +42,7 @@ pub use filter::{
 };
 pub mod normalize;
 pub use normalize::measure_normalize_gain;
+pub use text::resolved_text_font;
 use track::{compile_multi_track, compile_single_video};
 
 /// Whether an unmuted audio track carries any segment (even a gap is a

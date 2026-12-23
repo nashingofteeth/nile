@@ -36,6 +36,27 @@ fn audio_post_chains_loudnorm_and_fades_on_the_mix() {
 }
 
 #[test]
+fn a_still_graph_ignores_the_sequence_audio_post() {
+    let mut p = project_with_two_clips();
+    p.audio = AudioSettings {
+        normalize: true,
+        fade_in: Seconds::new(1, 2),
+        fade_out: Seconds::new(1, 4),
+    };
+    let command = still_command(&p, Seconds::new(5, 2), false).expect("still graph");
+    assert!(
+        !command.graph.contains("loudnorm"),
+        "a still clears normalize:\n{}",
+        command.graph
+    );
+    assert!(
+        !command.graph.contains("afade"),
+        "a still clears fades:\n{}",
+        command.graph
+    );
+}
+
+#[test]
 fn audio_post_is_skipped_without_an_audio_stream() {
     // A video-only clip is padded with silence; `loudnorm` errors on a
     // digital-silent input, so the chain must not be emitted at all.

@@ -52,7 +52,10 @@ pub use render::{proxy_for, proxy_for_with};
 /// stills); a deliverable keeps the 2x supersample.
 /// 14→15: the general keyed-effect stack compiler replaces the keyed-crop
 /// reframe path (crop is a canvas-space stack effect; every kind can key).
-pub(crate) const RENDER_VERSION: u64 = 15;
+/// 15→16: post-15 graph changes for the same segment JSON — keyed stacks use
+/// `exact=1` and a source picture box, fit scales pin `threads=1`, and an
+/// upper-track Dip through black uses the corrected overlay alpha.
+pub(crate) const RENDER_VERSION: u64 = 16;
 
 #[derive(Debug, Error)]
 pub enum ProxyError {

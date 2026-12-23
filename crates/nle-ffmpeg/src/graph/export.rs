@@ -210,7 +210,9 @@ pub(super) fn still_command(
     preview: bool,
 ) -> Result<StillCommand, ExportError> {
     let mut p = project.clone();
-    p.audio.normalize = false;
+    // A still is silent and discarded its audio branch: clear the whole post,
+    // matching `still_hash`, rather than only normalize.
+    p.audio = nle_core::AudioSettings::default();
     let plan = compile_export_with_quality(&p, None, preview)?;
     let fps = project.fps.ok_or(CompileError::NoFps)?;
     let frame = Seconds::new(*fps.denom(), *fps.numer());
