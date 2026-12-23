@@ -166,6 +166,7 @@ impl ServeHandler {
         let before = self.session.project().playhead;
         let anchor_at = before;
         let before_project = self.session.project().clone();
+        let before_active = before_project.active_id();
         let current = secs_f64(&before);
         let track = self.active_track();
         let anchor = playhead::edit_anchor(self.session.project(), current, track);
@@ -223,6 +224,7 @@ impl ServeHandler {
                 .alternate
                 .as_ref()
                 .is_some_and(|work| work.sequence_plan.is_some())
+            || before_active != self.session.project().active_id()
         {
             self.events.push(Event::SequenceChanged {
                 active: self.session.project().active_id(),

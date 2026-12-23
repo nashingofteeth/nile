@@ -130,6 +130,13 @@ fn an_intent_is_proposed_previewed_approved_and_applied_once() {
     assert_eq!(event["method"], "sequence.changed");
     assert_eq!(event["params"]["active"], 2);
 
+    let history = call(&mut serve, 13, "history.list", Some(json!({"sequence": 2})));
+    let entries = history["result"]["entries"].as_array().expect("entries");
+    assert_eq!(
+        entries[0]["provenance"]["actor"],
+        json!({"Agent": "clip/0.1"}),
+        "intent apply records the intent actor, not the session actor: {history}"
+    );
     let show = call(&mut serve, 14, "project.show", None);
     assert_eq!(show["result"]["active"], 2);
     assert_eq!(show["result"]["sequences"].as_array().unwrap().len(), 2);
@@ -139,6 +146,11 @@ fn an_intent_is_proposed_previewed_approved_and_applied_once() {
         .expect("annotations");
     assert_eq!(annotations.len(), 1);
     assert_eq!(annotations[0]["sequence"], 2);
+    assert_eq!(
+        annotations[0]["provenance"]["actor"],
+        json!({"Agent": "clip/0.1"}),
+        "expectation provenance follows the intent actor"
+    );
     assert_eq!(annotations[0]["kind"]["kind"], "expectation");
     assert_eq!(annotations[0]["kind"]["expect"]["check"], "cam");
     let clips = active(&show["result"])["timeline"]["tracks"][0]["segments"]
@@ -725,4 +737,48 @@ fn the_cli_shows_a_no_plan_alternate_target() {
     );
     let shown = sandbox.ok(&["intent", "show", &intent.id.to_string()]);
     assert!(shown.contains("alternate (sequence 2):"), "{shown}");
+}
+
+#[test]
+fn a_no_plan_intent_switching_sequences_emits_sequence_changed() {
+    let sandbox = Sandbox::new();
+    sandbox.base();
+    let mut serve = sandbox.serve();
+    let revision = hello_revision(&mut serve);
+    let added = call(
+        &mut serve,
+        2,
+        "sequence.add",
+        Some(json!({"base_revision": revision, "name": "Target"})),
+    );
+    let after_add = added["result"]["revision"].as_u64().expect("revision");
+    let target = added["result"]["sequence"]["id"].as_u64().expect("id") as u32;
+    assert_eq!(serve.read()["method"], "project.changed");
+    assert_eq!(serve.read()["method"], "sequence.changed");
+
+    let proposed = call(
+        &mut serve,
+        3,
+        "intent.propose",
+        Some(json!({
+            "expert": "clip",
+            "expert_version": "0.1",
+            "sequence": target,
+            "title": "Switch target",
+            "base_revision": after_add
+        })),
+    );
+    let id = proposed["result"]["id"].as_u64().expect("intent id");
+    let applied = call(
+        &mut serve,
+        4,
+        "intent.apply",
+        Some(json!({"id": id, "base_revision": after_add})),
+    );
+    assert_eq!(applied["result"]["changed"], true, "{applied}");
+    assert_eq!(serve.read()["method"], "project.changed");
+    let event = serve.read();
+    assert_eq!(event["method"], "sequence.changed");
+    assert_eq!(event["params"]["active"], target);
+    assert!(serve.finish().success(), "serve exits cleanly");
 }
