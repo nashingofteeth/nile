@@ -228,10 +228,13 @@ fn manifest_frames(seconds: &Value, fps: Seconds) -> Option<i64> {
         Ok(duration) => duration,
         Err(_) => {
             let value: f64 = text.parse().ok()?;
-            if !value.is_finite() || value < 0.0 {
-                return None;
+            // Preserve the old saturating cast boundaries: +inf/overflow and
+            // NaN/negative values must not collapse to "no manifest" (which
+            // would fall back to the media length instead of refusing/skipping).
+            if value.is_nan() || value == f64::NEG_INFINITY || value < 0.0 {
+                return Some(0);
             }
-            if value >= i64::MAX as f64 {
+            if value == f64::INFINITY || value >= i64::MAX as f64 {
                 return Some(i64::MAX);
             }
             Seconds::approximate_float(value)?
@@ -648,6 +651,34 @@ mod tests {
             Some(i64::MAX),
             "an overflowing duration still reaches the checked-add refusal"
         );
+        for text in ["1e400", "inf"] {
+            let manifest = serde_json::json!({
+                "program": {"duration": text},
+                "isos": [{"cam": 1, "part": 1, "file": "x.mp4", "duration": text}]
+            });
+            assert_eq!(
+                manifest_program_frames(Some(&manifest), 1, fps()),
+                Some(i64::MAX),
+                "{text:?} overflows to the checked-add refusal, not a media fallback"
+            );
+            assert_eq!(
+                manifest_part_frames(Some(&manifest), 1, fps()),
+                Some(i64::MAX),
+                "{text:?} part duration overflows too"
+            );
+        }
+        for text in ["NaN", "-5"] {
+            let manifest = serde_json::json!({
+                "program": {"duration": text},
+                "isos": [{"cam": 1, "part": 1, "file": "x.mp4", "duration": text}]
+            });
+            assert_eq!(
+                manifest_program_frames(Some(&manifest), 1, fps()),
+                Some(0),
+                "{text:?} keeps the cut skipped instead of falling back to media"
+            );
+            assert_eq!(manifest_part_frames(Some(&manifest), 1, fps()), Some(0));
+        }
     }
 
     #[test]
