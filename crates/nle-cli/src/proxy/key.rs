@@ -1,5 +1,6 @@
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
+use std::path::PathBuf;
 
 use nle_core::Project;
 #[cfg(any(test, feature = "tui"))]
@@ -108,18 +109,30 @@ pub(super) fn hash_lut_files(seg: &Segment, hasher: &mut DefaultHasher) {
     }
 }
 
-/// Hash an explicit text font's path and mtime: the segment JSON carries only
-/// the path, so editing a custom font in place would otherwise serve a stale
-/// proxy/still while the export bakes the new glyphs.
+/// Hash the font file a text segment reads (path + mtime): the segment JSON
+/// carries only an explicit path, and a default style resolves a system font at
+/// compile time, so either font changing in place would serve a stale proxy.
 fn hash_text_font(seg: &Segment, hasher: &mut DefaultHasher) {
+    hash_text_font_with(seg, hasher, |style| {
+        nle_ffmpeg::graph::resolved_text_font(style)
+            .ok()
+            .or_else(|| style.font.as_ref().map(PathBuf::from))
+    });
+}
+
+pub(super) fn hash_text_font_with(
+    seg: &Segment,
+    hasher: &mut DefaultHasher,
+    resolve: impl FnOnce(&nle_core::timeline::TextStyle) -> Option<PathBuf>,
+) {
     if let Segment::Text(t) = seg
-        && let Some(font) = &t.style.font
+        && let Some(path) = resolve(&t.style)
     {
-        font.hash(hasher);
-        if let Ok(m) = std::fs::metadata(font)
-            && let Ok(t) = m.modified()
+        path.hash(hasher);
+        if let Ok(m) = std::fs::metadata(&path)
+            && let Ok(mtime) = m.modified()
         {
-            t.hash(hasher);
+            mtime.hash(hasher);
         }
     }
 }
