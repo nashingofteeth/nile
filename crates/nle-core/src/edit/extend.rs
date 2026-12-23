@@ -224,18 +224,22 @@ pub fn extend_gap_end_on(
     if t <= gap_start {
         return Err(EditError::NothingToTrim(stamp(project, &t)));
     }
-    let batch = Batch {
-        ops: vec![EditOp::Replace {
-            track: ti,
-            index: last,
-            before: Segment::Gap(g),
-            after: Segment::Gap(Gap {
-                duration: t - gap_start,
-            }),
-        }],
-        desc: format!("extend gap to {}", stamp(project, &t)),
-        ..Batch::default()
-    };
+    let batch = coalesce_gaps_in_batch(
+        project,
+        ti,
+        Batch {
+            ops: vec![EditOp::Replace {
+                track: ti,
+                index: last,
+                before: Segment::Gap(g),
+                after: Segment::Gap(Gap {
+                    duration: t - gap_start,
+                }),
+            }],
+            desc: format!("extend gap to {}", stamp(project, &t)),
+            ..Batch::default()
+        },
+    )?;
     planned(project, ti, batch)
 }
 

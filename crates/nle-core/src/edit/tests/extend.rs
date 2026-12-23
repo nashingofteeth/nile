@@ -454,6 +454,26 @@ fn ripple_gap_growth_coalesces_adjacent_region() {
     let p = adjacent_gap_growth_fixture();
     let batch = insert_gap_on(&p, 0, 1.0, 30).unwrap();
     check(p, batch, Seconds::from_integer(3));
+
+    // Trailing adjacent gaps likewise fold when `extend_gap_end` grows the
+    // last one.
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (a, _) = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset");
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        crate::testing::clip(7, a, 0, 2),
+        crate::testing::gap(1),
+        crate::testing::gap(1),
+    ];
+    let batch = extend_gap_end_on(&p, 0, 5.0).unwrap();
+    let mut h = History::default();
+    h.apply(&mut p, batch, 0).unwrap();
+    assert!(p.invariants().is_ok(), "{:?}", p.invariants());
+    let segs = &p.timeline.video_track().unwrap().segments;
+    assert_eq!(segs.len(), 2, "trailing gaps folded: {segs:?}");
+    assert!(matches!(&segs[1], Segment::Gap(g) if g.duration == Seconds::from_integer(3)));
 }
 
 #[test]

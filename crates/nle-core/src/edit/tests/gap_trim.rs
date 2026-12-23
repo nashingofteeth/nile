@@ -100,6 +100,21 @@ fn ripple_trim_beside_adjacent_gaps_survives_coalesce() {
 }
 
 #[test]
+fn insert_gap_inside_adjacent_gap_region_coalesces() {
+    let mut p = adjacent_gap_region_fixture();
+    let batch = insert_gap_on(&p, 0, 0.5, 30).expect("insert inside a gap region");
+    let mut h = History::default();
+    h.apply(&mut p, batch, 0).unwrap();
+    assert!(p.invariants().is_ok(), "{:?}", p.invariants());
+    let segs = &p.timeline.video_track().unwrap().segments;
+    assert_eq!(segs.len(), 4, "the region folded to one gap: {segs:?}");
+    assert!(
+        matches!(&segs[0], Segment::Gap(g) if g.duration == Seconds::from_integer(3)),
+        "adjacent gaps plus the inserted second became one 3 s gap: {segs:?}"
+    );
+}
+
+#[test]
 fn partial_trim_of_adjacent_gap_region_leaves_one_gap() {
     for (at, out) in [(0.5, false), (1.5, true)] {
         let mut p = adjacent_gap_region_fixture();
