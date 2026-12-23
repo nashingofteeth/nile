@@ -25,6 +25,7 @@ use crate::project::Project;
 use crate::report::{FrameSpan, RenderReport};
 use crate::time::Seconds;
 
+mod catalog;
 mod crop_stable;
 mod evaluate;
 mod geometry;
@@ -35,6 +36,10 @@ mod types;
 mod words;
 mod work_in_frame;
 
+pub use catalog::{
+    CATALOG_VERSION, CatalogCheck, CatalogEntry, CatalogKind, CatalogVerdict,
+    MAX_AUDIO_LEVEL_MILLIONTHS, catalog, evaluate_catalog,
+};
 pub use evaluate::{evaluate, evaluate_with};
 pub use types::{
     CheckOutcome, CheckReport, CheckResult, CheckSummary, Expectation, ReportRef, TimeRange,

@@ -23,6 +23,7 @@ use crate::{Fit, VideoSettings};
 use std::path::Path;
 
 mod cam;
+mod catalog;
 mod crop;
 mod frames;
 mod sliver;

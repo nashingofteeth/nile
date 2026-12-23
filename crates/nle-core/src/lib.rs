@@ -23,6 +23,7 @@ pub mod jobs;
 pub mod media;
 pub mod otio;
 mod otio_export;
+pub mod perceive;
 pub mod project;
 pub mod provenance;
 pub mod report;
@@ -64,10 +65,6 @@ pub use expect::{
     CheckOutcome, CheckReport, CheckResult, CheckSummary, Expectation, ReportRef, TimeRange,
     evaluate, evaluate_with,
 };
-pub use extend::{
-    Armed, CommitKind, clip_span, commit_batch, gap_span, plan_commit, resolve_armed,
-};
-pub use group::{MediaGroup, MediaPart};
 pub use intent::{
     Approval, ApprovalPolicy, ArtifactRef, AudioSnapshot, AudioSummaryRef, CONTACT_SHEET_COLUMNS,
     ContactSheetRef, EvidenceBundle, EvidenceDiff, EvidenceProvenance, EvidenceRefs,
@@ -97,3 +94,7 @@ pub use timeline::{
     Clip, Timeline, Track, TrackKind, Transition, TransitionKind, TransitionSource,
 };
 pub use timemap::{TimeMap, TimeMapError, TimeSpan};
+pub use {
+    extend::{Armed, CommitKind, clip_span, commit_batch, gap_span, plan_commit, resolve_armed},
+    group::{MediaGroup, MediaPart},
+};
