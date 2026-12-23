@@ -12,9 +12,10 @@
 use super::{BatchOutcome, Document, PreviewOutcome};
 use crate::AudioSource;
 use crate::action::{Action, Outcome, Register};
-use crate::annotation::AnnotationKind;
+use crate::annotation::{Annotation, AnnotationKind};
 use crate::edit::EditError;
-use crate::intent::{IntentExpectation, IntentSequence, IntentWork};
+use crate::intent::{Intent, IntentExpectation, IntentSequence, IntentWork};
+use crate::project::Project;
 use crate::time::frame_of;
 
 impl Document {
@@ -143,7 +144,53 @@ impl Document {
             outcome: batch.outcome,
             diff: before.diff(document.project()),
             warnings: batch.warnings,
+            evidence: None,
         })
+    }
+
+    /// Preview one stored intent and keep the hypothetical post-edit project
+    /// plus the expectation annotations it would add. The caller builds the
+    /// core evidence bundle with the predicted playhead and analysis stores.
+    pub fn preview_intent_run(
+        &mut self,
+        intent: &Intent,
+        from: f64,
+        register: &mut Option<Register>,
+    ) -> Result<(PreviewOutcome, Project, Vec<Annotation>), EditError> {
+        let before = self.project.clone();
+        let before_ids: std::collections::HashSet<u32> = before
+            .annotations
+            .iter()
+            .map(|annotation| annotation.id)
+            .collect();
+        let mut document = Document::with_histories(before.clone(), self.histories.clone());
+        let mut preview_register = register.clone();
+        let batch = document.apply_intent_with_alternate(
+            intent.sequence_plan.as_ref(),
+            intent.sequence,
+            &intent.actions,
+            &intent.expectations,
+            intent.alternate.as_ref(),
+            from,
+            &mut preview_register,
+        )?;
+        let after = document.project().clone();
+        let new_expectations = after
+            .annotations
+            .iter()
+            .filter(|annotation| {
+                !before_ids.contains(&annotation.id)
+                    && matches!(annotation.kind, AnnotationKind::Expectation { .. })
+            })
+            .cloned()
+            .collect();
+        let preview = PreviewOutcome {
+            outcome: batch.outcome,
+            diff: before.diff(&after),
+            warnings: batch.warnings,
+            evidence: None,
+        };
+        Ok((preview, after, new_expectations))
     }
 
     fn apply_intent_inner(
