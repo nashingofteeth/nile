@@ -722,3 +722,76 @@ fn import_otio_append_shifts_markers_and_keeps_existing_annotations() {
         "appended document marker shifts by the old 6 s end"
     );
 }
+
+#[test]
+fn import_otio_percent_url_prefers_decoded_file_over_pooled_raw_name() {
+    let s = Sandbox::new();
+    std::fs::create_dir_all(s.file("media dir")).unwrap();
+    std::fs::create_dir_all(s.file("other")).unwrap();
+    std::fs::copy(s.file("red.mp4"), s.file("media dir/clip name.mp4")).unwrap();
+    std::fs::copy(s.file("green.mp4"), s.file("other/clip%20name.mp4")).unwrap();
+    let target = format!(
+        "file://{}",
+        s.file("media dir/clip name.mp4")
+            .to_string_lossy()
+            .replace(' ', "%20")
+    );
+    let doc = json!({
+        "OTIO_SCHEMA": "Timeline.1",
+        "name": "encoded",
+        "tracks": {
+            "OTIO_SCHEMA": "Stack.1",
+            "children": [{
+                "OTIO_SCHEMA": "Track.1",
+                "name": "V1",
+                "kind": "Video",
+                "children": [{
+                    "OTIO_SCHEMA": "Clip.1",
+                    "name": "clip",
+                    "media_reference": {
+                        "OTIO_SCHEMA": "ExternalReference.1",
+                        "target_url": target
+                    },
+                    "source_range": {
+                        "OTIO_SCHEMA": "TimeRange.1",
+                        "start_time": {"OTIO_SCHEMA": "RationalTime.1", "value": 0, "rate": 30},
+                        "duration": {"OTIO_SCHEMA": "RationalTime.1", "value": 30, "rate": 30}
+                    }
+                }]
+            }]
+        }
+    });
+    s.write("encoded.otio", &serde_json::to_string_pretty(&doc).unwrap());
+    s.ok(&[
+        "import-otio",
+        "encoded.otio",
+        "--media",
+        "other",
+        "--fps",
+        "30",
+    ]);
+    let project: Value = serde_json::from_str(&s.ok(&["show", "--json"])).unwrap();
+    let paths: Vec<&str> = project["media"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|asset| asset["path"].as_str())
+        .collect();
+    assert!(
+        paths
+            .iter()
+            .any(|path| path.ends_with("media dir/clip name.mp4")),
+        "the existing decoded file wins over a pooled %XX decoy: {paths:?}"
+    );
+    let clip_asset =
+        project["sequences"][0]["timeline"]["tracks"][0]["segments"][0]["Clip"]["asset"]
+            .as_u64()
+            .unwrap() as usize;
+    assert!(
+        project["media"][clip_asset - 1]["path"]
+            .as_str()
+            .unwrap()
+            .ends_with("media dir/clip name.mp4"),
+        "the clip references the decoded file"
+    );
+}
