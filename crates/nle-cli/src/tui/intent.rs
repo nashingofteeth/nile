@@ -264,7 +264,11 @@ pub(crate) fn open_composer(app: &mut App, kind: IntentComposerKind) {
         app.set_message("no intents");
         return;
     };
-    if !is_reviewable(summary.state) {
+    let allowed = match kind {
+        IntentComposerKind::Note => !matches!(summary.state, IntentState::Applied),
+        IntentComposerKind::Reject => is_reviewable(summary.state),
+    };
+    if !allowed {
         app.fail(&format!(
             "intent #{} is {} — not reviewable",
             summary.id,

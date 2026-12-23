@@ -497,3 +497,30 @@ fn accepting_a_register_intent_keeps_stamps_in_sync() {
     );
     let _ = std::fs::remove_file(nle_core::register_path(&path));
 }
+
+#[test]
+fn note_composer_still_annotates_a_rejected_intent() {
+    let mut app = intent_app();
+    let id = add_intent(&app, "Rejected but annotated");
+    let store = IntentStore::at(app.project.path());
+    let player = FakeMpv::new();
+    cmd(&mut app, "intent");
+    press(&mut app, &player, KeyCode::Char('x'));
+    type_text(&mut app, &player, "wrong take");
+    press(&mut app, &player, KeyCode::Enter);
+    assert_eq!(store.get(id).unwrap().state, IntentState::Rejected);
+
+    press(&mut app, &player, KeyCode::Char('n'));
+    assert!(
+        matches!(&app.mode, Mode::Intents(state) if state.composer.is_some()),
+        "a rejected row can still be annotated: {}",
+        app.message
+    );
+    type_text(&mut app, &player, "kept for the retake");
+    press(&mut app, &player, KeyCode::Enter);
+    let noted = store.get(id).unwrap();
+    assert_eq!(noted.state, IntentState::Rejected);
+    assert_eq!(noted.review_note, "kept for the retake");
+    let text = grid(&app, 100, 20);
+    assert!(text.contains("note: kept for the retake"), "{text}");
+}
