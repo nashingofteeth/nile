@@ -77,7 +77,7 @@ ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "AGENTS.03"
-statement = "Numbered rule covers ordered items."
+statement = "Numbered rule covers ordered list items."
 kind = "rationale"
 doc = "AGENTS.md#3"
 ticket = "T-20261217-standards-invariants"
@@ -223,7 +223,11 @@ EOF
     "$tmp/registry.keep" > "$tmp/docs/standards.toml"
   expect_fail "short stub statement"
 
-  sed 's/statement = "Two rule covers the second bullet."/statement = "Two rule covers the second bullet..."/' \
+  sed 's/statement = "Two rule covers the second bullet."/statement = "Five word stub still."/' \
+    "$tmp/registry.keep" > "$tmp/docs/standards.toml"
+  expect_fail "five-word stub statement"
+
+  sed 's/statement = "Two rule covers the second bullet."/statement = "Two rule covers the second..."/' \
     "$tmp/registry.keep" > "$tmp/docs/standards.toml"
   expect_fail "truncated stub statement"
 
@@ -258,6 +262,21 @@ EOF
       echo "standards: self-test: missing tomllib refusal was unclear" >&2
       exit 1
       ;;
+  esac
+
+  rm -f "$tmp/scripts/standards-required.txt"
+  out=$(run 2>&1 || true)
+  case "$out" in
+    *"missing scripts/standards-required.txt"*)
+      case "$out" in *NameError*|*Traceback*) echo "standards: self-test: lock error crashed" >&2; exit 1 ;; esac
+      ;;
+    *) echo "standards: self-test: missing required lock was not reported" >&2; exit 1 ;;
+  esac
+  printf 'bad id\n' > "$tmp/scripts/standards-required.txt"
+  out=$(run 2>&1 || true)
+  case "$out" in
+    *"invalid id"*) ;;
+    *) echo "standards: self-test: malformed required lock was not reported" >&2; exit 1 ;;
   esac
 
   echo "standards: self-test ok"
@@ -353,6 +372,7 @@ if not isinstance(rules, list) or not rules:
     die("docs/standards.toml has no [[rule]] entries")
     sys.exit(1)
 
+errors: list[str] = []
 required_path = root / "scripts" / "standards-required.txt"
 required: set[str] = set()
 required_ok = required_path.is_file()
@@ -388,7 +408,6 @@ for rel, items in scope_items.items():
 
 seen_ids: set[str] = set()
 covered: dict[tuple[str, int], str] = {}
-errors: list[str] = []
 unenforced: dict[str, list[tuple[str, str]]] = defaultdict(list)
 counts = {k: 0 for k in kinds}
 
@@ -444,10 +463,10 @@ for idx, rule in enumerate(rules, 1):
         errors.append(f"{rid}: statement must be one non-empty line <=180 chars")
     elif re.fullmatch(r"\d+\.?", statement.strip()):
         errors.append(f"{rid}: statement must be a rule, not a numbered-list stub")
-    elif len(re.findall(r"[A-Za-z0-9]+(?:['’-][A-Za-z0-9]+)*", statement)) < 4:
+    elif len(re.findall(r"[A-Za-z0-9]+(?:['’-][A-Za-z0-9]+)*", statement)) < 6:
         errors.append(f"{rid}: statement must be a complete rule, not a short stub")
-    elif statement.strip().endswith(("...", "…")):
-        errors.append(f"{rid}: statement must be a complete rule, not truncated")
+    elif "..." in statement or "…" in statement:
+        errors.append(f"{rid}: statement must be a complete rule, not an ellipsis stub")
     kind = rule.get("kind")
     if kind not in kinds:
         errors.append(f"{rid}: invalid kind {kind!r}")

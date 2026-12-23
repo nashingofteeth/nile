@@ -100,11 +100,9 @@ class StandardsMaintenanceContract(unittest.TestCase):
             statement = rule["statement"].strip()
             self.assertNotRegex(statement, r"^\d+\.?$", rule["id"])
             words = re.findall(r"[A-Za-z0-9]+(?:['’-][A-Za-z0-9]+)*", statement)
-            self.assertGreaterEqual(len(words), 4, f"{rule['id']} is a stub: {statement!r}")
-            self.assertFalse(
-                statement.endswith(("...", "…")),
-                f"{rule['id']} is truncated: {statement!r}",
-            )
+            self.assertGreaterEqual(len(words), 6, f"{rule['id']} is a stub: {statement!r}")
+            self.assertNotIn("...", statement, f"{rule['id']} is truncated: {statement!r}")
+            self.assertNotIn("…", statement, f"{rule['id']} is truncated: {statement!r}")
 
     def test_registry_cannot_drop_a_rule(self):
         with tempfile.TemporaryDirectory() as td:
@@ -123,6 +121,23 @@ class StandardsMaintenanceContract(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0, result.stdout)
             self.assertIn("required rule dropped", result.stderr)
 
+    def test_missing_or_malformed_required_lock_reports_error(self):
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td) / "repo"
+            copy_repo(repo)
+            lock = repo / "scripts" / "standards-required.txt"
+            lock.unlink()
+            result = run_standards(repo)
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertIn("missing scripts/standards-required.txt", result.stderr)
+            self.assertNotIn("NameError", result.stderr)
+            self.assertNotIn("Traceback", result.stderr)
+            lock.write_text("bad id\n")
+            result = run_standards(repo)
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertIn("invalid id", result.stderr)
+            self.assertNotIn("NameError", result.stderr)
+
     def test_transitions_rules_cite_doc_guard_files(self):
         required = {
             "PITFALLS.transitions.001": ["crates/nle-core/src/edit/tests/transitions.rs"],
@@ -134,7 +149,8 @@ class StandardsMaintenanceContract(unittest.TestCase):
             ],
             "PITFALLS.transitions.004": ["crates/nle-core/src/edit/tests/blend_trim.rs"],
             "PITFALLS.transitions.005": [
-                "crates/nle-core/src/edit/tests/transition_ownership.rs"
+                "crates/nle-core/src/edit/tests/effects.rs",
+                "crates/nle-core/src/edit/tests/transition_ownership.rs",
             ],
             "PITFALLS.transitions.006": [
                 "crates/nle-core/src/edit/tests/transitions.rs",
@@ -179,6 +195,9 @@ class StandardsMaintenanceContract(unittest.TestCase):
             "PITFALLS.transitions.016": [
                 "crates/nle-core/src/edit/tests/fade_trim.rs",
                 "crates/nle-core/src/edit/tests/blend_trim.rs",
+            ],
+            "PITFALLS.transitions.017": [
+                "crates/nle-cli/src/tui/tests/render/timeline.rs"
             ],
             "PITFALLS.transitions.018": [
                 "crates/nle-ffmpeg/src/graph/tests/compile.rs"
