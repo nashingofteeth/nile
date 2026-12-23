@@ -317,94 +317,15 @@ pub fn evaluate_catalog(
     analysis: &AnalysisStores,
 ) -> Result<CatalogVerdict, String> {
     check.validate()?;
-    let verdict = |result, detail: String| CatalogVerdict {
-        name: check.name().to_string(),
-        result,
-        detail: Some(detail),
-    };
     match check {
-        CatalogCheck::ClampInvariants => Ok(match project.invariants() {
-            Ok(()) => verdict(CheckResult::Pass, "project invariants hold".into()),
-            Err(error) => verdict(CheckResult::Fail, format!("invariant failed: {error}")),
-        }),
-        CatalogCheck::Sync => {
-            let id = resolve_sequence(project, sequence)?;
-            let seq = project.sequence(id).expect("resolved sequence");
-            let Some(master_index) = seq
-                .timeline
-                .tracks
-                .iter()
-                .position(|track| track.kind == TrackKind::Video)
-            else {
-                return Ok(verdict(
-                    CheckResult::Unverifiable,
-                    format!("sequence #{id} has no video track"),
-                ));
-            };
-            let master_end = seq.timeline.tracks[master_index].end();
-            let mut followers = 0usize;
-            let mut mismatches = Vec::new();
-            for (index, track) in seq.timeline.tracks.iter().enumerate() {
-                if index == master_index || !track.sync || track.segments.is_empty() {
-                    continue;
-                }
-                followers += 1;
-                let end = track.end();
-                if end != master_end {
-                    mismatches.push(format!(
-                        "track {index} ends {}s, master {}s",
-                        format_seconds(&end),
-                        format_seconds(&master_end)
-                    ));
-                }
-            }
-            if !mismatches.is_empty() {
-                return Ok(verdict(CheckResult::Fail, mismatches.join("; ")));
-            }
-            Ok(verdict(
-                CheckResult::Pass,
-                format!(
-                    "{followers} synced track(s) end with master {}s",
-                    format_seconds(&master_end)
-                ),
-            ))
-        }
-        CatalogCheck::Duration { min, max } => {
-            let id = resolve_sequence(project, sequence)?;
-            let seq = project.sequence(id).expect("resolved sequence");
-            let duration = seq.timeline.end();
-            if let Some(min) = min
-                && duration < *min
-            {
-                return Ok(verdict(
-                    CheckResult::Fail,
-                    format!(
-                        "sequence #{id} duration {}s is below min {}s",
-                        format_seconds(&duration),
-                        format_seconds(min)
-                    ),
-                ));
-            }
-            if let Some(max) = max
-                && duration > *max
-            {
-                return Ok(verdict(
-                    CheckResult::Fail,
-                    format!(
-                        "sequence #{id} duration {}s is above max {}s",
-                        format_seconds(&duration),
-                        format_seconds(max)
-                    ),
-                ));
-            }
-            Ok(verdict(
-                CheckResult::Pass,
-                format!(
-                    "sequence #{id} duration {}s is within bounds",
-                    format_seconds(&duration)
-                ),
-            ))
-        }
+        CatalogCheck::ClampInvariants => Ok(evaluate_clamp(project)),
+        CatalogCheck::Sync => Ok(evaluate_sync(project, sequence)?),
+        CatalogCheck::Duration { min, max } => Ok(evaluate_duration(
+            project,
+            sequence,
+            min.as_ref(),
+            max.as_ref(),
+        )?),
         CatalogCheck::AudioLevels {
             product,
             start,
@@ -413,85 +334,220 @@ pub fn evaluate_catalog(
             max_rms_millionths,
             min_peak_millionths,
             max_peak_millionths,
-        } => {
-            let product = match analysis.products.get(product) {
-                Ok(product) => product,
-                Err(error) => {
-                    return Ok(verdict(
-                        CheckResult::Unverifiable,
-                        format!("audio product unavailable: {error}"),
-                    ));
-                }
-            };
-            let (_slice_start, _slice_end, windows) =
-                match level_windows_in(&product, *start, *duration) {
-                    Ok(found) => found,
-                    Err(error) => return Ok(verdict(CheckResult::Unverifiable, error)),
-                };
-            if windows.is_empty() {
-                return Ok(verdict(
-                    CheckResult::Unverifiable,
-                    "the audio slice has no windows".into(),
-                ));
-            }
-            let mut min_rms = u32::MAX;
-            let mut max_rms = 0u32;
-            let mut min_peak = u32::MAX;
-            let mut max_peak = 0u32;
-            for (index, window) in windows.iter().enumerate() {
-                let window_start = window.start;
-                min_rms = min_rms.min(window.rms_millionths);
-                max_rms = max_rms.max(window.rms_millionths);
-                min_peak = min_peak.min(window.peak_millionths);
-                max_peak = max_peak.max(window.peak_millionths);
-                let violation = if let Some(min) = min_rms_millionths
-                    && window.rms_millionths < *min
-                {
-                    Some(format!(
-                        "window {index} @{}s rms {} < {min}",
-                        format_seconds(&window_start),
-                        window.rms_millionths
-                    ))
-                } else if let Some(max) = max_rms_millionths
-                    && window.rms_millionths > *max
-                {
-                    Some(format!(
-                        "window {index} @{}s rms {} > {max}",
-                        format_seconds(&window_start),
-                        window.rms_millionths
-                    ))
-                } else if let Some(min) = min_peak_millionths
-                    && window.peak_millionths < *min
-                {
-                    Some(format!(
-                        "window {index} @{}s peak {} < {min}",
-                        format_seconds(&window_start),
-                        window.peak_millionths
-                    ))
-                } else if let Some(max) = max_peak_millionths
-                    && window.peak_millionths > *max
-                {
-                    Some(format!(
-                        "window {index} @{}s peak {} > {max}",
-                        format_seconds(&window_start),
-                        window.peak_millionths
-                    ))
-                } else {
-                    None
-                };
-                if let Some(detail) = violation {
-                    return Ok(verdict(CheckResult::Fail, detail));
-                }
-            }
-            Ok(verdict(
-                CheckResult::Pass,
-                format!(
-                    "{} window(s) within bounds (rms {min_rms}..{max_rms}, peak {min_peak}..{max_peak})",
-                    windows.len()
-                ),
-            ))
+        } => Ok(evaluate_audio(
+            product,
+            *start,
+            *duration,
+            *min_rms_millionths,
+            *max_rms_millionths,
+            *min_peak_millionths,
+            *max_peak_millionths,
+            analysis,
+        )),
+    }
+}
+
+fn verdict(name: &str, result: CheckResult, detail: String) -> CatalogVerdict {
+    CatalogVerdict {
+        name: name.to_string(),
+        result,
+        detail: Some(detail),
+    }
+}
+
+fn evaluate_clamp(project: &Project) -> CatalogVerdict {
+    match project.invariants() {
+        Ok(()) => verdict(
+            "clamp_invariants",
+            CheckResult::Pass,
+            "project invariants hold".into(),
+        ),
+        Err(error) => verdict(
+            "clamp_invariants",
+            CheckResult::Fail,
+            format!("invariant failed: {error}"),
+        ),
+    }
+}
+
+fn evaluate_sync(project: &Project, sequence: Option<u32>) -> Result<CatalogVerdict, String> {
+    let id = resolve_sequence(project, sequence)?;
+    let seq = project.sequence(id).expect("resolved sequence");
+    let Some(master_index) = seq
+        .timeline
+        .tracks
+        .iter()
+        .position(|track| track.kind == TrackKind::Video)
+    else {
+        return Ok(verdict(
+            "sync",
+            CheckResult::Unverifiable,
+            format!("sequence #{id} has no video track"),
+        ));
+    };
+    let master_end = seq.timeline.tracks[master_index].end();
+    let mut followers = 0usize;
+    let mut mismatches = Vec::new();
+    for (index, track) in seq.timeline.tracks.iter().enumerate() {
+        if index == master_index || !track.sync || track.segments.is_empty() {
+            continue;
+        }
+        followers += 1;
+        let end = track.end();
+        if end != master_end {
+            mismatches.push(format!(
+                "track {index} ends {}s, master {}s",
+                format_seconds(&end),
+                format_seconds(&master_end)
+            ));
         }
     }
+    if !mismatches.is_empty() {
+        return Ok(verdict("sync", CheckResult::Fail, mismatches.join("; ")));
+    }
+    Ok(verdict(
+        "sync",
+        CheckResult::Pass,
+        format!(
+            "{followers} synced track(s) end with master {}s",
+            format_seconds(&master_end)
+        ),
+    ))
+}
+
+fn evaluate_duration(
+    project: &Project,
+    sequence: Option<u32>,
+    min: Option<&Seconds>,
+    max: Option<&Seconds>,
+) -> Result<CatalogVerdict, String> {
+    let id = resolve_sequence(project, sequence)?;
+    let seq = project.sequence(id).expect("resolved sequence");
+    let duration = seq.timeline.end();
+    if let Some(min) = min
+        && duration < *min
+    {
+        return Ok(verdict(
+            "duration",
+            CheckResult::Fail,
+            format!(
+                "sequence #{id} duration {}s is below min {}s",
+                format_seconds(&duration),
+                format_seconds(min)
+            ),
+        ));
+    }
+    if let Some(max) = max
+        && duration > *max
+    {
+        return Ok(verdict(
+            "duration",
+            CheckResult::Fail,
+            format!(
+                "sequence #{id} duration {}s is above max {}s",
+                format_seconds(&duration),
+                format_seconds(max)
+            ),
+        ));
+    }
+    Ok(verdict(
+        "duration",
+        CheckResult::Pass,
+        format!(
+            "sequence #{id} duration {}s is within bounds",
+            format_seconds(&duration)
+        ),
+    ))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn evaluate_audio(
+    product: &str,
+    start: Option<Seconds>,
+    duration: Option<Seconds>,
+    min_rms: Option<u32>,
+    max_rms: Option<u32>,
+    min_peak: Option<u32>,
+    max_peak: Option<u32>,
+    analysis: &AnalysisStores,
+) -> CatalogVerdict {
+    let product = match analysis.products.get(product) {
+        Ok(product) => product,
+        Err(error) => {
+            return verdict(
+                "audio_levels",
+                CheckResult::Unverifiable,
+                format!("audio product unavailable: {error}"),
+            );
+        }
+    };
+    let (_slice_start, _slice_end, windows) = match level_windows_in(&product, start, duration) {
+        Ok(found) => found,
+        Err(error) => return verdict("audio_levels", CheckResult::Unverifiable, error),
+    };
+    if windows.is_empty() {
+        return verdict(
+            "audio_levels",
+            CheckResult::Unverifiable,
+            "the audio slice has no windows".into(),
+        );
+    }
+    let mut observed = (u32::MAX, 0u32, u32::MAX, 0u32);
+    for (index, window) in windows.iter().enumerate() {
+        observed.0 = observed.0.min(window.rms_millionths);
+        observed.1 = observed.1.max(window.rms_millionths);
+        observed.2 = observed.2.min(window.peak_millionths);
+        observed.3 = observed.3.max(window.peak_millionths);
+        if let Some(detail) = audio_violation(index, window, min_rms, max_rms, min_peak, max_peak) {
+            return verdict("audio_levels", CheckResult::Fail, detail);
+        }
+    }
+    verdict(
+        "audio_levels",
+        CheckResult::Pass,
+        format!(
+            "{} window(s) within bounds (rms {}..{}, peak {}..{})",
+            windows.len(),
+            observed.0,
+            observed.1,
+            observed.2,
+            observed.3
+        ),
+    )
+}
+
+fn audio_violation(
+    index: usize,
+    window: &crate::perceive::LevelWindow,
+    min_rms: Option<u32>,
+    max_rms: Option<u32>,
+    min_peak: Option<u32>,
+    max_peak: Option<u32>,
+) -> Option<String> {
+    let at = format_seconds(&window.start);
+    let rms = window.rms_millionths;
+    let peak = window.peak_millionths;
+    if let Some(min) = min_rms
+        && rms < min
+    {
+        return Some(format!("window {index} @{at}s rms {rms} < {min}"));
+    }
+    if let Some(max) = max_rms
+        && rms > max
+    {
+        return Some(format!("window {index} @{at}s rms {rms} > {max}"));
+    }
+    if let Some(min) = min_peak
+        && peak < min
+    {
+        return Some(format!("window {index} @{at}s peak {peak} < {min}"));
+    }
+    if let Some(max) = max_peak
+        && peak > max
+    {
+        return Some(format!("window {index} @{at}s peak {peak} > {max}"));
+    }
+    None
 }
 
 fn resolve_sequence(project: &Project, sequence: Option<u32>) -> Result<u32, String> {
