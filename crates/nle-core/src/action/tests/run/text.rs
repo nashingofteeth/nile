@@ -413,7 +413,10 @@ fn sub_frame_text_paste_is_refused_typed() {
         matches!(err, EditError::InvalidText(ref why) if why.contains("at least one frame")),
         "{err:?}"
     );
-    assert_eq!(p.timeline, before, "refused paste leaves the track unchanged");
+    assert_eq!(
+        p.timeline, before,
+        "refused paste leaves the track unchanged"
+    );
     assert_eq!(h.depth(), 0);
 
     // Exactly one frame is accepted and keeps its exact duration.
