@@ -311,3 +311,46 @@ fn a_split_still_exports_the_plan_frame_count() {
         "the split still exports exactly the model's frames"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn non_utf8_inputs_refuse_before_running() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt as _;
+    use std::path::PathBuf;
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    p.video = Some(VideoSettings {
+        width: 320,
+        height: 240,
+    });
+    let raw = PathBuf::from(OsStr::from_bytes(b"in-\xff.mp4"));
+    let (asset, _) = p
+        .add_asset(raw, probe_report("5", 320, 240, "30/1", false))
+        .unwrap();
+    p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(Clip::new(
+        1,
+        asset,
+        Seconds::from_integer(0),
+        Seconds::from_integer(1),
+    ))];
+    let out = dir.path().join("out.mp4");
+    let spec = ExportSpec {
+        output: out.clone(),
+        encoder: Encoder::Cpu,
+        crf: 18,
+        preset: "ultrafast".into(),
+        bitrate: "8M".into(),
+        audio: AudioCodec::Aac,
+        gain_db: None,
+        preview: true,
+    };
+    for result in [
+        export_quiet(&p, &spec),
+        still_quiet(&p, Seconds::from_integer(0), &out),
+        still_export_quiet(&p, Seconds::from_integer(0), &out),
+    ] {
+        assert!(matches!(result, Err(ExportError::NonUtf8Input(_))));
+    }
+}

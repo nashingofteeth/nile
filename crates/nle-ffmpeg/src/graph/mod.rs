@@ -161,6 +161,9 @@ pub enum ExportError {
     /// The output path cannot be passed losslessly through ffmpeg's argv.
     #[error("export output path must be valid UTF-8 for ffmpeg: {0:?}")]
     NonUtf8Output(PathBuf),
+    /// An input media path cannot be passed losslessly through ffmpeg's argv.
+    #[error("export input path must be valid UTF-8 for ffmpeg: {0:?}")]
+    NonUtf8Input(PathBuf),
 }
 
 /// A compiled, ready-to-run export.

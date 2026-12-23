@@ -130,6 +130,7 @@ pub fn export_audio_quiet(project: &Project, output: &Path) -> Result<ExportPlan
     // quiet speech and the monitor would hear the level move. Audio-only keeps
     // the keyed-crop video work out of the master entirely.
     let plan = compile_audio_only(project, measure_normalize_gain(project))?;
+    require_utf8_inputs(&plan)?;
     let mut graph = plan.graph.clone();
     graph.push_str(";\n[vout]nullsink\n");
     let script = NamedTempFile::new()?;
@@ -247,6 +248,7 @@ fn still_frame_quiet(
 ) -> Result<ExportPlan, ExportError> {
     require_utf8_output(output)?;
     let command = still_command(project, at, preview)?;
+    require_utf8_inputs(&command.plan)?;
     let materialized = materialize_text(&command.graph, &command.plan.texts)?;
     let script = NamedTempFile::new()?;
     std::fs::write(script.path(), &materialized.graph)?;
@@ -464,6 +466,15 @@ fn require_utf8_output(output: &Path) -> Result<(), ExportError> {
     }
 }
 
+/// `input_args` renders each input through `local_path_arg`, which is lossy
+/// for non-UTF-8 bytes. Refuse after planning and before script creation or spawn.
+fn require_utf8_inputs(plan: &ExportPlan) -> Result<(), ExportError> {
+    if let Some(path) = plan.inputs.iter().find(|path| path.to_str().is_none()) {
+        return Err(ExportError::NonUtf8Input(path.clone()));
+    }
+    Ok(())
+}
+
 fn run_export(
     project: &Project,
     spec: &ExportSpec,
@@ -478,6 +489,7 @@ fn run_export(
     // measurement falls back to the dynamic `loudnorm` path.
     let gain = static_gain(spec, project);
     let plan = compile_export_with_quality(project, gain, spec.preview)?;
+    require_utf8_inputs(&plan)?;
     let (graph, vout, aout) = match range {
         Some((offset, duration)) => apply_output_range(plan.graph.clone(), offset, duration),
         None => (plan.graph.clone(), "vout", "aout"),
