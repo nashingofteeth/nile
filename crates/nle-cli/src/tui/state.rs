@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use nle_core::expect::CheckResult;
 use nle_core::timeline::TransitionKind;
-use nle_core::{Armed, HistoryEntry};
+use nle_core::{Armed, HistoryEntry, Seconds};
 
 /// Job-queue panel state: the selected row. "Panel open" and the cursor
 /// travel together, like the other panels.
@@ -110,8 +110,9 @@ pub(crate) struct VisualState {
 /// Extend-mode session state. All bounds are timeline seconds; `hi` is
 /// `None` for unbounded ranges (gap extension past the end). `mat` is
 /// the asset-material span for display (clip-armed only — gaps have no
-/// material). `preview_off`/`preview_speed` translate the monitor clock:
-/// `mpv = (playhead - off) * speed`, `playhead = off + mpv / speed`.
+/// material). `preview_off`/`preview_speed` translate the monitor clock
+/// through the exact rational helpers (`preview_clock_at`/`preview_timeline_at`):
+/// `mpv = (playhead - off) × speed`, `playhead = off + mpv / speed`.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ExtendState {
     /// The track the armed boundary lives on.
@@ -122,10 +123,10 @@ pub(crate) struct ExtendState {
     pub lo: f64,
     pub hi: Option<f64>,
     pub mat: Option<(f64, f64)>,
-    /// Timeline position of the preview's source zero.
-    pub preview_off: f64,
-    /// Source seconds per timeline second (the clip's rate); 1 for black.
-    pub preview_speed: f64,
+    /// Exact timeline position of the preview's zero clock.
+    pub preview_off: Seconds,
+    /// Exact source seconds per timeline second (the clip's rate); 1 for black.
+    pub preview_speed: Seconds,
 }
 
 /// Media-pool panel state: the selected row, the preview clock (asset

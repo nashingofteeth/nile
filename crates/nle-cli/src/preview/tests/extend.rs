@@ -9,18 +9,23 @@ fn extend_clip_preview_maps_origin_to_zero() {
         Path::new("/media/red.mp4"),
         Seconds::from_integer(1),
         Seconds::from_integer(4),
-        2.0,
+        Seconds::from_integer(2),
     );
     // asset trimmed to the material span; mpv 0 == timeline 2.0
     assert_eq!(pv.url, "edl://%14%/media/red.mp4,1,4");
-    assert_eq!(pv.origin, 2.0);
+    assert_eq!(pv.origin, Seconds::from_integer(2));
 }
 #[test]
 fn extend_black_preview_needs_geometry() {
     // geometry errors surface without touching the cache
     let mut bare = Project::new();
     assert!(matches!(
-        build_black_preview(&bare, Path::new("t.json"), 5.0, Seconds::from_integer(25)),
+        build_black_preview(
+            &bare,
+            Path::new("t.json"),
+            Seconds::from_integer(5),
+            Seconds::from_integer(25)
+        ),
         Err(PreviewError::NoSize)
     ));
     bare.video = Some(VideoSettings {
@@ -28,7 +33,12 @@ fn extend_black_preview_needs_geometry() {
         height: 240,
     });
     assert!(matches!(
-        build_black_preview(&bare, Path::new("t.json"), 5.0, Seconds::from_integer(25)),
+        build_black_preview(
+            &bare,
+            Path::new("t.json"),
+            Seconds::from_integer(5),
+            Seconds::from_integer(25)
+        ),
         Err(PreviewError::NoFps)
     ));
 }

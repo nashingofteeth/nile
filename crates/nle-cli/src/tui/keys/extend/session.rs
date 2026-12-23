@@ -42,8 +42,9 @@ pub(crate) fn apply_extend_plan(app: &mut App, player: &dyn Mpv, plan: ExtendPla
         ExtendPreviewSpec::Black { origin } => {
             // Bounded ranges (leading gap) cover just the gap; unbounded
             // ones (trailing gap) reach an hour out via repeated chunks.
+            let origin_f = secs(origin);
             let length = match plan.hi {
-                Some(hi) => Seconds::new(((hi - origin) * 1e6).round() as i64, 1_000_000),
+                Some(hi) => Seconds::new(((hi - origin_f) * 1e6).round() as i64, 1_000_000),
                 None => Seconds::from_integer(preview::EXTEND_PREVIEW_SECS),
             };
             match preview::build_black_preview(&app.project, app.project.path(), *origin, length) {
@@ -51,11 +52,12 @@ pub(crate) fn apply_extend_plan(app: &mut App, player: &dyn Mpv, plan: ExtendPla
                     app.fail(&format!("preview failed: {e}"));
                     return;
                 }
-                Ok(pv) => (pv.url, pv.origin, 1.0),
+                Ok(pv) => (pv.url, pv.origin, Seconds::from_integer(1)),
             }
         }
     };
-    player.load(&url, Some(((app.playhead - origin) * speed).max(0.0)));
+    let clock = preview_clock_at(&origin, &speed, app.playhead).max(0.0);
+    player.load(&url, Some(clock));
     // The material preview is not the pooled file; its clock maps back
     // through `preview_off` (see `sync`).
     app.pool_on_monitor = false;
@@ -177,7 +179,8 @@ pub(crate) fn seek_to_mode(app: &mut App, player: &dyn Mpv, st: &ExtendState, t:
     app.follow_timeline();
     // mpv can't seek before its file start; the gap head can push the
     // mapped position negative, so clamp (the preview is black anyway).
-    player.seek_absolute(((target - st.preview_off) * st.preview_speed + 0.004).max(0.0));
+    let clock = (preview_clock_at(&st.preview_off, &st.preview_speed, target) + 0.004).max(0.0);
+    player.seek_absolute(clock);
 }
 
 pub(crate) fn seek_rel_mode(app: &mut App, player: &dyn Mpv, st: &ExtendState, delta: f64) {

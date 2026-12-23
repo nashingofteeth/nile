@@ -35,7 +35,9 @@ fn arm_and_extend_middle_gap() {
 
     let plan = plan_for_armed(&p, Armed::GapTail { index: 1 }, 5.0, 0).unwrap();
     assert_eq!((plan.lo, plan.hi), (3.0, None), "unbounded");
-    assert!(matches!(plan.preview, ExtendPreviewSpec::Black { origin } if origin == 3.0));
+    assert!(
+        matches!(plan.preview, ExtendPreviewSpec::Black { origin } if origin == Seconds::from_integer(3))
+    );
     assert_eq!(
         plan_commit(&p, &Armed::GapTail { index: 1 }, 5.0, 9.0, 0),
         Ok(CommitKind::GapTail)
@@ -470,10 +472,34 @@ fn plan_bounds_beside_a_blend_leave_room_for_the_shifted_side() {
 fn brackets_from_either_blend_edge_arm_the_same_neighbour() {
     let fake = FakeMpv::new();
     for (pos, k, armed, edge, off) in [
-        (2.0, '}', Armed::Clip { id: 1, head: false }, 3.0, 0.0),
-        (3.0, '}', Armed::Clip { id: 1, head: false }, 3.0, 0.0),
-        (2.0, '{', Armed::Clip { id: 2, head: true }, 2.0, 2.0),
-        (3.0, '{', Armed::Clip { id: 2, head: true }, 2.0, 2.0),
+        (
+            2.0,
+            '}',
+            Armed::Clip { id: 1, head: false },
+            3.0,
+            Seconds::from_integer(0),
+        ),
+        (
+            3.0,
+            '}',
+            Armed::Clip { id: 1, head: false },
+            3.0,
+            Seconds::from_integer(0),
+        ),
+        (
+            2.0,
+            '{',
+            Armed::Clip { id: 2, head: true },
+            2.0,
+            Seconds::from_integer(2),
+        ),
+        (
+            3.0,
+            '{',
+            Armed::Clip { id: 2, head: true },
+            2.0,
+            Seconds::from_integer(2),
+        ),
     ] {
         let mut app = App::new(blend_pair(), temp_project_path("blend-brackets"));
         app.loaded = true;

@@ -278,19 +278,19 @@ fn fmt_entry(start: Seconds, length: Seconds) -> String {
 #[cfg(any(test, feature = "tui"))]
 pub struct ExtendPreview {
     pub url: String,
-    /// Timeline position of mpv position 0.
-    pub origin: f64,
+    /// Exact timeline position of mpv position 0.
+    pub origin: Seconds,
 }
 
 /// Material preview for a clip-armed edge: the asset trimmed to the
-/// source span covering the workable range. `origin` is the timeline
+/// source span covering the workable range. `origin` is the exact timeline
 /// position mpv 0 maps to; `src_start`/`length` are asset-relative.
 #[cfg(any(test, feature = "tui"))]
 pub fn build_clip_preview(
     path: &Path,
     src_start: Seconds,
     length: Seconds,
-    origin: f64,
+    origin: Seconds,
 ) -> ExtendPreview {
     ExtendPreview {
         url: format!(
@@ -311,7 +311,7 @@ pub fn build_clip_preview(
 pub fn build_black_preview(
     project: &Project,
     project_path: &Path,
-    origin: f64,
+    origin: Seconds,
     length: Seconds,
 ) -> Result<ExtendPreview, PreviewError> {
     let size = project.video.as_ref().ok_or(PreviewError::NoSize)?;

@@ -209,8 +209,8 @@ fn a_ready_in_extend_mode_is_ignored() {
         lo: 0.0,
         hi: Some(9.0),
         mat: None,
-        preview_off: -1.0,
-        preview_speed: 1.0,
+        preview_off: Seconds::from_integer(-1),
+        preview_speed: Seconds::from_integer(1),
     });
     app.playhead = 1.5;
     let (tx, rx) = std::sync::mpsc::channel();
@@ -300,8 +300,8 @@ fn a_preview_finishing_in_extend_mode_does_not_steal_the_monitor() {
         lo: 0.0,
         hi: Some(9.0),
         mat: None,
-        preview_off: -1.0,
-        preview_speed: 1.0,
+        preview_off: Seconds::from_integer(-1),
+        preview_speed: Seconds::from_integer(1),
     });
     let (tx, rx) = std::sync::mpsc::channel();
     app.preview = Some(PreviewJob::for_test(rx));
