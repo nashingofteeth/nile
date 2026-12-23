@@ -102,6 +102,6 @@ fn an_adjustment_does_not_adopt_sequence_format() {
     let mut track = Track::new(TrackKind::Video);
     track.segments.push(adjustment(1, 1));
     p.timeline.tracks = vec![track];
-    assert!(!p.adopt_inserted_format(0, &[adjustment(2, 1)]));
+    assert!(!p.adopt_inserted_format(0, &[adjustment(2, 1)]).unwrap());
     assert!(p.fps.is_none() && p.video.is_none());
 }

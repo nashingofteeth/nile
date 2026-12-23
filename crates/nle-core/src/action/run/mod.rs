@@ -644,7 +644,7 @@ fn apply_adopting_format(
             history.clone(),
         )
     });
-    let adopted = project.adopt_inserted_format(track, segments);
+    let adopted = project.adopt_inserted_format(track, segments)?;
     if adopted {
         // Bring pre-existing clips onto the adopted grid before History::apply
         // snapshots the before state; otherwise the next save clamps them
