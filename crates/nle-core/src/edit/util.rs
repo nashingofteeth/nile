@@ -158,7 +158,7 @@ pub(super) fn gap_region_at(
         last += 1;
     }
     let start = track.start_of(first);
-    let end = track.start_of(last) + track.segments[last].duration();
+    let end = checked_time_add(&track.start_of(last), &track.segments[last].duration())?;
     Ok((ti, first, last, start, end))
 }
 
@@ -191,6 +191,17 @@ pub(super) fn checked_source_edge(
     }
     .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
     Ok((edge, span))
+}
+
+/// Timeline rational addition/subtraction with the shared `TooLong` refusal,
+/// so a hostile playhead/segment denominator pair cannot panic inside `Ratio`.
+pub(super) fn checked_time_add(a: &Seconds, b: &Seconds) -> Result<Seconds, EditError> {
+    checked_add(a, b).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))
+}
+
+/// [`checked_time_add`] for timeline subtraction.
+pub(super) fn checked_time_sub(a: &Seconds, b: &Seconds) -> Result<Seconds, EditError> {
+    checked_sub(a, b).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))
 }
 
 /// Merge two newly-adjacent segments into a seamless whole, if they

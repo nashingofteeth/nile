@@ -4,13 +4,13 @@
 
 use crate::project::Project;
 use crate::time::Seconds;
-use crate::timeline::{Clip, Gap, Segment, Track};
+use crate::timeline::{Clip, Gap, MAX_TIMELINE_SECONDS, Segment, Track};
 
 use super::transitions::{Straddle, ensure_blend_fits, shift_blend_side, transition_only_span};
 use super::trim::{ripple_gap_in_on, trim_or_absorb_head, trim_or_absorb_tail};
 use super::util::{
-    checked_source_edge, coalesce_gaps_in_batch, raw_index_at, secs_f64, segment_note, snap, stamp,
-    track_at, video_track_index,
+    checked_source_edge, checked_time_add, checked_time_sub, coalesce_gaps_in_batch, raw_index_at,
+    secs_f64, segment_note, snap, stamp, track_at, video_track_index,
 };
 use super::{Batch, EditError, EditOp, planned};
 
@@ -107,9 +107,8 @@ pub(super) fn extend_gap_ending_at(
     let Some(si) = raw_index_at(tr, secs_f64(&t), false)? else {
         return Ok(None);
     };
-    if tr.start_of(si) + tr.segments[si].duration() != t
-        || !matches!(tr.segments.get(si), Some(Segment::Gap(_)))
-    {
+    let seg_end = checked_time_add(&tr.start_of(si), &tr.segments[si].duration())?;
+    if seg_end != t || !matches!(tr.segments.get(si), Some(Segment::Gap(_))) {
         return Ok(None);
     }
     let end = secs_f64(&t) + secs_f64(&extra);
@@ -147,12 +146,17 @@ pub fn extend_edge_on(
     let ti = track;
     let track = track_at(project, ti)?;
     let (si, c) = armed_clip(track, clip_id)?;
-    let edge = track.start_of(si)
-        + if head {
+    let clip_dur = c
+        .checked_duration()
+        .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+    let edge = checked_time_add(
+        &track.start_of(si),
+        &if head {
             Seconds::from_integer(0)
         } else {
-            c.duration()
-        };
+            clip_dur
+        },
+    )?;
     let after = extended_clip(project, &c, edge, t, head)?;
     let side = if head { "head" } else { "tail" };
     let mut ops = vec![EditOp::Replace {
@@ -233,7 +237,7 @@ pub fn extend_gap_end_on(
                 index: last,
                 before: Segment::Gap(g),
                 after: Segment::Gap(Gap {
-                    duration: t - gap_start,
+                    duration: checked_time_sub(&t, &gap_start)?,
                 }),
             }],
             desc: format!("extend gap to {}", stamp(project, &t)),
@@ -270,7 +274,7 @@ pub fn extend_gap_tail_on(
     if t <= gap_start {
         return Err(EditError::NothingToTrim(stamp(project, &t)));
     }
-    let gap_end = gap_start + g.duration;
+    let gap_end = checked_time_add(&gap_start, &g.duration)?;
 
     // Shrinking, or ripple-growth: just resize the gap. Followers (prefix
     // sum) shift on their own.
@@ -284,7 +288,7 @@ pub fn extend_gap_tail_on(
                     index,
                     before: Segment::Gap(g),
                     after: Segment::Gap(Gap {
-                        duration: t - gap_start,
+                        duration: checked_time_sub(&t, &gap_start)?,
                     }),
                 }],
                 desc: format!("extend gap to {}", stamp(project, &t)),
@@ -299,7 +303,7 @@ pub fn extend_gap_tail_on(
     // reconcile a straddled one — the same shape as absorb_outward, but
     // the grower is a gap with no material bound.
     let gap_after = Segment::Gap(Gap {
-        duration: t - gap_start,
+        duration: checked_time_sub(&t, &gap_start)?,
     });
     let mut ops = vec![EditOp::Replace {
         track: ti,
@@ -313,15 +317,16 @@ pub fn extend_gap_tail_on(
     let mut acc = gap_end;
     for (k, segment) in track.segments.iter().enumerate().skip(index + 1) {
         let dur = segment.duration();
-        if acc + dur <= t {
+        let next = checked_time_add(&acc, &dur)?;
+        if next <= t {
             covered.push(k);
-        } else if acc < t && t < acc + dur {
+        } else if acc < t && t < next {
             straddler = Some(k);
             break;
         } else {
             break;
         }
-        acc += dur;
+        acc = next;
     }
     for k in covered.iter().rev() {
         absorbed.push(segment_note(&track.segments[*k]));
@@ -387,7 +392,7 @@ pub fn extend_gap_head_on(
         _ => return Err(EditError::NoGap),
     };
     let gap_start = track.start_of(index);
-    let gap_end = gap_start + g.duration;
+    let gap_end = checked_time_add(&gap_start, &g.duration)?;
     if t > gap_start && t < gap_end {
         // Inward trim of the head: ripple. A gap's start is the prefix sum
         // of what precedes it, so it cannot move on its own — the gap just
@@ -404,7 +409,7 @@ pub fn extend_gap_head_on(
     // preceding segment is left untouched. (There is nowhere to shift the
     // prefix to, so a plain "push the predecessors left" is impossible.)
     if ripple {
-        let delta = gap_start - t;
+        let delta = checked_time_sub(&gap_start, &t)?;
         let batch = coalesce_gaps_in_batch(
             project,
             ti,
@@ -414,7 +419,7 @@ pub fn extend_gap_head_on(
                     index,
                     before: Segment::Gap(g.clone()),
                     after: Segment::Gap(Gap {
-                        duration: g.duration + delta,
+                        duration: checked_time_add(&g.duration, &delta)?,
                     }),
                 }],
                 desc: format!("insert gap at {}", stamp(project, &t)),
@@ -424,7 +429,7 @@ pub fn extend_gap_head_on(
         return planned(project, ti, batch);
     }
     let gap_after = Segment::Gap(Gap {
-        duration: gap_end - t,
+        duration: checked_time_sub(&gap_end, &t)?,
     });
     let mut ops = vec![EditOp::Replace {
         track: ti,
@@ -438,7 +443,7 @@ pub fn extend_gap_head_on(
     let mut acc = gap_start;
     for k in (0..index).rev() {
         let dur = track.segments[k].duration();
-        let ks = acc - dur;
+        let ks = checked_time_sub(&acc, &dur)?;
         if ks >= t {
             covered.push(k);
         } else if ks < t && t < acc {
@@ -503,7 +508,7 @@ fn extended_clip(
         if t >= edge {
             return Err(EditError::NothingToTrim(stamp(project, &t)));
         }
-        let delta = edge - t;
+        let delta = checked_time_sub(&edge, &t)?;
         let (asset_in, span) = checked_source_edge(c, delta, &c.asset_in, false)?;
         if asset_in < Seconds::from_integer(0) {
             return Err(EditError::BeforeAsset {
@@ -522,7 +527,7 @@ fn extended_clip(
     if t <= edge {
         return Err(EditError::NothingToTrim(stamp(project, &t)));
     }
-    let (asset_out, _) = checked_source_edge(c, t - edge, &c.asset_out, true)?;
+    let (asset_out, _) = checked_source_edge(c, checked_time_sub(&t, &edge)?, &c.asset_out, true)?;
     let asset = project
         .asset(c.asset)
         .ok_or(EditError::ClipNotFound(c.asset))?;
@@ -558,12 +563,17 @@ pub fn absorb_outward_on(
     let track = track_at(project, ti)?;
     let (si, c) = armed_clip(track, clip_id)?;
     let start = track.start_of(si);
-    let edge = start
-        + if head {
+    let clip_dur = c
+        .checked_duration()
+        .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+    let edge = checked_time_add(
+        &start,
+        &if head {
             Seconds::from_integer(0)
         } else {
-            c.duration()
-        };
+            clip_dur
+        },
+    )?;
 
     // Extend the armed edge first (indices below stay valid throughout).
     let after = extended_clip(project, &c, edge, t, head)?;
@@ -584,7 +594,7 @@ pub fn absorb_outward_on(
         let mut acc = start;
         for k in (0..si).rev() {
             let dur = track.segments[k].duration();
-            let ks = acc - dur;
+            let ks = checked_time_sub(&acc, &dur)?;
             if ks >= t {
                 covered.push(k);
             } else if ks < t && t < acc {
@@ -627,15 +637,16 @@ pub fn absorb_outward_on(
         let mut acc = edge;
         for (k, segment) in track.segments.iter().enumerate().skip(si + 1) {
             let dur = segment.duration();
-            if acc + dur <= t {
+            let next = checked_time_add(&acc, &dur)?;
+            if next <= t {
                 covered.push(k);
-            } else if acc < t && t < acc + dur {
+            } else if acc < t && t < next {
                 straddler = Some(k);
                 break;
             } else {
                 break;
             }
-            acc += dur;
+            acc = next;
         }
         for k in covered.iter().rev() {
             absorbed.push(segment_note(&track.segments[*k]));

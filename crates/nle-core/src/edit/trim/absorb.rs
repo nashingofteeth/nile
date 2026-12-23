@@ -8,7 +8,7 @@ use crate::timeline::{
 };
 
 use super::super::transitions::{Straddle, move_blend_edge};
-use super::super::util::at_least_a_frame;
+use super::super::util::{at_least_a_frame, checked_time_add, checked_time_sub};
 use super::super::{EditError, EditOp};
 
 /// Reconcile the side of a straddled blend after its outer edge moved: the
@@ -169,7 +169,7 @@ pub(in crate::edit) fn trim_or_absorb_head(
                 index,
                 before: Segment::Gap(g.clone()),
                 after: Segment::Gap(Gap {
-                    duration: start + g.duration - t,
+                    duration: checked_time_sub(&checked_time_add(&start, &g.duration)?, &t)?,
                 }),
             });
             Ok(())
@@ -184,7 +184,8 @@ pub(in crate::edit) fn trim_or_absorb_head(
             if tr.a.owner().is_some() || tr.b.owner().is_some() {
                 return Err(EditError::TransitionOnlySpan);
             }
-            let remainder = start + tr.dur - t;
+            let end = checked_time_add(&start, &tr.dur)?;
+            let remainder = checked_time_sub(&end, &t)?;
             if at_least_a_frame(project, &remainder).is_err() {
                 absorbed.push(format!("transition #{}", tr.id));
                 ops.push(EditOp::Remove {
@@ -194,7 +195,7 @@ pub(in crate::edit) fn trim_or_absorb_head(
                 });
                 return Ok(());
             }
-            let moved = move_blend_edge(&tr, start, t, start + tr.dur, true)?;
+            let moved = move_blend_edge(&tr, start, t, end, true)?;
             let moved = match neighbour {
                 Some(neighbour) => reconcile_side(moved, true, neighbour)?,
                 None => moved,
@@ -209,7 +210,7 @@ pub(in crate::edit) fn trim_or_absorb_head(
         }
         Segment::Clip(c) => straddled_clip_head(project, ti, index, start, t, c, ops, absorbed),
         Segment::Text(text) => {
-            let remainder = start + text.duration - t;
+            let remainder = checked_time_sub(&checked_time_add(&start, &text.duration)?, &t)?;
             if at_least_a_frame(project, &remainder).is_err() {
                 absorbed.push(format!("text #{}", text.id));
                 ops.push(EditOp::Remove {
@@ -231,7 +232,7 @@ pub(in crate::edit) fn trim_or_absorb_head(
             Ok(())
         }
         Segment::Adjustment(adjustment) => {
-            let remainder = start + adjustment.duration - t;
+            let remainder = checked_time_sub(&checked_time_add(&start, &adjustment.duration)?, &t)?;
             if at_least_a_frame(project, &remainder).is_err() {
                 absorbed.push(format!("adjustment #{}", adjustment.id));
                 ops.push(EditOp::Remove {
@@ -241,7 +242,7 @@ pub(in crate::edit) fn trim_or_absorb_head(
                 });
                 return Ok(());
             }
-            let removed = t - start;
+            let removed = checked_time_sub(&t, &start)?;
             let mut after = adjustment.clone();
             after.duration = remainder;
             after.shift_key_origins(removed);
@@ -277,7 +278,7 @@ pub(in crate::edit) fn trim_or_absorb_tail(
                 index,
                 before: Segment::Gap(g.clone()),
                 after: Segment::Gap(Gap {
-                    duration: g.duration - (t - start),
+                    duration: checked_time_sub(&g.duration, &checked_time_sub(&t, &start)?)?,
                 }),
             });
             Ok(())
@@ -291,7 +292,7 @@ pub(in crate::edit) fn trim_or_absorb_tail(
             if tr.a.owner().is_some() || tr.b.owner().is_some() {
                 return Err(EditError::TransitionOnlySpan);
             }
-            let remainder = tr.dur - (t - start);
+            let remainder = checked_time_sub(&tr.dur, &checked_time_sub(&t, &start)?)?;
             if at_least_a_frame(project, &remainder).is_err() {
                 absorbed.push(format!("transition #{}", tr.id));
                 ops.push(EditOp::Remove {
@@ -339,7 +340,7 @@ pub(in crate::edit) fn trim_or_absorb_tail(
             Ok(())
         }
         Segment::Text(text) => {
-            let remainder = t - start;
+            let remainder = checked_time_sub(&t, &start)?;
             if at_least_a_frame(project, &remainder).is_err() {
                 absorbed.push(format!("text #{}", text.id));
                 ops.push(EditOp::Remove {
@@ -361,7 +362,7 @@ pub(in crate::edit) fn trim_or_absorb_tail(
             Ok(())
         }
         Segment::Adjustment(adjustment) => {
-            let remainder = t - start;
+            let remainder = checked_time_sub(&t, &start)?;
             if at_least_a_frame(project, &remainder).is_err() {
                 absorbed.push(format!("adjustment #{}", adjustment.id));
                 ops.push(EditOp::Remove {

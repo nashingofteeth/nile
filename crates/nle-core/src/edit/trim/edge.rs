@@ -8,8 +8,9 @@ use crate::time::Seconds;
 use crate::timeline::{Clip, Gap, MAX_TIMELINE_SECONDS, Segment};
 
 use super::super::util::{
-    at_least_a_frame, checked_source_edge, coalesce_gaps_in_batch, exact_time, gap_piece,
-    gap_region_at, stamp, track_at, video_track_index,
+    at_least_a_frame, checked_source_edge, checked_time_add, checked_time_sub,
+    coalesce_gaps_in_batch, exact_time, gap_piece, gap_region_at, stamp, track_at,
+    video_track_index,
 };
 use super::super::{Batch, EditError, EditOp};
 use super::blend::trim_beside_blend_on;
@@ -62,7 +63,7 @@ pub(super) fn trim_in_at_on(
 
     if let Segment::Clip(c) = &track.segments[si] {
         let seg_start = track.start_of(si);
-        let delta = t - seg_start;
+        let delta = checked_time_sub(&t, &seg_start)?;
         if delta <= Seconds::from_integer(0) {
             return Err(EditError::NothingToTrim(stamp(project, &t)));
         }
@@ -110,7 +111,7 @@ pub(super) fn trim_in_at_on(
                 index: si - 1,
                 before: Segment::Gap(g.clone()),
                 after: Segment::Gap(Gap {
-                    duration: g.duration + delta,
+                    duration: checked_time_add(&g.duration, &delta)?,
                 }),
             });
             return coalesce_gaps_in_batch(
@@ -138,7 +139,7 @@ pub(super) fn trim_in_at_on(
     }
 
     if let Segment::Text(text) = &track.segments[si] {
-        let delta = t - track.start_of(si);
+        let delta = checked_time_sub(&t, &track.start_of(si))?;
         if delta <= Seconds::from_integer(0) {
             return Err(EditError::NothingToTrim(stamp(project, &t)));
         }
@@ -148,7 +149,7 @@ pub(super) fn trim_in_at_on(
             ti,
             si,
             text,
-            text.duration - delta,
+            checked_time_sub(&text.duration, &delta)?,
             delta,
             true,
             t,
@@ -157,7 +158,7 @@ pub(super) fn trim_in_at_on(
     }
 
     if let Segment::Adjustment(adjustment) = &track.segments[si] {
-        let delta = t - track.start_of(si);
+        let delta = checked_time_sub(&t, &track.start_of(si))?;
         if delta <= Seconds::from_integer(0) {
             return Err(EditError::NothingToTrim(stamp(project, &t)));
         }
@@ -167,7 +168,7 @@ pub(super) fn trim_in_at_on(
             ti,
             si,
             adjustment,
-            adjustment.duration - delta,
+            checked_time_sub(&adjustment.duration, &delta)?,
             delta,
             true,
             t,
@@ -190,7 +191,7 @@ fn trim_gap_in_at_on(
     // Gap region: [first..=last] are Gap segments; the playhead trims the
     // region's in-edge.
     let (ti, first, last, rs, _re) = gap_region_at(project, ti, &t)?;
-    let delta = t - rs;
+    let delta = checked_time_sub(&t, &rs)?;
     if delta <= Seconds::from_integer(0) {
         return Err(EditError::NothingToTrim(stamp(project, &t)));
     }
@@ -268,8 +269,11 @@ pub(super) fn trim_out_at_on(
 
     if let Segment::Clip(c) = &track.segments[si] {
         let seg_start = track.start_of(si);
-        let new_len = t - seg_start;
-        if new_len <= Seconds::from_integer(0) || new_len >= c.duration() {
+        let new_len = checked_time_sub(&t, &seg_start)?;
+        let clip_dur = c
+            .checked_duration()
+            .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+        if new_len <= Seconds::from_integer(0) || new_len >= clip_dur {
             return Err(EditError::NothingToTrim(stamp(project, &t)));
         }
         // A blend on the right is part of this clip: the trim moves its left
@@ -290,7 +294,7 @@ pub(super) fn trim_out_at_on(
             .checked_duration()
             .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
         at_least_a_frame(project, &duration)?;
-        let trimmed = seg_start + c.duration() - t;
+        let trimmed = checked_time_sub(&clip_dur, &new_len)?;
         let desc = format!("trim out to {}", stamp(project, &t));
         let mut ops = vec![EditOp::Replace {
             track: ti,
@@ -315,7 +319,7 @@ pub(super) fn trim_out_at_on(
                 index: si + 1,
                 before: Segment::Gap(g.clone()),
                 after: Segment::Gap(Gap {
-                    duration: g.duration + trimmed,
+                    duration: checked_time_add(&g.duration, &trimmed)?,
                 }),
             });
             return coalesce_gaps_in_batch(
@@ -343,11 +347,11 @@ pub(super) fn trim_out_at_on(
     }
 
     if let Segment::Text(text) = &track.segments[si] {
-        let new_len = t - track.start_of(si);
+        let new_len = checked_time_sub(&t, &track.start_of(si))?;
         if new_len <= Seconds::from_integer(0) || new_len >= text.duration {
             return Err(EditError::NothingToTrim(stamp(project, &t)));
         }
-        let trimmed = text.duration - new_len;
+        let trimmed = checked_time_sub(&text.duration, &new_len)?;
         return trim_text_edge(
             project, track, ti, si, text, new_len, trimmed, false, t, ripple,
         );
@@ -371,7 +375,7 @@ fn trim_gap_out_at_on(
 ) -> Result<Batch, EditError> {
     // Gap region: the playhead trims the region's out-edge.
     let (ti, first, last, _rs, re) = gap_region_at(project, ti, &t)?;
-    let delta = re - t;
+    let delta = checked_time_sub(&re, &t)?;
     if delta <= Seconds::from_integer(0) {
         return Err(EditError::NothingToTrim(stamp(project, &t)));
     }
@@ -465,7 +469,7 @@ fn trim_text_edge(
             index: gi,
             before: Segment::Gap(g.clone()),
             after: Segment::Gap(Gap {
-                duration: g.duration + trimmed,
+                duration: checked_time_add(&g.duration, &trimmed)?,
             }),
         });
     } else if let Some(g) = gap_piece(trimmed) {
@@ -505,11 +509,11 @@ fn trim_adjustment_out(
     t: Seconds,
     ripple: bool,
 ) -> Result<Batch, EditError> {
-    let new_len = t - track.start_of(si);
+    let new_len = checked_time_sub(&t, &track.start_of(si))?;
     if new_len <= Seconds::from_integer(0) || new_len >= adjustment.duration {
         return Err(EditError::NothingToTrim(stamp(project, &t)));
     }
-    let trimmed = adjustment.duration - new_len;
+    let trimmed = checked_time_sub(&adjustment.duration, &new_len)?;
     trim_adjustment_edge(
         project, track, ti, si, adjustment, new_len, trimmed, false, t, ripple,
     )
@@ -570,7 +574,7 @@ fn trim_adjustment_edge(
             index: gi,
             before: Segment::Gap(g.clone()),
             after: Segment::Gap(Gap {
-                duration: g.duration + trimmed,
+                duration: checked_time_add(&g.duration, &trimmed)?,
             }),
         });
     } else if let Some(g) = gap_piece(trimmed) {

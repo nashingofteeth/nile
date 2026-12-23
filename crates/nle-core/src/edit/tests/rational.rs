@@ -169,3 +169,42 @@ fn a_hostile_speed_gap_grow_refuses_instead_of_panicking() {
         "trimming the gap in-edge back toward the clip must be refused"
     );
 }
+
+/// A hostile validated project whose boundary delta crosses two large coprime
+/// denominators must refuse with `TooLong` before `Ratio` subtraction panics.
+#[test]
+fn a_hostile_speed_extend_with_coprime_gap_and_playhead_refuses_instead_of_panicking() {
+    let tiny = Seconds::new(1, 1i64 << 62);
+    let big = Seconds::from_integer(1i64 << 62);
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(7));
+    let (a, _) = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset");
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        Segment::Gap(Gap { duration: tiny }),
+        Segment::Clip(Clip {
+            id: 2,
+            asset: a,
+            asset_in: Seconds::from_integer(0),
+            asset_out: Seconds::from_integer(1),
+            speed: big,
+            effects: Vec::new(),
+        }),
+    ];
+    p.validate().expect("the hostile fixture passes validation");
+    assert!(
+        matches!(
+            extend_edge_on(&p, 0, 2, true, -1.0 / 3.0),
+            Err(EditError::TooLong(_))
+        ),
+        "head extend across a coprime-denominator delta must be refused"
+    );
+    assert!(
+        matches!(
+            extend_edge_on(&p, 0, 2, false, 1.0 / 7.0),
+            Err(EditError::TooLong(_))
+        ),
+        "tail extend across a coprime-denominator delta must be refused"
+    );
+}
