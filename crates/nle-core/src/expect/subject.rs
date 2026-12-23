@@ -6,9 +6,8 @@ use crate::analysis::{ProductResult, SAMPLE_VERSION};
 use crate::project::Fit;
 use crate::report::FrameLocation;
 use crate::time::format_seconds;
-use crate::timeline::Effect;
 
-use super::geometry::geometry_chain_at;
+use super::geometry::{geometry_chain_at, geometry_scale};
 use super::run::clip_start;
 use super::{CheckOutcome, Ctx, failed, passed};
 
@@ -164,6 +163,7 @@ pub(super) fn check_subject_in_frame(
             return out;
         };
         let at = clip.timeline_offset_of(source);
+        let supersample = geometry_scale(&clip.effects);
         // Resolve the time-varying stack at this frame. Crop/scale/offset
         // compose through the export's own geometry tracker in list order, so
         // any resolved effect kind is judged against the picture actually left
@@ -182,7 +182,7 @@ pub(super) fn check_subject_in_frame(
                     ));
                     return out;
                 };
-                let geometry = Effect::geometry(&chain, canvas);
+                let geometry = crate::timeline::EffectGeometry::scaled(&chain, canvas, supersample);
                 if geometry.is_empty() {
                     return failed(
                         out,
@@ -248,9 +248,10 @@ pub(super) fn check_subject_in_frame(
                 let viewport = ((sw - vw) / 2.0, (sh - vh) / 2.0, vw, vh);
                 let (projected, content) = match static_geometry {
                     Some(geometry) => {
-                        let pixels = geometry.project(rect.0, rect.1, rect.2, rect.3);
-                        let (vx, vy, vw, vh) = geometry.visible();
-                        (pixels, (vx as f64, vy as f64, vw as f64, vh as f64))
+                        let pixels =
+                            geometry.project_scaled(rect.0, rect.1, rect.2, rect.3, supersample);
+                        let content = geometry.visible_scaled(supersample);
+                        (pixels, content)
                     }
                     None => (
                         (rect.0 * sw, rect.1 * sh, rect.2 * sw, rect.3 * sh),
@@ -279,12 +280,12 @@ pub(super) fn check_subject_in_frame(
             } else {
                 match static_geometry {
                     Some(geometry) => {
-                        let (x, y, w, h) = geometry.project(rect.0, rect.1, rect.2, rect.3);
-                        let (vx, vy, vw, vh) = geometry.visible();
-                        let (vw, vh) = (vw as f64, vh as f64);
+                        let (x, y, w, h) =
+                            geometry.project_scaled(rect.0, rect.1, rect.2, rect.3, supersample);
+                        let (vx, vy, vw, vh) = geometry.visible_scaled(supersample);
                         (
-                            (x - vx as f64) * 100.0 / vw,
-                            (y - vy as f64) * 100.0 / vh,
+                            (x - vx) * 100.0 / vw,
+                            (y - vy) * 100.0 / vh,
                             w * 100.0 / vw,
                             h * 100.0 / vh,
                         )

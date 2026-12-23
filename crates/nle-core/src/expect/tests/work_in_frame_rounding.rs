@@ -73,3 +73,42 @@ fn work_in_frame_cover_static_rejects_a_two_canvas_pixel_miss() {
     assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
     assert!(outcome.detail.unwrap().contains("margin"));
 }
+
+/// Keyed deliverables compile their passes on a 2x source canvas, so the
+/// geometry tracker used by the CV checks must use that same 2x pass rounding
+/// (a 50% crop of a 321-px source is 160.5 source pixels, not 1x's 161).
+#[test]
+fn keyed_geometry_matches_two_x_export_pass_rounding() {
+    let keyed = vec![Effect::Crop {
+        x: 0.0,
+        y: 0.0,
+        w: 50.0,
+        h: 100.0,
+        keys: vec![CropKey::of(
+            Seconds::from_integer(1),
+            0.0,
+            0.0,
+            50.0,
+            100.0,
+            Ease::Linear,
+        )],
+        origin: Seconds::from_integer(0),
+    }];
+    let scale = crate::expect::geometry::geometry_scale(&keyed);
+    assert_eq!(scale, 2, "a keyed clip renders through the 2x stack");
+    let chain: Vec<Effect> = Effect::resolved_stack(&keyed, Seconds::from_integer(1))
+        .into_iter()
+        .map(|effect| effect.to_effect())
+        .collect();
+    let geometry = crate::timeline::EffectGeometry::scaled(&chain, (321, 241), scale);
+    assert_eq!(geometry.visible_scaled(scale), (0.0, 0.0, 160.5, 241.0));
+    let one_x = Effect::geometry(&chain, (321, 241));
+    assert_eq!(
+        one_x.visible(),
+        (0, 0, 161, 241),
+        "1x rounding is the mismatch this guard prevents"
+    );
+    let projected = geometry.project_scaled(0.25, 0.25, 0.5, 0.5, scale);
+    assert_eq!(projected.0, 80.25);
+    assert_eq!(projected.2, 160.5);
+}

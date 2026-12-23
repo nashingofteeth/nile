@@ -5,9 +5,8 @@
 
 use crate::project::{Fit, VideoSettings};
 use crate::report::FrameLocation;
-use crate::timeline::Effect;
 
-use super::geometry::geometry_chain_at;
+use super::geometry::{geometry_chain_at, geometry_scale};
 use super::run::clip_start;
 use super::{CheckOutcome, Ctx, failed, passed};
 
@@ -61,7 +60,8 @@ pub(super) fn check_work_in_frame(
             ));
             return out;
         };
-        let geometry = Effect::geometry(&chain, source_size);
+        let scale = geometry_scale(&clip.effects);
+        let geometry = crate::timeline::EffectGeometry::scaled(&chain, source_size, scale);
         if geometry.is_empty() {
             return failed(
                 out,
@@ -73,18 +73,11 @@ pub(super) fn check_work_in_frame(
         if !geometry.changes_picture() {
             continue;
         }
-        let (x, y, w, h) = geometry.visible();
+        let (x, y, w, h) = geometry.visible_scaled(scale);
         // The geometry tracker works in source pixels; `canvas_box` maps that
         // box through the render's fit, so contain adds the letterbox pad.
-        let Some(projected) = canvas_box(
-            fit,
-            ctx.report.canvas.as_ref(),
-            source_size,
-            x as f64,
-            y as f64,
-            w as f64,
-            h as f64,
-        ) else {
+        let Some(projected) = canvas_box(fit, ctx.report.canvas.as_ref(), source_size, x, y, w, h)
+        else {
             out.detail = Some(format!("clip #{id}: report carries no canvas; re-export"));
             return out;
         };
@@ -94,10 +87,10 @@ pub(super) fn check_work_in_frame(
                 format!("clip #{id} leaves no picture on the cover canvas"),
             );
         };
-        // Geometry is exact integer source pixels under stretch/contain. Only
-        // `cover` re-samples it, and its error is the fit's **canvas**
-        // rounding — not a source pixel — so this path gets one canvas pixel
-        // of slack.
+        // Static geometry is exact integer source pixels under stretch/contain;
+        // keyed 2x passes keep half-pixel source precision. Only `cover`
+        // re-samples it, and its error is the fit's **canvas** rounding — not
+        // a source pixel — so this path gets one canvas pixel of slack.
         let (tol_x, tol_y) = match (fit, ctx.report.canvas.as_ref()) {
             (Fit::Cover, Some(canvas)) => (
                 100.0 / f64::from(canvas.width),

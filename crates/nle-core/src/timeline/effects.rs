@@ -515,8 +515,12 @@ impl Effect {
                     None
                 }
             }
-            Effect::Lut { keys, origin, .. } => {
-                if key_times_bad(keys, *origin) {
+            Effect::Lut { path, keys, origin } => {
+                if path.trim().is_empty()
+                    || keys.iter().any(|key| key.params.path.trim().is_empty())
+                {
+                    Some("lut path must not be empty")
+                } else if key_times_bad(keys, *origin) {
                     Some("effect parameter is out of range")
                 } else {
                     None
@@ -756,7 +760,12 @@ impl Effect {
     /// One effect: its filter and the picture box it leaves behind. Computing
     /// both together keeps the emitted geometry and the tracked box from
     /// drifting apart.
-    fn apply(&self, canvas: (u32, u32), picture: Picture, exact: bool) -> (String, Picture) {
+    pub(super) fn apply(
+        &self,
+        canvas: (u32, u32),
+        picture: Picture,
+        exact: bool,
+    ) -> (String, Picture) {
         match self {
             Effect::Crop { x, y, w, h, .. } => {
                 if picture.content.is_empty() {
@@ -945,6 +954,14 @@ fn sample_discrete_path(
 }
 
 /// Retime one key list and its origin onto the same source frames.
+///
+/// A key's visible local time is `key.at - origin`; retiming scales authored
+/// coordinates by `old_speed / new_speed` and shifts the origin by the
+/// `asset_in` head move `(new_in - old_in) / new_speed`. Mapping `key.at` and
+/// `origin` independently through the source boundary would cancel that head
+/// shift out of `key.at - origin`. Adding the same gauge shift to every key
+/// and the origin keeps mapped keys nonnegative without moving their visible
+/// times when the head moves later.
 fn retime_list<P>(
     keys: &mut [Keyframe<P>],
     origin: &mut Seconds,
@@ -956,12 +973,14 @@ fn retime_list<P>(
     if keys.is_empty() {
         return;
     }
+    let least = keys.iter().map(|key| key.at).min().unwrap_or_default();
+    let ratio = old_speed / new_speed;
+    let delta = (old_in - new_in) / new_speed;
+    let shift = -(least * ratio + delta + delta).min(Seconds::from_integer(0));
     for key in keys.iter_mut() {
-        let source = super::model::source_time(old_in, old_speed, key.at);
-        key.at = super::model::offset_of_source(new_in, new_speed, source);
+        key.at = key.at * ratio + delta + delta + shift;
     }
-    let source = super::model::source_time(old_in, old_speed, *origin);
-    *origin = super::model::offset_of_source(new_in, new_speed, source);
+    *origin = *origin * ratio + delta + shift;
 }
 
 /// Scale one key list's offsets and origin by a duration ratio.

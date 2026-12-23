@@ -9,6 +9,16 @@
 use crate::time::Seconds;
 use crate::timeline::Effect;
 
+/// The supersample factor the export uses for this clip's resolved stack:
+/// keyed clips compile through the 2× deliverable stack, static clips at 1×.
+pub(super) fn geometry_scale(effects: &[Effect]) -> u32 {
+    if effects.iter().any(Effect::is_keyed) {
+        2
+    } else {
+        1
+    }
+}
+
 /// Resolve `effects` at clip-local `local` into a static chain for
 /// `Effect::geometry`. `None` means the stack has no geometry effect at all,
 /// so the picture fills the source frame and no canvas probe is needed.

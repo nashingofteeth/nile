@@ -11,6 +11,23 @@ pub struct EffectGeometry {
 }
 
 impl EffectGeometry {
+    /// Resolve `effects` on a `scale`× supersampled canvas (keyed deliverables
+    /// use 2×); `*_scaled` accessors read the result back in source pixels.
+    pub(crate) fn scaled(effects: &[super::Effect], canvas: (u32, u32), scale: u32) -> Self {
+        let scale = scale.max(1);
+        if scale == 1 {
+            return super::Effect::geometry(effects, canvas);
+        }
+        let scaled = (
+            canvas.0.saturating_mul(scale),
+            canvas.1.saturating_mul(scale),
+        );
+        let mut picture = Picture::full(scaled);
+        for effect in effects {
+            picture = effect.apply(scaled, picture, false).1;
+        }
+        Self { picture }
+    }
     /// The visible picture box on the canvas: `(x, y, w, h)` in pixels.
     pub fn visible(&self) -> (i64, i64, i64, i64) {
         let content = self.picture.content;
@@ -37,6 +54,30 @@ impl EffectGeometry {
         let x1 = map.scale_x * (x + w) + map.offset_x;
         let y1 = map.scale_y * (y + h) + map.offset_y;
         (x0, y0, x1 - x0, y1 - y0)
+    }
+
+    /// The visible box in source pixels for a chain resolved on a `scale`×
+    /// supersampled canvas (the keyed export passes use 2×). Coordinates may
+    /// be fractional source pixels.
+    pub(crate) fn visible_scaled(&self, scale: u32) -> (f64, f64, f64, f64) {
+        let (x, y, w, h) = self.visible();
+        let s = f64::from(scale.max(1));
+        (x as f64 / s, y as f64 / s, w as f64 / s, h as f64 / s)
+    }
+
+    /// [`Self::project`] for a chain resolved on a `scale`× supersampled
+    /// canvas, returned in source-pixel units.
+    pub(crate) fn project_scaled(
+        &self,
+        x: f64,
+        y: f64,
+        w: f64,
+        h: f64,
+        scale: u32,
+    ) -> (f64, f64, f64, f64) {
+        let (x, y, w, h) = self.project(x, y, w, h);
+        let s = f64::from(scale.max(1));
+        (x / s, y / s, w / s, h / s)
     }
 }
 
