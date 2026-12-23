@@ -377,7 +377,7 @@ optional, with approve/reject human-only and skip gated by the approval policy
 (`skip_by` allowing `"human"`, or `"policy"` with a matching expert policy). `nile intent preview` is a read that refuses a stale proposal before simulating: it prints the
 structured diff, playhead/anchor consequence, expectation verdicts, bounded evidence refs (stills, contact sheet, audio summary, projected reports) and provenance without writing the project; `--json` prints the wire-shaped preview object. `nile intent apply` refuses a stale proposal and a
 moved project, applies the intent's sequence plan and action batch as one undo
-entry, attaches its expectations as ordinary annotations, saves, and marks it applied. The store contract is `docs/pitfalls/intents.md`.
+entry, attaches its expectations as ordinary annotations, saves, and marks it applied. In the TUI, `:intent` shows the same preview evidence; Enter accepts as one undoable edit, `a` approves, `s` skips, `x` rejects with a reason, `n` edits the review note, and Tab/Shift-Tab cycles same-base alternates. The store contract is `docs/pitfalls/intents.md`.
 
 The client-side expert toolkit (`crates/nle-expert-kit`), the post-review run contract and its API are `docs/experts.md`.
 
