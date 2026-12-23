@@ -9,7 +9,7 @@ use crate::timeline::{Clip, Gap, Segment, Track};
 use super::transitions::{Straddle, ensure_blend_fits, shift_blend_side, transition_only_span};
 use super::trim::{ripple_gap_in_on, trim_or_absorb_head, trim_or_absorb_tail};
 use super::util::{
-    coalesce_gaps_in_batch, raw_index_at, secs_f64, segment_note, snap, source_span, stamp,
+    checked_source_edge, coalesce_gaps_in_batch, raw_index_at, secs_f64, segment_note, snap, stamp,
     track_at, video_track_index,
 };
 use super::{Batch, EditError, EditOp, planned};
@@ -504,11 +504,11 @@ fn extended_clip(
             return Err(EditError::NothingToTrim(stamp(project, &t)));
         }
         let delta = edge - t;
-        let asset_in = c.asset_in - source_span(c, delta);
+        let (asset_in, span) = checked_source_edge(c, delta, &c.asset_in, false)?;
         if asset_in < Seconds::from_integer(0) {
             return Err(EditError::BeforeAsset {
                 id: c.id,
-                needed: stamp(project, &source_span(c, delta)),
+                needed: stamp(project, &span),
                 ain: stamp(project, &c.asset_in),
             });
         }
@@ -522,7 +522,7 @@ fn extended_clip(
     if t <= edge {
         return Err(EditError::NothingToTrim(stamp(project, &t)));
     }
-    let asset_out = c.asset_out + source_span(c, t - edge);
+    let (asset_out, _) = checked_source_edge(c, t - edge, &c.asset_out, true)?;
     let asset = project
         .asset(c.asset)
         .ok_or(EditError::ClipNotFound(c.asset))?;

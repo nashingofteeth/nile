@@ -3,7 +3,7 @@
 //! general stack compiler), plus the clip methods that move an effect's
 //! origin, cut or retime it.
 
-use super::{Clip, CropKey, CropWindow, Ease, Effect, Keyframe};
+use super::{Clip, CropKey, CropWindow, Ease, Effect, Keyframe, checked_source_time};
 use crate::time::{
     Seconds, checked_add, checked_div, checked_mul, checked_sub, frame_of,
     frame_to_seconds_nearest, secs_f64,
@@ -736,6 +736,27 @@ impl Clip {
         };
         right.rebase_crop_keys(cut);
         right
+    }
+
+    /// [`split_left_at`] with checked source arithmetic: `None` when the cut's
+    /// source span overflows the exact rational instead of panicking in
+    /// `Ratio`.
+    pub(crate) fn checked_split_left_at(&self, cut: Seconds) -> Option<Clip> {
+        let asset_out = checked_source_time(self.asset_in, self.speed, cut)?;
+        Some(Clip {
+            asset_out,
+            ..self.clone()
+        })
+    }
+
+    /// [`split_right_at`] with checked source arithmetic.
+    pub(crate) fn checked_split_right_at(&self, cut: Seconds) -> Option<Clip> {
+        let mut right = Clip {
+            asset_in: checked_source_time(self.asset_in, self.speed, cut)?,
+            ..self.clone()
+        };
+        right.rebase_crop_keys(cut);
+        Some(right)
     }
 
     /// Move key offsets and the origin after a retime, keeping each on the

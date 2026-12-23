@@ -5,11 +5,11 @@
 
 use crate::project::Project;
 use crate::time::Seconds;
-use crate::timeline::{Clip, Gap, Segment};
+use crate::timeline::{Clip, Gap, MAX_TIMELINE_SECONDS, Segment};
 
 use super::super::util::{
-    at_least_a_frame, coalesce_gaps_in_batch, exact_time, gap_piece, gap_region_at, source_span,
-    stamp, track_at, video_track_index,
+    at_least_a_frame, checked_source_edge, coalesce_gaps_in_batch, exact_time, gap_piece,
+    gap_region_at, stamp, track_at, video_track_index,
 };
 use super::super::{Batch, EditError, EditOp};
 use super::blend::trim_beside_blend_on;
@@ -71,16 +71,20 @@ pub(super) fn trim_in_at_on(
         if let Some(batch) = trim_beside_blend_on(project, ti, si, t, false, ripple)? {
             return Ok(batch);
         }
+        let (asset_in, _) = checked_source_edge(c, delta, &c.asset_in, true)?;
         let mut after = Clip {
             id: c.id,
             asset: c.asset,
-            asset_in: c.asset_in + source_span(c, delta),
+            asset_in,
             asset_out: c.asset_out,
             speed: c.speed,
             effects: c.effects.clone(),
         };
         after.rebase_crop_keys(delta);
-        at_least_a_frame(project, &after.duration())?;
+        let duration = after
+            .checked_duration()
+            .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+        at_least_a_frame(project, &duration)?;
         let desc = format!("trim in to {}", stamp(project, &t));
         let mut ops = vec![EditOp::Replace {
             track: ti,
@@ -200,7 +204,8 @@ fn trim_gap_in_at_on(
         let pi = first - 1;
         let prev = prev.clone();
         let mut after = prev.clone();
-        after.asset_out = prev.asset_out + source_span(&prev, delta);
+        let (asset_out, _) = checked_source_edge(&prev, delta, &prev.asset_out, true)?;
+        after.asset_out = asset_out;
         let asset = project
             .asset(after.asset)
             .ok_or(EditError::ClipNotFound(after.asset))?;
@@ -272,15 +277,19 @@ pub(super) fn trim_out_at_on(
         if let Some(batch) = trim_beside_blend_on(project, ti, si, t, true, ripple)? {
             return Ok(batch);
         }
+        let (asset_out, _) = checked_source_edge(c, new_len, &c.asset_in, true)?;
         let after = Clip {
             id: c.id,
             asset: c.asset,
             asset_in: c.asset_in,
-            asset_out: c.asset_in + source_span(c, new_len),
+            asset_out,
             speed: c.speed,
             effects: c.effects.clone(),
         };
-        at_least_a_frame(project, &after.duration())?;
+        let duration = after
+            .checked_duration()
+            .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+        at_least_a_frame(project, &duration)?;
         let trimmed = seg_start + c.duration() - t;
         let desc = format!("trim out to {}", stamp(project, &t));
         let mut ops = vec![EditOp::Replace {
@@ -376,12 +385,13 @@ fn trim_gap_out_at_on(
         let ni = last + 1;
         let next = next.clone();
         let mut after = next.clone();
-        after.asset_in = next.asset_in - source_span(&next, delta);
+        let (asset_in, span) = checked_source_edge(&next, delta, &next.asset_in, false)?;
+        after.asset_in = asset_in;
         after.rebase_crop_keys(-delta);
         if after.asset_in < Seconds::from_integer(0) {
             return Err(EditError::BeforeAsset {
                 id: next.id,
-                needed: stamp(project, &source_span(&next, delta)),
+                needed: stamp(project, &span),
                 ain: stamp(project, &next.asset_in),
             });
         }
