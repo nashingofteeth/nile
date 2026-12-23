@@ -599,6 +599,11 @@ fn resolve_source(
     let declared_path = PathBuf::from(declared);
     if declared_path.is_absolute() {
         candidates.push(declared_path.clone());
+        if let Some(dir) = media
+            && let Some(base) = declared_path.file_name()
+        {
+            candidates.push(dir.join(base));
+        }
     } else {
         candidates.push(show_dir.join(&declared_path));
         if let Some(dir) = media {
