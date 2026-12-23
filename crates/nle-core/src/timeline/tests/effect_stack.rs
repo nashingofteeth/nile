@@ -294,14 +294,14 @@ fn retime_scales_each_effect_keys_and_origin() {
     retimed.asset_in = Seconds::new(1, 2);
     retimed.speed = Seconds::from_integer(2);
     retimed.retime_crop_keys(Seconds::from_integer(1), Seconds::from_integer(1));
-    // key at local 1 -> source 1 + 1 = 2 -> new offset (2 - 0.5) / 2 = 0.75.
-    // key at local 2 -> source 3 -> (3 - 0.5) / 2 = 1.25.
-    // origin 0.25 -> source 1.25 -> (1.25 - 0.5) / 2 = 0.375.
+    // visible local time (at - origin): key1 0.75 -> source 1.75 -> new
+    // visible 0.625; key2 1.75 -> source 2.75 -> new visible 1.125. The new
+    // origin is (1 + 0.25 - 0.5) / 2 = 0.375, so keys are 1.0 and 1.5.
     for effect in &retimed.effects {
         if effect.is_keyed() {
             assert_eq!(
                 key_times(effect),
-                vec![Seconds::new(3, 4), Seconds::new(5, 4)],
+                vec![Seconds::from_integer(1), Seconds::new(3, 2)],
                 "{effect:?}"
             );
             assert_eq!(effect.origin(), Seconds::new(3, 8), "{effect:?}");
@@ -324,6 +324,56 @@ fn retime_scales_each_effect_keys_and_origin() {
         } else {
             assert_eq!(effect.origin(), Seconds::from_integer(0));
         }
+    }
+}
+
+#[test]
+fn retime_keeps_key_source_frame_when_asset_in_moves() {
+    for (origin, want_visible, want_origin) in [
+        (
+            Seconds::from_integer(0),
+            Seconds::new(3, 4),
+            Seconds::new(1, 4),
+        ),
+        (Seconds::new(1, 4), Seconds::new(5, 8), Seconds::new(3, 8)),
+    ] {
+        let mut effect = Effect::Crop {
+            x: 0.0,
+            y: 0.0,
+            w: 50.0,
+            h: 50.0,
+            keys: vec![CropKey::of(
+                Seconds::from_integer(1),
+                0.0,
+                0.0,
+                50.0,
+                50.0,
+                Ease::Linear,
+            )],
+            origin,
+        };
+        let old_visible = Seconds::from_integer(1) - origin;
+        let old_source = crate::timeline::source_time(
+            Seconds::from_integer(1),
+            Seconds::from_integer(1),
+            old_visible,
+        );
+        effect.retime_keys(
+            Seconds::from_integer(1),
+            Seconds::from_integer(1),
+            Seconds::new(1, 2),
+            Seconds::from_integer(2),
+        );
+        let new_origin = effect.origin();
+        let key_at = key_times(&effect)[0];
+        let new_visible = key_at - new_origin;
+        assert_eq!(new_origin, want_origin);
+        assert_eq!(new_visible, want_visible);
+        assert_eq!(
+            crate::timeline::source_time(Seconds::new(1, 2), Seconds::from_integer(2), new_visible),
+            old_source,
+            "the key stays on its source frame when asset_in moves"
+        );
     }
 }
 
@@ -360,13 +410,13 @@ fn eq_colour_controls_survive_origin_retime_and_scale() {
     assert_eq!(effect.origin(), Seconds::new(1, 8));
     assert_eq!(
         key_times(&effect),
-        vec![Seconds::new(1, 4), Seconds::new(3, 4)]
+        vec![Seconds::from_integer(0), Seconds::new(1, 2)]
     );
     effect.scale_keys(Seconds::new(1, 2));
     assert_eq!(effect.origin(), Seconds::new(1, 16));
     assert_eq!(
         key_times(&effect),
-        vec![Seconds::new(1, 8), Seconds::new(3, 8)]
+        vec![Seconds::from_integer(0), Seconds::new(1, 4)]
     );
     let Effect::Eq { keys, .. } = &effect else {
         panic!("eq");

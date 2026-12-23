@@ -515,8 +515,12 @@ impl Effect {
                     None
                 }
             }
-            Effect::Lut { keys, origin, .. } => {
-                if key_times_bad(keys, *origin) {
+            Effect::Lut { path, keys, origin } => {
+                if path.trim().is_empty()
+                    || keys.iter().any(|key| key.params.path.trim().is_empty())
+                {
+                    Some("lut path must not be empty")
+                } else if key_times_bad(keys, *origin) {
                     Some("effect parameter is out of range")
                 } else {
                     None
@@ -945,6 +949,12 @@ fn sample_discrete_path(
 }
 
 /// Retime one key list and its origin onto the same source frames.
+///
+/// A key's visible local time is `key.at - origin`, so a moved `asset_in`
+/// shifts that visible time through the source boundary: map each key's
+/// visible source frame first, then re-add the newly mapped origin. Mapping
+/// `key.at` and `origin` independently would cancel the head shift out of
+/// `key.at - origin`.
 fn retime_list<P>(
     keys: &mut [Keyframe<P>],
     origin: &mut Seconds,
@@ -956,12 +966,15 @@ fn retime_list<P>(
     if keys.is_empty() {
         return;
     }
+    let old_origin = *origin;
+    let origin_source = super::model::source_time(old_in, old_speed, old_origin);
+    let new_origin = super::model::offset_of_source(new_in, new_speed, origin_source);
+    *origin = new_origin;
     for key in keys.iter_mut() {
-        let source = super::model::source_time(old_in, old_speed, key.at);
-        key.at = super::model::offset_of_source(new_in, new_speed, source);
+        let visible = key.at - old_origin;
+        let source = super::model::source_time(old_in, old_speed, visible);
+        key.at = super::model::offset_of_source(new_in, new_speed, source) + new_origin;
     }
-    let source = super::model::source_time(old_in, old_speed, *origin);
-    *origin = super::model::offset_of_source(new_in, new_speed, source);
 }
 
 /// Scale one key list's offsets and origin by a duration ratio.
