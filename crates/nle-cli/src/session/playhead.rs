@@ -276,14 +276,21 @@ pub fn reanchor(
                 segment_ending_at(track, t).or_else(|| track.index_at(t))
             });
             match idx {
-                Some(i) if !matches!(project.timeline.tracks[ti].segments[i], Segment::Clip(_)) => {
-                    g.at
-                }
                 // The segment is no longer under the playhead. If its identity
                 // survives, a ripple moved it: stay put rather than jump to
                 // the old start, which now sits inside unrelated material.
                 // Only a removal (a gap or transition delete) leaves the seam.
                 _ if track.is_some_and(|track| anchor_survives(track, &g)) => playhead,
+                // A gap has no id: any non-media segment under the old time
+                // still keeps the playhead put. Identified anchors fall through
+                // to the seam when their segment vanished, even if another
+                // text/adjustment/gap/transition moved under the old time.
+                Some(i)
+                    if g.anchored.is_none()
+                        && !matches!(project.timeline.tracks[ti].segments[i], Segment::Clip(_)) =>
+                {
+                    g.at
+                }
                 _ => g.start,
             }
         }
@@ -696,6 +703,73 @@ mod tests {
                 ..
             }))
         ));
+    }
+
+    #[test]
+    fn a_deleted_text_with_another_non_media_segment_under_t_leaves_its_seam() {
+        let mut p = Project::new();
+        p.fps = Some(Seconds::from_integer(30));
+        let clip = |id, out: i64| {
+            Segment::Clip(Clip::new(
+                id,
+                1,
+                Seconds::from_integer(0),
+                Seconds::from_integer(out),
+            ))
+        };
+        let text = |id, dur: i64| {
+            Segment::Text(TextSegment {
+                id,
+                duration: Seconds::from_integer(dur),
+                text: "T".into(),
+                style: TextStyle::default(),
+            })
+        };
+        let adjustment = |id, dur: i64| {
+            Segment::Adjustment(AdjustmentSegment {
+                id,
+                duration: Seconds::from_integer(dur),
+                effects: Vec::new(),
+            })
+        };
+
+        // Text #3 is removed by a ripple delete while Text #4 moves under the
+        // old playhead time; that unrelated text must not hide the removal.
+        p.timeline.tracks[0].segments = vec![clip(1, 2), text(3, 2), text(4, 2)];
+        let anchor = edit_anchor(&p, 3.0, 0);
+        assert!(matches!(
+            anchor,
+            Some(Anchor::Gap(GapAnchor {
+                anchored: Some(AnchoredSegment::Text(3)),
+                ..
+            }))
+        ));
+        let mut removed = p.clone();
+        removed.timeline.tracks[0].segments = vec![clip(1, 2), text(4, 2)];
+        assert_eq!(
+            reanchor(&removed, 3.0, 0, anchor, None),
+            2.0,
+            "the deleted text leaves its seam even under another text"
+        );
+
+        // The same applies to an adjustment anchor over a replacement text.
+        let mut a = p.clone();
+        a.timeline.tracks[0].segments = vec![clip(1, 2), adjustment(5, 2), clip(2, 2)];
+        let anchor_a = edit_anchor(&a, 3.0, 0);
+        assert!(matches!(
+            anchor_a,
+            Some(Anchor::Gap(GapAnchor {
+                anchored: Some(AnchoredSegment::Adjustment(5)),
+                ..
+            }))
+        ));
+        let mut a_removed = a.clone();
+        a_removed.timeline.tracks[0].segments = vec![clip(1, 2), text(4, 2), clip(2, 2)];
+        assert_eq!(
+            reanchor(&a_removed, 3.0, 0, anchor_a, None),
+            2.0,
+            "the deleted adjustment leaves its seam even under another text"
+        );
     }
 
     /// A media edit with no anchor (the extend-mode commit path) still
