@@ -183,5 +183,13 @@ mod tests {
         assert!(!is_notification(&serde_json::json!({
             "jsonrpc": "2.0", "id": 1, "method": "project.show"
         })));
+        for bad in [
+            serde_json::json!({"jsonrpc": "1.0", "method": "project.show"}),
+            serde_json::json!({"jsonrpc": "2.0", "method": 5}),
+            serde_json::json!({"method": "project.show"}),
+            serde_json::json!({"jsonrpc": "2.0"}),
+        ] {
+            assert!(!is_notification(&bad), "{bad} is not a notification");
+        }
     }
 }
