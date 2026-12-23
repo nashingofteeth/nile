@@ -228,6 +228,65 @@ fn transition_clip_side_between_gaps_is_not_satisfied_by_distant_clip() {
 }
 
 #[test]
+fn transition_side_across_gap_checks_effects() {
+    let effect = |amount| Effect::eq(amount, 1.0, 1.0);
+    // Outgoing clip side crosses a gap before the transition; the immediate
+    // incoming side still touches its own clip, so only the distant-clip check
+    // can catch the stale effects.
+    let outgoing = project_with_base_segments(vec![
+        Segment::Clip(Clip::new(
+            1,
+            1,
+            Seconds::from_integer(0),
+            Seconds::from_integer(2),
+        )),
+        Segment::Gap(Gap {
+            duration: Seconds::from_integer(1),
+        }),
+        transition_segment(
+            2,
+            1,
+            clip_side(1, 2, 3, vec![effect(0.2)]),
+            clip_side(1, 3, 4, vec![effect(0.3)]),
+        ),
+        Segment::Clip(Clip {
+            effects: vec![effect(0.3)],
+            ..Clip::new(3, 1, Seconds::from_integer(3), Seconds::from_integer(4))
+        }),
+    ]);
+    let err = outgoing
+        .invariants()
+        .expect_err("outgoing cross-gap effects mismatch must fail");
+    assert!(err.to_string().contains("no matching clip"), "{err}");
+
+    // Incoming clip side crosses a gap after the transition; the immediate
+    // outgoing side still touches its clip.
+    let incoming = project_with_base_segments(vec![
+        Segment::Clip(Clip {
+            effects: vec![effect(0.2)],
+            ..Clip::new(1, 1, Seconds::from_integer(0), Seconds::from_integer(1))
+        }),
+        transition_segment(
+            2,
+            1,
+            clip_side(1, 1, 2, vec![effect(0.2)]),
+            clip_side(1, 2, 3, vec![effect(0.3)]),
+        ),
+        Segment::Gap(Gap {
+            duration: Seconds::from_integer(1),
+        }),
+        Segment::Clip(Clip {
+            effects: vec![effect(0.4)],
+            ..Clip::new(3, 1, Seconds::from_integer(3), Seconds::from_integer(5))
+        }),
+    ]);
+    let err = incoming
+        .invariants()
+        .expect_err("incoming cross-gap effects mismatch must fail");
+    assert!(err.to_string().contains("no matching clip"), "{err}");
+}
+
+#[test]
 fn transition_side_with_keyed_effect_still_checks_static_effects() {
     use crate::timeline::{CropKey, Ease};
     let keyed = || Effect::Crop {

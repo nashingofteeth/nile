@@ -119,7 +119,7 @@ EOF
 fn f() { let _ = local_path_arg_os(&path); }
 EOF
   cat > "$tmp/crates/nle-cli/src/mpv.rs" <<'EOF'
-fn spawn() {
+fn spawn_args() {
     let _ = "--no-config";
     let _ = "--input-ipc-server=/tmp/x.sock";
     let _ = Command::new("mpv");
@@ -381,7 +381,7 @@ EOF
   restore
 
   cat > "$tmp/crates/nle-cli/src/mpv.rs" <<'EOF'
-fn spawn() {
+fn spawn_args() {
     let _ = "--input-ipc-server=/tmp/x.sock";
     let _ = Command::new("mpv");
 }
@@ -390,7 +390,7 @@ EOF
   restore
 
   cat > "$tmp/crates/nle-cli/src/mpv.rs" <<'EOF'
-fn spawn() {
+fn spawn_args() {
     let _ = "--no-config";
     let _ = Command::new("mpv");
 }
@@ -557,7 +557,7 @@ EOF
   restore
 
   cat > "$tmp/crates/nle-cli/src/mpv.rs" <<'EOF'
-fn spawn() {
+fn spawn_args() {
     let _ = "--no-config";
     let _ = "--input-ipc-server=/tmp/x.sock";
     let _ = Command::new("mpv");
@@ -574,7 +574,7 @@ EOF
   restore
 
   cat > "$tmp/crates/nle-cli/src/mpv.rs" <<'EOF'
-fn spawn() {
+fn spawn_args() {
     let _ = "--no-config";
     let _ = "--input-ipc-server=/tmp/x.sock";
     let _ = Command::new("mpv");
@@ -617,7 +617,7 @@ EOF
   restore
 
   cat > "$tmp/crates/nle-cli/src/mpv.rs" <<'EOF'
-fn spawn() {
+fn spawn_args() {
     let _ = "--no-config";
     let _ = "--input-ipc-server=/tmp/x.sock";
     let _ = Command::new("mpv");
@@ -651,6 +651,55 @@ EOF
   printf 'fn f() { let _ = Command::new("ffmpeg").arg(local_path_arg(path)); }\n' \
     > "$tmp/crates/nle-cli/src/cmd/sheet.rs"
   expect_fail "Command::arg uses lossy path helper"
+  restore
+
+  cat > "$tmp/crates/nle-cli/src/mpv.rs" <<'EOF'
+fn spawn_args() {
+    let _ = "--input-ipc-server=/tmp/x.sock";
+    let _ = Command::new("mpv");
+}
+#[cfg(test)]
+mod tests {
+    fn test_args() { let _ = "--no-config"; }
+}
+EOF
+  expect_fail "test code cannot satisfy production mpv flags"
+  restore
+
+  cat > "$tmp/experts/clip/src/bad_const.rs" <<'EOF'
+const TOOL: &str = "ffmpeg";
+const PROJECT: &str = "nile.json";
+fn bad() {
+    let _ = Command::new(TOOL);
+    std::fs::write(PROJECT, b"x");
+}
+EOF
+  expect_fail "expert const-tainted ffmpeg and nile.json write"
+  restore
+
+  printf 'const TOOL: &str = "ffmpeg";\nfn bad() { let _ = Command::new(TOOL).args(["-i", "x"]); }\n' \
+    > "$tmp/crates/nle-cli/src/bad_spawn.rs"
+  expect_fail "nonliteral ffmpeg spawn"
+  restore
+
+  printf 'fn bad() { let _ = Command::new("mpv"); }\n' \
+    > "$tmp/crates/nle-cli/src/bad_mpv.rs"
+  expect_fail "mpv spawn outside the checked wrapper"
+  restore
+
+  printf 'const TOOL: &str = "mpv";\nfn bad() { let _ = Command::new(TOOL); }\n' \
+    > "$tmp/crates/nle-cli/src/bad_mpv.rs"
+  expect_fail "nonliteral mpv spawn"
+  restore
+
+  printf 'use std::{process::Command as C};\nfn bad() { let _ = C::new("sh"); }\n' \
+    > "$tmp/crates/nle-core/src/bad.rs"
+  expect_fail "nle-core grouped aliased process import"
+  restore
+
+  printf 'fn main() { let _ = std::fs::read_to_string("nile.json"); }\n' \
+    > "$tmp/crates/nle-protocol/build.rs"
+  expect_fail "protocol crate-root build script file I/O"
   restore
 
   if command -v git >/dev/null 2>&1; then
@@ -885,10 +934,11 @@ def has_nile_literal(text: str) -> bool:
 def tainted_vars(text: str, predicate) -> set[str]:
     tainted: set[str] = set()
     assignment = re.compile(
-        r"\blet\s+(?:mut\s+)?([A-Za-z_]\w*)"
+        r"\b(?:let\s+(?:mut\s+)?|const\s+|static\s+(?:mut\s+)?)"
+        r"([A-Za-z_]\w*)"
         r"(?:\s*:\s*[^=;{}()\n]+)?\s*=\s*([^;]+);"
     )
-    for _ in range(3):
+    for _ in range(8):
         changed = False
         for m in assignment.finditer(text):
             var, rhs = m.group(1), m.group(2)
@@ -1050,12 +1100,16 @@ def files_under(*dirs: str) -> list[Path]:
 
 
 NILE_CRATES = ("nle-core", "nle-ffmpeg", "nle-protocol", "nle-expert-kit", "nle-cli")
-nile_sources = {
-    crate: [p for p in sorted((root / "crates" / crate / "src").rglob("*.rs"))]
-    if (root / "crates" / crate / "src").is_dir()
-    else []
-    for crate in NILE_CRATES
-}
+def crate_sources(crate: str) -> list[Path]:
+    base = root / "crates" / crate
+    paths = list(sorted((base / "src").rglob("*.rs"))) if (base / "src").is_dir() else []
+    build = base / "build.rs"
+    if build.is_file():
+        paths.append(build)
+    return sorted(set(paths))
+
+
+nile_sources = {crate: crate_sources(crate) for crate in NILE_CRATES}
 
 # Expert program names come from the manifests so a new expert is covered.
 expert_programs: set[str] = set()
@@ -1084,8 +1138,17 @@ for crate in NILE_CRATES:
                 path,
                 [
                     (r"\bCommand::new\b", "nle-core must not spawn processes"),
-                    (r"\bstd::process::Command\b", "nle-core must not import process command"),
+                    (r"\bprocess\s*::\s*Command\b", "nle-core must not import process command"),
+                    (r"\bprocess\s*::\s*\{[^}]*\bCommand\b",
+                     "nle-core must not import process command"),
+                    (r"\bprocess\s+as\b", "nle-core must not alias the process module"),
+                    (r"\bstd\s*::\s*\{[^}]*\bprocess\b",
+                     "nle-core must not import the process module group"),
                     (r"\bstd::net::", "nle-core must not use network"),
+                    (r"\bnet\s*::", "nle-core must not use network"),
+                    (r"\bnet\s+as\b", "nle-core must not alias the network module"),
+                    (r"\bstd\s*::\s*\{[^}]*\bnet\b",
+                     "nle-core must not import the network module group"),
                     (r"\b(?:TcpStream|TcpListener|UdpSocket|UnixStream|UnixListener)\b",
                      "nle-core must not use sockets"),
                     (r"\bnle_ffmpeg\b", "nle-core must not import nle-ffmpeg"),
@@ -1096,8 +1159,20 @@ for crate in NILE_CRATES:
                 path,
                 [
                     (r"\bstd::fs\b", "nle-protocol must not do filesystem I/O"),
+                    (r"\bfs\s*::", "nle-protocol must not do filesystem I/O"),
+                    (r"\bfs\s+as\b", "nle-protocol must not alias the filesystem module"),
+                    (r"\bstd\s*::\s*\{[^}]*\bfs\b",
+                     "nle-protocol must not import the filesystem module group"),
                     (r"\bstd::process\b", "nle-protocol must not use processes"),
+                    (r"\bprocess\s*::", "nle-protocol must not use processes"),
+                    (r"\bprocess\s+as\b", "nle-protocol must not alias the process module"),
+                    (r"\bstd\s*::\s*\{[^}]*\bprocess\b",
+                     "nle-protocol must not import the process module group"),
                     (r"\bstd::net\b", "nle-protocol must not use the network"),
+                    (r"\bnet\s*::", "nle-protocol must not use the network"),
+                    (r"\bnet\s+as\b", "nle-protocol must not alias the network module"),
+                    (r"\bstd\s*::\s*\{[^}]*\bnet\b",
+                     "nle-protocol must not import the network module group"),
                     (r"\bCommand::new\b", "nle-protocol must not spawn processes"),
                     (r"\b(?:OpenOptions|File::)\b", "nle-protocol must not open files"),
                     (r"\b(?:TcpStream|TcpListener|UdpSocket|UnixStream|UnixListener)\b",
@@ -1289,8 +1364,9 @@ if sampling_path.is_file():
         if token not in sampling_text:
             add(sampling_rel, 1, why)
 
-# Every production ffmpeg/ffprobe spawn site is scanned; the map is a ratchet
-# of known sites, so a new or duplicate spawn fails until its argv is reviewed.
+# Every production ffmpeg/ffprobe/mpv spawn site is scanned, including
+# nonliteral programs reached through const/static/let aliases; the maps are
+# ratchets of known sites, so a new or duplicate spawn fails until reviewed.
 EXPECTED_SPAWNS = {
     "crates/nle-ffmpeg/src/detect.rs": 1,
     "crates/nle-ffmpeg/src/graph/normalize.rs": 1,
@@ -1303,17 +1379,48 @@ EXPECTED_SPAWNS = {
     "crates/nle-cli/src/thumbnails.rs": 1,
     "crates/nle-cli/src/waveform.rs": 1,
 }
-spawn_re = re.compile(r'Command::new\s*\(\s*"(?:ffmpeg|ffprobe)"')
+EXPECTED_MPV_SPAWNS = {"crates/nle-cli/src/mpv.rs": 1}
+
+
+def literal_names(rhs: str) -> str:
+    return " ".join(lit.strip('"') for lit in string_literals(rhs))
+
+
+def ffmpeg_tool_literal(rhs: str) -> bool:
+    return bool(re.search(r"\b(?:ffmpeg|ffprobe)\b", literal_names(rhs)))
+
+
+def mpv_tool_literal(rhs: str) -> bool:
+    return bool(re.search(r"\bmpv\b", literal_names(rhs)))
+
+
 for path in files_under("crates"):
     if is_test_path(path):
         continue
     text = production_text(path)
-    matches = list(spawn_re.finditer(text))
-    if not matches:
+    ffmpeg_tainted = tainted_vars(text, ffmpeg_tool_literal)
+    mpv_tainted = tainted_vars(text, mpv_tool_literal)
+    ffmpeg_matches: list[re.Match[str]] = []
+    mpv_matches: list[re.Match[str]] = []
+    for m in re.finditer(r"Command::new\s*\(", text):
+        args = balanced_call_args(text, m.end() - 1)
+        literals = literal_names(args)
+        ffmpeg_program = bool(re.search(r"\b(?:ffmpeg|ffprobe)\b", literals)) or any(
+            re.search(rf"\b{re.escape(v)}\b", args) for v in ffmpeg_tainted
+        )
+        mpv_program = bool(re.search(r"\bmpv\b", literals)) or any(
+            re.search(rf"\b{re.escape(v)}\b", args) for v in mpv_tainted
+        )
+        if ffmpeg_program:
+            ffmpeg_matches.append(m)
+        if mpv_program:
+            mpv_matches.append(m)
+    if not ffmpeg_matches and not mpv_matches:
         continue
     rel = path.relative_to(root).as_posix()
-    line = text.count("\n", 0, matches[0].start()) + 1
-    for m in matches:
+    first = (ffmpeg_matches or mpv_matches)[0]
+    line = text.count("\n", 0, first.start()) + 1
+    for m in ffmpeg_matches:
         spawn_line = text.count("\n", 0, m.start()) + 1
         if not spawn_guarded(text, m.start()):
             add(
@@ -1322,29 +1429,48 @@ for path in files_under("crates"):
                 "ffmpeg/ffprobe spawn must place positional paths after --"
                 " and route them through local_path_arg",
             )
-    if rel not in EXPECTED_SPAWNS:
-        add(
-            rel,
-            line,
-            "new production ffmpeg/ffprobe spawn site is not in the checked invocation allowlist",
-        )
-    elif len(matches) > EXPECTED_SPAWNS[rel]:
-        add(
-            rel,
-            line,
-            f"unexpected ffmpeg/ffprobe spawn site(s) in {rel}"
-            f" (found {len(matches)}, allowlist max {EXPECTED_SPAWNS[rel]})",
-        )
+    if ffmpeg_matches:
+        if rel not in EXPECTED_SPAWNS:
+            add(
+                rel,
+                line,
+                "new production ffmpeg/ffprobe spawn site is not in the checked invocation allowlist",
+            )
+        elif len(ffmpeg_matches) > EXPECTED_SPAWNS[rel]:
+            add(
+                rel,
+                line,
+                f"unexpected ffmpeg/ffprobe spawn site(s) in {rel}"
+                f" (found {len(ffmpeg_matches)}, allowlist max {EXPECTED_SPAWNS[rel]})",
+            )
+    if mpv_matches:
+        if rel not in EXPECTED_MPV_SPAWNS:
+            add(rel, line, "mpv spawn site is not in the checked invocation allowlist")
+        elif len(mpv_matches) > EXPECTED_MPV_SPAWNS[rel]:
+            add(
+                rel,
+                line,
+                f"unexpected mpv spawn site(s) in {rel}"
+                f" (found {len(mpv_matches)}, allowlist max {EXPECTED_MPV_SPAWNS[rel]})",
+            )
 
 mpv = root / "crates/nle-cli/src/mpv.rs"
 if not mpv.is_file():
     add("crates/nle-cli/src/mpv.rs", 1, "mpv wrapper is missing")
 else:
-    text = strip_comments(mpv.read_text())
-    if '"--no-config"' not in text:
-        add("crates/nle-cli/src/mpv.rs", 1, "mpv must be spawned with --no-config")
-    if '"--input-ipc-server=' not in text:
-        add("crates/nle-cli/src/mpv.rs", 1, "mpv must use an isolated --input-ipc-server socket")
+    text = production_text(mpv)
+    spawn_args = find_fn_body(text, "spawn_args")
+    if spawn_args is None:
+        add("crates/nle-cli/src/mpv.rs", 1, "mpv wrapper must have a production spawn_args builder")
+    else:
+        if '"--no-config"' not in spawn_args:
+            add("crates/nle-cli/src/mpv.rs", 1, "mpv spawn_args must include --no-config")
+        if '"--input-ipc-server=' not in spawn_args:
+            add(
+                "crates/nle-cli/src/mpv.rs",
+                1,
+                "mpv spawn_args must include an isolated --input-ipc-server socket",
+            )
     if 'Command::new("mpv")' not in text:
         add("crates/nle-cli/src/mpv.rs", 1, "mpv wrapper must keep the Command::new(\"mpv\") spawn")
 

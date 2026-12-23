@@ -4,12 +4,15 @@
 # Usage: scripts/standards.sh [--self-test|--report]
 #
 # Every list item (bullet, nested bullet, numbered step) in AGENTS.md and
-# docs/pitfalls/*.md must have exactly one entry in docs/standards.toml. Each
-# rule is classified `enforced` (cites existing script/test paths),
-# `enforceable`, `code-shape` or `rationale` (cites an open ticket). Paragraph
-# rules point at a Markdown heading slug; bullet rules at `#N` (1-based list
-# item in document order). `--report` lists unenforced rules grouped by ticket
-# for /audit; default check fails on schema, refs, coverage or duplicates.
+# docs/pitfalls/*.md must have exactly one entry in docs/standards.toml, and
+# every scope doc needs at least one rule. `scripts/standards-required.txt`
+# locks the rule ids so deleting or renaming a rule fails until the lock is
+# updated deliberately. Each rule is classified `enforced` (cites existing
+# script/test paths), `enforceable`, `code-shape` or `rationale` (cites an open
+# ticket). Paragraph rules point at a Markdown heading slug; bullet rules at
+# `#N` (1-based list item in document order). `--report` lists unenforced
+# rules grouped by ticket for /audit; default check fails on schema, refs,
+# coverage, dropped rules, stubs or duplicates.
 # Requires Python >= 3.11 (stdlib tomllib).
 set -euo pipefail
 set -f
@@ -60,52 +63,62 @@ version = 1
 
 [[rule]]
 id = "AGENTS.01"
-statement = "First rule."
+statement = "First rule covers the first item."
 kind = "enforced"
 doc = "AGENTS.md#1"
 enforced_by = ["script:scripts/check.sh"]
 
 [[rule]]
 id = "AGENTS.02"
-statement = "Second rule."
+statement = "Second rule covers the second item."
 kind = "rationale"
 doc = "AGENTS.md#2"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "AGENTS.03"
-statement = "Numbered rule."
+statement = "Numbered rule covers ordered list items."
 kind = "rationale"
 doc = "AGENTS.md#3"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "AGENTS.rule.paragraph"
-statement = "Paragraph rule."
+statement = "Paragraph rule keeps a heading anchor."
 kind = "rationale"
 doc = "AGENTS.md#rules"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.example.001"
-statement = "One rule."
+statement = "One rule covers the first bullet."
 kind = "enforceable"
 doc = "docs/pitfalls/example.md#1"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.example.002"
-statement = "Nested rule."
+statement = "Nested rule covers the nested bullet."
 kind = "enforceable"
 doc = "docs/pitfalls/example.md#2"
 ticket = "T-20261217-standards-invariants"
 
 [[rule]]
 id = "PITFALLS.example.003"
-statement = "Two rule."
+statement = "Two rule covers the second bullet."
 kind = "code-shape"
 doc = "docs/pitfalls/example.md#3"
 ticket = "T-20261217-standards-invariants"
+EOF
+  cat > "$tmp/scripts/standards-required.txt" <<'EOF'
+# Required registry ids; dropping a rule is a standards regression.
+AGENTS.01
+AGENTS.02
+AGENTS.03
+AGENTS.rule.paragraph
+PITFALLS.example.001
+PITFALLS.example.002
+PITFALLS.example.003
 EOF
 
   run() { STANDARDS_ROOT="$tmp" "$self" "$@"; }
@@ -202,9 +215,25 @@ EOF
     "$tmp/registry.keep" > "$tmp/docs/standards.toml"
   expect_fail "invalid kind"
 
-  sed 's/statement = "Two rule."/statement = "1."/' \
+  sed 's/statement = "Two rule covers the second bullet."/statement = "1."/' \
     "$tmp/registry.keep" > "$tmp/docs/standards.toml"
   expect_fail "stub numbered statement"
+
+  sed 's/statement = "Two rule covers the second bullet."/statement = "Handshake."/' \
+    "$tmp/registry.keep" > "$tmp/docs/standards.toml"
+  expect_fail "short stub statement"
+
+  sed 's/statement = "Two rule covers the second bullet."/statement = "Five word stub still."/' \
+    "$tmp/registry.keep" > "$tmp/docs/standards.toml"
+  expect_fail "five-word stub statement"
+
+  sed 's/statement = "Two rule covers the second bullet."/statement = "Two rule covers the second..."/' \
+    "$tmp/registry.keep" > "$tmp/docs/standards.toml"
+  expect_fail "truncated stub statement"
+
+  sed '/id = "PITFALLS.example.003"/,/^$/d' \
+    "$tmp/registry.keep" > "$tmp/docs/standards.toml"
+  expect_fail "dropped required registry rule"
 
   sed 's/doc = "AGENTS.md#rules"/doc = "AGENTS.md"/' \
     "$tmp/registry.keep" > "$tmp/docs/standards.toml"
@@ -233,6 +262,21 @@ EOF
       echo "standards: self-test: missing tomllib refusal was unclear" >&2
       exit 1
       ;;
+  esac
+
+  rm -f "$tmp/scripts/standards-required.txt"
+  out=$(run 2>&1 || true)
+  case "$out" in
+    *"missing scripts/standards-required.txt"*)
+      case "$out" in *NameError*|*Traceback*) echo "standards: self-test: lock error crashed" >&2; exit 1 ;; esac
+      ;;
+    *) echo "standards: self-test: missing required lock was not reported" >&2; exit 1 ;;
+  esac
+  printf 'bad id\n' > "$tmp/scripts/standards-required.txt"
+  out=$(run 2>&1 || true)
+  case "$out" in
+    *"invalid id"*) ;;
+    *) echo "standards: self-test: malformed required lock was not reported" >&2; exit 1 ;;
   esac
 
   echo "standards: self-test ok"
@@ -328,6 +372,24 @@ if not isinstance(rules, list) or not rules:
     die("docs/standards.toml has no [[rule]] entries")
     sys.exit(1)
 
+errors: list[str] = []
+required_path = root / "scripts" / "standards-required.txt"
+required: set[str] = set()
+required_ok = required_path.is_file()
+if not required_ok:
+    errors.append("missing scripts/standards-required.txt (required rule id lock)")
+else:
+    for lineno, line in enumerate(required_path.read_text().splitlines(), 1):
+        text = line.strip()
+        if not text or text.startswith("#"):
+            continue
+        if not id_re.match(text):
+            errors.append(f"scripts/standards-required.txt:{lineno}: invalid id {text!r}")
+        elif text in required:
+            errors.append(f"scripts/standards-required.txt:{lineno}: duplicate id {text}")
+        else:
+            required.add(text)
+
 scope = [Path("AGENTS.md")] + sorted(
     p.relative_to(root) for p in (root / "docs" / "pitfalls").glob("*.md")
 )
@@ -346,7 +408,6 @@ for rel, items in scope_items.items():
 
 seen_ids: set[str] = set()
 covered: dict[tuple[str, int], str] = {}
-errors: list[str] = []
 unenforced: dict[str, list[tuple[str, str]]] = defaultdict(list)
 counts = {k: 0 for k in kinds}
 
@@ -402,6 +463,10 @@ for idx, rule in enumerate(rules, 1):
         errors.append(f"{rid}: statement must be one non-empty line <=180 chars")
     elif re.fullmatch(r"\d+\.?", statement.strip()):
         errors.append(f"{rid}: statement must be a rule, not a numbered-list stub")
+    elif len(re.findall(r"[A-Za-z0-9]+(?:['’-][A-Za-z0-9]+)*", statement)) < 6:
+        errors.append(f"{rid}: statement must be a complete rule, not a short stub")
+    elif "..." in statement or "…" in statement:
+        errors.append(f"{rid}: statement must be a complete rule, not an ellipsis stub")
     kind = rule.get("kind")
     if kind not in kinds:
         errors.append(f"{rid}: invalid kind {kind!r}")
@@ -500,6 +565,21 @@ for idx, rule in enumerate(rules, 1):
             unenforced[ticket].append((rid, kind))
         if refs:
             errors.append(f"{rid}: non-enforced rule should not carry enforced_by")
+
+anchored_docs: set[str] = set()
+for rule in rules:
+    if isinstance(rule, dict) and isinstance(rule.get("doc"), str) and "#" in rule["doc"]:
+        anchored_docs.add(rule["doc"].partition("#")[0])
+for rel in scope:
+    rel_text = rel.as_posix()
+    if rel_text not in anchored_docs:
+        errors.append(f"{rel_text}: no registry rule points at this doc")
+
+if required_ok:
+    for rid in sorted(required - seen_ids):
+        errors.append(f"{rid}: required rule dropped from docs/standards.toml")
+    for rid in sorted(seen_ids - required):
+        errors.append(f"{rid}: rule missing from scripts/standards-required.txt")
 
 for key in sorted(expected - set(covered)):
     errors.append(f"uncovered list item: {key[0]}#{key[1]}")
