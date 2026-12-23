@@ -407,6 +407,9 @@ impl ExpertContext {
                 path: requested.to_path_buf(),
                 detail: error.to_string(),
             })?;
+        let mut transport = transport;
+        let hello = read_hello(&mut *transport)?;
+        manifest.check(&hello)?;
         let workspace =
             crate::store::workspace_inside(&project_root, &manifest.state_dir(&project_root))
                 .map_err(|error| ContextError::Workspace {
@@ -415,9 +418,6 @@ impl ExpertContext {
                 })?;
         let artifacts = ArtifactStore::open(&workspace)?;
         let cases = CaseStore::open(&workspace)?;
-        let mut transport = transport;
-        let hello = read_hello(&mut *transport)?;
-        manifest.check(&hello)?;
         let actor = Actor::Agent(format!("{}/{}", manifest.name, manifest.version));
         Ok(Self {
             manifest,

@@ -80,6 +80,10 @@ fn a_context_refuses_a_manifest_the_server_cannot_satisfy() {
         ),
         "{error:?}"
     );
+    assert!(
+        !dir.path().join("experts").exists(),
+        "a capability refusal must not create the expert workspace or cases"
+    );
 }
 
 #[test]
@@ -366,4 +370,60 @@ fn a_run_records_the_prompt_outputs_and_direct_apply() {
     assert_eq!(record.final_revision, 8);
     assert_eq!(record.outputs.len(), 1);
     assert_eq!(record.outputs[0].sequence, Some(2));
+}
+
+#[test]
+fn run_ids_never_recycle_and_parallel_starts_reserve_distinct_ids() {
+    let dir = TempDir::new();
+    let fake = FakeNile::new(7);
+    let context =
+        ExpertContext::from_handler(manifest(&["intent.*"]), dir.path(), fake).expect("context");
+    let one = begin_run(&context, "first", None).expect("first run");
+    let two = begin_run(&context, "second", None).expect("second run");
+    assert_eq!((one.id(), two.id()), (1, 2));
+    std::fs::remove_file(context.workspace().join(two.path())).expect("delete newest run");
+    let three = begin_run(&context, "third", None).expect("third run");
+    assert_eq!(
+        three.id(),
+        3,
+        "deleting the newest run does not recycle its id"
+    );
+    drop(context);
+
+    let root = dir.path().to_path_buf();
+    let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
+    let handles: Vec<_> = (0..2)
+        .map(|_| {
+            let root = root.clone();
+            let barrier = barrier.clone();
+            std::thread::spawn(move || {
+                let fake = FakeNile::new(7);
+                let context =
+                    ExpertContext::from_handler(manifest(&["intent.*"]), &root, fake).expect("ctx");
+                barrier.wait();
+                let run = begin_run(&context, "parallel", None).expect("parallel run");
+                run.id()
+            })
+        })
+        .collect();
+    let mut ids: Vec<u64> = handles
+        .into_iter()
+        .map(|handle| handle.join().expect("thread"))
+        .collect();
+    ids.sort_unstable();
+    assert_eq!(ids, vec![4, 5], "concurrent starts reserve unique ids");
+    for id in ids {
+        let bytes = std::fs::read(
+            dir.path()
+                .join("experts/clip/runs")
+                .join(format!("{id}.json")),
+        )
+        .expect("run record");
+        let record: RunRecord = serde_json::from_slice(&bytes).expect("parse run");
+        assert_eq!(record.id, id);
+    }
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("experts/clip/runs/.next-id")).unwrap(),
+        "6"
+    );
 }
