@@ -190,6 +190,7 @@ fn import_atem_work(args: AtemImport<'_>) -> Result<CommandReport> {
                 let part_frames = shorter_frames(
                     manifest_part_frames(manifest.as_ref(), session.part, fps),
                     media_frames,
+                    session.start,
                 );
                 let fallback = part_frames
                     .filter(|f| *f > 0)
@@ -640,11 +641,14 @@ fn resolve_source(
 }
 
 /// Keep an open tail within both the manifest part length and the camera's
-/// own media duration, since the final clamp will shorten it either way.
-fn shorter_frames(manifest: Option<i64>, media: Option<i64>) -> Option<i64> {
+/// own media duration, since the final clamp will shorten it either way. An
+/// overflowing manifest tail stays unrepresentable so import refuses it.
+fn shorter_frames(manifest: Option<i64>, media: Option<i64>, start: i64) -> Option<i64> {
     match (manifest, media) {
-        (Some(manifest), Some(media)) => Some(manifest.min(media)),
-        (Some(manifest), None) => Some(manifest),
+        (Some(manifest), Some(media)) if start.checked_add(manifest).is_some() => {
+            Some(manifest.min(media))
+        }
+        (Some(manifest), _) => Some(manifest),
         (None, Some(media)) => Some(media),
         (None, None) => None,
     }
