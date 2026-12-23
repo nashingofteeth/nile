@@ -7,7 +7,7 @@ use crate::annotation::{Anchor, Annotation, AnnotationKind, ClipPoint};
 use crate::expect::CheckResult;
 use crate::expect::Expectation;
 use crate::intent::{
-    EvidenceBundle, Intent, MAX_EVIDENCE_AUDIO_SUMMARIES, MAX_EVIDENCE_REPORTS,
+    EvidenceBundle, Intent, IntentExpectation, MAX_EVIDENCE_AUDIO_SUMMARIES, MAX_EVIDENCE_REPORTS,
     MAX_EVIDENCE_STILLS, PlayheadAnchor, PlayheadEvidence,
 };
 use crate::project::AudioSource;
@@ -297,4 +297,131 @@ fn stills_audio_and_report_refs_are_bounded() {
     assert_eq!(sheet.sequence, 1);
     assert_eq!(sheet.start, Seconds::new(1, 2));
     assert_eq!(sheet.end, Seconds::new(15, 2));
+}
+
+#[test]
+fn track_sync_change_is_reported() {
+    let before = project_with_audio();
+    let mut after = before.clone();
+    after.timeline.tracks[1].sync = false;
+
+    let bundle = EvidenceBundle::build(
+        &before,
+        &after,
+        &[],
+        &intent(),
+        playhead(),
+        &AnalysisStores::empty(),
+    );
+    let tracks = &bundle.diff.sequences[0].tracks;
+    assert_eq!(tracks.len(), 1, "{:?}", bundle.diff);
+    let track = &tracks[0];
+    assert_eq!(track.track, 1);
+    assert!(track.sync_changed);
+    assert!(!track.muted_changed);
+    assert!(!track.kind_changed);
+    assert!(!track.segments_changed);
+    assert_eq!(track.before_segments, Some(1));
+    assert_eq!(track.after_segments, Some(1));
+}
+
+#[test]
+fn still_fallback_uses_predicted_after_playhead() {
+    let mut before = Project::new();
+    before.fps = Some(s(30));
+    before
+        .add_asset("/media/a.mp4".into(), crate::testing::probe_video("4"))
+        .unwrap();
+    before.timeline.tracks[0].segments = vec![clip_seg(1, 1, 2), clip_seg(2, 1, 2)];
+    let mut after = before.clone();
+    after.timeline.tracks[0].segments = vec![clip_seg(2, 1, 2)];
+    after.playhead = s(1);
+    let landed = PlayheadEvidence {
+        sequence_before: 1,
+        sequence_after: 1,
+        before: s(1),
+        anchor: None,
+        explicit: None,
+        after: s(0),
+        moved: true,
+    };
+
+    let bundle = EvidenceBundle::build(
+        &before,
+        &after,
+        &[],
+        &intent(),
+        landed.clone(),
+        &AnalysisStores::empty(),
+    );
+    assert_eq!(bundle.diff.playhead, landed);
+    assert!(bundle.diff.sequences[0].tracks[0].added_clips.is_empty());
+    assert!(bundle.diff.sequences[0].tracks[0].changed_clips.is_empty());
+    assert_eq!(bundle.refs.stills.len(), 1);
+    assert_eq!(
+        bundle.refs.stills[0],
+        crate::StillRef {
+            sequence: 1,
+            at: s(0),
+            frame: 0,
+            clip: None,
+        }
+    );
+}
+
+#[test]
+fn preview_expectation_provenance_matches_apply_actor() {
+    let mut doc = document();
+    let actor = Actor::Agent("clip/0.1".into());
+    let mut intent = Intent::proposed(
+        "clip".into(),
+        "0.1".into(),
+        actor.clone(),
+        1,
+        "Preview provenance".into(),
+        doc.revision(),
+    );
+    intent.expectations = vec![IntentExpectation {
+        anchor: Anchor::Timeline {
+            start: ClipPoint {
+                clip: 1,
+                source: s(0),
+            },
+            end: ClipPoint {
+                clip: 1,
+                source: s(1),
+            },
+        },
+        expect: Expectation::Cam {
+            asset: Some(1),
+            group: None,
+            tolerance_frames: 0,
+        },
+    }];
+
+    let mut register = None;
+    let (_, _, previewed) = doc
+        .preview_intent_run(&intent, 0.0, &mut register)
+        .expect("preview");
+    assert_eq!(previewed.len(), 1);
+    assert_eq!(previewed[0].provenance.actor, actor);
+    assert!(doc.project().annotations.is_empty(), "preview is a read");
+
+    let mut applied = document();
+    applied.set_actor(intent.actor.clone());
+    applied
+        .apply_intent_with_alternate(
+            None,
+            intent.sequence,
+            &intent.actions,
+            &intent.expectations,
+            None,
+            0.0,
+            &mut register,
+        )
+        .expect("apply");
+    assert_eq!(
+        previewed[0].provenance.actor,
+        applied.project().annotations[0].provenance.actor
+    );
 }

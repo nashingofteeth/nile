@@ -278,11 +278,18 @@ fn preview_intent_command(session: &mut Session, id: u64, json: bool) -> Result<
 
 /// The `intent.preview` reply shape, so `--json` and a protocol client agree.
 fn print_preview_json(session: &Session, preview: &PreviewOutcome) -> Result<()> {
-    let playhead = preview
-        .outcome
-        .playhead
-        .map(|frame| frame_seconds(session, frame))
-        .transpose()?;
+    let playhead = match preview
+        .evidence
+        .as_ref()
+        .and_then(|evidence| evidence.diff.playhead.explicit)
+    {
+        Some(at) => Some(at),
+        None => preview
+            .outcome
+            .playhead
+            .map(|frame| frame_seconds(session, frame))
+            .transpose()?,
+    };
     let value = WirePreview {
         outcome: WireOutcome {
             revision: session.revision(),
@@ -398,6 +405,9 @@ fn print_evidence_diff(evidence: &EvidenceBundle) {
             }
             if track.muted_changed {
                 parts.push("muted changed".into());
+            }
+            if track.sync_changed {
+                parts.push("sync changed".into());
             }
             if !track.added_clips.is_empty() {
                 parts.push(format!("+clips {:?}", track.added_clips));

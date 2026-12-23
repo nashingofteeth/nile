@@ -9,8 +9,8 @@ mod common;
 use common::*;
 
 use nle_core::{
-    Action, Actor, Anchor, ClipPoint, Expectation, Intent, IntentExpectation, IntentStore, Project,
-    Seconds,
+    Action, Actor, Anchor, ClipPoint, Expectation, Intent, IntentExpectation, IntentSequence,
+    IntentStore, Project, Seconds,
 };
 use serde_json::Value;
 
@@ -460,5 +460,61 @@ fn intent_preview_prints_evidence_without_writing_and_refuses_stale_bases() {
         std::fs::read(sandbox.file(P)).expect("project bytes"),
         before_refusal,
         "a refused preview did not touch nile.json"
+    );
+}
+
+#[test]
+fn intent_preview_json_playhead_uses_hypothetical_sequence_fps() {
+    let sandbox = Sandbox::new();
+    sandbox.base();
+    let project = Project::load(&sandbox.file(P)).expect("project");
+    let mut intent = Intent::proposed(
+        "clip".into(),
+        "0.1".into(),
+        Actor::Agent("clip/0.1".into()),
+        1,
+        "Preview at 24 fps".into(),
+        project.revision,
+    );
+    intent.sequence_plan = Some(IntentSequence::Derive {
+        from: 1,
+        name: "24 fps copy".into(),
+        video: None,
+        canvas: None,
+        fit: None,
+        fps: Some(Seconds::from_integer(24)),
+        preset: None,
+        audio_source: None,
+        force: false,
+    });
+    intent.actions = vec![Action::DeleteRange {
+        track: 0,
+        start: 1,
+        end: 1,
+        ripple: true,
+    }];
+    let store = IntentStore::at(&sandbox.file(P));
+    let intent = store.create(intent).expect("store intent");
+    let id = intent.id.to_string();
+
+    let json: Value = serde_json::from_str(&sandbox.ok(&["intent", "preview", &id, "--json"]))
+        .expect("preview json");
+    assert_eq!(
+        json["playhead"], "2/1",
+        "48 frames at the derived 24 fps sequence, not the live 30 fps sequence: {json}"
+    );
+    assert_eq!(
+        json["evidence"]["diff"]["playhead"]["explicit"], "2/1",
+        "{json}"
+    );
+    assert_eq!(
+        json["evidence"]["diff"]["playhead"]["after"], "2/1",
+        "{json}"
+    );
+    assert_eq!(json["evidence"]["diff"]["playhead"]["sequence_after"], 2);
+    assert_eq!(
+        Project::load(&sandbox.file(P)).expect("project").revision,
+        project.revision,
+        "preview is a read"
     );
 }

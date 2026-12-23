@@ -164,6 +164,7 @@ impl Document {
             .map(|annotation| annotation.id)
             .collect();
         let mut document = Document::with_histories(before.clone(), self.histories.clone());
+        document.set_actor(intent.actor.clone());
         let mut preview_register = register.clone();
         let batch = document.apply_intent_with_alternate(
             intent.sequence_plan.as_ref(),

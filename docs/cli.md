@@ -374,7 +374,7 @@ nile intent reject 1 [--reason TEXT]    # human only
 Propose, approve, skip and reject never bump the project revision. Expert runs
 apply proposed intents directly; the legacy approve/skip transitions stay
 optional, with approve/reject human-only and skip gated by the approval policy
-(`skip_by` allowing `"human"`, or `"policy"` with a matching expert policy). `nile intent preview` is a read: it simulates the intent and prints the
+(`skip_by` allowing `"human"`, or `"policy"` with a matching expert policy). `nile intent preview` is a read that refuses a stale proposal before simulating: it prints the
 structured diff, playhead/anchor consequence, expectation verdicts, bounded evidence refs (stills, contact sheet, audio summary, projected reports) and provenance without writing the project; `--json` prints the wire-shaped preview object. `nile intent apply` refuses a stale proposal and a
 moved project, applies the intent's sequence plan and action batch as one undo
 entry, attaches its expectations as ordinary annotations, saves, and marks it applied. The store contract is `docs/pitfalls/intents.md`.

@@ -95,11 +95,18 @@ impl ServeHandler {
         self.check_register_actions(actions.iter().copied())?;
         let anchor = self.session.project().playhead;
         let preview = self.session.preview_intent(id).map_err(session_rpc)?;
-        let playhead = preview
-            .outcome
-            .playhead
-            .map(|frame| self.frame_seconds(frame))
-            .transpose()?;
+        let playhead = match preview
+            .evidence
+            .as_ref()
+            .and_then(|evidence| evidence.diff.playhead.explicit)
+        {
+            Some(at) => Some(at),
+            None => preview
+                .outcome
+                .playhead
+                .map(|frame| self.frame_seconds(frame))
+                .transpose()?,
+        };
         let evidence = preview.evidence;
         let mut outcome = self.wire_outcome(preview.outcome, self.session.revision(), playhead);
         outcome.diff = Some(preview.diff);

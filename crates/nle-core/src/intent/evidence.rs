@@ -107,6 +107,8 @@ pub struct TrackEvidence {
     pub kind_changed: bool,
     /// The mute flag changed.
     pub muted_changed: bool,
+    /// The track's sync opt-out changed.
+    pub sync_changed: bool,
     /// Clip ids added on this track.
     pub added_clips: Vec<u32>,
     /// Clip ids removed from this track.
@@ -434,6 +436,7 @@ fn track_evidence(before: Option<&Sequence>, after: Option<&Sequence>) -> Vec<Tr
             muted_changed: old
                 .zip(new)
                 .is_some_and(|(old, new)| old.muted != new.muted),
+            sync_changed: old.zip(new).is_some_and(|(old, new)| old.sync != new.sync),
             added_clips,
             removed_clips,
             changed_clips,
@@ -549,7 +552,12 @@ fn build_stills(after: &Project, diff: &EvidenceDiff) -> Vec<StillRef> {
             .filter_map(|sequence_diff| after.sequence(sequence_diff.sequence))
             .chain(std::iter::once(after.active_sequence()));
         for sequence in candidates {
-            push_still(&mut stills, sequence, None, sequence.playhead);
+            let at = if sequence.id == diff.playhead.sequence_after {
+                diff.playhead.after
+            } else {
+                sequence.playhead
+            };
+            push_still(&mut stills, sequence, None, at);
             if !stills.is_empty() {
                 break;
             }

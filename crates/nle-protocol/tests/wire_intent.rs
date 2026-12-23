@@ -167,6 +167,7 @@ fn preview_evidence_is_additive_and_keeps_action_preview_unchanged() {
                     "segments_changed": true,
                     "kind_changed": false,
                     "muted_changed": false,
+                    "sync_changed": false,
                     "added_clips": [4],
                     "removed_clips": [2],
                     "changed_clips": [1]
