@@ -267,7 +267,7 @@ id = "AGENTS.40"
 statement = "Case encodes ripple (e/E,i/I,o/O) except visual range deletes (d extract/D lift); hints_for is single mode-hint source; latest notice only; :help prints COMMAND_HELP."
 kind = "enforced"
 doc = "AGENTS.md#editing-and-tui-conventions"
-enforced_by = ["test:crates/nle-cli/src/tui/tests/render/hints.rs", "test:crates/nle-cli/src/tui/tests/markers_panel.rs", "test:crates/nle-cli/src/tests/grammar/help.rs", "test:crates/nle-cli/src/tui/tests/keys.rs"]
+enforced_by = ["test:crates/nle-cli/src/tui/tests/render/hints.rs", "test:crates/nle-cli/src/tui/tests/markers_panel.rs", "test:crates/nle-cli/src/tests/grammar/help.rs", "test:crates/nle-cli/src/tui/tests/keys.rs", "test:crates/nle-cli/src/tui/tests/playhead.rs", "test:crates/nle-cli/src/tui/tests/visual.rs"]
 
 [[rule]]
 id = "AGENTS.41"

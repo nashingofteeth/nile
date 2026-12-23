@@ -366,7 +366,21 @@ fn a_failed_handoff_gives_the_hand_off_up() {
 #[test]
 fn media_title_follows_clip_under_playhead() {
     let fake = FakeMpv::new();
-    let app = App::new(asset_project(), temp_project_path("media-title"));
+    let mut p = asset_project();
+    let (blue, _) = p
+        .add_asset(
+            "/media/blue.mp4".into(),
+            nle_core::testing::probe_video("10"),
+        )
+        .expect("second asset");
+    for seg in &mut p.timeline.video_track_mut().unwrap().segments {
+        if let TimelineSegment::Clip(clip) = seg
+            && clip.id == 2
+        {
+            clip.asset = blue;
+        }
+    }
+    let app = App::new(p, temp_project_path("media-title"));
     let mut last = None;
 
     crate::tui::run::sync_media_title(&app.project, 1.0, 0, &mut last, &fake);
@@ -376,7 +390,15 @@ fn media_title_follows_clip_under_playhead() {
     crate::tui::run::sync_media_title(&app.project, 2.0, 0, &mut last, &fake);
     assert_eq!(fake.calls().len(), 1, "an unchanged title is cached");
 
-    // Gap: gap title; then clip again after the gap.
+    // A different asset changes the title.
+    crate::tui::run::sync_media_title(&app.project, 5.5, 0, &mut last, &fake);
+    assert_eq!(
+        fake.calls().last(),
+        Some(&Call::SetTitle("blue.mp4 — nile".into())),
+        "the title follows the second asset, not the first"
+    );
+
+    // Gap: gap title; then the clip again after the gap.
     crate::tui::run::sync_media_title(&app.project, 4.0, 0, &mut last, &fake);
     assert_eq!(
         fake.calls().last(),
@@ -385,7 +407,7 @@ fn media_title_follows_clip_under_playhead() {
     crate::tui::run::sync_media_title(&app.project, 5.5, 0, &mut last, &fake);
     assert_eq!(
         fake.calls().last(),
-        Some(&Call::SetTitle("red.mp4 — nile".into()))
+        Some(&Call::SetTitle("blue.mp4 — nile".into()))
     );
 }
 
