@@ -174,14 +174,6 @@ pub(crate) fn dump_with_dir(
                     chars.next();
                     KeyCode::Esc
                 }
-                Some('t') => {
-                    chars.next();
-                    KeyCode::Tab
-                }
-                Some('\\') => {
-                    chars.next();
-                    KeyCode::Char('\\')
-                }
                 _ => KeyCode::Char('\\'),
             },
             '\n' => KeyCode::Enter,

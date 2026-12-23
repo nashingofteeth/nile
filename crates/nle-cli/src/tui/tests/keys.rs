@@ -332,6 +332,42 @@ fn reload_is_uppercase_r() {
 }
 
 #[test]
+fn e_and_upper_e_enter_extend_with_the_ripple_default_and_toggle() {
+    let fake = FakeMpv::new();
+    let mut app = App::new(watchable_project(), temp_project_path("extend-e"));
+    app.loaded = true;
+    app.playhead = 3.0; // boundary between clip #1 and the gap
+    handle_key(&mut app, &fake, key('e'));
+    assert!(
+        matches!(&app.mode, Mode::Extend(st) if !st.ripple),
+        "e enters extend without ripple: {}",
+        app.message
+    );
+
+    let mut upper = App::new(watchable_project(), temp_project_path("extend-E"));
+    upper.loaded = true;
+    upper.playhead = 3.0;
+    handle_key(&mut upper, &fake, key('E'));
+    assert!(
+        matches!(&upper.mode, Mode::Extend(st) if st.ripple),
+        "E enters extend with ripple: {}",
+        upper.message
+    );
+    handle_key(&mut upper, &fake, key('E'));
+    assert!(
+        matches!(&upper.mode, Mode::Extend(st) if !st.ripple),
+        "E toggles ripple off"
+    );
+    assert!(upper.message.contains("preserve"), "{}", upper.message);
+    handle_key(&mut upper, &fake, key('E'));
+    assert!(
+        matches!(&upper.mode, Mode::Extend(st) if st.ripple),
+        "E toggles ripple on"
+    );
+    assert!(upper.message.contains("ripple ON"), "{}", upper.message);
+}
+
+#[test]
 fn a_refused_colon_command_writes_one_notice() {
     let mut app = App::new(asset_project(), temp_project_path("cmd-refusal-one"));
     app.loaded = true;

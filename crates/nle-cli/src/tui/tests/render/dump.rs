@@ -48,7 +48,8 @@ fn the_dump_decodes_documented_key_escapes() {
     assert_normal(":x\\n", "unknown command: x");
     assert_normal(":x\n", "unknown command: x");
 
-    // Literal \t and a raw tab are the same inert Tab; literal \\ is one backslash.
+    // A raw tab reaches Tab; only the documented escapes are decoded, so a
+    // literal backslash-t stays two ordinary characters.
     assert_eq!(
         first_field(":\t"),
         r#"mode: Command("")"#,
@@ -56,13 +57,8 @@ fn the_dump_decodes_documented_key_escapes() {
     );
     assert_eq!(
         first_field(":\\t"),
-        r#"mode: Command("")"#,
-        "literal \\t reaches Tab"
-    );
-    assert_eq!(
-        first_field(":\\\\"),
-        r#"mode: Command("\\")"#,
-        "literal \\\\ reaches one backslash"
+        r#"mode: Command("\\t")"#,
+        "literal \\t is not a documented escape"
     );
 }
 
