@@ -5,6 +5,7 @@
 //! `runs/<id>.json` tying the prompt to the applied intents/sequences and the
 //! revision range. `--propose-only` is recorded as `proposed`.
 
+use std::fs::OpenOptions;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -145,8 +146,25 @@ pub fn begin_run(
     prompt: impl Into<String>,
     source_sequence: Option<u32>,
 ) -> Result<Run, StoreError> {
-    let artifacts = ArtifactStore::open(context.workspace())?;
-    let id = next_id(context.workspace())?;
+    let workspace = context.workspace();
+    let artifacts = ArtifactStore::open(workspace)?;
+    crate::store::ensure_dir_inside(workspace, &workspace.join("runs"))?;
+    let lock_path = crate::store::safe_target(workspace, Path::new("runs/.lock"), true)?;
+    let lock_file = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(&lock_path)
+        .map_err(|error| StoreError::Io {
+            path: lock_path.clone(),
+            detail: error.to_string(),
+        })?;
+    lock_file.lock().map_err(|error| StoreError::Io {
+        path: lock_path,
+        detail: error.to_string(),
+    })?;
+    let id = next_id(workspace)?;
     let now = now_ms();
     let record = RunRecord {
         schema: RUN_SCHEMA.into(),
@@ -215,7 +233,12 @@ fn next_id(workspace: &Path) -> Result<u64, StoreError> {
     let dir = workspace.join("runs");
     let entries = match std::fs::read_dir(&dir) {
         Ok(entries) => entries,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(1),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Err(StoreError::Invalid(format!(
+                "run directory {} was not created",
+                dir.display()
+            )));
+        }
         Err(error) => {
             return Err(StoreError::Io {
                 path: dir,
@@ -223,7 +246,7 @@ fn next_id(workspace: &Path) -> Result<u64, StoreError> {
             });
         }
     };
-    let mut max = 0;
+    let mut highest = 0u64;
     for entry in entries.flatten() {
         let name = entry.file_name();
         if let Some(id) = name
@@ -231,10 +254,38 @@ fn next_id(workspace: &Path) -> Result<u64, StoreError> {
             .and_then(|name| name.strip_suffix(".json"))
             .and_then(|stem| stem.parse::<u64>().ok())
         {
-            max = max.max(id);
+            highest = highest.max(id);
         }
     }
-    Ok(max + 1)
+    let floor = highest
+        .checked_add(1)
+        .ok_or_else(|| StoreError::Invalid("run id space exhausted".into()))?;
+    let high_water = dir.join(".next-id");
+    let current = match std::fs::read_to_string(&high_water) {
+        Ok(text) => text.trim().parse::<u64>().map_err(|error| {
+            StoreError::Invalid(format!(
+                "run id counter {} is invalid: {error}",
+                high_water.display()
+            ))
+        })?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => floor,
+        Err(error) => {
+            return Err(StoreError::Io {
+                path: high_water,
+                detail: error.to_string(),
+            });
+        }
+    }
+    .max(floor);
+    let next = current
+        .checked_add(1)
+        .ok_or_else(|| StoreError::Invalid("run id space exhausted".into()))?;
+    crate::store::atomic_write(
+        workspace,
+        Path::new("runs/.next-id"),
+        next.to_string().as_bytes(),
+    )?;
+    Ok(current)
 }
 
 fn now_ms() -> u64 {

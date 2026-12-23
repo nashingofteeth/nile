@@ -166,3 +166,60 @@ fn run_applies_every_clip_in_a_multi_clip_selection() {
     assert_eq!(stored.outputs.len(), 4);
     assert_eq!(stored.status, nle_expert_kit::RunStatus::Applied);
 }
+
+#[test]
+fn a_failed_run_records_the_failed_status() {
+    let show = common::Show::new();
+    let mut context = show.open();
+    let seeded = show.seed(&mut context);
+    let selection = serde_json::json!({
+        "schema": "clip.selection/3",
+        "prompt": "bad asset",
+        "prompt_hash": "0000000000000000",
+        "asset": seeded.asset,
+        "asset_name": "missing.mp4",
+        "transcript_hash": seeded.hash,
+        "models": {"miner": "fixture", "reviewer": "off"},
+        "constraints": {
+            "max_clips": 1,
+            "min_dur": "4/1",
+            "max_dur": "60/1",
+            "pad": "0/1",
+            "composite": false
+        },
+        "chunks": 1,
+        "failed_chunks": [],
+        "clips": [{
+            "id": "clip_01",
+            "start": "0/1",
+            "end": "2/1",
+            "quote": "first take",
+            "reason": "first pick",
+            "score": 2.0,
+            "approved": false
+        }]
+    });
+    let bytes = serde_json::to_vec_pretty(&selection).expect("json");
+    context
+        .artifacts()
+        .put("bad-selection", "selections/bad.json", &bytes)
+        .expect("write selection");
+    let error = clip_expert::run(
+        &mut context,
+        &clip_expert::RunOptions {
+            prompt: "failed run".into(),
+            propose_only: false,
+            options: clip_expert::SelectOptions {
+                selection_path: Some("selections/bad.json".into()),
+                ..Default::default()
+            },
+        },
+    )
+    .expect_err("stale selection fails the run");
+    assert!(!error.to_string().is_empty());
+    let record_path = context.workspace().join("runs/1.json");
+    let record: nle_expert_kit::RunRecord =
+        serde_json::from_slice(&std::fs::read(&record_path).expect("run record"))
+            .expect("parse run");
+    assert_eq!(record.status, nle_expert_kit::RunStatus::Failed);
+}

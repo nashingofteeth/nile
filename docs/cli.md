@@ -372,7 +372,8 @@ nile intent reject 1 [--reason TEXT]    # human only
 
 Propose, approve, skip and reject never bump the project revision. Expert runs
 apply proposed intents directly; the legacy approve/skip transitions stay
-optional and human-only. `nile intent apply` refuses a stale proposal and a
+optional, with approve/reject human-only and skip gated by the approval policy
+(`skip_by` allowing `"human"`, or `"policy"` with a matching expert policy). `nile intent apply` refuses a stale proposal and a
 moved project, applies the intent's sequence plan and action batch as one undo
 entry, attaches its expectations as ordinary annotations, saves, and marks it
 applied. The store contract is `docs/pitfalls/intents.md`.

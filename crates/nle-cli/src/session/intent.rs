@@ -236,15 +236,21 @@ impl Session {
         from: f64,
     ) -> Result<BatchOutcome, SessionError> {
         match &mut self.backend {
-            Backend::Direct { document, register } => Ok(document.apply_intent_with_alternate(
-                intent.sequence_plan.as_ref(),
-                intent.sequence,
-                &intent.actions,
-                &intent.expectations,
-                intent.alternate.as_ref(),
-                from,
-                register,
-            )?),
+            Backend::Direct { document, register } => {
+                let previous = document.actor().clone();
+                document.set_actor(intent.actor.clone());
+                let outcome = document.apply_intent_with_alternate(
+                    intent.sequence_plan.as_ref(),
+                    intent.sequence,
+                    &intent.actions,
+                    &intent.expectations,
+                    intent.alternate.as_ref(),
+                    from,
+                    register,
+                );
+                document.set_actor(previous);
+                Ok(outcome?)
+            }
             Backend::Remote(_) => Err(SessionError::Remote(
                 "an intent's model plan needs a direct session".into(),
             )),

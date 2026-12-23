@@ -107,14 +107,13 @@ run.finish(nle_expert_kit::RunStatus::Applied, context.revision())?;
 ### Context
 
 `ExpertContext::connect(manifest, project_root, reader, writer)` wraps an
-existing connection; `spawn_stdio` starts `nile serve --stdio` in the project
-root (`NILE_BIN` overrides the binary) and kills it on drop. The child takes
-`serve.lock`; while a `nile serve` socket is open, connect to that socket
-instead, and while a standalone TUI owns the lock, wait for it to exit.
-`from_handler` is the in-process test seam. Construction validates the
-manifest, canonicalizes the project root, creates the workspace, performs
-`hello`, and refuses a protocol or method mismatch before the expert touches
-the project.
+existing connection; `spawn_stdio` always starts `nile serve --stdio` in the
+project root (`NILE_BIN` overrides the binary) and kills it on drop. The child
+takes `serve.lock`, so it fails rather than discovering a live socket or waiting
+for a standalone TUI; to attach to a live `nile serve` socket, open that
+connection and use `connect` (the kit does not discover sockets or wait on the lock).
+`from_handler` is the in-process test seam. Construction validates the manifest,
+canonicalizes the project root, performs `hello`, and refuses a protocol or method mismatch before creating the expert workspace/cases (a spawned server may already have opened its own project state).
 
 The context records `Actor::Agent("<name>/<version>")` as the only provenance
 nile sees, tracks the model revision, and exposes `refresh()`/`hello()` to
@@ -146,8 +145,9 @@ typed revision conflict (re-planning against the new revision).
 `begin_run(context, prompt, source_sequence)` writes `runs/<id>.json`
 (`nile.expert-run/1`) with prompt, expert identity, base/final revision,
 status (`running`, `applied`, `proposed`, `failed`) and `RunOutput` rows
-(label, intent id, optional sequence id, state, detail). `Run::finish` updates
-the record; the caller prints a summary for its harness/agent.
+(label, intent id, optional sequence id, state, detail). Run ids reserve from
+`runs/.next-id` under `runs/.lock`, so they are never recycled and concurrent
+starts cannot overwrite one another. `Run::finish` updates the record; the caller prints a summary for its harness/agent.
 
 ### Artifacts
 
