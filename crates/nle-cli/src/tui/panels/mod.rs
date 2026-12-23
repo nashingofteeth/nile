@@ -304,6 +304,21 @@ fn elide_to_width(text: &str, width: usize) -> String {
     out
 }
 
+/// Intent-panel hints: composer mode first, else the review-queue keys.
+fn intent_hints(app: &App) -> Vec<&'static str> {
+    if matches!(&app.mode, Mode::Intents(state) if state.composer.is_some()) {
+        return vec![
+            "intents — review note: type · enter save · esc cancel",
+            "backend store only; the project is untouched",
+        ];
+    }
+    vec![
+        "intents — review proposals; enter applies one undo step",
+        "j/k or ↑↓ select · tab/shift-tab base alternates · enter accept/apply",
+        "a approve · s skip · x reject · n note · r reload · q close",
+    ]
+}
+
 /// The mode-specific key cheat-sheet (single source of truth for hints).
 pub(crate) fn hints_for(app: &App) -> Vec<&'static str> {
     if let Mode::Command(_) = app.mode {
@@ -389,11 +404,7 @@ pub(crate) fn hints_for(app: &App) -> Vec<&'static str> {
         ];
     }
     if is_intents(app) {
-        return vec![
-            "intents — an expert's proposed edit, waiting for a person",
-            "j/k or ↑↓ select · a approve · s skip · x reject · r reload · q close",
-            "apply with `nile intent apply ID` (one undoable edit)",
-        ];
+        return intent_hints(app);
     }
     if is_sequences(app) {
         return vec![
