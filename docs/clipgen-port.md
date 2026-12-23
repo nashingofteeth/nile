@@ -314,7 +314,7 @@ fixture/CLI patterns.
   `29.97`; floats only at ffmpeg/IPC boundaries.
 - **Source ↔ timeline crosses through `source_time`/`offset_of_source`.**
   A `Clip` wraps them as `source_at`/`timeline_offset_of`; edits take the
-  `source_span` delta. Speed is a rational rate, and a retime ripples.
+  checked_source_span delta. Speed is a rational rate, and a retime ripples.
 - **The base video track is the master sequence.** Length-changing edits there
   shift the same span on every other synced track (a non-base track can set
   `"sync": false`); overlay/audio edits stay local.

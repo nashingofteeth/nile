@@ -437,7 +437,8 @@ below.)
   `HISTORY_VERSION` → 7 (the `Atom` carries **exact** source times + speed, so
   undo/redo is bit-for-bit; an earlier frame-count form quantized source
   seconds and slowly drifted speed clips).
-- **Editing:** timeline↔source deltas scale by speed (`source_span`, or
+- **Editing:** timeline↔source deltas scale by speed
+  (`checked_source_span`/`checked_source_edge`, or
   `Clip::source_at`/`timeline_offset_of`); a speed change **always ripples**
   (`set_speed` / `:speed` / `nile speed`, and the `R` key) and lands the new
   duration on the frame grid, storing the rate that fits (`source / duration`)
