@@ -380,13 +380,17 @@ fn clip_effects_warn_not_silent() {
 }
 
 #[test]
-fn file_url_is_decoded() {
+fn file_url_is_decoded_and_keeps_the_raw_path() {
+    let (path, raw) = url_path_variants("file:///home/a/my%20clip.mov");
+    assert_eq!(path, Path::new("/home/a/my clip.mov"));
+    assert_eq!(raw, Path::new("/home/a/my%20clip.mov"));
     assert_eq!(
-        url_to_path("file:///home/a/my%20clip.mov"),
-        Path::new("/home/a/my clip.mov")
+        url_path_variants("file://localhost/x/y").0,
+        Path::new("/x/y")
     );
-    assert_eq!(url_to_path("file://localhost/x/y"), Path::new("/x/y"));
-    assert_eq!(url_to_path("/plain/path.mp4"), Path::new("/plain/path.mp4"));
+    let plain = url_path_variants("/plain/path.mp4");
+    assert_eq!(plain.0, Path::new("/plain/path.mp4"));
+    assert_eq!(plain.1, Path::new("/plain/path.mp4"));
 }
 
 #[test]

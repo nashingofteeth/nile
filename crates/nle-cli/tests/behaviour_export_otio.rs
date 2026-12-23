@@ -524,6 +524,52 @@ fn export_otio_bake_strict_failure_leaves_no_media_and_rebake_sweeps_stale() {
         !s.file(".out.otio-media/span-001.mp4").exists(),
         "stale span media swept"
     );
+    s.ok(&["effect", "rm", "--clip", "1", "--index", "0"]);
+    s.ok(&["export-otio", "out.otio", "--bake-effects"]);
+    assert!(
+        !s.file(".out.otio-media").exists(),
+        "a re-bake with no effect spans removes the stale media directory"
+    );
+}
+
+#[test]
+fn export_otio_bake_render_failure_sweeps_the_temp_directory() {
+    let s = Sandbox::new();
+    s.local_base();
+    s.ok(&["effect", "scale", "--clip", "1", "--w", "80", "--h", "80"]);
+    std::fs::remove_file(s.file("red.mp4")).expect("remove source");
+    let out = s.run(&["export-otio", "broken.otio", "--bake-effects"]);
+    assert!(!out.status.success(), "baking a missing source fails");
+    let leftovers: Vec<String> = std::fs::read_dir(s.path())
+        .unwrap()
+        .filter_map(|entry| entry.ok())
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.starts_with(".broken.otio-media"))
+        .collect();
+    assert!(
+        leftovers.is_empty(),
+        "failed bake leaves neither final nor temp media: {leftovers:?}"
+    );
+}
+
+#[test]
+fn export_otio_round_trips_a_literal_percent_hex_filename() {
+    let s = Sandbox::new();
+    std::fs::copy(s.file("red.mp4"), s.file("clip%20name.mp4")).expect("copy media");
+    s.ok(&["init", "--force"]);
+    s.ok(&["import", "clip%20name.mp4"]);
+    s.ok(&["add", "clip%20name.mp4", "--in", "0", "--out", "1"]);
+    s.ok(&["export-otio", "raw.otio", "--strict"]);
+    let doc: Value = serde_json::from_str(&s.read("raw.otio")).unwrap();
+    let url = doc["tracks"]["children"][0]["children"][0]["media_references"]["DEFAULT_MEDIA"]
+        ["target_url"]
+        .as_str()
+        .unwrap();
+    assert!(url.ends_with("/clip%20name.mp4"), "raw URL kept: {url}");
+    s.ok_on("round.json", &["import-otio", "raw.otio"]);
+    let round = show_timeline(&s, "round.json");
+    let clips = round["tracks"][0]["segments"].as_array().unwrap();
+    assert_eq!(clips.len(), 1, "raw %XX filename re-imports: {round}");
 }
 
 #[test]

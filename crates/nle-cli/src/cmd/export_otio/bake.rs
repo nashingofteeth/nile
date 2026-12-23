@@ -36,16 +36,20 @@ pub(super) struct Baked {
 impl Baked {
     /// Publish the rendered media directory and sweep any stale previous one.
     pub(super) fn publish(&mut self) -> Result<()> {
-        let Some(temp) = self.temp_dir.take() else {
-            return Ok(());
-        };
-        if self.final_dir.exists() {
+        if let Some(temp) = self.temp_dir.as_ref() {
+            if self.final_dir.exists() {
+                std::fs::remove_dir_all(&self.final_dir).with_context(|| {
+                    format!("removing stale baked media {}", self.final_dir.display())
+                })?;
+            }
+            std::fs::rename(temp, &self.final_dir)
+                .with_context(|| format!("publishing baked media {}", self.final_dir.display()))?;
+            self.temp_dir = None;
+        } else if self.final_dir.exists() {
             std::fs::remove_dir_all(&self.final_dir).with_context(|| {
                 format!("removing stale baked media {}", self.final_dir.display())
             })?;
         }
-        std::fs::rename(&temp, &self.final_dir)
-            .with_context(|| format!("publishing baked media {}", self.final_dir.display()))?;
         Ok(())
     }
 
@@ -124,7 +128,7 @@ pub(super) fn bake_effect_spans(
         return Err(error.into());
     }
 
-    let temp_dir = make_temp_media_dir(&parent, &stem)?;
+    let temp_dir = TempMediaDir(Some(make_temp_media_dir(&parent, &stem)?));
     let mut baked_content = Vec::with_capacity(spans.len());
     for (index, (start, end)) in spans.iter().enumerate() {
         let timeline = Timeline {
@@ -134,7 +138,7 @@ pub(super) fn bake_effect_spans(
         sub.timeline = timeline;
         sub.playhead = Seconds::from_integer(0);
         sub.audio = Default::default();
-        let rendered = temp_dir.join(format!("span-{index:03}.mp4"));
+        let rendered = temp_dir.path().join(format!("span-{index:03}.mp4"));
         let spec = ExportSpec {
             output: rendered.clone(),
             encoder: Encoder::Cpu,
@@ -199,9 +203,30 @@ pub(super) fn bake_effect_spans(
     Ok(Baked {
         project: selected,
         baked_assets,
-        temp_dir: Some(temp_dir),
+        temp_dir: Some(temp_dir.into_path()),
         final_dir,
     })
+}
+
+/// Owns the in-progress render directory so early `?` errors remove it too.
+struct TempMediaDir(Option<PathBuf>);
+
+impl TempMediaDir {
+    fn path(&self) -> &Path {
+        self.0.as_deref().expect("temp media dir is present")
+    }
+
+    fn into_path(mut self) -> PathBuf {
+        self.0.take().expect("temp media dir is present")
+    }
+}
+
+impl Drop for TempMediaDir {
+    fn drop(&mut self) {
+        if let Some(path) = self.0.take() {
+            let _ = std::fs::remove_dir_all(path);
+        }
+    }
 }
 
 fn clear_effects(project: &mut Project) {

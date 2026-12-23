@@ -8,6 +8,32 @@ use crate::parse_fps_arg;
 use nle_core::time::checked_add;
 use nle_core::{Actor, Anchor, AnnotationKind, Provenance};
 
+/// Locate a clip's media, trying both the raw `file://` path Resolve keeps and
+/// its percent-decoded spelling.
+fn resolve_otio_clip_path(
+    project: &Project,
+    clip: &otio::OtioClip,
+    remap: &HashMap<String, PathBuf>,
+    base: &Path,
+) -> Result<PathBuf> {
+    let mut candidates = vec![&clip.raw_path];
+    if clip.path != clip.raw_path {
+        candidates.push(&clip.path);
+    }
+    let mut first_error = None;
+    for raw in candidates {
+        match resolve_otio_path(project, raw, remap, base) {
+            Ok(path) => return Ok(path),
+            Err(error) => {
+                if first_error.is_none() {
+                    first_error = Some(error);
+                }
+            }
+        }
+    }
+    Err(first_error.expect("at least one path spelling is tried"))
+}
+
 /// Locate a clip's media: an explicit `--remap OLD=NEW`, then the path
 /// itself (relative paths resolved against the `.otio` file), then a
 /// same-named file already pooled from `--media`.
@@ -150,7 +176,7 @@ pub(crate) fn import_otio_work(args: OtioImport<'_>) -> Result<CommandReport> {
             if by_path.contains_key(&c.path) {
                 continue;
             }
-            let located = resolve_otio_path(&project, &c.path, &remap, base)
+            let located = resolve_otio_clip_path(&project, c, &remap, base)
                 .with_context(|| format!("clip {:?}", c.name))?;
             let canonical = located
                 .canonicalize()
