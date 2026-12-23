@@ -92,6 +92,36 @@ fn a_null_id_notification_is_ignored() {
 }
 
 #[test]
+fn malformed_requests_without_an_id_are_invalid_requests() {
+    let mut fake = Fake::new(0);
+    let input = concat!(
+        r#"{"jsonrpc":"1.0","method":"project.show"}"#,
+        "\n",
+        r#"{"method":5}"#,
+        "\n",
+        r#"{"jsonrpc":"2.0","method":5}"#,
+        "\n",
+        r#"{"jsonrpc":"2.0","id":9,"method":"project.show"}"#,
+        "\n"
+    );
+    let responses = responses(input, &mut fake);
+    assert_eq!(responses.len(), 4, "three invalid requests then the result");
+    for response in &responses[..3] {
+        match response {
+            Response::Error { id, error } => {
+                assert_eq!(id, &None, "malformed id-less requests use id null");
+                assert_eq!(error.code, INVALID_REQUEST, "{error}");
+            }
+            other => panic!("expected invalid request, got {other:?}"),
+        }
+    }
+    match &responses[3] {
+        Response::Result { id, .. } => assert_eq!(id, &Id::from(9u64)),
+        other => panic!("serving should continue with the valid call, got {other:?}"),
+    }
+}
+
+#[test]
 fn a_batch_array_is_an_invalid_request() {
     let mut fake = Fake::new(0);
     let responses = responses("[]\n", &mut fake);

@@ -734,7 +734,9 @@ pub(super) fn is_notification(value: &Value) -> bool {
     let Some(object) = value.as_object() else {
         return false;
     };
-    object.contains_key("method") && matches!(object.get("id"), None | Some(Value::Null))
+    object.get("jsonrpc").and_then(Value::as_str) == Some("2.0")
+        && object.get("method").is_some_and(Value::is_string)
+        && matches!(object.get("id"), None | Some(Value::Null))
 }
 
 /// Decode a notification, or return `None` when the value is not one.
