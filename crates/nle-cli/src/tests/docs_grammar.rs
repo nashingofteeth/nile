@@ -324,6 +324,37 @@ fn the_readme_paragraph_matches_the_cli_and_tui() {
 
 #[test]
 #[cfg(feature = "tui")]
+fn every_parse_verb_is_listed_in_command_help() {
+    let help = command_help_verbs();
+    for verb in [
+        "trim-in",
+        "trim-out",
+        "split",
+        "split-all",
+        "gap",
+        "transition",
+        "effect",
+        "annotation",
+        "text",
+        "adjustment",
+        "delete",
+        "yank",
+        "paste",
+        "replace-range",
+        "speed",
+        "extend",
+        "purge",
+        "undo",
+        "redo",
+        "media",
+        "track",
+    ] {
+        assert!(help.contains(verb), "COMMAND_HELP is missing :{verb}");
+    }
+}
+
+#[test]
+#[cfg(feature = "tui")]
 fn command_help_entries_parse_the_shorthand() {
     let help = command_help_verbs();
     assert!(help.contains("trim-in"), "{help:?}");

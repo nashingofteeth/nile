@@ -245,7 +245,7 @@ id = "AGENTS.36"
 statement = "DeleteRange/YankRange/PasteRange are catalog actions backing d/y/p via run_action; DeleteRange extracts by default and --lift gaps; paste --range needs RangeRegister."
 kind = "enforced"
 doc = "AGENTS.md#editing-and-tui-conventions"
-enforced_by = ["test:crates/nle-core/src/action/tests/run/replace.rs"]
+enforced_by = ["test:crates/nle-core/src/action/tests/run/clip.rs", "test:crates/nle-core/src/action/tests/parse_lift.rs"]
 
 [[rule]]
 id = "AGENTS.37"

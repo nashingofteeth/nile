@@ -10,6 +10,7 @@ fn defaults_fill_the_same_fields_as_explicit_flags_for_every_defaultable_verb() 
         ("trim-in", "trim-in --at 7.5 --track 6"),
         ("trim-out", "trim-out --at 7.5 --track 6"),
         ("split", "split --at 7.5 --track 6"),
+        ("split-all", "split-all --at 7.5"),
         ("gap", "gap --at 7.5 --track 6"),
         ("delete", "delete --at 7.5 --track 6"),
         ("yank", "yank --at 7.5 --track 6"),
@@ -46,6 +47,23 @@ fn defaults_fill_the_same_fields_as_explicit_flags_for_every_defaultable_verb() 
         (
             "annotation add --marker Intro --timeline",
             "annotation add --marker Intro --timeline --at 7.5 --track 6",
+        ),
+        (
+            "annotation add --expect cam --timeline",
+            "annotation add --expect cam --timeline --at 7.5 --track 6",
+        ),
+        (
+            "text add Hello --dur 2",
+            "text add Hello --at 7.5 --dur 2 --track 6",
+        ),
+        (
+            "adjustment add --dur 2",
+            "adjustment add --at 7.5 --dur 2 --track 6",
+        ),
+        ("text set New", "text set New --at 7.5 --track 6"),
+        (
+            "replace-range --to 2 --segments '[{\"Gap\":{\"duration\":\"1/1\"}}]'",
+            "replace-range --at 7.5 --to 2 --segments '[{\"Gap\":{\"duration\":\"1/1\"}}]' --track 6",
         ),
         ("track mute", "track mute 6"),
     ];

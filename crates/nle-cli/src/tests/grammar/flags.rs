@@ -459,6 +459,18 @@ fn the_shared_parser_reads_only_flags_clap_declares() {
             "parse/annotation.rs",
             include_str!("../../../../nle-core/src/action/parse/annotation.rs"),
         ),
+        (
+            "parse/adjustment.rs",
+            include_str!("../../../../nle-core/src/action/parse/adjustment.rs"),
+        ),
+        (
+            "parse/text.rs",
+            include_str!("../../../../nle-core/src/action/parse/text.rs"),
+        ),
+        (
+            "parse/replace.rs",
+            include_str!("../../../../nle-core/src/action/parse/replace.rs"),
+        ),
     ];
     const READERS: &[&str] = &[
         "take(",
