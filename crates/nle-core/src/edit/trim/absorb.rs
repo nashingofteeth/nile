@@ -12,7 +12,7 @@ use super::super::{EditError, EditOp};
 /// Reconcile the side of a straddled blend after its outer edge moved: the
 /// absorbed/grown neighbour replaced the old clip on that side, so a normal
 /// clip side must still match the surviving clip or become black against a
-/// gap. Owned full-fade sides stay as they are.
+/// gap. Owned full-fade sides are refused before an edge moves.
 fn reconcile_side(
     moved: Transition,
     left_side: bool,
@@ -30,7 +30,7 @@ fn reconcile_side(
             }
             Ok(moved)
         }
-        TransitionSource::Clip { owner: Some(_), .. } => Ok(moved),
+        TransitionSource::Clip { owner: Some(_), .. } => Err(EditError::TransitionOnlySpan),
         TransitionSource::Clip { owner: None, .. } => match neighbour {
             Segment::Clip(clip) => {
                 if side_matches_clip(side, clip, moved.dur, left_side) {
@@ -136,6 +136,11 @@ pub(in crate::edit) fn trim_or_absorb_head(
         // crossfade stays whole at the neighbours' rate. Under a frame is a
         // sliver, not a transition: drop it whole.
         Segment::Transition(tr) => {
+            // `move_blend_edge` shrinks both sides to keep their rates, so an
+            // owned side would silently lose the consumed clip's source span.
+            if tr.a.owner().is_some() || tr.b.owner().is_some() {
+                return Err(EditError::TransitionOnlySpan);
+            }
             let remainder = start + tr.dur - t;
             if at_least_a_frame(project, &remainder).is_err() {
                 absorbed.push(format!("transition #{}", tr.id));
@@ -258,6 +263,11 @@ pub(in crate::edit) fn trim_or_absorb_tail(
         // right edge moves to `t`, each side following its neighbour. Under a
         // frame is a sliver, not a transition: drop it whole.
         Segment::Transition(tr) => {
+            // `move_blend_edge` shrinks both sides to keep their rates, so an
+            // owned side would silently lose the consumed clip's source span.
+            if tr.a.owner().is_some() || tr.b.owner().is_some() {
+                return Err(EditError::TransitionOnlySpan);
+            }
             let remainder = tr.dur - (t - start);
             if at_least_a_frame(project, &remainder).is_err() {
                 absorbed.push(format!("transition #{}", tr.id));

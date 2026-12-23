@@ -236,6 +236,32 @@ fn absorbing_a_clip_from_the_right_refuses_a_dangling_blend_side() {
 }
 
 #[test]
+fn absorbing_a_clip_or_gap_across_an_owned_fade_is_refused() {
+    let refused = |p: &Project, result: Result<Batch, EditError>| {
+        let err = result.expect_err("an owned full-fade span must not be absorbed");
+        assert!(matches!(err, EditError::TransitionOnlySpan), "{err:?}");
+        assert!(p.invariants().is_ok(), "{:?}", p.invariants());
+    };
+
+    // Tail fade: clip #1 extending its tail and the gap extending its head
+    // both straddle the owned fade instead of truncating clip #2.
+    let p = setup_owned_tail_fade();
+    let before = p.clone();
+    refused(&p, absorb_outward_on(&p, 0, 1, false, 3.5));
+    assert_eq!(without_revision(&p), without_revision(&before));
+    refused(&p, extend_gap_head_on(&p, 0, 2, 3.5, false));
+    assert_eq!(without_revision(&p), without_revision(&before));
+
+    // Head fade: the gap tail and clip #3 head are the symmetric pair.
+    let p = setup_owned_head_fade();
+    let before = p.clone();
+    refused(&p, extend_gap_tail_on(&p, 0, 0, 2.0, false));
+    assert_eq!(without_revision(&p), without_revision(&before));
+    refused(&p, absorb_outward_on(&p, 0, 3, true, 2.0));
+    assert_eq!(without_revision(&p), without_revision(&before));
+}
+
+#[test]
 fn absorbing_a_gap_from_the_right_turns_the_straddled_side_black() {
     let mut p = Project::new();
     p.fps = Some(Seconds::from_integer(30));
