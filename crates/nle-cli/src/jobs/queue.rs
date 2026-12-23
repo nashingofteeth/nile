@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 use nle_core::Project;
 use nle_core::jobs::{
     BatchId, JobError, JobExport, JobProgress, JobRecord, JobState, JobStore, now_secs,
+    output_identity,
 };
 use nle_protocol::Event;
 
@@ -38,31 +39,6 @@ pub(super) struct QueueState {
 pub(crate) struct PruneReport {
     pub removed: Vec<u64>,
     pub failed: Vec<(u64, String)>,
-}
-
-/// Durable identity of a render target.
-///
-/// An existing path is canonicalized whole, so a symlinked final file aliases
-/// the file it points at. A path that does not exist yet keeps its canonical
-/// parent plus file name, so `dir/x.mp4`, `dir/../dir/x.mp4` and a symlinked
-/// `dir` all name one future output. A record is created only after the
-/// handler made the parent, so `canonicalize` normally succeeds; a direct
-/// caller with a missing parent falls back to the lexical path and
-/// `store.create` reports the real error.
-pub(super) fn output_identity(output: &Path) -> PathBuf {
-    if let Ok(existing) = output.canonicalize() {
-        return existing;
-    }
-    let Some(name) = output.file_name() else {
-        return output.to_path_buf();
-    };
-    let Some(parent) = output.parent().filter(|p| !p.as_os_str().is_empty()) else {
-        return output.to_path_buf();
-    };
-    parent
-        .canonicalize()
-        .map(|parent| parent.join(name))
-        .unwrap_or_else(|_| output.to_path_buf())
 }
 
 pub(crate) struct JobQueue {
@@ -143,8 +119,8 @@ impl JobQueue {
     }
 
     pub(crate) fn list(&self) -> Result<Vec<JobRecord>, QueueError> {
-        let mut jobs = self.store.list()?;
         let state = self.lock();
+        let mut jobs = self.store.list()?;
         if let Some(active) = &state.active
             && let Some(job) = jobs.iter_mut().find(|job| job.id == active.id)
         {
@@ -155,11 +131,11 @@ impl JobQueue {
     }
 
     pub(crate) fn get(&self, id: u64) -> Result<JobRecord, QueueError> {
+        let state = self.lock();
         let mut job = self
             .store
             .get(id)?
             .ok_or_else(|| QueueError::Invalid(format!("job #{id} not found")))?;
-        let state = self.lock();
         if let Some(active) = &state.active
             && active.id == id
         {

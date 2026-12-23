@@ -1,4 +1,6 @@
 use super::*;
+
+mod hardening;
 use std::path::Path;
 
 use crate::Seconds;
