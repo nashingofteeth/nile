@@ -177,6 +177,31 @@ fn store_paths_and_ids_never_recycle() {
 }
 
 #[test]
+fn corrupt_or_low_id_counters_refuse_or_never_recycle() {
+    let dir = project();
+    let path = dir.path().join("nile.json");
+    let store = IntentStore::at(&path);
+    let first = store.create(proposed()).unwrap();
+    let original = std::fs::read(store.dir().join(format!("{}.json", first.id))).unwrap();
+    std::fs::write(store.dir().join(".next-id"), "not-a-number").unwrap();
+    assert!(
+        store.create(proposed()).is_err(),
+        "a corrupt counter is refused, not reset to overwrite #1"
+    );
+    assert_eq!(
+        std::fs::read(store.dir().join(format!("{}.json", first.id))).unwrap(),
+        original
+    );
+    std::fs::write(store.dir().join(".next-id"), "1").unwrap();
+    let second = store.create(proposed()).unwrap();
+    assert_eq!(second.id, 2, "a stale low counter still skips existing ids");
+    assert_eq!(
+        std::fs::read(store.dir().join(format!("{}.json", first.id))).unwrap(),
+        original
+    );
+}
+
+#[test]
 fn alternate_work_caps_and_absolute_artifacts_are_refused() {
     let mut intent = proposed();
     intent.alternate = Some(IntentWork {

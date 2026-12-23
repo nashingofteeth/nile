@@ -100,13 +100,21 @@ impl IntentStore {
     fn allocate(&self) -> Result<u64, IntentError> {
         std::fs::create_dir_all(&self.dir).map_err(|e| IntentError::Io(e.to_string()))?;
         let path = self.dir.join(".next-id");
+        let floor = self
+            .highest_existing()?
+            .checked_add(1)
+            .ok_or_else(|| IntentError::Invalid("intent id space exhausted".into()))?;
         let current = match std::fs::read_to_string(&path) {
-            Ok(text) => text.trim().parse::<u64>().unwrap_or(1).max(1),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                self.highest_existing()? + 1
-            }
+            Ok(text) => text.trim().parse::<u64>().map_err(|error| {
+                IntentError::Io(format!(
+                    "invalid intent id counter {}: {error}",
+                    path.display()
+                ))
+            })?,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => floor,
             Err(error) => return Err(IntentError::Io(error.to_string())),
-        };
+        }
+        .max(floor);
         let next = current
             .checked_add(1)
             .ok_or_else(|| IntentError::Invalid("intent id space exhausted".into()))?;
