@@ -19,7 +19,7 @@ use std::ops::Deref;
 use crate::action::Outcome;
 use crate::edit::{self, Actor, Histories, History};
 use crate::jobs::ExportPreset;
-use crate::project::{Fit, Project, ProjectDiff, ProjectError, VideoSettings};
+use crate::project::{Fit, Project, ProjectDiff, ProjectError, VideoSettings, check_sequence_fps};
 use crate::time::Seconds;
 
 mod actions;
@@ -450,13 +450,22 @@ impl Document {
     /// Fill the sequence settings from the first clip (a real NLE sets the
     /// project's rate and size once, from the clip that defines it). Filling
     /// a setting is a model write, so it bumps the revision; an already-filled
-    /// sequence (the normal repeat call) does not.
-    pub fn set_sequence(&mut self, fps: Option<Seconds>, video: Option<VideoSettings>) {
-        let fps_set = self.project.fps.is_none() && fps.is_some();
+    /// sequence (the normal repeat call) does not. A rate that fails
+    /// `check_sequence_fps` is refused before any field changes.
+    pub fn set_sequence(
+        &mut self,
+        fps: Option<Seconds>,
+        video: Option<VideoSettings>,
+    ) -> Result<(), ProjectError> {
+        let mut fps_set = false;
         let video_set = self.project.video.is_none() && video.is_some();
-        if fps_set {
+        if let Some(fps) = fps
+            && self.project.fps.is_none()
+        {
+            check_sequence_fps(self.project.active_id(), fps)?;
+            fps_set = true;
             let old_fps = self.project.fps;
-            self.project.fps = fps;
+            self.project.fps = Some(fps);
             // Adopting a frame grid can snap existing clips/transitions/text
             // below the grid. Clamp now, while the write is visible, re-anchor
             // or drop annotations those clips held, and bring every recorded
@@ -482,6 +491,7 @@ impl Document {
         if fps_set || video_set {
             self.project.bump_revision();
         }
+        Ok(())
     }
 }
 

@@ -159,16 +159,63 @@ pub fn grid_time(fps: Option<&Seconds>, t: f64) -> Seconds {
 }
 
 /// Format for display and for ffmpeg arguments (25/2 → "12.5").
-/// Math stays rational; we only touch f64 at this boundary.
+/// Math stays rational; we only touch f64 at this boundary. Values that would
+/// round to `0` at six decimals use a plain decimal instead — exact for
+/// terminating values, up to 12 significant digits otherwise — so a tiny
+/// positive span never prints as `0` (which would make `trim`/`setpts` see a
+/// zero duration or divisor).
 pub fn format_seconds(t: &Seconds) -> String {
     let value = *t.numer() as f64 / *t.denom() as f64;
     let s = format!("{value:.6}");
     let s = s.trim_end_matches('0').trim_end_matches('.');
     if s.is_empty() || s == "-" {
-        "0".to_string()
-    } else {
-        s.to_string()
+        return "0".to_string();
     }
+    if (s == "0" || s == "-0") && *t != Seconds::from_integer(0) {
+        return format_small_seconds(t);
+    }
+    s.to_string()
+}
+
+/// Plain decimal (no scientific notation) for a nonzero magnitude below the
+/// six-decimal rounding threshold: leading fractional zeros then either all
+/// exact digits (when the reduced denominator has only factors 2 and 5) or up
+/// to 12 significant digits. Exact terminating values are never truncated.
+fn format_small_seconds(t: &Seconds) -> String {
+    let negative = *t.numer() < 0;
+    let den = i128::from(*t.denom());
+    let mut factor = den;
+    while factor % 2 == 0 {
+        factor /= 2;
+    }
+    while factor % 5 == 0 {
+        factor /= 5;
+    }
+    let terminates = factor == 1;
+    let mut rem = (*t.numer() as i128).abs();
+    let mut frac = String::new();
+    let mut leading = true;
+    let mut significant = 0usize;
+    // A denominator <= i64::MAX terminates in at most 62 fractional digits
+    // (2^62); non-terminating values stop after 12 significant digits well
+    // before this cap.
+    for _ in 0..64 {
+        rem *= 10;
+        let digit = (rem / den) as u8;
+        rem %= den;
+        if leading && digit == 0 {
+            frac.push('0');
+            continue;
+        }
+        leading = false;
+        frac.push(char::from(b'0' + digit));
+        significant += 1;
+        if rem == 0 || (!terminates && significant >= 12) {
+            break;
+        }
+    }
+    let frac = frac.trim_end_matches('0');
+    format!("{}0.{frac}", if negative { "-" } else { "" })
 }
 
 /// Like [`parse_time`], but allows a leading `-`: an extend target can
@@ -576,6 +623,33 @@ mod tests {
         assert_eq!(format_seconds(&Seconds::new(25, 2)), "12.5");
         assert_eq!(format_seconds(&Seconds::from_integer(62)), "62");
         assert_eq!(format_seconds(&Seconds::new(1001, 30000)), "0.033367");
+    }
+
+    #[test]
+    fn format_seconds_keeps_positive_rationals_nonzero() {
+        assert_eq!(format_seconds(&Seconds::from_integer(0)), "0");
+        assert_eq!(
+            format_seconds(&Seconds::new(1, 8_000_000_000)),
+            "0.000000000125",
+            "a terminating sub-microsecond value keeps its exact decimal"
+        );
+        assert_eq!(
+            format_seconds(&Seconds::new(1, 1_000_000_000_000)),
+            "0.000000000001"
+        );
+        assert_eq!(
+            format_seconds(&Seconds::new(1, 1i64 << 40)),
+            "0.0000000000009094947017729282379150390625",
+            "a terminating value needing >12 significant digits stays exact"
+        );
+        let tiny = format_seconds(&Seconds::new(1, i64::MAX));
+        assert_ne!(tiny, "0", "the smallest positive rational is not zero");
+        assert!(tiny.starts_with("0.0000000000000000001"), "{tiny}");
+        assert_eq!(
+            format_seconds(&Seconds::new(-1, 8_000_000_000)),
+            "-0.000000000125",
+            "negative tiny values keep the sign"
+        );
     }
 
     #[test]

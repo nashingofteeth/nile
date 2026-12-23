@@ -403,9 +403,9 @@ fn setting_a_fit_bumps_once_and_is_not_undoable() {
 fn filling_the_sequence_settings_bumps_the_revision_once() {
     let mut doc = Document::new(Project::new());
     let before = doc.revision();
-    doc.set_sequence(Some(Seconds::new(30, 1)), None);
+    doc.set_sequence(Some(Seconds::new(30, 1)), None).unwrap();
     assert_eq!(doc.revision(), before + 1, "filling fps is a model write");
-    doc.set_sequence(Some(Seconds::new(24, 1)), None);
+    doc.set_sequence(Some(Seconds::new(24, 1)), None).unwrap();
     assert_eq!(
         doc.revision(),
         before + 1,
@@ -508,4 +508,36 @@ fn removing_a_sequence_drops_its_annotations_and_history() {
         doc.remove_sequence(1).is_err(),
         "the last sequence is refused"
     );
+}
+
+#[test]
+fn set_sequence_refuses_zero_and_oversized_fps() {
+    let mut doc = Document::new(Project::new());
+    let revision = doc.revision();
+    let zero = doc
+        .set_sequence(Some(Seconds::from_integer(0)), None)
+        .expect_err("zero fps must be refused");
+    assert!(
+        matches!(zero, ProjectError::NonPositiveFps(1)),
+        "unexpected error: {zero}"
+    );
+    let huge = doc
+        .set_sequence(Some(Seconds::from_integer(i64::MAX)), None)
+        .expect_err("over-ceiling fps must be refused");
+    assert!(
+        matches!(huge, ProjectError::FpsTooLarge(1)),
+        "unexpected error: {huge}"
+    );
+    assert!(doc.project.fps.is_none(), "refusal left fps unset");
+    assert_eq!(doc.revision(), revision, "refusal did not bump revision");
+
+    doc.set_sequence(
+        Some(Seconds::new(30000, 1001)),
+        Some(crate::project::VideoSettings {
+            width: 320,
+            height: 240,
+        }),
+    )
+    .expect("valid fps/canvas still adopted");
+    assert_eq!(doc.project.fps, Some(Seconds::new(30000, 1001)));
 }

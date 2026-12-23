@@ -191,7 +191,7 @@ pub(crate) fn stage_clip(
             width: w,
             height: h,
         }),
-    );
+    )?;
 
     let scratch = Segment::Clip(Clip {
         id: 0,

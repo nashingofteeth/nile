@@ -29,7 +29,8 @@ Start from the enforced `AGENTS.*` rules in `docs/standards.toml` and the
 Inspect each cited `enforced_by` guard and grep for the **bypass** rather than
 the implementation: `video_track()` outside the action wrappers, `edit::` calls
 from `nle-cli`, raw `serde_json` project writes, `speed` arithmetic outside
-`source_span`/`source_at`/`timeline_offset_of`, `Change::Tracks` outside
+`checked_source_span`/`checked_source_edge`/`source_at`/`timeline_offset_of`,
+`Change::Tracks` outside
 `History`, `hints_for` strings elsewhere, `.clamp(` on frames instead of
 `last_frame`. Missing or weak guards are findings.
 Done when: every sampled rule has a clean line naming its guard or a finding.
@@ -78,7 +79,7 @@ is enumerated.
 ### S06 speed and the source boundary
 
 `edit/speed.rs`, `time.rs`, and every `/ speed` or `* speed` outside
-`source_time`/`source_span`/`source_at`/`timeline_offset_of`. Check percentage
+`source_time`/`checked_source_span`/`checked_source_edge`/`source_at`/`timeline_offset_of`. Check percentage
 parsing (100 = normal), always-ripple, proxy for non-1×, EDL export refusal.
 Done when: every speed read/write crosses a named helper.
 

@@ -96,3 +96,115 @@ fn blend_edge_move_refuses_a_hostile_side_rate() {
         "an overflowing side rate must be a typed refusal"
     );
 }
+
+/// A validated project may carry an accepted extreme speed (its duration still
+/// fits the rational grid). Gap trims/extend must refuse a source-bound
+/// product that overflows instead of panicking inside `Ratio`.
+#[test]
+fn a_hostile_speed_gap_grow_refuses_instead_of_panicking() {
+    let hostile_speed = Seconds::new(1_000_000_000_000_000_000, 1);
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (a, _) = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset");
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        Segment::Gap(Gap {
+            duration: Seconds::from_integer(10),
+        }),
+        Segment::Clip(Clip {
+            id: 2,
+            asset: a,
+            asset_in: Seconds::from_integer(0),
+            asset_out: Seconds::from_integer(4),
+            speed: hostile_speed,
+            effects: Vec::new(),
+        }),
+    ];
+    p.validate()
+        .expect("the hostile speed is accepted by validation");
+    assert!(
+        matches!(
+            extend_edge_on(&p, 0, 2, true, 0.5),
+            Err(EditError::TooLong(_))
+        ),
+        "extend head across the gap must be a typed refusal"
+    );
+    assert!(
+        matches!(
+            absorb_outward_on(&p, 0, 2, true, 0.5),
+            Err(EditError::TooLong(_))
+        ),
+        "absorb head across the gap must be a typed refusal"
+    );
+    assert!(
+        matches!(trim_out_on(&p, 0, 0.5), Err(EditError::TooLong(_))),
+        "trimming the gap out-edge toward the clip must be refused"
+    );
+
+    // Mirror: a hostile clip before a gap, trimming the gap's in-edge grows
+    // its tail past the source bound.
+    let mut q = Project::new();
+    q.fps = Some(Seconds::from_integer(30));
+    let (a, _) = q
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset");
+    q.timeline.video_track_mut().unwrap().segments = vec![
+        Segment::Clip(Clip {
+            id: 1,
+            asset: a,
+            asset_in: Seconds::from_integer(0),
+            asset_out: Seconds::from_integer(4),
+            speed: hostile_speed,
+            effects: Vec::new(),
+        }),
+        Segment::Gap(Gap {
+            duration: Seconds::from_integer(10),
+        }),
+    ];
+    q.validate()
+        .expect("the hostile speed is accepted by validation");
+    assert!(
+        matches!(trim_in_on(&q, 0, 9.5), Err(EditError::TooLong(_))),
+        "trimming the gap in-edge back toward the clip must be refused"
+    );
+}
+
+/// A hostile validated project whose boundary delta crosses two large coprime
+/// denominators must refuse with `TooLong` before `Ratio` subtraction panics.
+#[test]
+fn a_hostile_speed_extend_with_coprime_gap_and_playhead_refuses_instead_of_panicking() {
+    let tiny = Seconds::new(1, 1i64 << 62);
+    let big = Seconds::from_integer(1i64 << 62);
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(7));
+    let (a, _) = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset");
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        Segment::Gap(Gap { duration: tiny }),
+        Segment::Clip(Clip {
+            id: 2,
+            asset: a,
+            asset_in: Seconds::from_integer(0),
+            asset_out: Seconds::from_integer(1),
+            speed: big,
+            effects: Vec::new(),
+        }),
+    ];
+    p.validate().expect("the hostile fixture passes validation");
+    assert!(
+        matches!(
+            extend_edge_on(&p, 0, 2, true, -1.0 / 3.0),
+            Err(EditError::TooLong(_))
+        ),
+        "head extend across a coprime-denominator delta must be refused"
+    );
+    assert!(
+        matches!(
+            extend_edge_on(&p, 0, 2, false, 1.0 / 7.0),
+            Err(EditError::TooLong(_))
+        ),
+        "tail extend across a coprime-denominator delta must be refused"
+    );
+}

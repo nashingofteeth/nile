@@ -6,12 +6,10 @@ use std::collections::HashSet;
 
 use crate::project::Project;
 use crate::time::{
-    Seconds, checked_add, checked_frames_to_seconds, checked_mul, format_seconds,
+    Seconds, checked_add, checked_frames_to_seconds, checked_mul, checked_sub, format_seconds,
     product_at_least_one,
 };
-use crate::timeline::{
-    Clip, Gap, MAX_TIMELINE_SECONDS, Segment, TimelineError, Track, TrackKind, source_time,
-};
+use crate::timeline::{Clip, Gap, MAX_TIMELINE_SECONDS, Segment, TimelineError, Track, TrackKind};
 
 use super::{Batch, EditError, EditOp};
 
@@ -160,26 +158,50 @@ pub(super) fn gap_region_at(
         last += 1;
     }
     let start = track.start_of(first);
-    let end = track.start_of(last) + track.segments[last].duration();
+    let end = checked_time_add(&track.start_of(last), &track.segments[last].duration())?;
     Ok((ti, first, last, start, end))
 }
 
 /// A timeline-space span expressed in a clip's source space
 /// (`source = timeline × speed`). Edits are made in timeline time; a clip's
 /// `asset_in/out` are source time, so every delta crossing that boundary
-/// scales by the clip's speed — the delta form of [`source_time`], which
-/// [`Clip::source_at`] uses for an absolute source position.
-pub(super) fn source_span(c: &Clip, timeline: Seconds) -> Seconds {
-    source_time(Seconds::from_integer(0), c.speed, timeline)
-}
-
-/// [`source_span`] with checked arithmetic. `source_span` is
-/// `source_time(0, speed, timeline)` (the `0 +` is a no-op), so a hostile
-/// rate times a blend's span is exactly the product that can overflow the
-/// exact rational. Return `None` so the caller can refuse with `TooLong`
-/// instead of letting `Ratio` panic in debug (or wrap in release).
+/// scales by the clip's speed — the delta form of `source_time`, which
+/// [`Clip::source_at`] uses for an absolute source position. Checked: a hostile
+/// rate times the span can overflow the exact rational, so callers refuse
+/// with `TooLong` instead of letting `Ratio` panic in debug (or wrap in
+/// release).
 pub(super) fn checked_source_span(c: &Clip, timeline: Seconds) -> Option<Seconds> {
     checked_mul(&timeline, &c.speed)
+}
+
+/// A clip edge crossed from `base` by `timeline × speed`, checked on both the
+/// product and the addition/subtraction. Returns the bound and the scaled
+/// span (for the caller's error detail).
+pub(super) fn checked_source_edge(
+    c: &Clip,
+    timeline: Seconds,
+    base: &Seconds,
+    extend: bool,
+) -> Result<(Seconds, Seconds), EditError> {
+    let span = checked_source_span(c, timeline).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+    let edge = if extend {
+        checked_add(base, &span)
+    } else {
+        checked_sub(base, &span)
+    }
+    .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+    Ok((edge, span))
+}
+
+/// Timeline rational addition/subtraction with the shared `TooLong` refusal,
+/// so a hostile playhead/segment denominator pair cannot panic inside `Ratio`.
+pub(super) fn checked_time_add(a: &Seconds, b: &Seconds) -> Result<Seconds, EditError> {
+    checked_add(a, b).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))
+}
+
+/// [`checked_time_add`] for timeline subtraction.
+pub(super) fn checked_time_sub(a: &Seconds, b: &Seconds) -> Result<Seconds, EditError> {
+    checked_sub(a, b).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))
 }
 
 /// Merge two newly-adjacent segments into a seamless whole, if they

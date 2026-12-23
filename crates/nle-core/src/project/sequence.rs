@@ -263,10 +263,15 @@ impl Project {
     ///
     /// Called by the paste action **before** planning the insert, so the
     /// batch, `History::apply`'s clamp and the recorded snapshot all share the
-    /// adopted grid; a failed edit restores the old settings.
-    pub(crate) fn adopt_inserted_format(&mut self, track: usize, segments: &[Segment]) -> bool {
+    /// adopted grid; a failed edit restores the old settings. A probed rate
+    /// that fails `check_sequence_fps` is refused before any field changes.
+    pub(crate) fn adopt_inserted_format(
+        &mut self,
+        track: usize,
+        segments: &[Segment],
+    ) -> Result<bool, ProjectError> {
         if self.timeline.track(track).map(|track| track.kind) != Some(TrackKind::Video) {
-            return false;
+            return Ok(false);
         }
         let mut changed = false;
         if self.fps.is_none() {
@@ -278,6 +283,7 @@ impl Project {
                 | Segment::Adjustment(_) => None,
             });
             if let Some(fps) = fps {
+                check_sequence_fps(self.active_id(), fps)?;
                 self.fps = Some(fps);
                 changed = true;
             }
@@ -295,7 +301,7 @@ impl Project {
                 changed = true;
             }
         }
-        changed
+        Ok(changed)
     }
 
     /// Add an empty sequence and return its id. It does not become active.

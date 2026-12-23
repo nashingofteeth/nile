@@ -155,7 +155,8 @@ fn set_sequence_adoption_keeps_prior_history_undoable_after_save() {
             width: 320,
             height: 240,
         }),
-    );
+    )
+    .unwrap();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("nle.json");
     doc.save(&path).unwrap();
@@ -201,7 +202,7 @@ fn adoption_rescales_recorded_playhead_frames() {
     .unwrap();
     let mut doc = Document::with_history(p, history);
     let fps = Seconds::new(30000, 1001);
-    doc.set_sequence(Some(fps), None);
+    doc.set_sequence(Some(fps), None).unwrap();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("nle.json");
     doc.save(&path).unwrap();
@@ -244,7 +245,8 @@ fn format_adoption_reanchors_or_drops_timeline_annotations() {
             0,
         )
         .unwrap();
-    doc.set_sequence(Some(Seconds::new(30000, 1001)), None);
+    doc.set_sequence(Some(Seconds::new(30000, 1001)), None)
+        .unwrap();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("nle.json");
     doc.save(&path)
@@ -283,7 +285,8 @@ fn prior_history_annotation_survives_adoption_undo_after_save() {
             0,
         )
         .unwrap();
-    doc.set_sequence(Some(Seconds::new(30000, 1001)), None);
+    doc.set_sequence(Some(Seconds::new(30000, 1001)), None)
+        .unwrap();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("nle.json");
     doc.save(&path).unwrap();
@@ -684,4 +687,37 @@ fn adoption_clamp_keeps_history_annotations_in_their_own_state() {
         doc.project.annotation(note).is_some(),
         "the speed-1 side still supports the note after undo"
     );
+}
+
+#[test]
+fn adopt_inserted_format_refuses_zero_and_oversized_probe_fps() {
+    for rate in ["0/1", "9223372036854775807/1"] {
+        let mut p = Project::new();
+        let mut probe = probe("1");
+        probe.streams[0].r_frame_rate = Some(rate.into());
+        let (asset, _) = p.add_asset("/media/clip.mp4".into(), probe).unwrap();
+        let seg = Segment::Clip(Clip {
+            id: 1,
+            asset,
+            asset_in: Seconds::from_integer(0),
+            asset_out: Seconds::from_integer(1),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+        });
+        let err = p
+            .adopt_inserted_format(0, std::slice::from_ref(&seg))
+            .expect_err("a hostile probed rate must be refused");
+        if rate == "0/1" {
+            assert!(
+                matches!(err, ProjectError::NonPositiveFps(1)),
+                "unexpected error: {err}"
+            );
+        } else {
+            assert!(
+                matches!(err, ProjectError::FpsTooLarge(1)),
+                "unexpected error: {err}"
+            );
+        }
+        assert!(p.fps.is_none(), "refused adoption left fps unset");
+    }
 }
