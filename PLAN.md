@@ -7,7 +7,7 @@ milestone history is in `docs/history.md`; this file is the forward roadmap.
 the build refuses); sidecar v36 (history v36). The schema pair
 (project v33 / history v36) is recorded in `docs/history.md`.
 
-**Next up:** open work lives in `tickets/`; audit remediation is in progress. Framing (`T-20261221-clip-first-draft-framing`), selection tightening (`T-20261221-clip-selection-tightening`) and judge sheet policy (`T-20261221-clip-judge-sheet-policy`) landed.
+**Next up:** open work lives in `tickets/`; the 2026-12-22 audit ledger (S00–S21) is closed with 0 open findings. Framing (`T-20261221-clip-first-draft-framing`), selection tightening (`T-20261221-clip-selection-tightening`) and judge sheet policy (`T-20261221-clip-judge-sheet-policy`) landed.
 `T-20261213-full-fade-clip-identity` landed in project v32/history v35: a consumed clip's id stays on the full-fade transition side as `owner`, so effects, annotations and `dd` keep addressing it.
 The text tool,
 keyed-effect stack, clip-expert canvas-space reframe, preview stream,
@@ -189,11 +189,10 @@ editing (`i/o`, `I/O`, `s`, `_`, `dd/D`, `yy/p/P`, `u`), and extend
   audio, tracks-only audibility and black-cache naming; D — visual count
   consumption, crop-form rows, serve panic cleanup, the atomic session lock and
   the fixed sink's `--`; E — the documentation drift (F00/F01/F02/F04/F07/F09/
-  F12/F14). The remaining ledger is the `AGENTS.md` wording that needs explicit
-  approval, the local gate's `shellcheck` environment gap (the scripts were
-  verified with 0.12 and its SC2337 warnings fixed), and the documented
-  hostile/identity limits; each fix must re-verify its repro against the
-  current tree before it is trusted.
+  F12/F14). The 2026-12-22 audit ledger (S00–S21) is closed with 0 open
+  findings after all remediation slices merged; the only environment gap is
+  the local gate's missing `shellcheck` (CI runs it), and each fix retains its
+  repro guard against the current tree.
 - Old fixture-cache keys are never pruned (only `*.tmp-*` debris); `cargo
   clean` is the escape hatch.
 - `AGENTS.md` is capped at 131 lines by `scripts/line-budget.txt`; `docs/standards.toml` + `scripts/standards.sh`/`doc-budget.sh` guard rules and docs ceilings; standards plan `T-20261217-standards-as-checks` closed after Slices 0–4, agent feedback, boundary/invariant follow-ups and a rationale audit (401 enforced, 0 enforceable, 0 code-shape, 26 rationale); ongoing rationale owners are `T-20261217-standards-manual-rationale` (8) and `T-20261217-standards-rationale-maintenance` (18).
