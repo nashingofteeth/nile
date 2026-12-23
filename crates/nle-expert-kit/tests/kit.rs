@@ -427,3 +427,21 @@ fn run_ids_never_recycle_and_parallel_starts_reserve_distinct_ids() {
         "6"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn begin_run_refuses_a_symlinked_runs_dir() {
+    let dir = TempDir::new();
+    let outside = TempDir::new();
+    let fake = FakeNile::new(7);
+    let context =
+        ExpertContext::from_handler(manifest(&["intent.*"]), dir.path(), fake).expect("context");
+    std::os::unix::fs::symlink(outside.path(), context.workspace().join("runs"))
+        .expect("symlink runs");
+    let error = begin_run(&context, "blocked", None).expect_err("symlinked runs must refuse");
+    assert!(matches!(error, StoreError::Invalid(_)), "{error:?}");
+    assert!(
+        !outside.path().join(".lock").exists(),
+        "the lock must not be created outside the workspace"
+    );
+}

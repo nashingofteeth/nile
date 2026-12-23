@@ -146,13 +146,10 @@ pub fn begin_run(
     prompt: impl Into<String>,
     source_sequence: Option<u32>,
 ) -> Result<Run, StoreError> {
-    let artifacts = ArtifactStore::open(context.workspace())?;
-    let runs = context.workspace().join("runs");
-    std::fs::create_dir_all(&runs).map_err(|error| StoreError::Io {
-        path: runs.clone(),
-        detail: error.to_string(),
-    })?;
-    let lock_path = runs.join(".lock");
+    let workspace = context.workspace();
+    let artifacts = ArtifactStore::open(workspace)?;
+    crate::store::ensure_dir_inside(workspace, &workspace.join("runs"))?;
+    let lock_path = crate::store::safe_target(workspace, Path::new("runs/.lock"), true)?;
     let lock_file = OpenOptions::new()
         .create(true)
         .truncate(false)
@@ -167,7 +164,7 @@ pub fn begin_run(
         path: lock_path,
         detail: error.to_string(),
     })?;
-    let id = next_id(context.workspace())?;
+    let id = next_id(workspace)?;
     let now = now_ms();
     let record = RunRecord {
         schema: RUN_SCHEMA.into(),

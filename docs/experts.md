@@ -113,7 +113,7 @@ takes `serve.lock`, so it fails rather than discovering a live socket or waiting
 for a standalone TUI; to attach to a live `nile serve` socket, open that
 connection and use `connect` (the kit does not discover sockets or wait on the lock).
 `from_handler` is the in-process test seam. Construction validates the manifest,
-canonicalizes the project root, performs `hello`, and refuses a protocol or method mismatch before creating the workspace/cases or touching the project.
+canonicalizes the project root, performs `hello`, and refuses a protocol or method mismatch before creating the expert workspace/cases (a spawned server may already have opened its own project state).
 
 The context records `Actor::Agent("<name>/<version>")` as the only provenance
 nile sees, tracks the model revision, and exposes `refresh()`/`hello()` to
