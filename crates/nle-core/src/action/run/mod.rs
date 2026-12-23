@@ -212,9 +212,9 @@ pub fn run_action(
             let kind = extend::plan_commit(project, &armed, edge_pos, *to, ti)
                 .map_err(EditError::Extend)?;
             let batch = extend::commit_batch(project, *to, &armed, kind, *ripple, ti)?;
-            // Undo attribution: like an extend-mode entry, the edit is
-            // made from the edge it moved — undo returns there.
-            apply_synced(project, history, ti, batch, edge_pos)
+            // Undo attribution comes from the caller's `from`: extend mode
+            // passes the armed edge while CLI/serve pass the stored cursor.
+            apply_synced(project, history, ti, batch, from)
         }
         Action::PurgeStumps { track } => purge_stumps(project, history, *track, from),
         Action::TrackAdd { kind } => {

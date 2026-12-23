@@ -46,6 +46,22 @@ fn history_lists_applied_edits_newest_first_then_redos() {
 }
 
 #[test]
+fn a_cli_extend_undo_returns_to_the_stored_cursor() {
+    // Extend has no time of its own in the CLI: the edit is made from the
+    // stored cursor, so undo restores it rather than the old clip tail edge.
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&["seek", "1.5"]);
+    s.ok(&["extend", "--clip", "1", "--edge", "out", "--to", "3"]);
+    s.ok(&["undo"]);
+    let json: Value = serde_json::from_str(&s.ok(&["show", "--json"])).expect("show json");
+    assert_eq!(
+        json["sequences"][0]["playhead"], "3/2",
+        "undo lands on the stored cursor, not the armed edge"
+    );
+}
+
+#[test]
 fn a_cli_transition_undo_returns_to_its_at() {
     // A one-shot edit is made from its own `--at`; `transition` was the one
     // verb missing from that list, so its undo returned to the stored cursor.
