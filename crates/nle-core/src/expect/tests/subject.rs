@@ -169,10 +169,10 @@ fn subject_in_frame_checks_a_keyed_crop_at_each_key() {
 
 #[test]
 fn subject_in_frame_judges_the_canvas_space_crop_window() {
-    // A crop is a canvas-space window quantized to source pixels by the
-    // export's own geometry tracker: 50.3% of a 321-px canvas rounds to 161,
-    // not an even 160. A box ending at 152 px keeps the 5% margin (94.41%),
-    // while one ending at 153 px does not (95.03%).
+    // A crop is a canvas-space window rounded by the export's own 2x keyed
+    // pass tracker: 50.3% of the 2x 642-px canvas rounds to 323 (161.5 source
+    // px), not 1x's 161. A box ending at 153 px keeps the 5% margin (94.74%),
+    // while one ending at 154 px does not (95.36%).
     let frames = |x: u32| {
         (0..5)
             .map(|index| frame_boxes(index, vec![detected(x, 100_000, 15_576, 100_000, 1000)]))
@@ -189,7 +189,7 @@ fn subject_in_frame_judges_the_canvas_space_crop_window() {
     let project = sized_project((321, 241), (321, 241), vec![crop]);
     let report = report_at(s(5), &[(5, shot(1, 1))]);
 
-    // 147..152 px: inside the 5% margin of the 161 px window.
+    // 147..152 px: inside the 5% margin of the 161.5 px window.
     let inside = subject_product(
         Path::new("/media/sized.mp4"),
         s(0),
@@ -206,13 +206,13 @@ fn subject_in_frame_judges_the_canvas_space_crop_window() {
     );
     assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
 
-    // 148..153 px: just outside the 5% margin.
+    // 149..154 px: just outside the 5% margin.
     let outside = subject_product(
         Path::new("/media/sized.mp4"),
         s(0),
         s(5),
         0,
-        frames(461_059),
+        frames(464_174),
     );
     let (_dir, stores) = subject_stores(&outside);
     let outcome = evaluate_with(
