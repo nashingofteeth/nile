@@ -46,6 +46,7 @@ pub(super) fn adjacent_transitions(
             asset,
             src_in,
             src_out,
+            owner: None,
             ..
         } = &t.b
         && *asset == c.asset
@@ -64,6 +65,7 @@ pub(super) fn adjacent_transitions(
             asset,
             src_in,
             src_out,
+            owner: None,
             ..
         } = &t.a
         && *asset == c.asset
@@ -107,6 +109,7 @@ fn sync_effect_sides(
             asset,
             src_in,
             effects,
+            owner: None,
             ..
         } = &t.a
         && *asset == c.asset
@@ -131,6 +134,7 @@ fn sync_effect_sides(
             asset,
             src_out,
             effects,
+            owner: None,
             ..
         } = &t.b
         && *asset == c.asset

@@ -25,6 +25,7 @@ mod matrix;
 mod rational;
 mod speed;
 mod tracks;
+mod transition_ownership;
 mod transitions;
 mod trim;
 

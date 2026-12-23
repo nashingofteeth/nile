@@ -49,7 +49,11 @@ pub(super) fn delete_segment_leaving_gap(
         && let Segment::Transition(t) = &before[start]
     {
         transitions += 1;
-        if let Some(left) = after.last_mut() {
+        if transition_only_span(old_track, start)
+            && let Some(clip) = consumed_clip(project, t)?
+        {
+            after.push(Segment::Clip(clip));
+        } else if let Some(left) = after.last_mut() {
             if !restore_left(left, t) {
                 if let Segment::Gap(gap) = left {
                     gap.duration += t.dur;
@@ -67,7 +71,11 @@ pub(super) fn delete_segment_leaving_gap(
         && let Segment::Transition(t) = &before[end]
     {
         transitions += 1;
-        if let Some(right) = suffix.first_mut() {
+        if transition_only_span(old_track, end)
+            && let Some(clip) = consumed_clip(project, t)?
+        {
+            suffix.insert(0, Segment::Clip(clip));
+        } else if let Some(right) = suffix.first_mut() {
             if !restore_right(right, t) {
                 if let Segment::Gap(gap) = right {
                     gap.duration += t.dur;
@@ -395,12 +403,7 @@ fn fuse_transition_span(
 /// `owner` id (falling back to a fresh id only for an unvalidated ownerless
 /// span), and the timeline length is unchanged. One `Replace` op, so undo
 /// puts the transition back exactly.
-fn restore_consumed_clip(
-    project: &Project,
-    ti: usize,
-    si: usize,
-    t: &Transition,
-) -> Result<Option<Batch>, EditError> {
+fn consumed_clip(project: &Project, t: &Transition) -> Result<Option<Clip>, EditError> {
     let side = match (&t.a, &t.b) {
         (side @ TransitionSource::Clip { .. }, TransitionSource::Black)
         | (TransitionSource::Black, side @ TransitionSource::Clip { .. }) => side,
@@ -418,7 +421,7 @@ fn restore_consumed_clip(
     };
     let span = checked_sub(src_out, src_in).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
     let speed = checked_div(&span, &t.dur).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
-    let clip = Clip {
+    Ok(Some(Clip {
         id: match owner {
             Some(id) => *id,
             None => project.next_clip_id()?,
@@ -428,6 +431,17 @@ fn restore_consumed_clip(
         asset_out: *src_out,
         speed,
         effects: effects.clone(),
+    }))
+}
+
+fn restore_consumed_clip(
+    project: &Project,
+    ti: usize,
+    si: usize,
+    t: &Transition,
+) -> Result<Option<Batch>, EditError> {
+    let Some(clip) = consumed_clip(project, t)? else {
+        return Ok(None);
     };
     Ok(Some(Batch {
         ops: vec![EditOp::Replace {
@@ -604,13 +618,19 @@ pub(crate) fn removed_range_span(
     let mut span_end = tr.start_of(end) + tr.segments[end].duration();
     if let Segment::Transition(blend) = &tr.segments[start] {
         let far = start.checked_sub(1).and_then(|i| tr.segments.get(i));
-        if restores_left(far, blend) || matches!(far, Some(Segment::Gap(_))) {
+        if transition_only_span(tr, start)
+            || restores_left(far, blend)
+            || matches!(far, Some(Segment::Gap(_)))
+        {
             span_start = tr.start_of(start) + blend.dur;
         }
     }
     if let Segment::Transition(blend) = &tr.segments[end] {
         let far = tr.segments.get(end + 1);
-        if restores_right(far, blend) || matches!(far, Some(Segment::Gap(_))) {
+        if transition_only_span(tr, end)
+            || restores_right(far, blend)
+            || matches!(far, Some(Segment::Gap(_)))
+        {
             span_end = tr.start_of(end);
         }
     }
@@ -772,28 +792,38 @@ fn delete_range_through_transitions(
     start: usize,
     end: usize,
 ) -> Result<Batch, EditError> {
-    let before = track_at(project, track)?.segments.clone();
+    let old_track = track_at(project, track)?;
+    let before = old_track.segments.clone();
     let mut after = before[..start].to_vec();
     let mut suffix = before[end + 1..].to_vec();
 
     // A transition at the range's left edge still owns the surviving left
-    // neighbour's tail. If that neighbour is a gap, its span stays a gap
-    // (the `dd` rule when no clip handle can be restored).
-    if let Segment::Transition(t) = &before[start]
-        && let Some(left) = after.last_mut()
-        && !restore_left(left, t)
-        && let Segment::Gap(gap) = left
-    {
-        gap.duration += t.dur;
+    // neighbour's tail; a transition-only span restores the clip it consumed.
+    if let Segment::Transition(t) = &before[start] {
+        if transition_only_span(old_track, start)
+            && let Some(clip) = consumed_clip(project, t)?
+        {
+            after.push(Segment::Clip(clip));
+        } else if let Some(left) = after.last_mut()
+            && !restore_left(left, t)
+            && let Segment::Gap(gap) = left
+        {
+            gap.duration += t.dur;
+        }
     }
 
     // The symmetric right edge.
-    if let Segment::Transition(t) = &before[end]
-        && let Some(right) = suffix.first_mut()
-        && !restore_right(right, t)
-        && let Segment::Gap(gap) = right
-    {
-        gap.duration += t.dur;
+    if let Segment::Transition(t) = &before[end] {
+        if transition_only_span(old_track, end)
+            && let Some(clip) = consumed_clip(project, t)?
+        {
+            suffix.insert(0, Segment::Clip(clip));
+        } else if let Some(right) = suffix.first_mut()
+            && !restore_right(right, t)
+            && let Segment::Gap(gap) = right
+        {
+            gap.duration += t.dur;
+        }
     }
 
     // The removal joins two gaps: fold them so the track never holds two
@@ -803,6 +833,15 @@ fn delete_range_through_transitions(
     {
         left.duration += right.duration;
         suffix.remove(0);
+    }
+    // Restored boundary handles can make surviving clip halves contiguous;
+    // fold them like the generic range-delete seam.
+    if let (Some(left), Some(right)) = (after.last(), suffix.first())
+        && let Some(merged) = merge_pair(left, right)
+    {
+        after.pop();
+        suffix.remove(0);
+        after.push(merged);
     }
     after.extend(suffix);
 

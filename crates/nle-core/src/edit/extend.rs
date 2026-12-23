@@ -6,7 +6,7 @@ use crate::project::Project;
 use crate::time::Seconds;
 use crate::timeline::{Clip, Gap, Segment, Track};
 
-use super::transitions::{Straddle, ensure_blend_fits, shift_blend_side};
+use super::transitions::{Straddle, ensure_blend_fits, shift_blend_side, transition_only_span};
 use super::trim::{ripple_gap_in_on, trim_or_absorb_head, trim_or_absorb_tail};
 use super::util::{
     coalesce_gaps_in_batch, raw_index_at, secs_f64, segment_note, snap, source_span, stamp,
@@ -153,49 +153,7 @@ pub fn extend_edge_on(
         } else {
             c.duration()
         };
-    let after = if head {
-        if t >= edge {
-            return Err(EditError::NothingToTrim(stamp(project, &t)));
-        }
-        let delta = edge - t;
-        let asset_in = c.asset_in - source_span(&c, delta);
-        if asset_in < Seconds::from_integer(0) {
-            return Err(EditError::BeforeAsset {
-                id: c.id,
-                needed: stamp(project, &source_span(&c, delta)),
-                ain: stamp(project, &c.asset_in),
-            });
-        }
-        {
-            let mut after = Clip {
-                asset_in,
-                ..c.clone()
-            };
-            after.rebase_crop_keys(-delta);
-            after
-        }
-    } else {
-        if t <= edge {
-            return Err(EditError::NothingToTrim(stamp(project, &t)));
-        }
-        let asset_out = c.asset_out + source_span(&c, t - edge);
-        let asset = project
-            .asset(c.asset)
-            .ok_or(EditError::ClipNotFound(c.asset))?;
-        if let Some(d) = asset.duration()
-            && asset_out > d
-        {
-            return Err(EditError::BeyondAsset {
-                id: c.id,
-                out: stamp(project, &asset_out),
-                duration: stamp(project, &d),
-            });
-        }
-        Clip {
-            asset_out,
-            ..c.clone()
-        }
-    };
+    let after = extended_clip(project, &c, edge, t, head)?;
     let side = if head { "head" } else { "tail" };
     let mut ops = vec![EditOp::Replace {
         track: ti,
@@ -213,6 +171,7 @@ pub fn extend_edge_on(
     };
     if let Some(ni) = neighbour
         && let Some(Segment::Transition(t)) = track.segments.get(ni)
+        && !transition_only_span(track, ni)
     {
         let edge_source = if head {
             after.asset_in
@@ -331,13 +290,14 @@ pub fn extend_gap_tail_on(
     // duration, then remove wholly-covered followers (descending) and
     // reconcile a straddled one — the same shape as absorb_outward, but
     // the grower is a gap with no material bound.
+    let gap_after = Segment::Gap(Gap {
+        duration: t - gap_start,
+    });
     let mut ops = vec![EditOp::Replace {
         track: ti,
         index,
         before: Segment::Gap(g),
-        after: Segment::Gap(Gap {
-            duration: t - gap_start,
-        }),
+        after: gap_after.clone(),
     }];
     let mut absorbed: Vec<String> = Vec::new();
     let mut covered: Vec<usize> = Vec::new();
@@ -376,6 +336,7 @@ pub fn extend_gap_tail_on(
                 seg,
             },
             t,
+            Some(&gap_after),
             &mut ops,
             &mut absorbed,
         )?;
@@ -450,13 +411,14 @@ pub fn extend_gap_head_on(
         };
         return planned(project, ti, batch);
     }
+    let gap_after = Segment::Gap(Gap {
+        duration: gap_end - t,
+    });
     let mut ops = vec![EditOp::Replace {
         track: ti,
         index,
         before: Segment::Gap(g),
-        after: Segment::Gap(Gap {
-            duration: gap_end - t,
-        }),
+        after: gap_after.clone(),
     }];
     let mut absorbed: Vec<String> = Vec::new();
     let mut covered: Vec<usize> = Vec::new();
@@ -495,6 +457,7 @@ pub fn extend_gap_head_on(
                 seg,
             },
             t,
+            Some(&gap_after),
             &mut ops,
             &mut absorbed,
         )?;
@@ -513,6 +476,57 @@ pub fn extend_gap_head_on(
         },
     )?;
     planned(project, ti, batch)
+}
+
+/// Extend one clip edge to `t`, consuming source material and rebasing crop
+/// keys for a head extension. Shared by ripple (`E`) and overwrite (`e`).
+fn extended_clip(
+    project: &Project,
+    c: &Clip,
+    edge: Seconds,
+    t: Seconds,
+    head: bool,
+) -> Result<Clip, EditError> {
+    if head {
+        if t >= edge {
+            return Err(EditError::NothingToTrim(stamp(project, &t)));
+        }
+        let delta = edge - t;
+        let asset_in = c.asset_in - source_span(c, delta);
+        if asset_in < Seconds::from_integer(0) {
+            return Err(EditError::BeforeAsset {
+                id: c.id,
+                needed: stamp(project, &source_span(c, delta)),
+                ain: stamp(project, &c.asset_in),
+            });
+        }
+        let mut after = Clip {
+            asset_in,
+            ..c.clone()
+        };
+        after.rebase_crop_keys(-delta);
+        return Ok(after);
+    }
+    if t <= edge {
+        return Err(EditError::NothingToTrim(stamp(project, &t)));
+    }
+    let asset_out = c.asset_out + source_span(c, t - edge);
+    let asset = project
+        .asset(c.asset)
+        .ok_or(EditError::ClipNotFound(c.asset))?;
+    if let Some(d) = asset.duration()
+        && asset_out > d
+    {
+        return Err(EditError::BeyondAsset {
+            id: c.id,
+            out: stamp(project, &asset_out),
+            duration: stamp(project, &d),
+        });
+    }
+    Ok(Clip {
+        asset_out,
+        ..c.clone()
+    })
 }
 
 /// Extend a clip edge outward past neighboring segments (`e`): everything
@@ -540,49 +554,8 @@ pub fn absorb_outward_on(
         };
 
     // Extend the armed edge first (indices below stay valid throughout).
-    let after = if head {
-        if t >= edge {
-            return Err(EditError::NothingToTrim(stamp(project, &t)));
-        }
-        let delta = edge - t;
-        let asset_in = c.asset_in - source_span(&c, delta);
-        if asset_in < Seconds::from_integer(0) {
-            return Err(EditError::BeforeAsset {
-                id: c.id,
-                needed: stamp(project, &source_span(&c, delta)),
-                ain: stamp(project, &c.asset_in),
-            });
-        }
-        {
-            let mut after = Clip {
-                asset_in,
-                ..c.clone()
-            };
-            after.rebase_crop_keys(-delta);
-            after
-        }
-    } else {
-        if t <= edge {
-            return Err(EditError::NothingToTrim(stamp(project, &t)));
-        }
-        let asset_out = c.asset_out + source_span(&c, t - edge);
-        let asset = project
-            .asset(c.asset)
-            .ok_or(EditError::ClipNotFound(c.asset))?;
-        if let Some(d) = asset.duration()
-            && asset_out > d
-        {
-            return Err(EditError::BeyondAsset {
-                id: c.id,
-                out: stamp(project, &asset_out),
-                duration: stamp(project, &d),
-            });
-        }
-        Clip {
-            asset_out,
-            ..c.clone()
-        }
-    };
+    let after = extended_clip(project, &c, edge, t, head)?;
+    let grower = Segment::Clip(after.clone());
     let mut ops = vec![EditOp::Replace {
         track: ti,
         index: si,
@@ -619,16 +592,16 @@ pub fn absorb_outward_on(
             });
         }
         if let Some(m) = straddler {
-            let seg = track.segments[m].clone();
             trim_or_absorb_tail(
                 project,
                 ti,
                 Straddle {
                     index: m,
                     start: track.start_of(m),
-                    seg,
+                    seg: track.segments[m].clone(),
                 },
                 t,
+                Some(&grower),
                 &mut ops,
                 &mut absorbed,
             )?;
@@ -661,16 +634,16 @@ pub fn absorb_outward_on(
             });
         }
         if let Some(m) = straddler {
-            let seg = track.segments[m].clone();
             trim_or_absorb_head(
                 project,
                 ti,
                 Straddle {
                     index: si + 1,
                     start: track.start_of(m),
-                    seg,
+                    seg: track.segments[m].clone(),
                 },
                 t,
+                Some(&grower),
                 &mut ops,
                 &mut absorbed,
             )?;
