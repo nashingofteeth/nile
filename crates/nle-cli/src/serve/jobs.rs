@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use nle_core::jobs::BatchId;
 use nle_protocol::{Call, JobList, Reply, RpcError};
@@ -80,18 +80,22 @@ impl ServeHandler {
                 "sequence #{sequence} not found"
             )));
         }
-        if let Some(parent) = output.parent().filter(|p| !p.as_os_str().is_empty())
-            && let Err(e) = std::fs::create_dir_all(parent)
-        {
-            return Err(RpcError::internal(format!(
-                "create {}: {e}",
-                parent.display()
-            )));
-        }
-        let job = self
-            .jobs
-            .submit_in_batch(self.session.project(), sequence, output, export, batch)
-            .map_err(queue_rpc)?;
+        validate_export(&export)?;
+        let created = match output.parent().filter(|p| !p.as_os_str().is_empty()) {
+            Some(parent) => create_parents(parent)?,
+            None => Vec::new(),
+        };
+        let job =
+            match self
+                .jobs
+                .submit_in_batch(self.session.project(), sequence, output, export, batch)
+            {
+                Ok(job) => job,
+                Err(error) => {
+                    discard_created_dirs(&created);
+                    return Err(queue_rpc(error));
+                }
+            };
         Ok(Reply::Job(job))
     }
 
@@ -145,6 +149,106 @@ impl ServeHandler {
                 .map(|(id, error)| nle_protocol::JobPruneFailure { id, error })
                 .collect(),
         }))
+    }
+}
+
+/// Validate render knobs at the wire boundary so invalid CRF/preset values
+/// are `-32602` instead of failing inside ffmpeg after a job was queued.
+fn validate_export(export: &nle_core::jobs::JobExport) -> Result<(), RpcError> {
+    if let Some(crf) = export.crf
+        && crf > 51
+    {
+        return Err(RpcError::invalid_params(format!(
+            "job crf must be 0..=51 (got {crf})"
+        )));
+    }
+    if let Some(preset) = &export.encoder_preset
+        && !valid_encoder_preset(preset)
+    {
+        return Err(RpcError::invalid_params(format!(
+            "job encoder_preset must be an x264/x265 preset name or SVT-AV1 number 0-13 (got {preset:?})"
+        )));
+    }
+    Ok(())
+}
+
+fn valid_encoder_preset(value: &str) -> bool {
+    matches!(
+        value,
+        "ultrafast"
+            | "superfast"
+            | "veryfast"
+            | "faster"
+            | "fast"
+            | "medium"
+            | "slow"
+            | "slower"
+            | "veryslow"
+            | "placebo"
+    ) || value.parse::<u8>().is_ok_and(|number| number <= 13)
+}
+
+/// Create missing output parent directories, returning only those made here
+/// so a refused submit can remove them. Another process winning a component is
+/// not ours to remove.
+fn create_parents(parent: &Path) -> Result<Vec<PathBuf>, RpcError> {
+    let mut missing = Vec::new();
+    let mut current = parent;
+    loop {
+        match std::fs::metadata(current) {
+            Ok(meta) => {
+                if !meta.is_dir() {
+                    return Err(RpcError::invalid_params(format!(
+                        "{} exists and is not a directory",
+                        current.display()
+                    )));
+                }
+                break;
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                missing.push(current.to_path_buf());
+                match current.parent() {
+                    Some(up) if !up.as_os_str().is_empty() => current = up,
+                    _ => break,
+                }
+            }
+            Err(error) => {
+                return Err(RpcError::internal(format!(
+                    "inspect {}: {error}",
+                    current.display()
+                )));
+            }
+        }
+    }
+    missing.reverse();
+    let mut created = Vec::with_capacity(missing.len());
+    for path in missing {
+        match std::fs::create_dir(&path) {
+            Ok(()) => created.push(path),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                if !path.is_dir() {
+                    discard_created_dirs(&created);
+                    return Err(RpcError::invalid_params(format!(
+                        "{} exists and is not a directory",
+                        path.display()
+                    )));
+                }
+            }
+            Err(error) => {
+                discard_created_dirs(&created);
+                return Err(RpcError::internal(format!(
+                    "create {}: {error}",
+                    path.display()
+                )));
+            }
+        }
+    }
+    Ok(created)
+}
+
+fn discard_created_dirs(created: &[PathBuf]) {
+    for dir in created.iter().rev() {
+        let _ = std::fs::remove_dir(dir);
     }
 }
 

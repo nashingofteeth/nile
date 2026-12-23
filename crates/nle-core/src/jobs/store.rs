@@ -168,15 +168,17 @@ impl JobStore {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(e) => return Err(JobError::io(path, e)),
         };
-        let record: JobRecord =
+        let probe: VersionProbe =
             serde_json::from_str(&text).map_err(|e| JobError::json(&path, e))?;
-        if record.version != JOB_VERSION {
+        if probe.version != JOB_VERSION {
             return Err(JobError::Version {
                 path,
-                found: record.version,
+                found: probe.version,
                 supported: JOB_VERSION,
             });
         }
+        let record: JobRecord =
+            serde_json::from_str(&text).map_err(|e| JobError::json(&path, e))?;
         Ok(Some(record))
     }
 
@@ -239,7 +241,7 @@ impl JobStore {
     /// the id on the next submit.
     pub fn remove(&self, id: u64) -> Result<(), JobError> {
         let dir = self.job_dir(id);
-        if !dir.exists() {
+        if !dir.join(JOB_FILE).is_file() {
             return Err(JobError::NotFound(id));
         }
         let next = self.next_id()?.max(id.saturating_add(1));
@@ -311,12 +313,16 @@ impl JobStore {
     /// names collide.
     pub fn sweep_temps(&self, jobs: &[JobRecord]) -> TempSweep {
         let mut sweep = TempSweep::default();
+        let outputs: Vec<PathBuf> = jobs
+            .iter()
+            .map(|job| output_identity(&job.output))
+            .collect();
         for job in jobs.iter().filter(|job| job.state.is_terminal()) {
             for temp in [
                 partial_path(&job.output, job.id),
                 copy_path(&job.output, job.id),
             ] {
-                if jobs.iter().any(|other| other.output == temp) {
+                if outputs.contains(&output_identity(&temp)) {
                     continue;
                 }
                 match std::fs::remove_file(&temp) {
@@ -328,6 +334,32 @@ impl JobStore {
         }
         sweep
     }
+}
+
+/// Only the on-disk schema version, read before the full record so a newer
+/// schema is reported as [`JobError::Version`] even if its shape changed.
+#[derive(serde::Deserialize)]
+struct VersionProbe {
+    version: u32,
+}
+
+/// Durable identity of a render output path: an existing file resolves
+/// through symlinks and `..`; a missing file keeps its canonical parent and
+/// file name. Two spellings naming one deliverable compare equal.
+pub fn output_identity(output: &Path) -> PathBuf {
+    if let Ok(existing) = output.canonicalize() {
+        return existing;
+    }
+    let Some(name) = output.file_name() else {
+        return output.to_path_buf();
+    };
+    let Some(parent) = output.parent().filter(|p| !p.as_os_str().is_empty()) else {
+        return output.to_path_buf();
+    };
+    parent
+        .canonicalize()
+        .map(|parent| parent.join(name))
+        .unwrap_or_else(|_| output.to_path_buf())
 }
 
 /// What [`JobStore::sweep_temps`] found.

@@ -35,7 +35,7 @@ mod retention;
 mod store;
 
 pub use retention::{DAY_SECS, prune_plan, prune_plan_in_batch};
-pub use store::{JobStore, TempSweep, copy_path, now_secs, partial_path};
+pub use store::{JobStore, TempSweep, copy_path, now_secs, output_identity, partial_path};
 
 /// The on-disk job schema. Local state, no migrations: a different version is
 /// rejected with a clear error and the fix is to delete the job directory.

@@ -121,3 +121,90 @@ fn a_zero_speed_paste_does_not_latch_the_socket_server_read_only() {
         .expect("the server is still writable");
     assert!(split.changed);
 }
+
+#[test]
+fn invalid_job_export_knobs_are_rejected_before_queueing() {
+    let sandbox = Sandbox::new();
+    sandbox.base();
+    let mut serve = sandbox.serve();
+    let revision = call(&mut serve, 1, "hello", None)["result"]["revision"]
+        .as_u64()
+        .expect("revision");
+    let output = sandbox.file("new-parent/out.mp4");
+    for (id, export, needle) in [
+        (2, json!({"preset": "balanced", "crf": 52}), "0..=51"),
+        (
+            3,
+            json!({"preset": "balanced", "encoder_preset": "-preset"}),
+            "encoder_preset",
+        ),
+    ] {
+        let reply = call(
+            &mut serve,
+            id,
+            "job.submit",
+            Some(json!({
+                "base_revision": revision,
+                "output": output.to_string_lossy(),
+                "sequence": 1,
+                "export": export
+            })),
+        );
+        assert_eq!(reply["error"]["code"], -32602, "{reply}");
+        assert!(
+            reply["error"]["message"]
+                .as_str()
+                .is_some_and(|message| message.contains(needle)),
+            "{reply}"
+        );
+    }
+    let list = call(&mut serve, 4, "job.list", None);
+    assert!(list["result"]["jobs"].as_array().unwrap().is_empty());
+    assert!(
+        !sandbox.file("new-parent").exists(),
+        "rejected exports create no output parent"
+    );
+    assert!(serve.finish().success(), "serve exits cleanly");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_refused_job_submit_removes_parents_it_created() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let sandbox = Sandbox::new();
+    sandbox.base();
+    let jobs_dir = nle_core::state::jobs_dir(&sandbox.file(P));
+    std::fs::create_dir_all(&jobs_dir).expect("jobs dir");
+    let original = std::fs::metadata(&jobs_dir).unwrap().permissions();
+    std::fs::set_permissions(&jobs_dir, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let blocked = std::fs::create_dir(jobs_dir.join("probe")).is_err();
+    if !blocked {
+        std::fs::set_permissions(&jobs_dir, original).unwrap();
+        return;
+    }
+    let mut serve = sandbox.serve();
+    let revision = call(&mut serve, 1, "hello", None)["result"]["revision"]
+        .as_u64()
+        .expect("revision");
+    let output = sandbox.file("fresh/parent/out.mp4");
+    let reply = call(
+        &mut serve,
+        2,
+        "job.submit",
+        Some(json!({
+            "base_revision": revision,
+            "output": output.to_string_lossy(),
+            "sequence": 1,
+            "export": {"preset": "balanced"}
+        })),
+    );
+    let created_exists = sandbox.file("fresh").exists();
+    std::fs::set_permissions(&jobs_dir, original).unwrap();
+    assert_eq!(reply["error"]["code"], -32603, "{reply}");
+    assert!(
+        !created_exists,
+        "a refused submit removes the parent directories it created"
+    );
+    assert!(serve.finish().success(), "serve exits cleanly");
+}
