@@ -211,12 +211,33 @@ pub fn manifest_program_frames(manifest: Option<&Value>, part: u32, fps: Seconds
                 .and_then(|p| p.get("duration"))
         })
         .or_else(|| (part == 1).then(|| program.get("duration")).flatten())?;
+    manifest_frames(seconds, fps)
+}
+
+/// Manifest durations are exact decimal/rational seconds, rounded half away
+/// from zero to whole frames like every other imported boundary. An
+/// unrepresentably large value saturates to `i64::MAX` so the caller's
+/// checked frame addition still refuses it as an overflowing tail.
+fn manifest_frames(seconds: &Value, fps: Seconds) -> Option<i64> {
     let text = match seconds {
         Value::String(s) => s.clone(),
         Value::Number(n) => n.to_string(),
         _ => return None,
     };
-    Some((text.parse::<f64>().ok()? * crate::secs_f64(&fps)).round() as i64)
+    let duration = match crate::time::parse_time(&text) {
+        Ok(duration) => duration,
+        Err(_) => {
+            let value: f64 = text.parse().ok()?;
+            if !value.is_finite() || value < 0.0 {
+                return None;
+            }
+            if value >= i64::MAX as f64 {
+                return Some(i64::MAX);
+            }
+            Seconds::approximate_float(value)?
+        }
+    };
+    Some(crate::time::whole_frames(duration, fps).unwrap_or(i64::MAX))
 }
 
 /// A clipgen manifest's length for `part`, in frames.
@@ -249,13 +270,7 @@ pub fn manifest_part_frames(manifest: Option<&Value>, part: u32, fps: Seconds) -
                 .then(|| manifest.get("program")?.get("duration"))
                 .flatten()
         })?;
-    let text = match seconds {
-        Value::String(s) => s.clone(),
-        Value::Number(n) => n.to_string(),
-        _ => return None,
-    };
-    let seconds: f64 = text.parse().ok()?;
-    Some((seconds * crate::secs_f64(&fps)).round() as i64)
+    manifest_frames(seconds, fps)
 }
 
 /// The file a clipgen manifest names for camera `cam`, part `part`.
@@ -613,6 +628,26 @@ mod tests {
         );
         assert_eq!(manifest_part_frames(Some(&manifest), 3, fps()), None);
         assert_eq!(manifest_part_frames(None, 1, fps()), None);
+    }
+
+    #[test]
+    fn manifest_durations_round_exactly_at_half_frames() {
+        let manifest = serde_json::json!({
+            "program": {"duration": "2.05"},
+            "isos": [{"cam": 1, "part": 1, "file": "x.mp4", "duration": "2.05"}]
+        });
+        assert_eq!(
+            manifest_part_frames(Some(&manifest), 1, fps()),
+            Some(62),
+            "2.05 s at 30 fps is exactly 61.5 frames, rounded half away from zero"
+        );
+        assert_eq!(manifest_program_frames(Some(&manifest), 1, fps()), Some(62));
+        let huge = serde_json::json!({"program": {"duration": 1e19}});
+        assert_eq!(
+            manifest_program_frames(Some(&huge), 1, fps()),
+            Some(i64::MAX),
+            "an overflowing duration still reaches the checked-add refusal"
+        );
     }
 
     #[test]
