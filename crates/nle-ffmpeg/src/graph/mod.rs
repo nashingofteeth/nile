@@ -28,7 +28,6 @@ mod export;
 mod filter;
 mod stack;
 mod text;
-pub use text::resolved_text_font;
 mod track;
 pub use export::{
     AudioCodec, ExportSpec, export, export_audio_quiet, export_quiet, export_quiet_progress,
@@ -43,6 +42,7 @@ pub use filter::{
 };
 pub mod normalize;
 pub use normalize::measure_normalize_gain;
+pub use text::resolved_text_font;
 use track::{compile_multi_track, compile_single_video};
 
 /// Whether an unmuted audio track carries any segment (even a gap is a
