@@ -103,3 +103,52 @@ fn a_cancelled_executor_leaves_no_deliverable_or_temp() {
         "no staged copy left behind"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn failed_job_writes_do_not_emit_unpersisted_events() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let (_dir, path) = seeded();
+    let store = JobStore::at(&path);
+    let project = Project::load(&path).unwrap();
+    let queued = store
+        .create(
+            &project,
+            1,
+            path.with_file_name("out.mp4"),
+            JobExport::default(),
+        )
+        .unwrap();
+    let job_dir = store.job_dir(queued.id);
+    std::fs::write(job_dir.join("project.json"), b"corrupt snapshot").unwrap();
+    let original = std::fs::metadata(&job_dir).unwrap().permissions();
+    std::fs::set_permissions(&job_dir, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let blocked = std::fs::write(job_dir.join("probe"), b"x").is_err();
+    if !blocked {
+        std::fs::set_permissions(&job_dir, original).unwrap();
+        return;
+    }
+    let queue = JobQueue::read_only_on(&path, crate::serve::new_bus()).unwrap();
+    let next = queue.begin_next();
+    let after_begin = queue.bus.take_buffered();
+    queue.finish(queued.clone(), 0, Ok(None));
+    let after_finish = queue.bus.take_buffered();
+    let durable = store.get(queued.id).unwrap().unwrap();
+    std::fs::set_permissions(&job_dir, original).unwrap();
+
+    assert!(next.is_none());
+    assert!(
+        after_begin.is_empty(),
+        "a queued failure whose write failed emits nothing: {after_begin:?}"
+    );
+    assert!(
+        after_finish.is_empty(),
+        "a terminal finish whose write failed emits nothing: {after_finish:?}"
+    );
+    assert_eq!(
+        durable.state,
+        JobState::Queued,
+        "durable state is unchanged"
+    );
+}

@@ -126,7 +126,7 @@ impl JobQueue {
     /// Pick the oldest queued job, mark it running and hand back its cancel
     /// flag. The store write happens under the same lock as cancellation, so
     /// a cancel cannot slip between "queued" and "running".
-    fn begin_next(&self) -> Option<(JobRecord, Arc<AtomicBool>, u64)> {
+    pub(super) fn begin_next(&self) -> Option<(JobRecord, Arc<AtomicBool>, u64)> {
         let mut state = self.lock();
         if state.active.is_some() {
             return None;
@@ -144,30 +144,15 @@ impl JobQueue {
                 Err(e) => {
                     // A broken snapshot fails just this job; the next queued
                     // one must still run.
-                    job.state = JobState::Failed;
-                    job.finished_at = Some(now_secs());
-                    job.error = Some(format!("snapshot could not be loaded: {e}"));
-                    let _ = self.store.update(&job);
-                    self.bus.emit(Event::JobChanged {
-                        id: job.id,
-                        state: job.state,
-                        report: None,
-                    });
+                    self.fail_queued(job, format!("snapshot could not be loaded: {e}"));
                     continue;
                 }
             };
             // `total_frames` reads `timeline.end()` of the *active* sequence;
             // the snapshot's stored active sequence need not be the job's.
-            if let Err(e) = snapshot.select_sequence(job.sequence) {
-                job.state = JobState::Failed;
-                job.finished_at = Some(now_secs());
-                job.error = Some(format!("sequence #{}: {e}", job.sequence));
-                let _ = self.store.update(&job);
-                self.bus.emit(Event::JobChanged {
-                    id: job.id,
-                    state: job.state,
-                    report: None,
-                });
+            let sequence = job.sequence;
+            if let Err(e) = snapshot.select_sequence(sequence) {
+                self.fail_queued(job, format!("sequence #{sequence}: {e}"));
                 continue;
             }
             let total = total_frames(&snapshot);
@@ -196,7 +181,12 @@ impl JobQueue {
         None
     }
 
-    fn finish(&self, mut job: JobRecord, total: u64, result: Result<Option<PathBuf>, JobRunError>) {
+    pub(super) fn finish(
+        &self,
+        mut job: JobRecord,
+        total: u64,
+        result: Result<Option<PathBuf>, JobRunError>,
+    ) {
         let mut state = self.lock();
         state.active = None;
         job.finished_at = Some(now_secs());
@@ -222,6 +212,7 @@ impl JobQueue {
         }
         if let Err(e) = self.store.update(&job) {
             log::line(&format!("job queue: finish #{}: {e}", job.id));
+            return;
         }
         // Emit while the state lock is still held: a `job.get` that sees the
         // terminal record therefore cannot race ahead of this connection's
@@ -231,6 +222,24 @@ impl JobQueue {
             id: job.id,
             state: job.state,
             report: job.report.clone(),
+        });
+    }
+
+    /// Persist a queued job's terminal failure before announcing it. A write
+    /// failure leaves the durable record queued for a later wake instead of
+    /// emitting a state the store never recorded.
+    fn fail_queued(&self, mut job: JobRecord, error: String) {
+        job.state = JobState::Failed;
+        job.finished_at = Some(now_secs());
+        job.error = Some(error);
+        if let Err(e) = self.store.update(&job) {
+            log::line(&format!("job queue: fail #{}: {e}", job.id));
+            return;
+        }
+        self.bus.emit(Event::JobChanged {
+            id: job.id,
+            state: job.state,
+            report: None,
         });
     }
 
