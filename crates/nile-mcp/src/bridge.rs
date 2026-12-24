@@ -2,8 +2,9 @@
 //!
 //! The bridge translates MCP lifecycle and `tools/*` requests into
 //! `nle_protocol::Call` values. It has no handler or session of its own: a
-//! failed server call becomes a tool error (`isError: true`) so an agent sees
-//! the server's named refusal without losing the MCP connection.
+//! server-side refusal becomes a tool error (`isError: true`) while keeping
+//! the MCP connection; a transport failure is returned as a tool error and
+//! then closes the bridge so a desynchronised socket is never reused.
 
 use std::io::{self, BufRead, Write};
 

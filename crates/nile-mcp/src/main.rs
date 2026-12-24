@@ -41,7 +41,7 @@ It never takes serve.lock, edits the project, applies intents or starts jobs.
 
 fn main() {
     if let Err(error) = run() {
-        eprintln!("Error: {error}");
+        eprintln!("Error: {error:#}");
         std::process::exit(1);
     }
 }
