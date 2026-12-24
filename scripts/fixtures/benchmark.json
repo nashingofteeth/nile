@@ -1,0 +1,143 @@
+{
+  "schema": "nile.benchmark/1",
+  "fixture": "2-cam show",
+  "edl": "fixtures/show.edl",
+  "transcript": "experts/clip/fixtures/transcript.json",
+  "audio": {
+    "asset": "mic.m4a",
+    "window": "1/4"
+  },
+  "tasks": [
+    {
+      "id": "split_beats",
+      "brief": "Split the opener at 1 s and 3 s without changing the cut.",
+      "actions": [
+        { "action": "split", "track": 0, "at": 1.0 },
+        { "action": "split", "track": 0, "at": 3.0 }
+      ],
+      "checks": {
+        "duration": { "min": "6/1", "max": "6/1" },
+        "sheet": {
+          "cuts": true,
+          "columns": 3,
+          "width": 160,
+          "height": 90,
+          "frames": [0, 30, 60, 90, 120],
+          "times": ["0/1", "1/1", "2/1", "3/1", "4/1"],
+          "labels": ["0s", "1s", "2s", "3s", "4s"],
+          "colors": ["red", "red", "green", "green", "red"]
+        },
+        "transcript": {
+          "asset": "cam_a.mp4",
+          "start": "0/1",
+          "duration": "2/1",
+          "max_words": 2,
+          "end": "2/1",
+          "words": ["first", "take"],
+          "total_words": 2,
+          "truncated": false,
+          "silences": [["4/5", "2/1"]]
+        },
+        "levels": {
+          "asset": "mic.m4a",
+          "start": "0/1",
+          "duration": "2/1",
+          "max_windows": 4,
+          "end": "2/1",
+          "windows": 4,
+          "total_windows": 8,
+          "truncated": true,
+          "window": "1/4",
+          "min_peak_millionths": 1
+        }
+      }
+    },
+    {
+      "id": "tighten_opener",
+      "brief": "Ripple-delete the opening camera clip and keep sync and perception exact.",
+      "actions": [
+        { "action": "delete_range", "track": 0, "start": 0, "end": 0, "ripple": true }
+      ],
+      "checks": {
+        "duration": { "min": "4/1", "max": "4/1" },
+        "sheet": {
+          "cuts": true,
+          "columns": 2,
+          "width": 160,
+          "height": 90,
+          "frames": [0, 60],
+          "times": ["0/1", "2/1"],
+          "labels": ["0s", "2s"],
+          "colors": ["green", "red"]
+        },
+        "transcript": {
+          "asset": "cam_a.mp4",
+          "start": "0/1",
+          "duration": "1/1",
+          "max_words": 2,
+          "end": "1/1",
+          "words": ["first", "take"],
+          "total_words": 2,
+          "truncated": false,
+          "silences": []
+        },
+        "levels": {
+          "asset": "mic.m4a",
+          "start": "0/1",
+          "duration": "1/1",
+          "max_windows": 4,
+          "end": "1/1",
+          "windows": 4,
+          "total_windows": 4,
+          "truncated": false,
+          "window": "1/4",
+          "min_peak_millionths": 1
+        }
+      }
+    },
+    {
+      "id": "fractional_cuts",
+      "brief": "Split on half-second beats and score the fractional timecodes/pixels.",
+      "actions": [
+        { "action": "split", "track": 0, "at": 0.5 },
+        { "action": "split", "track": 0, "at": 2.5 }
+      ],
+      "checks": {
+        "duration": { "min": "6/1", "max": "6/1" },
+        "sheet": {
+          "cuts": true,
+          "columns": 3,
+          "width": 160,
+          "height": 90,
+          "frames": [0, 15, 60, 75, 120],
+          "times": ["0/1", "1/2", "2/1", "5/2", "4/1"],
+          "labels": ["0s", "0.5s", "2s", "2.5s", "4s"],
+          "colors": ["red", "red", "green", "green", "red"]
+        },
+        "transcript": {
+          "asset": "cam_a.mp4",
+          "start": "0/1",
+          "duration": "2/1",
+          "max_words": 2,
+          "end": "2/1",
+          "words": ["first", "take"],
+          "total_words": 2,
+          "truncated": false,
+          "silences": [["4/5", "2/1"]]
+        },
+        "levels": {
+          "asset": "mic.m4a",
+          "start": "0/1",
+          "duration": "2/1",
+          "max_windows": 4,
+          "end": "2/1",
+          "windows": 4,
+          "total_windows": 8,
+          "truncated": true,
+          "window": "1/4",
+          "min_peak_millionths": 1
+        }
+      }
+    }
+  ]
+}
