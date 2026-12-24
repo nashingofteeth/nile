@@ -27,6 +27,9 @@ The project and command are **nile**; **`nle` remains as a symlink alias**.
 - **Interoperability** — CMX3600 EDL and OpenTimelineIO import,
   OpenTimelineIO export for DaVinci Resolve, cut detection from a rendered
   file, frame-exact export.
+- **Benchmark and MCP bridge** — `python3 scripts/benchmark.py` scores the
+  2-cam fixture on invariants + perception; `nile-mcp` attaches read-only to a
+  live server and exposes proposals, evidence, perception and checks over MCP.
 
 Roadmap and milestone history: [PLAN.md](PLAN.md).
 
@@ -50,7 +53,7 @@ brew install ffmpeg mpv yazi shellcheck
 cargo build --release
 ./target/release/nile --help
 
-# Install `nile` and create the `nle` alias symlink
+# Install `nile`, `nile-mcp` and create the `nle` alias symlink
 ./scripts/install.sh
 
 # Headless CLI only (no TUI/mpv; cargo feature `tui` off)

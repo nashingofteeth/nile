@@ -23,7 +23,8 @@ if [ "${1:-}" = "--self-test" ]; then
     "$tmp/crates/nle-ffmpeg/src/sampling" "$tmp/crates/nle-cli/src/cmd" \
     "$tmp/crates/nle-cli/src/cmd/project" "$tmp/crates/nle-cli/src/preview" \
     "$tmp/crates/nle-cli/src/proxy" "$tmp/crates/nle-cli/src/serve" \
-    "$tmp/crates/nle-cli/src/tui" "$tmp/experts/clip/src" "$tmp/.cargo"
+    "$tmp/crates/nle-cli/src/tui" "$tmp/crates/nile-mcp/src" \
+    "$tmp/experts/clip/src" "$tmp/.cargo"
   cp "$0" "$tmp/scripts/standards-boundaries.sh"
   : > "$tmp/Cargo.lock"
   cat > "$tmp/Cargo.toml" <<'EOF'
@@ -205,6 +206,19 @@ fn pump() {
     thread::Builder::new().spawn(move || {});
 }
 EOF
+  cat > "$tmp/crates/nile-mcp/Cargo.toml" <<'EOF'
+[package]
+name = "nile-mcp"
+
+[dependencies]
+serde.workspace = true
+EOF
+  cat > "$tmp/crates/nile-mcp/src/main.rs" <<'EOF'
+fn connect(reader: &mut Reader) {
+    let _ = reader.set_read_timeout(Some(TIMEOUT));
+}
+fn main() {}
+EOF
   cat > "$tmp/crates/nle-cli/src/rex.rs" <<'EOF'
 use std::time::Duration;
 const SPLIT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -324,6 +338,11 @@ EOF
   printf '[package]\nname = "nle-core"\n\n[dependencies]\nserde.workspace = true\nnewdep = "1"\n' \
     > "$tmp/crates/nle-core/Cargo.toml"
   expect_fail "runtime dependency allowlist"
+  restore
+
+  printf '[package]\nname = "nile-mcp"\n\n[dependencies]\nserde.workspace = true\nnle-expert-kit = { path = "../nle-expert-kit" }\n' \
+    > "$tmp/crates/nile-mcp/Cargo.toml"
+  expect_fail "nile-mcp must not depend on experts"
   restore
 
   printf "[package]\nname = \"nle-core\"\n\n[dependencies]\nserde.workspace = true\n\n[target.'cfg(unix)'.dependencies]\ntokio = \"1\"\n" \
@@ -554,6 +573,10 @@ EOF
   printf 'fn socket(reader: &mut Socket) { let _ = reader.set_read_timeout(Some(FRAME_POLL)); }\n' \
     > "$tmp/crates/nle-cli/src/serve/transport.rs"
   expect_fail "serve transport missing stdio pump"
+  restore
+
+  printf 'fn main() {}\n' > "$tmp/crates/nile-mcp/src/main.rs"
+  expect_fail "nile-mcp missing read timeout"
   restore
 
   cat > "$tmp/crates/nle-cli/src/mpv.rs" <<'EOF'
@@ -1099,7 +1122,7 @@ def files_under(*dirs: str) -> list[Path]:
     return out
 
 
-NILE_CRATES = ("nle-core", "nle-ffmpeg", "nle-protocol", "nle-expert-kit", "nle-cli")
+NILE_CRATES = ("nle-core", "nle-ffmpeg", "nle-protocol", "nle-expert-kit", "nle-cli", "nile-mcp")
 def crate_sources(crate: str) -> list[Path]:
     base = root / "crates" / crate
     paths = list(sorted((base / "src").rglob("*.rs"))) if (base / "src").is_dir() else []
@@ -1306,7 +1329,7 @@ if workspace.is_file():
         for table, deps in dependency_tables(data):
             for key in deps:
                 if key in expert_programs | expert_dirs | {"nle-expert-kit"} and cargo.parent.name in {
-                    "nle-core", "nle-ffmpeg", "nle-protocol", "nle-cli"
+                    "nle-core", "nle-ffmpeg", "nle-protocol", "nle-cli", "nile-mcp"
                 }:
                     add(rel, 1, f"nile crate must not depend on experts: {key}")
                 if key in ALLOWED_INTERNAL or key in ALLOWED_EXTERNAL:
@@ -1639,6 +1662,17 @@ else:
     text = production_text(transport)
     if "set_read_timeout" not in text or not re.search(r"thread::(?:spawn|Builder)", text):
         add(transport_rel, 1, "serve transport must own socket timeouts and the stdio pump")
+
+mcp_main_rel = "crates/nile-mcp/src/main.rs"
+mcp_main = root / mcp_main_rel
+if not mcp_main.is_file():
+    add(mcp_main_rel, 1, "nile-mcp socket client is missing")
+elif "set_read_timeout" not in production_text(mcp_main):
+    add(
+        mcp_main_rel,
+        1,
+        "nile-mcp socket client must bound reads with set_read_timeout",
+    )
 
 rex_rel = "crates/nle-cli/src/rex.rs"
 rex = root / rex_rel

@@ -1,5 +1,5 @@
 kind: plan
-status: proposed      # proposed | active | blocked | review | done | dropped
+status: done      # proposed | active | blocked | review | done | dropped
 area: intents            # docs/pitfalls/<area>.md, or tooling | docs
 branch:
 parent:
@@ -80,10 +80,22 @@ tool-count parity; bounded reads are also a security boundary.
 
 ## Acceptance
 
-- [ ] Plan refined into per-stage tickets; Stage 0 (`intent.preview` diff,
+- [x] Plan refined into per-stage tickets; Stage 0 (`intent.preview` diff,
       expectation verdicts, bounded evidence refs) is the first slice.
-- [ ] Stage 0 CLI shows diff, checks and frames without applying; stale
+- [x] Stage 0 CLI shows diff, checks and frames without applying; stale
       proposals fail cleanly.
-- [ ] North-star loop passes on the fixture show and is covered by tests.
+- [x] North-star loop passes on the fixture show and is covered by tests.
 
 ## Outcome
+
+Stage 0 (`T-20261223-verifiable-evidence-bundle`), Stage 1
+(`T-20261223-verifiable-review-queue`), Stage 2
+(`T-20261223-verifiable-perception-catalog`), Stage 3
+(`T-20261223-verifiable-flagship-certification`) and Stage 4
+(`T-20261223-verifiable-benchmark-mcp`) all landed. The loop now has pure
+evidence previews, the TUI review queue, bounded look/listen and named
+expectation checks, clip inspection/certification with a passing fixture
+report, a public invariants+perception benchmark (`scripts/benchmark.py`) and
+the separate read-only `nile-mcp` protocol bridge. North-star fixture tests
+cover the stale-refusal/accept/undo loop and certification; no separate MCP
+client/model lifecycle entered nile.

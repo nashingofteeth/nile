@@ -8,6 +8,7 @@ members = [
     "crates/nle-protocol",
     "crates/nle-expert-kit",
     "crates/nle-cli",
+    "crates/nile-mcp",
     "experts/clip",
     "experts/course",
 ]
