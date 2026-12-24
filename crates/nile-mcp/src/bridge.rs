@@ -50,11 +50,18 @@ pub(crate) fn check_server(hello: &Hello) -> Result<()> {
 /// use an in-memory fake.
 pub(crate) trait Protocol {
     fn call(&mut self, call: Call) -> std::result::Result<Reply, ClientError>;
+
+    /// Drop notification/event lines buffered while waiting for a reply.
+    fn drain_events(&mut self) {}
 }
 
 impl<R: BufRead, W: Write> Protocol for Client<R, W> {
     fn call(&mut self, call: Call) -> std::result::Result<Reply, ClientError> {
         Client::call(self, call)
+    }
+
+    fn drain_events(&mut self) {
+        let _ = self.drain_buffered_events();
     }
 }
 
@@ -176,7 +183,11 @@ impl<P: Protocol, O: Write> Bridge<P, O> {
 
     fn run_call(&mut self, call: Call) -> Value {
         let request = call.clone();
-        match self.peer.call(call) {
+        let result = self.peer.call(call);
+        // A long-lived bridge sees every broadcast job/playhead event while
+        // waiting for replies; those are not part of the review model.
+        self.peer.drain_events();
+        match result {
             Ok(reply) => match reply.encode(&request) {
                 Ok(value) => text_result(value),
                 Err(error) => tool_error(error),
@@ -290,10 +301,15 @@ mod tests {
 
     use super::*;
 
-    struct FakePeer;
+    #[derive(Default)]
+    struct FakePeer {
+        events: usize,
+        drained: usize,
+    }
 
     impl Protocol for FakePeer {
         fn call(&mut self, call: Call) -> std::result::Result<Reply, ClientError> {
+            self.events += 1;
             match call {
                 Call::ProjectShow => Ok(Reply::Project(Project::new())),
                 Call::IntentGet { id } => Err(ClientError::Server(RpcError::invalid_params(
@@ -304,10 +320,17 @@ mod tests {
                 ))),
             }
         }
+
+        fn drain_events(&mut self) {
+            if self.events > 0 {
+                self.drained += 1;
+                self.events = 0;
+            }
+        }
     }
 
     fn run(input: &str) -> Vec<Value> {
-        let mut bridge = Bridge::new(FakePeer, Vec::new());
+        let mut bridge = Bridge::new(FakePeer::default(), Vec::new());
         bridge
             .serve(&mut Cursor::new(input.as_bytes()))
             .expect("serve");
@@ -316,6 +339,16 @@ mod tests {
             .lines()
             .map(|line| serde_json::from_str(line).expect("JSON response"))
             .collect()
+    }
+
+    #[test]
+    fn calls_drain_buffered_live_events() {
+        let mut bridge = Bridge::new(FakePeer::default(), Vec::new());
+        let call = tools::decode("project_show", &Value::Null).expect("decode");
+        let result = bridge.run_call(call);
+        assert_eq!(result["isError"], false);
+        assert_eq!(bridge.peer.events, 0, "events are drained after the call");
+        assert_eq!(bridge.peer.drained, 1);
     }
 
     fn tool_call(id: u64, name: &str, arguments: Option<Value>) -> String {
@@ -411,7 +444,7 @@ mod tests {
 
     #[test]
     fn invalid_utf8_gets_a_null_id_parse_error() {
-        let mut bridge = Bridge::new(FakePeer, Vec::new());
+        let mut bridge = Bridge::new(FakePeer::default(), Vec::new());
         bridge
             .serve(&mut Cursor::new(vec![0xff, b'\n']))
             .expect("serve");

@@ -366,6 +366,11 @@ def score_sheet(rpc: RpcSession, expected: dict, workdir: Path) -> tuple[bool, s
     columns = reply["columns"]
     cell_width = reply["cell_width"]
     cell_height = reply["cell_height"]
+    if cell_width != expected["width"] or cell_height != expected["height"]:
+        return False, (
+            f"cell size {cell_width}x{cell_height} != expected "
+            f"{expected['width']}x{expected['height']}"
+        )
     rows = (len(cells) + columns - 1) // columns
     if reply.get("width") != columns * cell_width or reply.get("height") != rows * cell_height:
         return False, f"sheet dimensions {reply.get('width')}x{reply.get('height')}"
@@ -651,7 +656,9 @@ def main(argv: list[str] | None = None) -> int:
         root = Path(context.name) if context else args.keep
         if args.keep is not None:
             if root.exists():
-                shutil.rmtree(root)
+                raise BenchmarkError(
+                    f"--keep path already exists: {root} (pass a new directory)"
+                )
             root.mkdir(parents=True)
         base = root / "base"
         meta = bootstrap(nile, base, spec, args.media_dir)

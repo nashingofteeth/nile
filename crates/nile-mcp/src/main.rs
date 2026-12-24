@@ -13,9 +13,14 @@ mod tools;
 use std::io::{self, BufReader};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use nle_protocol::Client;
+
+/// Default read deadline for one server call. `NILE_MCP_READ_TIMEOUT_MS`
+/// shortens it for tests and unusual harnesses.
+const DEFAULT_READ_TIMEOUT: Duration = Duration::from_secs(120);
 
 const USAGE: &str = "\
 nile-mcp — a thin read-only MCP bridge over a running `nile serve`
@@ -56,14 +61,27 @@ fn run() -> Result<()> {
         )
     })?;
     let reader = stream.try_clone().context("clone the nile socket")?;
+    reader
+        .set_read_timeout(Some(read_timeout()))
+        .context("set the nile socket read timeout")?;
     let mut client = Client::new(BufReader::new(reader), stream);
     let hello = client.hello().map_err(anyhow::Error::msg)?;
+    let _ = client.drain_buffered_events();
     bridge::check_server(&hello)?;
     let stdout = io::stdout();
     let mut bridge = bridge::Bridge::new(client, stdout.lock());
     bridge
         .serve(&mut io::stdin().lock())
         .context("serve MCP on stdio")
+}
+
+fn read_timeout() -> Duration {
+    std::env::var("NILE_MCP_READ_TIMEOUT_MS")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .filter(|millis| *millis > 0)
+        .map(Duration::from_millis)
+        .unwrap_or(DEFAULT_READ_TIMEOUT)
 }
 
 /// Return `Ok(None)` after printing `--help`/`--version`.

@@ -107,8 +107,8 @@
         "sheet": {
           "cuts": true,
           "columns": 3,
-          "width": 160,
-          "height": 90,
+          "width": 240,
+          "height": 120,
           "frames": [0, 15, 60, 75, 120],
           "times": ["0/1", "1/2", "2/1", "5/2", "4/1"],
           "labels": ["0s", "0.5s", "2s", "2.5s", "4s"],

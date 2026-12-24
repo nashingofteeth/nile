@@ -3,8 +3,11 @@
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import json
+import tempfile
 import unittest
 from fractions import Fraction
 from pathlib import Path
@@ -74,6 +77,51 @@ class Helpers(unittest.TestCase):
         self.assertEqual(summary["score"], 0.75)
         self.assertIn("!= expected", report["tasks"][1]["checks"][1]["detail"])
 
+    def test_score_sheet_checks_requested_cell_dimensions(self):
+        class FakeRpc:
+            def call(self, method, params):
+                self.method = method
+                return {
+                    "sequence": 1,
+                    "format": "ppm",
+                    "columns": 1,
+                    "cell_width": 160,
+                    "cell_height": 90,
+                    "width": 160,
+                    "height": 90,
+                    "cells": [{"frame": 0, "time": "0/1", "label": "0s"}],
+                    "image": "not-read.ppm",
+                    "bytes": 1,
+                }
+
+        expected = {
+            "cuts": True,
+            "columns": 1,
+            "width": 240,
+            "height": 120,
+            "frames": [0],
+            "times": ["0/1"],
+            "labels": ["0s"],
+            "colors": ["red"],
+        }
+        passed, detail = benchmark.score_sheet(FakeRpc(), expected, Path("/tmp"))
+        self.assertFalse(passed)
+        self.assertIn("cell size", detail)
+
+    def test_keep_refuses_an_existing_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sentinel = root / "important.txt"
+            sentinel.write_text("keep me", encoding="utf-8")
+            stderr = io.StringIO()
+            with contextlib.redirect_stderr(stderr):
+                code = benchmark.main(
+                    ["--nile", "/bin/true", "--keep", str(root)]
+                )
+            self.assertEqual(code, 2)
+            self.assertIn("already exists", stderr.getvalue())
+            self.assertEqual(sentinel.read_text(encoding="utf-8"), "keep me")
+
 
 class Fixture(unittest.TestCase):
     def test_checked_in_tasks_score_invariants_and_perception(self):
@@ -92,6 +140,14 @@ class Fixture(unittest.TestCase):
             self.assertEqual(len(checks["sheet"]["frames"]), len(checks["sheet"]["colors"]))
             self.assertTrue(checks["transcript"]["words"])
             self.assertGreater(checks["levels"]["min_peak_millionths"], 0)
+        self.assertTrue(
+            any(
+                task["checks"]["sheet"]["width"] != 160
+                or task["checks"]["sheet"]["height"] != 90
+                for task in fixture["tasks"]
+            ),
+            "at least one task must request non-default sheet cell dimensions",
+        )
 
 
 if __name__ == "__main__":

@@ -28,7 +28,7 @@ fn nile_bin() -> PathBuf {
     sibling
 }
 
-fn run_nile(dir: &Path, project: &Path, args: &[&str]) {
+fn run_nile_out(dir: &Path, project: &Path, args: &[&str]) -> String {
     let out = Command::new(nile_bin())
         .current_dir(dir)
         .arg("--project")
@@ -40,6 +40,25 @@ fn run_nile(dir: &Path, project: &Path, args: &[&str]) {
         out.status.success(),
         "nile {args:?} failed:\n{}\n{}",
         String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+fn run_nile(dir: &Path, project: &Path, args: &[&str]) {
+    let _ = run_nile_out(dir, project, args);
+}
+
+fn run_ffmpeg(dir: &Path, args: &[&str]) {
+    let out = Command::new("ffmpeg")
+        .current_dir(dir)
+        .args(["-v", "error", "-y"])
+        .args(args)
+        .output()
+        .expect("spawn ffmpeg");
+    assert!(
+        out.status.success(),
+        "ffmpeg {args:?} failed:\n{}",
         String::from_utf8_lossy(&out.stderr)
     );
 }
@@ -77,15 +96,22 @@ struct Mcp {
 
 impl Mcp {
     fn spawn(dir: &Path, project: &Path) -> Self {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_nile-mcp"))
+        Self::spawn_with_timeout(dir, project, None)
+    }
+
+    fn spawn_with_timeout(dir: &Path, project: &Path, timeout_ms: Option<u64>) -> Self {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_nile-mcp"));
+        command
             .current_dir(dir)
             .arg("--project")
             .arg(project)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::inherit())
-            .spawn()
-            .expect("spawn nile-mcp");
+            .stderr(Stdio::inherit());
+        if let Some(timeout_ms) = timeout_ms {
+            command.env("NILE_MCP_READ_TIMEOUT_MS", timeout_ms.to_string());
+        }
+        let mut child = command.spawn().expect("spawn nile-mcp");
         Self {
             stdin: child.stdin.take(),
             stdout: BufReader::new(child.stdout.take().expect("piped stdout")),
@@ -412,4 +438,251 @@ fn nile_mcp_without_a_server_names_the_fix() {
         "{stderr}"
     );
     assert!(stderr.contains("nile serve"), "{stderr}");
+}
+
+#[test]
+fn nile_mcp_serves_perception_tools() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let project = dir.path().join("nile.json");
+    run_ffmpeg(
+        dir.path(),
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=red:s=160x120:d=1:r=30",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-pix_fmt",
+            "yuv420p",
+            "-an",
+            "red.mp4",
+        ],
+    );
+    run_ffmpeg(
+        dir.path(),
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=300:duration=1",
+            "-c:a",
+            "aac",
+            "tone.m4a",
+        ],
+    );
+    run_nile(dir.path(), &project, &["init", "--force"]);
+    run_nile(dir.path(), &project, &["import", "red.mp4", "tone.m4a"]);
+    run_nile(
+        dir.path(),
+        &project,
+        &[
+            "sequence", "add", "Review", "--fps", "30", "--width", "160", "--height", "120",
+        ],
+    );
+    run_nile(dir.path(), &project, &["sequence", "use", "2"]);
+    run_nile(
+        dir.path(),
+        &project,
+        &["add", "red.mp4", "--in", "0", "--out", "1"],
+    );
+    let project_json: Value =
+        serde_json::from_str(&run_nile_out(dir.path(), &project, &["show", "--json"]))
+            .expect("project JSON");
+    let asset_id = |name: &str| -> u32 {
+        project_json["media"]
+            .as_array()
+            .expect("media")
+            .iter()
+            .find(|asset| {
+                asset["path"]
+                    .as_str()
+                    .is_some_and(|path| Path::new(path).file_name() == Some(name.as_ref()))
+            })
+            .and_then(|asset| asset["id"].as_u64())
+            .unwrap_or_else(|| panic!("no pooled {name}: {project_json}")) as u32
+    };
+    let video = asset_id("red.mp4");
+    let audio = asset_id("tone.m4a");
+    let transcript = dir.path().join("transcript.json");
+    std::fs::write(
+        &transcript,
+        r#"{"words":[{"text":"hello","start":"1/5","end":"1/2"}]}"#,
+    )
+    .expect("transcript input");
+    let transcript_hash = run_nile_out(
+        dir.path(),
+        &project,
+        &[
+            "analysis",
+            "import",
+            "--asset",
+            &video.to_string(),
+            transcript.to_str().expect("utf-8 transcript path"),
+        ],
+    );
+    assert!(transcript_hash.trim().starts_with("t1-"));
+    let audio_product = run_nile_out(
+        dir.path(),
+        &project,
+        &[
+            "analysis",
+            "analyze-audio",
+            "--asset",
+            &audio.to_string(),
+            "--window",
+            "0.25",
+        ],
+    );
+    let audio_product = audio_product.trim().to_string();
+    assert!(audio_product.starts_with("a1-"), "{audio_product}");
+
+    let mut server = Command::new(nile_bin())
+        .current_dir(dir.path())
+        .arg("--project")
+        .arg(&project)
+        .arg("serve")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn nile serve");
+    let stream = wait_for_socket(&project, &mut server);
+    drop(stream);
+
+    let mut mcp = Mcp::spawn(dir.path(), &project);
+    let initialize = mcp.request(json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {"protocolVersion": "2024-11-05"}
+    }));
+    assert_eq!(initialize["result"]["serverInfo"]["name"], "nile-mcp");
+
+    let (is_error, sheet) = tool_result(&mcp.request(tool_call(
+        2,
+        "look_sheet",
+        Some(json!({
+            "sequence": 2,
+            "times": ["1/2"],
+            "columns": 1,
+            "width": 160,
+            "height": 90
+        })),
+    )));
+    assert!(!is_error, "{sheet}");
+    assert_eq!(sheet["sequence"], 2);
+    assert_eq!(sheet["format"], "ppm");
+    assert_eq!(sheet["columns"], 1);
+    assert_eq!(sheet["cell_width"], 160);
+    assert_eq!(sheet["cell_height"], 90);
+    let cells = sheet["cells"].as_array().expect("cells");
+    assert_eq!(cells.len(), 1);
+    assert_eq!(cells[0]["frame"], 15);
+    assert_eq!(cells[0]["label"], "0.5s");
+    let image = Path::new(sheet["image"].as_str().expect("sheet image"));
+    assert!(image.is_file(), "{sheet}");
+    assert_eq!(
+        sheet["bytes"],
+        std::fs::metadata(image).expect("image metadata").len()
+    );
+
+    let (is_error, slice) = tool_result(&mcp.request(tool_call(
+        3,
+        "listen_transcript",
+        Some(json!({
+            "asset": video,
+            "start": "0/1",
+            "duration": "1/1"
+        })),
+    )));
+    assert!(!is_error, "{slice}");
+    assert_eq!(slice["asset"], video);
+    assert_eq!(slice["total_words"], 1);
+    assert_eq!(slice["truncated"], false);
+    assert_eq!(slice["words"][0]["text"], "hello");
+    assert!(
+        slice["transcript"]
+            .as_str()
+            .is_some_and(|hash| hash.starts_with("t1-")),
+        "{slice}"
+    );
+
+    let (is_error, levels) = tool_result(&mcp.request(tool_call(
+        4,
+        "listen_levels",
+        Some(json!({
+            "product": audio_product,
+            "start": "0/1",
+            "duration": "1/2",
+            "max_windows": 2
+        })),
+    )));
+    assert!(!is_error, "{levels}");
+    assert_eq!(levels["product"], audio_product);
+    let windows = levels["windows"].as_array().expect("windows");
+    assert_eq!(windows.len(), 2);
+    assert_eq!(levels["summary"]["windows"], 2);
+    assert_eq!(windows[0]["start"], "0/1");
+    assert_eq!(windows[0]["end"], "1/4");
+    assert_eq!(windows[1]["end"], "1/2");
+
+    assert!(mcp.finish().success());
+    let _ = server.kill();
+    let _ = server.wait();
+}
+
+#[test]
+fn stalled_server_times_out_instead_of_blocking_forever() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let project = dir.path().join("nile.json");
+    run_nile(dir.path(), &project, &["init", "--force"]);
+    run_nile(
+        dir.path(),
+        &project,
+        &[
+            "sequence", "add", "Review", "--fps", "30", "--width", "1280", "--height", "720",
+        ],
+    );
+    run_nile(dir.path(), &project, &["sequence", "use", "2"]);
+    let mut server = Command::new(nile_bin())
+        .current_dir(dir.path())
+        .arg("--project")
+        .arg(&project)
+        .arg("serve")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn nile serve");
+    let stream = wait_for_socket(&project, &mut server);
+    drop(stream);
+    let mut mcp = Mcp::spawn_with_timeout(dir.path(), &project, Some(100));
+    let ping = mcp.request(json!({"jsonrpc": "2.0", "id": 1, "method": "ping"}));
+    assert_eq!(ping["result"], json!({}));
+
+    let stopped = Command::new("kill")
+        .args(["-STOP", &server.id().to_string()])
+        .status()
+        .expect("send SIGSTOP");
+    assert!(stopped.success(), "sigstop nile serve");
+    let started = Instant::now();
+    let response = mcp.request(tool_call(2, "project_show", None));
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "read timeout did not bound the stalled server: {:?}",
+        started.elapsed()
+    );
+    let (is_error, body) = tool_result(&response);
+    assert!(is_error, "{body}");
+    assert!(
+        body["error"]["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("nile server call failed")),
+        "{body}"
+    );
+
+    assert!(mcp.finish().success());
+    let _ = server.kill();
+    let _ = server.wait();
 }
