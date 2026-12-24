@@ -142,12 +142,12 @@ a caller choice to stop before `apply_intent`.
 calls `build` with the live context, proposes and applies, and retries on a
 typed revision conflict (re-planning against the new revision).
 
-`begin_run(context, prompt, source_sequence)` writes `runs/<id>.json`
-(`nile.expert-run/1`) with prompt, expert identity, base/final revision,
-status (`running`, `applied`, `proposed`, `failed`) and `RunOutput` rows
-(label, intent id, optional sequence id, state, detail). Run ids reserve from
-`runs/.next-id` under `runs/.lock`, so they are never recycled and concurrent
-starts cannot overwrite one another. `Run::finish` updates the record; the caller prints a summary for its harness/agent.
+`begin_run(context, prompt, source_sequence)` writes `runs/<id>.json` (`nile.expert-run/1`)
+with prompt, expert identity, base/final revision, status (`running`, `applied`, `proposed`, `failed`),
+`RunOutput` rows (label, intent id, optional sequence id, state, detail) and `RunEvidence` reviewed bundles.
+Run ids reserve from `runs/.next-id` under `runs/.lock`, never recycle, and concurrent starts cannot collide;
+`Run::finish` updates the record. `CertificationReport` (`nile.expert-certification/1`) validates stages/evidence/run/failure,
+and `save_certification`/`load_certification` persist reports under `certifications/<run id>.json`.
 
 ### Artifacts
 
@@ -182,7 +182,7 @@ revision while the context owns another.
 ## Notes
 
 - `docs/experts/clip.md` — selection, angles/crop, feedback cases,
-  preflight, audio and the `clipgen run` command.
+  preflight, audio and the `clipgen inspect`/`run`/`certify` commands.
 - `docs/experts/course.md` — the read-only production case.
 - `docs/experts/jev.md` — the camera/selection/feedback scripts.
 - `docs/transcribe.md` — the transcription and diarization sidecars.

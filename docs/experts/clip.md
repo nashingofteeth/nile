@@ -451,16 +451,15 @@ with no flag the workspace `directives.json` auto-loads for `select`/`plan`.
   sequence's pins/avoid/window/cutoff/crop/crop anchors (`--replace` drops
   every sequence's entries).
 
-The loop is then `clipgen run` (or `clipgen select` + `plan --directives
-directives.json`, plus `--corrections`; the live judge treats the rules as
-authoritative), direct application into derived sequences, human
-review/adjustment/notes in nile, and nile rendering later. This is the
-deterministic annotation path, not clipgen's mpv flag watcher.
-
-- `clipgen status` prints a read-only workspace summary: intents with state
-  counts, run records, directives/corrections presence, case counts and
-  selection files. `clipgen run` applies every selected clip in one process,
-  refreshing and replanning after each apply.
+The loop is then `clipgen inspect` (read-only project/media/transcript/selection
+summary) and `clipgen run` or `clipgen certify` (or `clipgen select` + `plan
+--directives directives.json`, plus `--corrections`; live judge treats rules as
+authoritative). `run` proposes, previews the evidence bundle, applies directly
+into derived sequences and records both; `--propose-only` stops after proposal.
+`certify` runs inspect -> propose with expectations -> review evidence
+(read-only, all expectation verdicts pass, diff/refs present) -> apply ->
+run/certification records (`runs/<id>.json`, `certifications/<run id>.json`);
+failures name the stage/reason. `clipgen status` reads runs/intents/cases/selections.
 
 - `clipgen audit --plan FILE [--words FILE] [--subjects FILE] [--face-cam N]
   [--rendered FILE [--source FILE --source-start T] [--probe-fps R]
@@ -616,12 +615,12 @@ so off-grid rounding in the payload matches the exported sequence. When a
 mic is composed, the derived sequence's audio source is set to `tracks` so
 camera scratch audio is not mixed in; a show without a separate audio track
 inherits `mix` and keeps the embedded-audio path. The
-plan payload (`clip.plan/8`) records the aspect, track, assets,
-source/timeline ranges and audio rate. The run record `runs/<id>.json` maps
-both aspects to their created sequence ids. The intent review panel reports
-both the primary and alternate counts, and `nile intent show` prints both
-action lists and payloads. Undo after a dual apply reverses the active
-(primary) aspect only, so reverse the alternate separately.
+plan payload (`clip.plan/8`) records aspect, track, assets, source/timeline
+ranges and audio rate. The run record `runs/<id>.json` maps both aspects to
+created sequence ids and reviewed evidence; `clipgen certify` also writes
+`certifications/<id>.json`. The review panel reports primary and alternate
+counts, and `nile intent show` prints both action lists and payloads. Undo after
+a dual apply reverses only the active (primary) aspect; reverse the alternate separately.
 
 ## Transcripts and diarization
 

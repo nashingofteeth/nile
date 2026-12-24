@@ -18,11 +18,12 @@ The project and command are **nile**; **`nle` remains as a symlink alias**.
   transitions, and mixed/overlaid spans are rendered once into a proxy cache.
 - **One action catalog** — keys, `:cmd`, the CLI and serve share one model, one
   undo history, one playhead and one yank register.
-- **Experts over the protocol** — an expert plans and applies derived
-  sequences directly (or `--propose-only` stops at proposals); each applied
-  intent is one undoable edit you review in the TUI. `nile intent preview`
-  shows the exact clip diff, expectation verdicts and bounded evidence refs
-  without writing the project.
+- **Experts over the protocol** — an expert inspects, proposes with
+  expectations, reviews evidence and applies derived sequences (or
+  `--propose-only` stops at proposals); each applied intent is one undoable
+  edit you review in the TUI, and `clipgen certify` proves the fixture loop.
+  `nile intent preview` shows the exact clip diff, expectation verdicts and
+  bounded evidence refs without writing the project.
 - **Interoperability** — CMX3600 EDL and OpenTimelineIO import,
   OpenTimelineIO export for DaVinci Resolve, cut detection from a rendered
   file, frame-exact export.

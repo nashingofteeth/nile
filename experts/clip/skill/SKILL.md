@@ -38,19 +38,28 @@ renders or submits jobs.
   window (or one per angle span) with its crop stack, compose only the
   candidate's mic audio, and attach one `cam` expectation. Every edit is a
   catalog `Action`.
+- **Inspect** (`clipgen inspect --project DIR`): read-only summary of project
+  revision, active sequence, video tracks, pooled media, stored transcripts
+  and whether a workspace selection exists; preflights the source rate.
+- **Certify** (`clipgen certify --project DIR [--prompt TEXT]`): runs the full
+  acceptance loop: inspect -> propose intents carrying expectations -> review
+  each `intent.preview` evidence bundle (read-only revision check, non-empty
+  diff/refs, every expectation verdict pass) -> apply both aspects -> persist
+  the run and certification report. A failure records the failed stage/reason
+  in `certifications/<run id>.json` and exits non-zero.
 - **Run** (`clipgen run --project DIR [--prompt TEXT] [--propose-only]`): the
   primary one-command entrypoint. With `--prompt` it mines candidates first
   (`--max-clips`, `--miner fixture --miner-fixture FILE`); then it walks every
   selected clip, resets the active scope to the source sequence, builds the
-  dual-aspect draft at the live revision, and **applies the intent directly**.
-  A typed revision conflict refreshes and rebuilds before retry.
-  `--propose-only` stops after proposing without applying. It writes
-  `runs/<id>.json` (`nile.expert-run/1`) and prints a JSON summary with
-  `run_path` and outputs (`clip_01:9x16`, `clip_01:16x9`) carrying intent and
-  sequence ids.
+  dual-aspect draft at the live revision, previews the intent evidence, and
+  **applies the intent directly**. A typed revision conflict refreshes and
+  rebuilds before retry. `--propose-only` stops after proposing without
+  applying. It writes `runs/<id>.json` (`nile.expert-run/1`) with reviewed
+  evidence and prints a JSON summary with `run_path` and outputs
+  (`clip_01:9x16`, `clip_01:16x9`) carrying intent and sequence ids.
 - **Workspace records**: `experts/clip/` under the project stores `runs/`,
-  `cases/`, `selections/`, `cv/`, plans/caches. The expert writes nothing
-  outside it; nile owns `nile.json` and `.nile/`.
+  `certifications/`, `cases/`, `selections/`, `cv/`, plans/caches. The expert
+  writes nothing outside it; nile owns `nile.json` and `.nile/`.
 
 ## What it deliberately does not do
 
@@ -92,6 +101,9 @@ clipgen run --project . --prompt "best self-contained tips"
 #    Or from an existing selection/deterministic picker:
 clipgen run --project . --selection selections/selection.json
 clipgen run --project . --no-selection --propose-only
+#    Or prove the fixture loop with a certification report:
+clipgen inspect --project .
+clipgen certify --project . --no-selection --prompt "fixture acceptance"
 
 # 4. Review/adjust/leave notes in nile's timeline.
 nile --project nile.json edit
@@ -112,8 +124,12 @@ current nile or setting `NILE_BIN`.
 ## Output files
 
 - `runs/<id>.json` — prompt, expert identity, source sequence, base/final
-  revisions, status (`running`/`applied`/`proposed`/`failed`) and outputs with
-  label, intent id, derived sequence id, state and clip/aspect detail.
+  revisions, status (`running`/`applied`/`proposed`/`failed`), reviewed
+  evidence bundles and outputs with label, intent id, derived sequence id,
+  state and clip/aspect detail.
+- `certifications/<run id>.json` — `nile.expert-certification/1` report from
+  `clipgen certify`: stage steps, evidence, run record reference and an
+  explained failure when certification did not pass.
 - `selections/selection.json` — mined candidates (previous selection backed up
   as `selection.previous.json`).
 - `cases/` — feedback cases; `directives.json`/`corrections.json` — distilled
