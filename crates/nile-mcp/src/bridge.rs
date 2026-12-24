@@ -69,11 +69,18 @@ impl<R: BufRead, W: Write> Protocol for Client<R, W> {
 pub(crate) struct Bridge<P: Protocol, O: Write> {
     peer: P,
     writer: O,
+    /// Set after a transport failure: the socket may be mid-frame, so the
+    /// bridge closes instead of risking a desynchronised next call.
+    broken: Option<String>,
 }
 
 impl<P: Protocol, O: Write> Bridge<P, O> {
     pub(crate) fn new(peer: P, writer: O) -> Self {
-        Self { peer, writer }
+        Self {
+            peer,
+            writer,
+            broken: None,
+        }
     }
 
     pub(crate) fn serve<R: BufRead>(&mut self, reader: &mut R) -> io::Result<()> {
@@ -101,6 +108,12 @@ impl<P: Protocol, O: Write> Bridge<P, O> {
             }
             if let Some(response) = self.handle_line(&line) {
                 self.write_value(&response)?;
+            }
+            if let Some(reason) = &self.broken {
+                return Err(io::Error::new(
+                    io::ErrorKind::ConnectionAborted,
+                    format!("dropping the nile server connection: {reason}"),
+                ));
             }
         }
     }
@@ -193,11 +206,27 @@ impl<P: Protocol, O: Write> Bridge<P, O> {
                 Err(error) => tool_error(error),
             },
             Err(ClientError::Server(error)) => tool_error(error),
-            Err(error) => tool_error(RpcError::internal(format!(
-                "nile server call failed: {error}"
-            ))),
+            Err(error) => {
+                let message = format!("nile server call failed: {error}");
+                if fatal(&error) {
+                    self.broken = Some(message.clone());
+                    tool_error(RpcError::internal(format!(
+                        "{message}; the connection is closed, restart nile-mcp"
+                    )))
+                } else {
+                    tool_error(RpcError::internal(message))
+                }
+            }
         }
     }
+}
+
+/// A timed-out, closed or desynchronised stream must not be reused.
+fn fatal(error: &ClientError) -> bool {
+    !matches!(
+        error,
+        ClientError::Server(_) | ClientError::Encode(_) | ClientError::UnexpectedReply(_)
+    )
 }
 
 /// The MCP `initialize` result. `capabilities.tools` is the only capability

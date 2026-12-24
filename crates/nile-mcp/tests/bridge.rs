@@ -634,7 +634,7 @@ fn nile_mcp_serves_perception_tools() {
 }
 
 #[test]
-fn stalled_server_times_out_instead_of_blocking_forever() {
+fn timeout_drops_the_desynced_connection() {
     let dir = tempfile::tempdir().expect("tempdir");
     let project = dir.path().join("nile.json");
     run_nile(dir.path(), &project, &["init", "--force"]);
@@ -661,8 +661,9 @@ fn stalled_server_times_out_instead_of_blocking_forever() {
     let ping = mcp.request(json!({"jsonrpc": "2.0", "id": 1, "method": "ping"}));
     assert_eq!(ping["result"], json!({}));
 
+    let pid = server.id().to_string();
     let stopped = Command::new("kill")
-        .args(["-STOP", &server.id().to_string()])
+        .args(["-STOP", &pid])
         .status()
         .expect("send SIGSTOP");
     assert!(stopped.success(), "sigstop nile serve");
@@ -681,8 +682,25 @@ fn stalled_server_times_out_instead_of_blocking_forever() {
             .is_some_and(|message| message.contains("nile server call failed")),
         "{body}"
     );
+    assert!(
+        body["error"]["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("connection is closed")),
+        "{body}"
+    );
 
-    assert!(mcp.finish().success());
+    // Resuming the server must not make the bridge read the stale id 2
+    // reply as the answer to a later call: the bridge exits after one error.
+    let resumed = Command::new("kill")
+        .args(["-CONT", &pid])
+        .status()
+        .expect("send SIGCONT");
+    assert!(resumed.success(), "sigcont nile serve");
+    let status = mcp.finish();
+    assert!(
+        !status.success(),
+        "the bridge closes its broken connection after a timeout: {status:?}"
+    );
     let _ = server.kill();
     let _ = server.wait();
 }
