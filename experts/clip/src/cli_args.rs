@@ -208,6 +208,15 @@ pub(crate) struct Session {
 }
 
 #[derive(clap::Args)]
+pub(crate) struct CertifyCommand {
+    #[command(flatten)]
+    pub(crate) common: Common,
+    /// Acceptance prompt/label recorded in the run and report
+    #[arg(long, value_name = "TEXT")]
+    pub(crate) prompt: Option<String>,
+}
+
+#[derive(clap::Args)]
 pub(crate) struct Common {
     #[command(flatten)]
     pub(crate) session: Session,
@@ -488,6 +497,13 @@ pub(crate) enum Command {
         #[command(flatten)]
         session: Session,
     },
+    /// Print a read-only project, media, transcript and selection summary
+    Inspect {
+        #[command(flatten)]
+        session: Session,
+    },
+    /// Run inspect -> propose -> review evidence -> apply -> record and print the certification report
+    Certify(CertifyCommand),
     /// Audit a plan's entry/exit words, crop windows and seat framing
     Audit(AuditCommand),
     /// Plan and apply every selected clip as derived sequences in one run

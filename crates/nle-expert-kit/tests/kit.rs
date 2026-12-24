@@ -5,11 +5,14 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use nle_core::{
-    Action, Actor, Anchor, ClipPoint, Expectation, IntentExpectation, IntentState, Seconds,
+    Action, Actor, Anchor, ClipPoint, EvidenceBundle, EvidenceDiff, EvidenceProvenance,
+    EvidenceRefs, Expectation, IntentExpectation, IntentState, PlayheadEvidence, Seconds,
 };
 use nle_expert_kit::{
-    ArtifactStore, CapabilityError, Case, CaseState, CaseStore, ContextError, ExpertContext,
-    FakeNile, Manifest, RunOutput, RunRecord, RunStatus, StoreError, apply_built, begin_run,
+    ArtifactStore, CapabilityError, Case, CaseState, CaseStore, CertificationFailure,
+    CertificationReport, CertificationStep, ContextError, ExpertContext, FakeNile, Manifest,
+    RunOutput, RunRecord, RunStatus, StoreError, apply_built, begin_run, load_certification,
+    save_certification,
 };
 use nle_protocol::{ClientError, REVISION_CONFLICT, RevisionConflict, RpcError};
 use serde_json::json;
@@ -317,6 +320,143 @@ fn the_case_registry_round_trips() {
     )
     .expect("write alias");
     assert!(store.list().is_err(), "a file must not lie about its id");
+}
+
+#[test]
+fn a_certification_report_round_trips_and_explains_failures() {
+    let dir = TempDir::new();
+    let fake = FakeNile::new(7);
+    let context =
+        ExpertContext::from_handler(manifest(&["intent.*"]), dir.path(), fake).expect("context");
+    let bundle = sample_evidence();
+    let mut run = begin_run(&context, "fixture acceptance", Some(1)).expect("begin run");
+    run.record_evidence(bundle.provenance.intent, bundle.clone());
+    run.add_output(RunOutput {
+        label: "clip_01:9x16".into(),
+        intent: bundle.provenance.intent,
+        sequence: Some(2),
+        state: IntentState::Applied,
+        data: json!({"aspect": "9x16"}),
+    });
+    run.finish(RunStatus::Applied, 8).expect("finish run");
+    let mut failed_run = begin_run(&context, "failure fixture", Some(1)).expect("begin failed run");
+    failed_run
+        .finish(RunStatus::Failed, 7)
+        .expect("finish failed run");
+
+    let mut report = CertificationReport::new("clip", "0.1.0", "fixture acceptance", 7);
+    report.pass("inspect", "r7 · 1 sequence");
+    report.pass("propose", "intent #1 (2 expectations)");
+    report.pass("review", "2 expectations pass");
+    report.pass("apply", "intent #1 -> sequence 2");
+    report.pass("record", "runs/1.json + certifications/1.json");
+    report.evidence.push(bundle);
+    report.final_revision = 8;
+    report.run_path = Some(run.path());
+    report.run = Some(run.record().clone());
+    assert!(report.seal());
+    let artifact =
+        save_certification(context.artifacts(), run.id(), &report).expect("save certification");
+    assert_eq!(artifact.path, "certifications/1.json");
+    let loaded = load_certification(context.artifacts(), run.id()).expect("load certification");
+    assert_eq!(loaded, report);
+
+    let mut failed = CertificationReport::new("clip", "0.1.0", "failure fixture", 7);
+    failed.pass("inspect", "r7 · 1 sequence");
+    failed.fail(
+        "propose",
+        "no transcript is stored in the project's analysis state",
+    );
+    failed.run_path = Some("runs/2.json".into());
+    failed.run = Some(failed_run.record().clone());
+    assert!(!failed.seal());
+    save_certification(context.artifacts(), 2, &failed).expect("save failure report");
+    let loaded = load_certification(context.artifacts(), 2).expect("load failure");
+    assert_eq!(
+        loaded.failure.as_ref().map(|fail| fail.step.as_str()),
+        Some("propose")
+    );
+    assert!(
+        loaded
+            .failure
+            .as_ref()
+            .is_some_and(|fail| fail.message.contains("no transcript"))
+    );
+
+    let mut wrong_schema = report.clone();
+    wrong_schema.schema = "other".into();
+    assert!(wrong_schema.validate().is_err());
+    let mut no_evidence = report.clone();
+    no_evidence.evidence.clear();
+    assert!(no_evidence.validate().is_err());
+    let mut unexplained = report.clone();
+    unexplained.certified = false;
+    unexplained.failure = Some(CertificationFailure {
+        step: "review".into(),
+        message: "not a recorded stage".into(),
+    });
+    assert!(unexplained.validate().is_err());
+    let mut incomplete = report.clone();
+    incomplete.run = None;
+    assert!(incomplete.validate().is_err());
+
+    let mut reordered = report.clone();
+    reordered.steps.swap(1, 2);
+    assert!(reordered.validate().is_err(), "proposal steps are ordered");
+    let mut unknown = report.clone();
+    unknown.steps[1].name = "bogus".into();
+    assert!(unknown.validate().is_err(), "unknown stages are refused");
+    let mut after_failure = failed.clone();
+    after_failure.steps.push(CertificationStep {
+        name: "review".into(),
+        ok: true,
+        detail: "late stage".into(),
+    });
+    assert!(after_failure.validate().is_err(), "failure must be final");
+
+    let mut wrong_revision = report.clone();
+    wrong_revision.final_revision = 99;
+    assert!(
+        wrong_revision.validate().is_err(),
+        "run revisions must agree"
+    );
+    let mut wrong_status = report.clone();
+    wrong_status.run.as_mut().expect("run").status = RunStatus::Failed;
+    assert!(wrong_status.validate().is_err(), "certified run is applied");
+    let mut wrong_evidence = report.clone();
+    wrong_evidence.evidence[0].provenance.intent = 99;
+    assert!(wrong_evidence.validate().is_err(), "evidence must agree");
+    assert!(
+        save_certification(context.artifacts(), 9, &report).is_err(),
+        "the saved run id must name the report's run"
+    );
+}
+
+fn sample_evidence() -> EvidenceBundle {
+    EvidenceBundle {
+        provenance: EvidenceProvenance {
+            intent: 1,
+            expert: "clip".into(),
+            expert_version: "0.1.0".into(),
+            actor: Actor::Agent("clip/0.1.0".into()),
+            base_revision: 7,
+            created: 1,
+        },
+        diff: EvidenceDiff {
+            sequences: Vec::new(),
+            playhead: PlayheadEvidence {
+                sequence_before: 1,
+                sequence_after: 1,
+                before: Seconds::from_integer(0),
+                anchor: None,
+                explicit: None,
+                after: Seconds::from_integer(0),
+                moved: false,
+            },
+        },
+        expectations: Vec::new(),
+        refs: EvidenceRefs::default(),
+    }
 }
 
 #[test]

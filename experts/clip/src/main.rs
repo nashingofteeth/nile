@@ -10,7 +10,8 @@ mod cli_args;
 mod cv_command;
 mod select_support;
 use cli_args::{
-    Command, Common, RunCommand, SelectCommand, Session, SpeakersCommand, SubjectsCommand,
+    CertifyCommand, Command, Common, RunCommand, SelectCommand, Session, SpeakersCommand,
+    SubjectsCommand,
 };
 use clip_expert::{
     Constraints, Corrections, DEFAULT_PROMPT, DirectivesFile, JudgeOptions, Reviewer,
@@ -287,6 +288,14 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             let mut context = open(&session)?;
             println!("{}", serde_json::to_string_pretty(&status(&mut context)?)?);
         }
+        Command::Inspect { session } => {
+            let mut context = open(&session)?;
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&clip_expert::inspect(&mut context)?)?
+            );
+        }
+        Command::Certify(command) => certify_command(command)?,
         Command::Audit(command) => audit_command::run(&command)?,
         Command::Run(command) => run_command(command)?,
         Command::VisualScore { per_cam } => {
@@ -694,6 +703,34 @@ fn select_inner(
         .unwrap_or_else(|| PathBuf::from("selections/selection.json"));
     write_selection(&artifacts, &path, &selection)?;
     Ok((artifacts.root().to_path_buf(), path, selection))
+}
+
+fn certify_command(command: CertifyCommand) -> Result<(), Box<dyn std::error::Error>> {
+    let options = options(&command.common)?;
+    let mut context = open(&command.common.session)?;
+    let report = clip_expert::certify(
+        &mut context,
+        &clip_expert::CertifyOptions {
+            prompt: command
+                .prompt
+                .unwrap_or_else(|| "certify selected clip(s)".into()),
+            options,
+        },
+    )?;
+    println!("{}", serde_json::to_string_pretty(&report)?);
+    if !report.certified {
+        let (step, message) = report
+            .failure
+            .as_ref()
+            .map_or(("unknown", "certification failed"), |failure| {
+                (failure.step.as_str(), failure.message.as_str())
+            });
+        return Err(clip_expert::Error::Invalid(format!(
+            "certification failed at {step}: {message}"
+        ))
+        .into());
+    }
+    Ok(())
 }
 
 fn run_command(command: RunCommand) -> Result<(), Box<dyn std::error::Error>> {

@@ -39,6 +39,11 @@ fn propose_only_stops_before_apply_and_normal_run_applies_without_render() {
     let proposed: serde_json::Value = serde_json::from_slice(&out.stdout).expect("json");
     assert_eq!(proposed["run"]["status"], "proposed");
     assert_eq!(proposed["run"]["outputs"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        proposed["run"]["evidence"].as_array().map(Vec::len),
+        Some(1),
+        "propose-only reviews and records the evidence bundle"
+    );
     assert!(
         proposed["run"]["outputs"]
             .as_array()
@@ -67,6 +72,11 @@ fn propose_only_stops_before_apply_and_normal_run_applies_without_render() {
     assert_eq!(outputs[1]["label"], "clip_01:16x9");
     assert!(outputs[0]["sequence"].as_u64().is_some());
     assert!(outputs[1]["sequence"].as_u64().is_some());
+    assert_eq!(
+        applied["run"]["evidence"].as_array().map(Vec::len),
+        Some(1),
+        "an applied run records the reviewed evidence"
+    );
     assert!(workspace.join("runs/2.json").is_file());
     assert!(
         !workspace.join("deliverables").exists() && !workspace.join("reports").exists(),

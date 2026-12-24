@@ -9,7 +9,7 @@ use std::fs::OpenOptions;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use nle_core::IntentState;
+use nle_core::{EvidenceBundle, IntentState};
 use nle_protocol::{ClientError, IntentApplied, REVISION_CONFLICT, RpcError};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -54,6 +54,15 @@ pub struct RunOutput {
     pub data: Value,
 }
 
+/// One reviewed intent's evidence in a run record.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RunEvidence {
+    /// Stored intent id whose preview was reviewed.
+    pub intent: u64,
+    /// Evidence bundle returned by `intent.preview`.
+    pub preview: EvidenceBundle,
+}
+
 /// The workspace record for one expert invocation.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RunRecord {
@@ -83,6 +92,9 @@ pub struct RunRecord {
     /// Produced intents/sequences in order.
     #[serde(default)]
     pub outputs: Vec<RunOutput>,
+    /// Reviewed evidence bundles, one per applied or proposed intent.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub evidence: Vec<RunEvidence>,
 }
 
 /// An open run record rooted in the expert workspace.
@@ -121,6 +133,12 @@ impl Run {
     /// Append one output to the record.
     pub fn add_output(&mut self, output: RunOutput) {
         self.record.outputs.push(output);
+        self.record.updated = now_ms();
+    }
+
+    /// Record the evidence bundle reviewed for `intent`.
+    pub fn record_evidence(&mut self, intent: u64, preview: EvidenceBundle) {
+        self.record.evidence.push(RunEvidence { intent, preview });
         self.record.updated = now_ms();
     }
 
@@ -179,6 +197,7 @@ pub fn begin_run(
         base_revision: context.revision(),
         final_revision: context.revision(),
         outputs: Vec::new(),
+        evidence: Vec::new(),
     };
     let mut run = Run {
         id,

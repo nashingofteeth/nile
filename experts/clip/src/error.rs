@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use nle_core::ProjectError;
-use nle_expert_kit::{ContextError, StoreError};
+use nle_expert_kit::{CertificationError, ContextError, StoreError};
 use thiserror::Error;
 
 /// Why a selection, proposal or run could not finish.
@@ -16,6 +16,12 @@ pub enum Error {
     /// The expert-owned artifact store refused a path.
     #[error(transparent)]
     Store(#[from] StoreError),
+    /// A certification report failed validation or persistence.
+    #[error(transparent)]
+    Certification(#[from] CertificationError),
+    /// The server preview omitted the evidence bundle the expert reviews.
+    #[error("intent preview returned no evidence bundle; upgrade nile or check intent.preview")]
+    MissingEvidence,
     /// The project's id allocator or timeline refused the plan.
     #[error(transparent)]
     Project(#[from] ProjectError),
