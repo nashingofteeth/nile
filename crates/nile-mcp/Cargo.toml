@@ -1,0 +1,20 @@
+[package]
+name = "nile-mcp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "A thin protocol-backed MCP bridge exposing nile's review model"
+
+[[bin]]
+name = "nile-mcp"
+path = "src/main.rs"
+
+[dependencies]
+nle-core = { path = "../nle-core" }
+nle-protocol = { path = "../nle-protocol" }
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

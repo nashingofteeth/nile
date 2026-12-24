@@ -1099,7 +1099,7 @@ def files_under(*dirs: str) -> list[Path]:
     return out
 
 
-NILE_CRATES = ("nle-core", "nle-ffmpeg", "nle-protocol", "nle-expert-kit", "nle-cli")
+NILE_CRATES = ("nle-core", "nle-ffmpeg", "nle-protocol", "nle-expert-kit", "nle-cli", "nile-mcp")
 def crate_sources(crate: str) -> list[Path]:
     base = root / "crates" / crate
     paths = list(sorted((base / "src").rglob("*.rs"))) if (base / "src").is_dir() else []
