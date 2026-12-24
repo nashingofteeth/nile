@@ -618,7 +618,7 @@ inherits `mix` and keeps the embedded-audio path. The
 plan payload (`clip.plan/8`) records aspect, track, assets, source/timeline
 ranges and audio rate. The run record `runs/<id>.json` maps both aspects to
 created sequence ids and reviewed evidence; `clipgen certify` also writes
-`certifications/<id>.json`. The review panel reports primary and alternate
+`certifications/<run id>.json`. The review panel reports primary and alternate
 counts, and `nile intent show` prints both action lists and payloads. Undo after
 a dual apply reverses only the active (primary) aspect; reverse the alternate separately.
 

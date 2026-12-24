@@ -28,7 +28,10 @@ pub struct Inspection {
 
 /// Read the project, preflight it and summarize what planning will use.
 ///
-/// Nothing is written and no model or media process is started.
+/// No project or analysis state is written and no model or media process is
+/// started; opening the kit context may prepare its empty workspace/cases
+/// directories. Inspect never creates runs, selections, certifications or
+/// edits.
 pub fn inspect(context: &mut ExpertContext) -> Result<Inspection, Error> {
     let project = context.show()?;
     preflight(&project)?;

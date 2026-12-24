@@ -66,6 +66,16 @@ fn inspect_reports_the_read_only_project_surface() {
         before,
         "inspect never writes the project file"
     );
+    let workspace = show.root().join("experts/clip");
+    assert!(!workspace.join("runs").exists(), "inspect creates no run");
+    assert!(
+        !workspace.join("certifications").exists(),
+        "inspect creates no certification"
+    );
+    assert!(
+        !workspace.join("selections").exists(),
+        "inspect creates no selection"
+    );
 }
 
 #[test]

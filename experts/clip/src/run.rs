@@ -129,7 +129,14 @@ pub fn run(context: &mut ExpertContext, options: &RunOptions) -> Result<RunSumma
                         context.refresh()?;
                         continue;
                     }
-                    Err(error) => return Err(error.into()),
+                    Err(error) => {
+                        return Err(record_failed_apply(
+                            &mut run,
+                            intent.id,
+                            evidence,
+                            error.into(),
+                        ));
+                    }
                 }
             }
         }
@@ -196,16 +203,28 @@ fn is_conflict(error: &ContextError) -> bool {
     )
 }
 
+/// Keep the evidence a failed apply reviewed on the failed run record.
+fn record_failed_apply(
+    run: &mut nle_expert_kit::Run,
+    intent: u64,
+    evidence: EvidenceBundle,
+    error: Error,
+) -> Error {
+    run.record_evidence(intent, evidence);
+    error
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nle_expert_kit::{FakeNile, Manifest};
+    use nle_core::{
+        Actor, EvidenceDiff, EvidenceProvenance, EvidenceRefs, PlayheadEvidence, Seconds,
+    };
+    use nle_expert_kit::{FakeNile, Manifest, RunStatus, begin_run};
     use serde_json::json;
 
-    #[test]
-    fn missing_preview_evidence_is_refused() {
-        let dir = tempfile::tempdir().expect("temp workspace");
-        let manifest: Manifest = serde_json::from_value(json!({
+    fn manifest() -> Manifest {
+        serde_json::from_value(json!({
             "schema": "nile.expert/1",
             "name": "clip",
             "version": "0.1.0",
@@ -213,13 +232,66 @@ mod tests {
             "protocol": {"min": 5, "requires": ["intent.*"]},
             "permissions": {"state": "experts/clip"}
         }))
-        .expect("manifest");
+        .expect("manifest")
+    }
+
+    fn sample_evidence(intent: u64) -> EvidenceBundle {
+        EvidenceBundle {
+            provenance: EvidenceProvenance {
+                intent,
+                expert: "clip".into(),
+                expert_version: "0.1.0".into(),
+                actor: Actor::Agent("clip/0.1.0".into()),
+                base_revision: 7,
+                created: 1,
+            },
+            diff: EvidenceDiff {
+                sequences: Vec::new(),
+                playhead: PlayheadEvidence {
+                    sequence_before: 1,
+                    sequence_after: 1,
+                    before: Seconds::from_integer(0),
+                    anchor: None,
+                    explicit: None,
+                    after: Seconds::from_integer(0),
+                    moved: false,
+                },
+            },
+            expectations: Vec::new(),
+            refs: EvidenceRefs::default(),
+        }
+    }
+
+    #[test]
+    fn missing_preview_evidence_is_refused() {
+        let dir = tempfile::tempdir().expect("temp workspace");
         let mut context =
-            ExpertContext::from_handler(manifest, dir.path(), FakeNile::new(7)).expect("context");
+            ExpertContext::from_handler(manifest(), dir.path(), FakeNile::new(7)).expect("context");
         let intent = context
             .propose(context.draft(1, "no evidence"))
             .expect("propose");
         let error = review_evidence(&mut context, intent.id).expect_err("missing evidence");
         assert!(matches!(error, Error::MissingEvidence), "{error:?}");
+    }
+
+    #[test]
+    fn failed_apply_records_reviewed_evidence() {
+        let dir = tempfile::tempdir().expect("temp workspace");
+        let context =
+            ExpertContext::from_handler(manifest(), dir.path(), FakeNile::new(7)).expect("context");
+        let mut run = begin_run(&context, "failed apply", Some(1)).expect("begin run");
+        let error = record_failed_apply(
+            &mut run,
+            43,
+            sample_evidence(43),
+            Error::Invalid("apply refused".into()),
+        );
+        assert!(matches!(error, Error::Invalid(_)));
+        run.finish(RunStatus::Failed, context.revision())
+            .expect("finish failed run");
+        let recorded = &run.record().evidence;
+        assert_eq!(recorded.len(), 1);
+        assert_eq!(recorded[0].intent, 43);
+        assert_eq!(recorded[0].preview.provenance.intent, 43);
     }
 }

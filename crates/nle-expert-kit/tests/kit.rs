@@ -10,8 +10,9 @@ use nle_core::{
 };
 use nle_expert_kit::{
     ArtifactStore, CapabilityError, Case, CaseState, CaseStore, CertificationFailure,
-    CertificationReport, ContextError, ExpertContext, FakeNile, Manifest, RunOutput, RunRecord,
-    RunStatus, StoreError, apply_built, begin_run, load_certification, save_certification,
+    CertificationReport, CertificationStep, ContextError, ExpertContext, FakeNile, Manifest,
+    RunOutput, RunRecord, RunStatus, StoreError, apply_built, begin_run, load_certification,
+    save_certification,
 };
 use nle_protocol::{ClientError, REVISION_CONFLICT, RevisionConflict, RpcError};
 use serde_json::json;
@@ -327,7 +328,16 @@ fn a_certification_report_round_trips_and_explains_failures() {
     let fake = FakeNile::new(7);
     let context =
         ExpertContext::from_handler(manifest(&["intent.*"]), dir.path(), fake).expect("context");
+    let bundle = sample_evidence();
     let mut run = begin_run(&context, "fixture acceptance", Some(1)).expect("begin run");
+    run.record_evidence(bundle.provenance.intent, bundle.clone());
+    run.add_output(RunOutput {
+        label: "clip_01:9x16".into(),
+        intent: bundle.provenance.intent,
+        sequence: Some(2),
+        state: IntentState::Applied,
+        data: json!({"aspect": "9x16"}),
+    });
     run.finish(RunStatus::Applied, 8).expect("finish run");
     let mut failed_run = begin_run(&context, "failure fixture", Some(1)).expect("begin failed run");
     failed_run
@@ -340,7 +350,7 @@ fn a_certification_report_round_trips_and_explains_failures() {
     report.pass("review", "2 expectations pass");
     report.pass("apply", "intent #1 -> sequence 2");
     report.pass("record", "runs/1.json + certifications/1.json");
-    report.evidence.push(sample_evidence());
+    report.evidence.push(bundle);
     report.final_revision = 8;
     report.run_path = Some(run.path());
     report.run = Some(run.record().clone());
@@ -389,6 +399,37 @@ fn a_certification_report_round_trips_and_explains_failures() {
     let mut incomplete = report.clone();
     incomplete.run = None;
     assert!(incomplete.validate().is_err());
+
+    let mut reordered = report.clone();
+    reordered.steps.swap(1, 2);
+    assert!(reordered.validate().is_err(), "proposal steps are ordered");
+    let mut unknown = report.clone();
+    unknown.steps[1].name = "bogus".into();
+    assert!(unknown.validate().is_err(), "unknown stages are refused");
+    let mut after_failure = failed.clone();
+    after_failure.steps.push(CertificationStep {
+        name: "review".into(),
+        ok: true,
+        detail: "late stage".into(),
+    });
+    assert!(after_failure.validate().is_err(), "failure must be final");
+
+    let mut wrong_revision = report.clone();
+    wrong_revision.final_revision = 99;
+    assert!(
+        wrong_revision.validate().is_err(),
+        "run revisions must agree"
+    );
+    let mut wrong_status = report.clone();
+    wrong_status.run.as_mut().expect("run").status = RunStatus::Failed;
+    assert!(wrong_status.validate().is_err(), "certified run is applied");
+    let mut wrong_evidence = report.clone();
+    wrong_evidence.evidence[0].provenance.intent = 99;
+    assert!(wrong_evidence.validate().is_err(), "evidence must agree");
+    assert!(
+        save_certification(context.artifacts(), 9, &report).is_err(),
+        "the saved run id must name the report's run"
+    );
 }
 
 fn sample_evidence() -> EvidenceBundle {

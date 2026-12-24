@@ -210,10 +210,34 @@ fn validate_review(
             "preview evidence provenance does not match the proposal".into(),
         ));
     }
-    if evidence.expectations.is_empty() {
+    let mut expected: Vec<&str> = intent
+        .expectations
+        .iter()
+        .map(|expectation| expectation.expect.name())
+        .chain(
+            intent
+                .alternate
+                .iter()
+                .flat_map(|work| work.expectations.iter())
+                .map(|expectation| expectation.expect.name()),
+        )
+        .collect();
+    if expected.is_empty() {
         return Err(Error::Invalid(
-            "preview evidence carries no expectation verdicts".into(),
+            "proposal carries no expectation to review".into(),
         ));
+    }
+    let mut actual: Vec<&str> = evidence
+        .expectations
+        .iter()
+        .map(|verdict| verdict.outcome.check.as_str())
+        .collect();
+    expected.sort_unstable();
+    actual.sort_unstable();
+    if expected != actual {
+        return Err(Error::Invalid(format!(
+            "preview evidence has verdict(s) {actual:?} for expectation(s) {expected:?}"
+        )));
     }
     for verdict in &evidence.expectations {
         if verdict.outcome.result != CheckResult::Pass {
@@ -322,4 +346,106 @@ fn failed_report(
     report.run = Some(run.record().clone());
     save_certification(context.artifacts(), run.id(), &report)?;
     Ok(report)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nle_core::expect::{CheckOutcome, CheckResult};
+    use nle_core::{
+        Anchor, AnnotationStatus, ClipPoint, EvidenceDiff, EvidenceProvenance, EvidenceRefs,
+        Expectation, ExpectationVerdict, IntentExpectation, IntentWork, PlayheadEvidence, Seconds,
+    };
+    use nle_expert_kit::{FakeNile, Manifest};
+    use serde_json::json;
+
+    fn manifest() -> Manifest {
+        serde_json::from_value(json!({
+            "schema": "nile.expert/1",
+            "name": "clip",
+            "version": "0.1.0",
+            "entrypoints": {"cli": "clipgen", "skill": "skill/SKILL.md"},
+            "protocol": {"min": 5, "requires": ["intent.*"]},
+            "permissions": {"state": "experts/clip"}
+        }))
+        .expect("manifest")
+    }
+
+    fn expectation() -> IntentExpectation {
+        IntentExpectation {
+            anchor: Anchor::Timeline {
+                start: ClipPoint {
+                    clip: 1,
+                    source: Seconds::from_integer(0),
+                },
+                end: ClipPoint {
+                    clip: 1,
+                    source: Seconds::from_integer(1),
+                },
+            },
+            expect: Expectation::Cam {
+                asset: Some(1),
+                group: None,
+                tolerance_frames: 0,
+            },
+        }
+    }
+
+    #[test]
+    fn review_requires_a_verdict_per_expectation() {
+        let dir = tempfile::tempdir().expect("temp workspace");
+        let mut context =
+            ExpertContext::from_handler(manifest(), dir.path(), FakeNile::new(7)).expect("context");
+        let alternate = IntentWork {
+            sequence_plan: None,
+            sequence: 1,
+            actions: Vec::new(),
+            expectations: vec![expectation()],
+            scope: Default::default(),
+            payload: serde_json::Value::Null,
+        };
+        let draft = context
+            .draft(1, "dual")
+            .expectation(expectation())
+            .alternate(alternate);
+        let intent = context.propose(draft).expect("propose");
+        let evidence = EvidenceBundle {
+            provenance: EvidenceProvenance {
+                intent: intent.id,
+                expert: "clip".into(),
+                expert_version: "0.1.0".into(),
+                actor: context.actor().clone(),
+                base_revision: intent.base_revision,
+                created: 1,
+            },
+            diff: EvidenceDiff {
+                sequences: Vec::new(),
+                playhead: PlayheadEvidence {
+                    sequence_before: 1,
+                    sequence_after: 1,
+                    before: Seconds::from_integer(0),
+                    anchor: None,
+                    explicit: None,
+                    after: Seconds::from_integer(0),
+                    moved: false,
+                },
+            },
+            expectations: vec![ExpectationVerdict {
+                sequence: 1,
+                outcome: CheckOutcome {
+                    id: 1,
+                    check: "cam".into(),
+                    status: AnnotationStatus::Open,
+                    result: CheckResult::Pass,
+                    span: None,
+                    frames: None,
+                    detail: None,
+                },
+            }],
+            refs: EvidenceRefs::default(),
+        };
+        let error = validate_review(&context, &intent, &evidence)
+            .expect_err("the alternate expectation needs a verdict");
+        assert!(error.to_string().contains("verdict"), "{error}");
+    }
 }
