@@ -7,8 +7,7 @@ milestone history is in `docs/history.md`; this file is the forward roadmap.
 the build refuses); sidecar v36 (history v36). The schema pair
 (project v33 / history v36) is recorded in `docs/history.md`.
 
-**Next up:** the 2026-12-22 audit ledger (S00–S21) is closed with 0 open
-findings; verifiable edit loop Stages 0–3 (`T-20261223-verifiable-evidence-bundle`, `T-20261223-verifiable-review-queue`, `T-20261223-verifiable-perception-catalog`, `T-20261223-verifiable-flagship-certification`) landed evidence bundles, the TUI review queue, bounded look/listen + expectation catalog, and the clip expert's inspect/propose/review-evidence/apply/run+certification fixture loop; Stage 4 benchmark/client is next under `T-20261217-verifiable-edit-loop`. Framing, selection tightening and judge sheet policy landed.
+**Next up:** the 2026-12-22 audit ledger (S00–S21) and the 2026-12-23 verifiable edit loop plan (`T-20261217-verifiable-edit-loop`) are closed with 0 open findings; Stages 0–4 (`T-20261223-verifiable-evidence-bundle`, `T-20261223-verifiable-review-queue`, `T-20261223-verifiable-perception-catalog`, `T-20261223-verifiable-flagship-certification`, `T-20261223-verifiable-benchmark-mcp`) landed evidence bundles, the TUI review queue, bounded look/listen + expectation catalog, clip certification and the public 2-cam benchmark + read-only `nile-mcp` bridge. Framing, selection tightening and judge sheet policy landed.
 `T-20261213-full-fade-clip-identity` landed in project v32/history v35: a consumed clip's id stays on the full-fade transition side as `owner`, so effects, annotations and `dd` keep addressing it.
 The text tool,
 keyed-effect stack, clip-expert canvas-space reframe, preview stream,
@@ -144,7 +143,7 @@ editing (`i/o`, `I/O`, `s`, `_`, `dd/D`, `yy/p/P`, `u`), and extend
 
 ## Open / deferred
 
-- **Open backlog:** `T-20261217-verifiable-edit-loop` plan; linked A/V pairs, text-based editing, nested sequences, select-mode drag, mattes, GPU offload, GUI and two merge tickets; standards rationale owners; all in `tickets/`. Certification reports (`nile.expert-certification/1`, `clipgen inspect`/`certify`) and fixture tests in `experts/clip/tests/certify.rs` live in kit/expert; nile never reads manifests or runs experts.
+- **Open backlog:** linked A/V pairs, text-based editing, nested sequences, select-mode drag, mattes, GPU offload, GUI and two merge tickets; standards rationale owners; all in `tickets/`. The verifiable edit loop (`T-20261217-verifiable-edit-loop`) is closed: certification reports (`nile.expert-certification/1`, `clipgen inspect`/`certify`), `scripts/benchmark.py` and read-only `nile-mcp` live in kit/experts/scripts; nile never reads manifests or runs experts.
 - The gate guard covers a live `nile serve` (and any TUI attached to it) via
   `serve.lock`; a standalone local TUI now takes the same lock, so it is
   detected too (a remote TUI still uses its server's lock).
