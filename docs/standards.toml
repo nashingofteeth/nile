@@ -1671,10 +1671,10 @@ enforced_by = ["test:crates/nle-cli/tests/serve_intent.rs", "test:crates/nle-cli
 
 [[rule]]
 id = "PITFALLS.intents.006"
-statement = "Trust is single-user: approve/skip/reject carry claims, MCP exposes no review tools, and provenance is server-built."
+statement = "Trust is single-user: approve/skip/reject carry claims, MCP exposes no approve/skip/reject/annotate/apply-intent tools, and provenance is server-built."
 kind = "enforced"
 doc = "docs/pitfalls/intents.md#intents-and-runs"
-enforced_by = ["test:crates/nle-core/src/intent/tests.rs", "test:crates/nle-cli/tests/serve_intent.rs", "test:crates/nle-cli/tests/mcp.rs", "test:crates/nle-cli/src/tui/tests/intent_panel.rs"]
+enforced_by = ["test:crates/nle-core/src/intent/tests.rs", "test:crates/nle-cli/tests/serve_intent.rs", "test:crates/nle-cli/tests/mcp.rs", "test:crates/nle-cli/src/tui/tests/intent_panel.rs", "test:crates/nile-mcp/src/tools.rs", "test:crates/nile-mcp/tests/bridge.rs"]
 
 [[rule]]
 id = "PITFALLS.intents.007"

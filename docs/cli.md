@@ -471,16 +471,16 @@ logs go to stderr or `NLE_LOG` in both modes. The full contract, including
 error codes and event order, is `docs/pitfalls/protocol.md`.
 
 `nile mcp` exposes the same project session to an agent over the Model Context
-Protocol (JSON-RPC 2.0, newline-delimited, stdio). It reuses the `nile serve`
-handler in-process — the same action preview/apply seam, undo history, save
-policy and CAS — and takes the project's `serve.lock` with owner `mcp`, so a
-TUI, socket server or second MCP session cannot edit it at the same time.
-
-Tools: `project_show`, `sequence_list`, `sequence_use`, `action_preview`,
-`action_apply`, `annotation_list`, `history_list`, `job_list`, `job_get`.
-Actions are the catalog's wire form (`{"action":"split","track":0,"at":2.0}`),
-applied atomically as one undo step. The adapter carries the model revision as
-`base_revision` and reports a conflict as a tool error (`isError: true`, with
-the expected/actual revision); re-read with `project_show` before rebuilding
-the edit. `job.submit` and live job events are not exposed yet, and MCP reads
-the job store without dispatching it. Tool shapes: `docs/pitfalls/protocol.md`.
+Protocol (JSON-RPC 2.0, NDJSON stdio), reusing the `nile serve` handler
+in-process — same preview/apply seam, undo, save policy and CAS — and taking
+`serve.lock` owner `mcp` (a TUI, server or second MCP cannot edit). Tools:
+`project_show`, `sequence_list`, `sequence_use`, `action_preview`,
+`action_apply`, `annotation_list`, `history_list`, `job_list`, `job_get`;
+actions use the catalog wire form, one undo step per batch, with tracked
+`base_revision` and conflicts as `isError` tool errors (re-read with
+`project_show`); `job.submit`/live events are absent and reads never dispatch.
+The separate `nile-mcp --project nile.json` binary attaches to a running server
+socket read-only (no lock/file opens), exposing `intent_list/get/preview`,
+`look_sheet`, `listen_transcript/levels`, `expectation_catalog/check`; no
+mutations, approvals, applies or jobs. `python3 scripts/benchmark.py` scores the
+2-cam fixture on invariants + perception. Shapes: `docs/pitfalls/protocol.md`.
