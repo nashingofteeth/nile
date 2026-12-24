@@ -35,7 +35,8 @@
     "intents",
     "artifacts",
     "cases",
-    "runs"
+    "runs",
+    "certifications"
   ],
   "models": {
     "miner": "configured",
@@ -43,7 +44,8 @@
   },
   "acceptance": [
     "fixtures/show.edl",
-    "experts/clip/fixtures/transcript.json"
+    "experts/clip/fixtures/transcript.json",
+    "experts/clip/tests/certify.rs"
   ],
   "tests": [
     "cargo test -p clip-expert"

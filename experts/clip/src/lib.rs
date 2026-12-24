@@ -11,6 +11,8 @@
 #![warn(missing_docs)]
 
 mod audit;
+mod certify;
+mod inspect;
 mod judge;
 mod plan;
 mod run;
@@ -34,6 +36,7 @@ mod variety;
 pub use audit::{
     AuditReport, EntryExit, Word, audit_file, audit_plan, entry_exit_report, read_words,
 };
+pub use certify::{CertifyOptions, certify};
 pub use corrections::{
     Directive, DirectivesFile, distill_directives, drop_rule_sources, load_directives, merge_rules,
     unresolved_categories,
@@ -44,6 +47,7 @@ pub use feedback::{
     retire_removed_cases, set_case_states, sync_cases,
 };
 pub use frames::{FrameSet, read_frames};
+pub use inspect::{Inspection, inspect};
 pub use judge::cv::{
     CvAsset, CvReport, CvRequest, CvSheet, CvWindow, cv, default_cv_script, resolve_asset, window,
 };
