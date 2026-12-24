@@ -445,3 +445,56 @@ fn begin_run_refuses_a_symlinked_runs_dir() {
         "the lock must not be created outside the workspace"
     );
 }
+
+#[test]
+fn a_context_reads_perception_slices_and_the_catalog() {
+    let dir = TempDir::new();
+    let fake = FakeNile::new(7);
+    let mut context =
+        ExpertContext::from_handler(manifest(&[]), dir.path(), fake).expect("context");
+
+    let sheet = context
+        .look_sheet(Some(1), vec![Seconds::from_integer(0)], false)
+        .expect("sheet");
+    assert_eq!(sheet.format, "ppm");
+    assert_eq!(sheet.cells[0].frame, 0);
+
+    let transcript = context
+        .listen_transcript(
+            1,
+            None,
+            Some(Seconds::from_integer(0)),
+            Some(Seconds::from_integer(1)),
+        )
+        .expect("transcript slice");
+    assert_eq!(transcript.asset, 1);
+    assert_eq!(transcript.start, Seconds::from_integer(0));
+
+    let levels = context
+        .listen_levels(
+            "a1-0000000000000000",
+            Some(Seconds::from_integer(0)),
+            Some(Seconds::from_integer(1)),
+        )
+        .expect("level slice");
+    assert_eq!(levels.product, "a1-0000000000000000");
+
+    let catalog = context.expectation_catalog().expect("catalog");
+    assert!(
+        catalog
+            .entries
+            .iter()
+            .any(|entry| entry.name == "audio_levels")
+    );
+    let verdict = context
+        .expectation_check(
+            nle_core::expect::CatalogCheck::Duration {
+                min: Some(Seconds::from_integer(0)),
+                max: Some(Seconds::from_integer(10)),
+            },
+            Some(1),
+        )
+        .expect("check");
+    assert_eq!(verdict.name, "duration");
+    assert_eq!(verdict.result, nle_core::expect::CheckResult::Pass);
+}

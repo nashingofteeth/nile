@@ -124,9 +124,9 @@ scope for batch runs that must return to their source sequence between plans.
 Reads the expert needs beside the intents: `show` (`project.show`), `sequences`
 (`sequence.list`), `use_sequence` (`sequence.use`) and `media` (`media.list`).
 Analysis state is `add_transcript`, `analysis`, `analysis_record` and
-`transcripts`. There are no job/render or annotation-check wrappers: rendering
-belongs to nile. `spawn_stdio_with` takes an explicit `nile` program so a test
-can point at the workspace binary without mutating `NILE_BIN`.
+`transcripts`; bounded perception is `look_sheet`, `listen_transcript`,
+`listen_levels`, `expectation_catalog` and `expectation_check`. There are no
+job/render or annotation-check wrappers: rendering belongs to nile. `spawn_stdio_with` takes an explicit `nile` program so a test can point at the workspace binary without mutating `NILE_BIN`.
 
 ### Intents and runs
 

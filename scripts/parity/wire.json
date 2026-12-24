@@ -196,6 +196,119 @@
       }
     },
     {
+      "method": "expectation.catalog",
+      "params": null,
+      "result": {
+        "entries": [
+          {
+            "description": "Project and edit invariants hold (media clamps, transitions, gaps, playheads).",
+            "kind": "standalone",
+            "maps_to": "project.invariants",
+            "name": "clamp_invariants",
+            "params": []
+          },
+          {
+            "description": "Every non-empty sync-enabled follower track ends with the master video track.",
+            "kind": "standalone",
+            "maps_to": "track.sync",
+            "name": "sync",
+            "params": []
+          },
+          {
+            "description": "The sequence timeline duration lies within optional exact min/max bounds.",
+            "kind": "standalone",
+            "maps_to": "timeline.duration",
+            "name": "duration",
+            "params": [
+              "min",
+              "max"
+            ]
+          },
+          {
+            "description": "All windows of a stored audio_levels product lie within RMS/peak bounds.",
+            "kind": "standalone",
+            "maps_to": "analysis.audio_levels",
+            "name": "audio_levels",
+            "params": [
+              "product",
+              "start",
+              "duration",
+              "min_rms_millionths",
+              "max_rms_millionths",
+              "min_peak_millionths",
+              "max_peak_millionths"
+            ]
+          },
+          {
+            "description": "Existing render expectation check (attach an anchored Expectation).",
+            "kind": "existing_check",
+            "maps_to": "cam",
+            "name": "cam",
+            "params": []
+          },
+          {
+            "description": "Existing render expectation check (attach an anchored Expectation).",
+            "kind": "existing_check",
+            "maps_to": "crop_stable",
+            "name": "crop_stable",
+            "params": []
+          },
+          {
+            "description": "Existing render expectation check (attach an anchored Expectation).",
+            "kind": "existing_check",
+            "maps_to": "work_in_frame",
+            "name": "work_in_frame",
+            "params": []
+          },
+          {
+            "description": "Existing render expectation check (attach an anchored Expectation).",
+            "kind": "existing_check",
+            "maps_to": "subject_in_frame",
+            "name": "subject_in_frame",
+            "params": []
+          },
+          {
+            "description": "Existing render expectation check (attach an anchored Expectation).",
+            "kind": "existing_check",
+            "maps_to": "words_complete",
+            "name": "words_complete",
+            "params": []
+          },
+          {
+            "description": "Existing render expectation check (attach an anchored Expectation).",
+            "kind": "existing_check",
+            "maps_to": "absent",
+            "name": "absent",
+            "params": []
+          },
+          {
+            "description": "Existing render expectation check (attach an anchored Expectation).",
+            "kind": "existing_check",
+            "maps_to": "no_sliver",
+            "name": "no_sliver",
+            "params": []
+          }
+        ],
+        "version": 1
+      }
+    },
+    {
+      "method": "expectation.check",
+      "params": {
+        "check": {
+          "max": "10/1",
+          "min": "0/1",
+          "name": "duration"
+        },
+        "sequence": 1
+      },
+      "result": {
+        "detail": "ok",
+        "name": "duration",
+        "result": "pass"
+      }
+    },
+    {
       "method": "hello",
       "params": null,
       "result": {
@@ -231,6 +344,11 @@
           "analysis.list",
           "analysis.get",
           "transcribe",
+          "look.sheet",
+          "listen.transcript",
+          "listen.levels",
+          "expectation.catalog",
+          "expectation.check",
           "job.submit",
           "job.list",
           "job.get",
@@ -879,6 +997,87 @@
         "snapshot": "project.json",
         "state": "queued",
         "version": 2
+      }
+    },
+    {
+      "method": "listen.levels",
+      "params": {
+        "duration": "1/1",
+        "max_windows": 10,
+        "product": "a1-0000000000000000",
+        "start": "0/1"
+      },
+      "result": {
+        "channels": 1,
+        "end": "1/1",
+        "product": "a1-0000000000000000",
+        "sample_rate": 48000,
+        "start": "0/1",
+        "summary": {
+          "silent_windows": 0,
+          "windows": 0
+        },
+        "total_windows": 0,
+        "truncated": false,
+        "window_samples": 4800,
+        "windows": []
+      }
+    },
+    {
+      "method": "listen.transcript",
+      "params": {
+        "asset": 1,
+        "duration": "1/1",
+        "max_words": 10,
+        "silence_min": "1/2",
+        "start": "0/1",
+        "transcript": "t1-0000000000000000"
+      },
+      "result": {
+        "asset": 1,
+        "end": "1/1",
+        "silences": [],
+        "start": "0/1",
+        "total_words": 1,
+        "transcript": "t1-0000000000000000",
+        "truncated": false,
+        "words": [
+          {
+            "end": "1/2",
+            "start": "0/1",
+            "text": "hello"
+          }
+        ]
+      }
+    },
+    {
+      "method": "look.sheet",
+      "params": {
+        "columns": 1,
+        "height": 90,
+        "sequence": 1,
+        "times": [
+          "0/1"
+        ],
+        "width": 160
+      },
+      "result": {
+        "bytes": 43200,
+        "cell_height": 90,
+        "cell_width": 160,
+        "cells": [
+          {
+            "frame": 0,
+            "label": "0s",
+            "time": "0/1"
+          }
+        ],
+        "columns": 1,
+        "format": "ppm",
+        "height": 90,
+        "image": "/tmp/fake-sheet.ppm",
+        "sequence": 1,
+        "width": 160
       }
     },
     {

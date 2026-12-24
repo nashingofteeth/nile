@@ -224,5 +224,35 @@ pub fn all_calls() -> Vec<Call> {
             id: 5,
             base_revision: 7,
         },
+        Call::LookSheet {
+            sequence: Some(1),
+            times: vec![Seconds::from_integer(0)],
+            cuts: false,
+            columns: Some(1),
+            width: Some(160),
+            height: Some(90),
+        },
+        Call::ListenTranscript {
+            asset: 1,
+            transcript: Some("t1-0000000000000000".into()),
+            start: Some(Seconds::from_integer(0)),
+            duration: Some(Seconds::from_integer(1)),
+            silence_min: Some(Seconds::new(1, 2)),
+            max_words: Some(10),
+        },
+        Call::ListenLevels {
+            product: "a1-0000000000000000".into(),
+            start: Some(Seconds::from_integer(0)),
+            duration: Some(Seconds::from_integer(1)),
+            max_windows: Some(10),
+        },
+        Call::ExpectationCatalog,
+        Call::ExpectationCheck {
+            check: CatalogCheck::Duration {
+                min: Some(Seconds::from_integer(0)),
+                max: Some(Seconds::from_integer(10)),
+            },
+            sequence: Some(1),
+        },
     ]
 }

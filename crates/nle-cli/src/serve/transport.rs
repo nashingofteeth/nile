@@ -417,19 +417,32 @@ impl Handler for ConnectionHandler {
                 drop(handler);
                 job.run()
             }
-            Ok(None) => match handler.prepare_transcribe(call) {
-                // The transcribe body runs ffmpeg and Python, so it joins the
-                // analysis jobs outside the shared lock.
+            Ok(None) => match handler.prepare_perception(call) {
+                // A contact sheet samples frames through ffmpeg, so it also
+                // runs outside the shared handler lock.
                 Ok(Some(job)) => {
                     self.events.extend(handler.take_events());
                     drop(handler);
                     job.run()
                 }
-                Ok(None) => {
-                    let reply = handler.handle(call);
-                    self.events.extend(handler.take_events());
-                    reply
-                }
+                Ok(None) => match handler.prepare_transcribe(call) {
+                    // The transcribe body runs ffmpeg and Python, so it joins
+                    // the analysis jobs outside the shared lock.
+                    Ok(Some(job)) => {
+                        self.events.extend(handler.take_events());
+                        drop(handler);
+                        job.run()
+                    }
+                    Ok(None) => {
+                        let reply = handler.handle(call);
+                        self.events.extend(handler.take_events());
+                        reply
+                    }
+                    Err(error) => {
+                        self.events.extend(handler.take_events());
+                        Err(error)
+                    }
+                },
                 Err(error) => {
                     self.events.extend(handler.take_events());
                     Err(error)

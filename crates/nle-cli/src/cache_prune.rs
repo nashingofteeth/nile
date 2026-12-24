@@ -1,7 +1,7 @@
 //! Headless cache pruning for the TUI-owned media caches.
 //!
-//! Keyframes, waveforms, thumbnails, filmstrips and stills are extracted for
-//! the TUI, but `nile cache prune` (`:cache prune`) runs headless and must
+//! Keyframes, waveforms, thumbnails, filmstrips, stills and perception sheets
+//! are caches, and `nile cache prune` (`:cache prune`) runs headless and must
 //! sweep them. The cache directory names live here and the TUI modules use
 //! these helpers, so a rename cannot leave the sweep pointing at an orphan
 //! directory. Keeping the names and the `proxy::prune_at` call here also lets
@@ -39,6 +39,11 @@ pub(crate) fn stills_dir(project_path: &Path) -> PathBuf {
 /// The filmstrip cache directory.
 pub(crate) fn filmstrips_dir(project_path: &Path) -> PathBuf {
     cache_subdir(project_path, "filmstrip")
+}
+
+/// The perception contact-sheet cache directory.
+pub(crate) fn perception_dir(project_path: &Path) -> PathBuf {
+    cache_subdir(project_path, "perception")
 }
 
 fn prune_dir(dir: &Path, max_age: Duration, dry_run: bool) -> Result<PruneReport, ProxyError> {
@@ -90,6 +95,15 @@ pub(crate) fn prune_filmstrips(
     prune_dir(&filmstrips_dir(project_path), max_age, dry_run)
 }
 
+/// Prune cached perception sheets (bounded, disposable contact-sheet PPMs).
+pub(crate) fn prune_perception(
+    project_path: &Path,
+    max_age: Duration,
+    dry_run: bool,
+) -> Result<PruneReport, ProxyError> {
+    prune_dir(&perception_dir(project_path), max_age, dry_run)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -99,12 +113,13 @@ mod tests {
 
     #[test]
     fn every_cache_prune_sweeps_the_same_directory_its_module_writes_to() {
-        let targets: [(&str, DirFn, PruneFn); 5] = [
+        let targets: [(&str, DirFn, PruneFn); 6] = [
             ("keyframes", keyframes_dir, prune_keyframes),
             ("wave", waveforms_dir, prune_waveforms),
             ("thumbs", thumbnails_dir, prune_thumbnails),
             ("still", stills_dir, prune_stills),
             ("filmstrip", filmstrips_dir, prune_filmstrips),
+            ("perception", perception_dir, prune_perception),
         ];
         for (name, dir, prune) in targets {
             let project = tempfile::tempdir().unwrap();

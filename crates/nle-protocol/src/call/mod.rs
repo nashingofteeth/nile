@@ -18,6 +18,7 @@ use std::path::PathBuf;
 use nle_core::analysis::{
     AnalysisProduct, AnalyzerInfo, ProductKind, ProductSummary, Transcript, TranscriptSummary, Word,
 };
+use nle_core::expect::CatalogCheck;
 use nle_core::jobs::{BatchId, ExportPreset, JobExport, JobRecord};
 use nle_core::{
     Action, Actor, Annotation, ArtifactRef, AudioSettings, AudioSource, CanvasPreset, CheckReport,
@@ -463,6 +464,92 @@ wire_catalog! {
             #[serde(default)]
             force: bool,
         } = "transcribe";
+        /// Render a bounded timeline contact sheet at exact times/cut points.
+        LookSheet {
+            /// Sequence to sample; absent means the active one.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            sequence: Option<u32>,
+            /// Exact timeline times to sample (at most 12).
+            #[serde(default, with = "nle_core::time::rational_ser::vec")]
+            times: Vec<Seconds>,
+            /// Include picture cut points from the sequence's video tracks.
+            #[serde(default, skip_serializing_if = "is_false")]
+            cuts: bool,
+            /// Grid columns; absent picks a compact square-ish grid.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            columns: Option<u32>,
+            /// Cell width in pixels (default 160, max 320).
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            width: Option<u32>,
+            /// Cell height in pixels (default derived 16:9, max 180).
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            height: Option<u32>,
+        } = "look.sheet";
+        /// Read a bounded transcript/silence slice for one asset window.
+        ListenTranscript {
+            /// Pooled asset the source window belongs to.
+            asset: u32,
+            /// Transcript address; absent requires exactly one transcript for
+            /// the asset.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            transcript: Option<String>,
+            /// Source window start (default 0).
+            #[serde(
+                default,
+                with = "nle_core::time::rational_ser::opt",
+                skip_serializing_if = "Option::is_none"
+            )]
+            start: Option<Seconds>,
+            /// Source window length (default asset end minus start).
+            #[serde(
+                default,
+                with = "nle_core::time::rational_ser::opt",
+                skip_serializing_if = "Option::is_none"
+            )]
+            duration: Option<Seconds>,
+            /// Minimum silence gap (default 0.5s).
+            #[serde(
+                default,
+                with = "nle_core::time::rational_ser::opt",
+                skip_serializing_if = "Option::is_none"
+            )]
+            silence_min: Option<Seconds>,
+            /// Word cap (default 200, max 500).
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            max_words: Option<u32>,
+        } = "listen.transcript";
+        /// Read bounded audio-level/silence windows from one stored product.
+        ListenLevels {
+            /// Stored `a1-…` audio_levels product address.
+            product: String,
+            /// Source window start (default product start).
+            #[serde(
+                default,
+                with = "nle_core::time::rational_ser::opt",
+                skip_serializing_if = "Option::is_none"
+            )]
+            start: Option<Seconds>,
+            /// Source window length (default product end).
+            #[serde(
+                default,
+                with = "nle_core::time::rational_ser::opt",
+                skip_serializing_if = "Option::is_none"
+            )]
+            duration: Option<Seconds>,
+            /// Window cap (default 100, max 500).
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            max_windows: Option<u32>,
+        } = "listen.levels";
+        /// List the small named expectation catalog.
+        ExpectationCatalog = "expectation.catalog";
+        /// Evaluate one standalone catalog expectation deterministically.
+        ExpectationCheck {
+            /// The catalog check payload.
+            check: CatalogCheck,
+            /// Sequence to inspect; absent means the active one.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            sequence: Option<u32>,
+        } = "expectation.check";
         /// Queue a durable export. The server snapshots the project at
         /// `base_revision` and renders that snapshot; the live document may
         /// move on. `output` must be absolute (the server's cwd is its own).

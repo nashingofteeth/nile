@@ -38,6 +38,7 @@ mod history;
 mod intents;
 mod jobs;
 mod media;
+mod perception;
 mod sequences;
 mod state;
 mod transcribe;
@@ -335,6 +336,11 @@ impl Handler for ServeHandler {
             }
             Call::AnalysisList { kind } => self.analysis_list(*kind),
             Call::AnalysisGet { hash } => self.analysis_get(hash),
+            Call::LookSheet { .. }
+            | Call::ListenTranscript { .. }
+            | Call::ListenLevels { .. }
+            | Call::ExpectationCatalog
+            | Call::ExpectationCheck { .. } => self.perception_call(call),
             // The shared `transcribe` run is heavy (ffmpeg + Python); socket
             // mode intercepts it and drops the lock before `run`.
             Call::Transcribe { .. } => match self.prepare_transcribe(call)? {

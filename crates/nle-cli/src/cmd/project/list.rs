@@ -87,17 +87,19 @@ pub(crate) fn cmd_cache(project_path: &Path, action: &CacheCmd) -> Result<()> {
             let keyframes = crate::cache_prune::prune_keyframes(project_path, max_age, *dry_run)?;
             let thumbs = crate::cache_prune::prune_thumbnails(project_path, max_age, *dry_run)?;
             let filmstrip = crate::cache_prune::prune_filmstrips(project_path, max_age, *dry_run)?;
+            let perception = crate::cache_prune::prune_perception(project_path, max_age, *dry_run)?;
             let export = crate::cmd::schedule::prune_export(project_path, max_age, *dry_run)?;
             let analysis = crate::analysis::prune(project_path, max_age, *dry_run)?;
             let transcribe = crate::cmd::transcribe::prune(project_path, max_age, *dry_run)?;
             let visual = crate::cmd::frames::prune_visual(project_path, max_age, *dry_run)?;
             let prefix = if *dry_run { "prune --dry-run" } else { "prune" };
             say!(
-                "{prefix}: {}; audio: {}; still: {}; visual: {}; wave: {}; keyframes: {}; thumbs: {}; filmstrip: {}; export: {}; analysis: {}; transcribe: {}",
+                "{prefix}: {}; audio: {}; still: {}; visual: {}; perception: {}; wave: {}; keyframes: {}; thumbs: {}; filmstrip: {}; export: {}; analysis: {}; transcribe: {}",
                 report.summary_named(*dry_run, "proxy render"),
                 audio.summary_named(*dry_run, "preview audio"),
                 still.summary_named(*dry_run, "preview still"),
                 visual.summary_named(*dry_run, "visual cache entry"),
+                perception.summary_named(*dry_run, "perception sheet"),
                 wave.summary_named(*dry_run, "waveform"),
                 keyframes.summary_named(*dry_run, "keyframe list"),
                 thumbs.summary_named(*dry_run, "thumbnail"),

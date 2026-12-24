@@ -120,6 +120,16 @@ pub enum Reply {
     Intent(Intent),
     /// The intent plus the outcome of applying it.
     IntentApply(Box<IntentApplied>),
+    /// A cached bounded contact sheet and its cell map.
+    LookSheet(crate::perception::LookSheetReply),
+    /// A bounded transcript/silence slice.
+    Transcript(nle_core::perceive::TranscriptSlice),
+    /// A bounded loudness/silence slice.
+    Levels(nle_core::perceive::AudioLevelSlice),
+    /// The named expectation catalog.
+    Catalog(crate::perception::ExpectationCatalogReply),
+    /// One deterministic catalog check verdict.
+    ExpectationCheck(nle_core::expect::CatalogVerdict),
 }
 
 impl Reply {
@@ -149,12 +159,20 @@ impl Reply {
             Reply::Intents(_) => "intents",
             Reply::Intent(_) => "intent",
             Reply::IntentApply(_) => "intent apply",
+            Reply::LookSheet(_) => "look sheet",
+            Reply::Transcript(_) => "transcript slice",
+            Reply::Levels(_) => "level slice",
+            Reply::Catalog(_) => "expectation catalog",
+            Reply::ExpectationCheck(_) => "expectation check",
         }
     }
 
     /// Serialize just the `result` payload, refusing a handler that returned
     /// the wrong kind for `call` (a server bug, reported as internal).
     pub fn encode(self, call: &Call) -> Result<Value, RpcError> {
+        if let Some(result) = encode_perception(&self, call) {
+            return result;
+        }
         match (self, call) {
             (Reply::Project(project), Call::ProjectShow) => serde_json::to_value(project)
                 .map_err(|e| RpcError::internal(format!("project is not serializable: {e}"))),
@@ -302,6 +320,13 @@ impl Reply {
             | Call::IntentAnnotate { .. } => serde_json::from_value(result).map(Reply::Intent),
             Call::IntentApply { .. } => {
                 serde_json::from_value(result).map(|applied| Reply::IntentApply(Box::new(applied)))
+            }
+            Call::LookSheet { .. } => serde_json::from_value(result).map(Reply::LookSheet),
+            Call::ListenTranscript { .. } => serde_json::from_value(result).map(Reply::Transcript),
+            Call::ListenLevels { .. } => serde_json::from_value(result).map(Reply::Levels),
+            Call::ExpectationCatalog => serde_json::from_value(result).map(Reply::Catalog),
+            Call::ExpectationCheck { .. } => {
+                serde_json::from_value(result).map(Reply::ExpectationCheck)
             }
             Call::JobSubmit { .. }
             | Call::JobGet { .. }
@@ -549,4 +574,18 @@ pub struct MediaList {
     pub revision: u64,
     /// The assets the call reports.
     pub assets: Vec<MediaAsset>,
+}
+
+fn encode_perception(reply: &Reply, call: &Call) -> Option<Result<Value, RpcError>> {
+    let encoded = match (reply, call) {
+        (Reply::LookSheet(reply), Call::LookSheet { .. }) => serde_json::to_value(reply),
+        (Reply::Transcript(slice), Call::ListenTranscript { .. }) => serde_json::to_value(slice),
+        (Reply::Levels(slice), Call::ListenLevels { .. }) => serde_json::to_value(slice),
+        (Reply::Catalog(reply), Call::ExpectationCatalog) => serde_json::to_value(reply),
+        (Reply::ExpectationCheck(verdict), Call::ExpectationCheck { .. }) => {
+            serde_json::to_value(verdict)
+        }
+        _ => return None,
+    };
+    Some(encoded.map_err(|e| RpcError::internal(format!("reply is not serializable: {e}"))))
 }

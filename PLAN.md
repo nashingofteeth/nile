@@ -8,7 +8,7 @@ the build refuses); sidecar v36 (history v36). The schema pair
 (project v33 / history v36) is recorded in `docs/history.md`.
 
 **Next up:** the 2026-12-22 audit ledger (S00–S21) is closed with 0 open
-findings; verifiable edit loop Stages 0–1 (`T-20261223-verifiable-evidence-bundle`, `T-20261223-verifiable-review-queue`) landed the evidence bundle, `nile intent preview` and the TUI review queue, and `T-20261217-verifiable-edit-loop` remains the design direction for perception/expert stages. Framing, selection tightening and judge sheet policy landed.
+findings; verifiable edit loop Stages 0–2 (`T-20261223-verifiable-evidence-bundle`, `T-20261223-verifiable-review-queue`, `T-20261223-verifiable-perception-catalog`) landed evidence bundles, the TUI review queue and bounded look/listen + expectation catalog; Stage 3 flagship expert/certification is next under `T-20261217-verifiable-edit-loop`. Framing, selection tightening and judge sheet policy landed.
 `T-20261213-full-fade-clip-identity` landed in project v32/history v35: a consumed clip's id stays on the full-fade transition side as `owner`, so effects, annotations and `dd` keep addressing it.
 The text tool,
 keyed-effect stack, clip-expert canvas-space reframe, preview stream,
