@@ -13,6 +13,21 @@ use nle_core::IntentScope;
 use nle_protocol::{Call, Client, Reply};
 use serde_json::{Value, json};
 
+/// Prefer a short temp root: macOS's long default TMPDIR pushes
+/// `.nile/project-nile.json/session.sock` past `sun_path` (104 bytes), so
+/// socket-mode tests would fail to bind on `/private/var/folders/...`.
+fn tempdir() -> tempfile::TempDir {
+    let short = Path::new("/tmp");
+    if short.is_dir() {
+        tempfile::Builder::new()
+            .prefix("nile-mcp-")
+            .tempdir_in(short)
+            .expect("temp dir under /tmp")
+    } else {
+        tempfile::tempdir().expect("temp dir")
+    }
+}
+
 fn build_nile_if_missing() -> PathBuf {
     static BIN: OnceLock<PathBuf> = OnceLock::new();
     BIN.get_or_init(|| {
@@ -212,7 +227,7 @@ fn tool_result(response: &Value) -> (bool, Value) {
 
 #[test]
 fn nile_mcp_attaches_read_only_and_exposes_the_review_model() {
-    let dir = tempfile::tempdir().expect("tempdir");
+    let dir = tempdir();
     let project = dir.path().join("nile.json");
     run_nile(dir.path(), &project, &["init", "--force"]);
     run_nile(
@@ -469,7 +484,7 @@ fn nile_mcp_attaches_read_only_and_exposes_the_review_model() {
 
 #[test]
 fn nile_mcp_without_a_server_names_the_fix() {
-    let dir = tempfile::tempdir().expect("tempdir");
+    let dir = tempdir();
     let project = dir.path().join("nile.json");
     run_nile(dir.path(), &project, &["init", "--force"]);
     let out = Command::new(env!("CARGO_BIN_EXE_nile-mcp"))
@@ -489,7 +504,7 @@ fn nile_mcp_without_a_server_names_the_fix() {
 
 #[test]
 fn nile_mcp_serves_perception_tools() {
-    let dir = tempfile::tempdir().expect("tempdir");
+    let dir = tempdir();
     let project = dir.path().join("nile.json");
     run_ffmpeg(
         dir.path(),
@@ -682,7 +697,7 @@ fn nile_mcp_serves_perception_tools() {
 
 #[test]
 fn timeout_drops_the_desynced_connection() {
-    let dir = tempfile::tempdir().expect("tempdir");
+    let dir = tempdir();
     let project = dir.path().join("nile.json");
     run_nile(dir.path(), &project, &["init", "--force"]);
     run_nile(
