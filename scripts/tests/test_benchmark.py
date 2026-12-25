@@ -7,6 +7,7 @@ import contextlib
 import importlib.util
 import io
 import json
+import sys
 import tempfile
 import unittest
 from fractions import Fraction
@@ -141,7 +142,7 @@ class Helpers(unittest.TestCase):
             stderr = io.StringIO()
             with contextlib.redirect_stderr(stderr):
                 code = benchmark.main(
-                    ["--nile", "/bin/true", "--keep", str(root)]
+                    ["--nile", sys.executable, "--keep", str(root)]
                 )
             self.assertEqual(code, 2)
             self.assertIn("already exists", stderr.getvalue())

@@ -110,7 +110,7 @@ pub fn score_samples(frames: &FrameSet, hands: [u32; 2]) -> VerifyReport {
             }
         }
     }
-    report.score = (report.checked > 0).then(|| report.passed as f64 / report.checked as f64);
+    report.score = (report.checked > 0).then_some(report.passed as f64 / report.checked as f64);
     report
 }
 
