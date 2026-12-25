@@ -1,6 +1,6 @@
 # Render reports
 
-Read before touching `nle-core/src/report.rs`, `nile report`, or export. Registry: `PITFALLS.render-report.*`.
+Read before touching `nle-core/src/report.rs`, `crates/nle-store/src/report.rs` (sidecar I/O), `nile report`, or export. Registry: `PITFALLS.render-report.*`.
 
 A report belongs to the output file (`out.mp4` → `out.mp4.report.json`), is read without a project, and carries its own schema version. The frame map is piecewise over the union of cuts on unmuted video tracks (topmost material wins; all-gaps is black; blends report both sides), not one row per frame; it runs to `timeline.end()` across every track so a trailing audio bed or muted longer track is padded with black. Frame boundaries use exporter rounding `round(timeline × fps)`; zero-frame spans are skipped and `frame_count` is probed from the finished file.
 

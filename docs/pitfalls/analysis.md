@@ -1,6 +1,6 @@
 # Analysis sampling + sidecar contract
 
-Read before touching `crates/nle-ffmpeg/src/sampling/`, `crates/nle-cli/src/analysis/`, or the analysis wire methods. Registry: `PITFALLS.analysis.*`; open rules are listed by `./scripts/standards.sh --report`. The exact rules live in `docs/standards.toml`; this note keeps the shape, rationale and war stories.
+Read before touching `crates/nle-ffmpeg/src/sampling/`, `crates/nle-cli/src/analysis/`, or the analysis wire methods. Registry: `PITFALLS.analysis.*`; open rules are listed by `./scripts/standards.sh --report`. On-disk transcript/product stores live in `crates/nle-store/src/analysis.rs`; core checks see the pure `AnalysisSource` view. The exact rules live in `docs/standards.toml`; this note keeps the shape, rationale and war stories.
 
 ## Purpose and where it lands
 

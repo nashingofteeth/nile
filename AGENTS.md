@@ -6,7 +6,7 @@ standard not listed there is not a standard.
 
 ## Layout and where to read first
 
-`crates/nle-core`: pure timeline logic (time math, media metadata, EDL model, edit ops + undo history; no processes).
+`crates/nle-core`: pure model/edit logic (time math, metadata, EDL, edit ops + undo; no filesystem/process/network I/O). `crates/nle-store`: durable stores and sidecars (`.nile/...`, project/report sidecars).
 `crates/nle-ffmpeg`: ffprobe/ffmpeg wrappers and filter-graph compiler. `crates/nle-protocol`: JSON-RPC 2.0 wire types
 and blocking client/server (envelopes and typed calls only; no project I/O, process or socket). `crates/nle-expert-kit`:
 shared expert manifest/capability check, protocol context, intent drafts, artifact/case stores (experts are clients,

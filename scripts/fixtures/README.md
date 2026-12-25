@@ -1,8 +1,14 @@
-# Reference QA fixtures
+# Fixtures
 
-These fixtures pin the optional real-material checks. Normal runs
-(`scripts/course-parity.py`, `scripts/clip-speaker-media.py`) never execute
-the reference JS; only regeneration does, with a local clipgen checkout.
+Checked-in expectations and gate fixtures live here. `benchmark.json` is a
+**gate fixture**: `scripts/benchmark.py` reads it, `crates/nle-cli/tests/benchmark.rs`
+runs the real script on it, and `scripts/tests/test_benchmark.py` checks its
+shape. It is required for `scripts/check.sh` and CI.
+
+The remaining reference QA fixtures pin optional real-material checks. Normal
+runs (`scripts/course-parity.py`, `scripts/clip-speaker-media.py`) never
+execute the reference JS; only regeneration does, with a local clipgen
+checkout.
 
 The values were recorded at `clipgen@212d1c6` (the `reference` field). Bump it
 when the reference moves, and bump `version` if the shape changes.
@@ -110,4 +116,5 @@ CLIP_FACE_MODEL=~/clip-generator/sidecars/models/face_detection_yunet_2023mar.on
   ./scripts/clip-speaker-media.py --no-build
 ```
 
-The fixtures are optional QA, not part of `scripts/check.sh`.
+The reference QA fixtures (everything except `benchmark.json`) are optional
+QA and not part of `scripts/check.sh`; only `benchmark.json` is gated.

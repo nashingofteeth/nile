@@ -1,6 +1,6 @@
 # Intents and runs
 
-Read before touching `crates/nle-core/src/intent/mod.rs` or the `intent.*` wire methods. Registry: `PITFALLS.intents.*`.
+Read before touching `crates/nle-core/src/intent/mod.rs`, `crates/nle-store/src/intent.rs` (store/approval sidecar) or the `intent.*` wire methods. Registry: `PITFALLS.intents.*`.
 
 Intents are nile state under `.nile/<project-id>/intents/<id>.json` with `.next-id` as a non-recycled high-water mark; propose/approve/reject/skip/annotate never bump the project revision or history, and only `apply` writes. Store version 1 caps intent/work payloads at 1 MiB, work at 256 actions, and a human `review_note` at 4096 bytes (optional, omitted when empty so old records keep their shape); artifact paths must be relative, free of `..`, and validated with every work item on load.
 
