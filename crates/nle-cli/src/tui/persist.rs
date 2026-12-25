@@ -3,6 +3,7 @@
 //! wrote. Split from `mod.rs` so the event loop reads as loop, not I/O.
 
 use nle_core::{Histories, Project, frame_of};
+use nle_store::prelude::*;
 
 use crate::mpv::Mpv;
 use crate::session::Session;

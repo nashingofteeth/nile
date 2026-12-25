@@ -12,7 +12,7 @@ fn spawn_socket_server(sandbox: &Sandbox) -> std::process::Child {
     use std::process::{Command, Stdio};
     use std::time::{Duration, Instant};
 
-    let socket = nle_core::state::session_socket_path(&sandbox.file(P));
+    let socket = nle_store::state::session_socket_path(&sandbox.file(P));
     let server = Command::new(env!("CARGO_BIN_EXE_nile"))
         .current_dir(sandbox.path())
         .args(["--project", P, "serve"])
@@ -71,7 +71,7 @@ fn job_events_reach_an_idle_connection_without_another_call() {
 
     let sandbox = Sandbox::new();
     sandbox.base();
-    let socket = nle_core::state::session_socket_path(&sandbox.file(P));
+    let socket = nle_store::state::session_socket_path(&sandbox.file(P));
     let server = Guard(Some(spawn_socket_server(&sandbox)));
 
     // The watcher connects and does one call, then goes idle. The submitter is
@@ -180,7 +180,7 @@ fn watching_a_job_cancelled_while_queued_exits() {
 
     let sandbox = Sandbox::new();
     sandbox.base();
-    let socket = nle_core::state::session_socket_path(&sandbox.file(P));
+    let socket = nle_store::state::session_socket_path(&sandbox.file(P));
     let server = Guard(Some(spawn_socket_server(&sandbox)));
 
     let mut client = socket_client(&socket, Duration::from_secs(20));
@@ -280,7 +280,7 @@ fn job_watch_follows_a_live_job_and_prints_a_terminal_one() {
 
     let sandbox = Sandbox::new();
     sandbox.base();
-    let socket = nle_core::state::session_socket_path(&sandbox.file(P));
+    let socket = nle_store::state::session_socket_path(&sandbox.file(P));
     let server = Guard(Some(spawn_socket_server(&sandbox)));
 
     let job = {

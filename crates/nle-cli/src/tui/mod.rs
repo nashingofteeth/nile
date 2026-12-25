@@ -5,6 +5,7 @@
 //! command line. Playback keys are sent to mpv; state flows back through
 //! the reader thread and is rendered on the next tick (~20fps redraw).
 
+use nle_store::prelude::*;
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime};
@@ -16,11 +17,12 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 #[cfg(test)]
 use nle_core::Clip;
 #[cfg(test)]
+use nle_core::action;
+#[cfg(test)]
 use nle_core::expect::CheckResult;
 #[cfg(test)]
 use nle_core::timeline::{Segment as TimelineSegment, TransitionKind};
 
-use nle_core::action;
 use nle_core::jobs::JobRecord;
 use nle_core::timeline::Track;
 use nle_core::{Histories, History, Project, frame_of};
@@ -428,7 +430,7 @@ impl App {
         self.seen = Seen {
             project: stamp(self.project.path()),
             history: stamp(&Histories::sidecar_path(self.project.path())),
-            register: stamp(&action::register_path(self.project.path())),
+            register: stamp(&nle_store::register_path(self.project.path())),
         };
     }
 
@@ -468,7 +470,7 @@ impl App {
     }
 
     fn note_register(&mut self) {
-        self.seen.register = stamp(&action::register_path(self.project.path()));
+        self.seen.register = stamp(&nle_store::register_path(self.project.path()));
     }
 
     /// The project file's name as the refusal notice shows it. A project is
@@ -494,7 +496,7 @@ impl App {
     /// write, not an unrelated timeline save.
     fn register_changed(&self) -> bool {
         !self.project.is_remote()
-            && stamp(&action::register_path(self.project.path())) != self.seen.register
+            && stamp(&nle_store::register_path(self.project.path())) != self.seen.register
     }
 
     /// The shared session file a shell wrote since we last read or wrote it,

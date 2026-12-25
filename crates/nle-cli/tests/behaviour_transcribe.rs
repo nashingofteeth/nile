@@ -130,7 +130,7 @@ fn transcribe_stores_words_on_the_video_asset_and_writes_diarization() {
     let stdout = String::from_utf8_lossy(&out.stdout);
     let hash = transcript_hash(&stdout);
 
-    let state = nle_core::state::state_dir(&s.file(P));
+    let state = nle_store::state::state_dir(&s.file(P));
     let stored = state.join("analysis/transcripts").join(&hash);
     let transcript: Value =
         serde_json::from_str(&fs::read_to_string(&stored).expect("the stored transcript"))
@@ -221,7 +221,7 @@ fn transcribe_refuses_words_past_the_asset() {
         text.contains("dropped 1") && text.contains("no valid words"),
         "the only word is dropped, leaving no valid words:\n{text}"
     );
-    let state = nle_core::state::state_dir(&s.file(P));
+    let state = nle_store::state::state_dir(&s.file(P));
     assert!(
         !state.join("analysis/transcripts").exists(),
         "a rejected transcript is not stored"
@@ -248,7 +248,7 @@ fn transcribe_drops_invalid_words_with_a_count() {
         "the invalid token is reported, not fatal:\n{text}"
     );
     let hash = transcript_hash(&String::from_utf8_lossy(&out.stdout));
-    let state = nle_core::state::state_dir(&s.file(P));
+    let state = nle_store::state::state_dir(&s.file(P));
     let transcript: Value = serde_json::from_str(
         &fs::read_to_string(state.join("analysis/transcripts").join(&hash))
             .expect("the stored transcript"),
@@ -281,7 +281,7 @@ fn an_invalid_sidecar_transcript_is_not_cached() {
         "the parse failure is named:\n{}",
         merged(&first)
     );
-    let cache = nle_core::state::cache_dir(&s.file(P)).join("transcribe");
+    let cache = nle_store::state::cache_dir(&s.file(P)).join("transcribe");
     let cached: Vec<PathBuf> = fs::read_dir(&cache)
         .expect("the transcribe cache")
         .flatten()
@@ -377,7 +377,7 @@ fn diarization_reruns_when_the_diarizer_script_or_audio_changes() {
     let first = run_env(&s, &args_a, &env_a);
     assert!(first.status.success(), "{}", merged(&first));
     let hash = transcript_hash(&String::from_utf8_lossy(&first.stdout));
-    let turns = nle_core::state::state_dir(&s.file(P))
+    let turns = nle_store::state::state_dir(&s.file(P))
         .join("analysis")
         .join(format!("turns-{hash}.jsonl"));
     assert!(

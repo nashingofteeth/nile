@@ -692,7 +692,7 @@ fn a_slow_detector_does_not_block_a_second_connection() {
         &format!("touch \"{}\"\nsleep 2", marker.display()),
     );
     let allow = json!({"slow": script}).to_string();
-    let socket = nle_core::state::session_socket_path(&sandbox.file(common::P));
+    let socket = nle_store::state::session_socket_path(&sandbox.file(common::P));
     let _server = Guard(Some(common::spawn_socket_server(
         &sandbox,
         &[("NILE_ANALYZER_ALLOW", &allow)],
@@ -762,7 +762,7 @@ fn socket_analysis_adopts_a_foreign_project_write() {
 
     let sandbox = Sandbox::new();
     sandbox.base();
-    let socket = nle_core::state::session_socket_path(&sandbox.file(common::P));
+    let socket = nle_store::state::session_socket_path(&sandbox.file(common::P));
     let _server = Guard(Some(common::spawn_socket_server(&sandbox, &[])));
     let mut client = common::socket_client(&socket, Duration::from_secs(20));
     client.hello().expect("hello");
@@ -789,7 +789,7 @@ fn socket_analysis_adopts_a_foreign_project_write() {
 fn analysis_get_reports_a_corrupt_record_as_internal() {
     let sandbox = Sandbox::new();
     sandbox.base();
-    let dir = nle_core::state::state_dir(&sandbox.file(common::P)).join("analysis/transcripts");
+    let dir = nle_store::state::state_dir(&sandbox.file(common::P)).join("analysis/transcripts");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(
         dir.join("t1-0000000000000000"),
@@ -813,7 +813,7 @@ fn analysis_get_reports_a_corrupt_record_as_internal() {
 fn an_over_large_analysis_record_is_rejected_without_full_allocation() {
     let sandbox = Sandbox::new();
     sandbox.base();
-    let root = nle_core::state::state_dir(&sandbox.file(common::P)).join("analysis");
+    let root = nle_store::state::state_dir(&sandbox.file(common::P)).join("analysis");
     let mut serve = sandbox.serve();
     for (id, (dir, prefix)) in [("products", "a1"), ("transcripts", "t1")]
         .into_iter()
@@ -857,7 +857,7 @@ fn analysis_list_skips_an_oversized_record_without_loading_it() {
         .ok(&["analysis", "import", "--asset", "1", "take.json"])
         .trim()
         .to_string();
-    let path = nle_core::state::state_dir(&sandbox.file(common::P))
+    let path = nle_store::state::state_dir(&sandbox.file(common::P))
         .join("analysis/transcripts")
         .join(&hash);
     let mut file = std::fs::OpenOptions::new()

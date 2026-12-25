@@ -37,7 +37,7 @@ struct Connection {
 }
 
 fn connect(project: &Path) -> Result<Connection> {
-    let socket = nle_core::state::session_socket_path(project);
+    let socket = nle_store::state::session_socket_path(project);
     let stream = UnixStream::connect(&socket).with_context(|| {
         format!(
             "cannot reach a running server for {} (start `nile serve`)",

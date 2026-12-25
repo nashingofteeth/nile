@@ -5,6 +5,7 @@
 //! derived from the stored stacks, newest applied first, then the redo stack
 //! in redo order.
 
+use nle_store::prelude::*;
 use std::io::ErrorKind;
 use std::path::Path;
 
@@ -27,7 +28,7 @@ fn load_read_only(project_path: &Path) -> Result<Histories> {
     match Histories::load(&current) {
         Ok(histories) => Ok(histories),
         Err(error) if error.kind() == ErrorKind::NotFound => {
-            let old_stem = nle_core::state::legacy_stem_history_path(project_path);
+            let old_stem = nle_store::state::legacy_stem_history_path(project_path);
             if old_stem.exists() {
                 anyhow::bail!(
                     "history at {} uses the old .nile/<stem>/ layout; run \
@@ -35,7 +36,7 @@ fn load_read_only(project_path: &Path) -> Result<Histories> {
                     old_stem.display()
                 );
             }
-            let legacy = nle_core::state::legacy_history_path(project_path);
+            let legacy = nle_store::state::legacy_history_path(project_path);
             match Histories::load(&legacy) {
                 Ok(histories) => Ok(histories),
                 Err(error) if error.kind() == ErrorKind::NotFound => Ok(Histories::default()),

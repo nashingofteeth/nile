@@ -3,7 +3,13 @@ use super::*;
 #[test]
 fn save_clamps_a_clip_that_reads_past_its_media() {
     let mut doc = document();
-    if let Segment::Clip(c) = &mut doc.project.timeline.video_track_mut().unwrap().segments[0] {
+    if let Segment::Clip(c) = &mut doc
+        .project_mut()
+        .timeline
+        .video_track_mut()
+        .unwrap()
+        .segments[0]
+    {
         c.asset_out = Seconds::from_integer(9);
     }
     let dir = tempfile::tempdir().unwrap();
@@ -14,7 +20,7 @@ fn save_clamps_a_clip_that_reads_past_its_media() {
     assert!(
         seg.duration() <= Seconds::from_integer(4),
         "saved {} s of a 4 s asset",
-        crate::time::format_seconds(&seg.duration())
+        nle_core::time::format_seconds(&seg.duration())
     );
 }
 
@@ -24,8 +30,14 @@ fn save_clamps_a_rate_less_sequence() {
     // clips to their media: `99` s on a 4 s asset must become 4, not be
     // written past EOF.
     let mut doc = document();
-    doc.project.fps = None;
-    if let Segment::Clip(c) = &mut doc.project.timeline.video_track_mut().unwrap().segments[0] {
+    doc.project_mut().fps = None;
+    if let Segment::Clip(c) = &mut doc
+        .project_mut()
+        .timeline
+        .video_track_mut()
+        .unwrap()
+        .segments[0]
+    {
         c.asset_out = Seconds::from_integer(99);
     }
     let dir = tempfile::tempdir().unwrap();
@@ -46,7 +58,7 @@ fn save_clamps_a_playhead_past_the_end() {
     // A front-end that forgot to write the cursor back can leave it past
     // the end; the file must never hold one, or the next session opens
     // outside the timeline.
-    doc.project.playhead = Seconds::from_integer(99);
+    doc.project_mut().playhead = Seconds::from_integer(99);
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("nle.json");
     doc.save(&path).unwrap();
@@ -63,8 +75,8 @@ fn save_clamps_a_rate_less_playhead_before_the_end() {
     // An audio-only save has no frame grid; the cursor must still stay inside
     // `[0, end)`, not land on the exclusive end.
     let mut doc = document();
-    doc.project.fps = None;
-    doc.project.playhead = Seconds::from_integer(99);
+    doc.project_mut().fps = None;
+    doc.project_mut().playhead = Seconds::from_integer(99);
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("nle.json");
     doc.save(&path).unwrap();
@@ -81,16 +93,16 @@ fn save_clamps_sequences_that_are_not_active() {
     let mut doc = document();
     let second = second_sequence(&mut doc);
     let empty = doc
-        .project
+        .project_mut()
         .add_sequence("Short", Some(Seconds::new(30, 1)), None)
         .unwrap();
     // Stale cursors on both inactive timelines: one with media, one empty
     // (whose only representable position is 0).
-    doc.project.sequence_mut(second).unwrap().playhead = Seconds::from_integer(99);
-    doc.project.sequence_mut(empty).unwrap().playhead = Seconds::from_integer(99);
+    doc.project_mut().sequence_mut(second).unwrap().playhead = Seconds::from_integer(99);
+    doc.project_mut().sequence_mut(empty).unwrap().playhead = Seconds::from_integer(99);
     doc.select_sequence(1).unwrap();
     if let Segment::Clip(c) = &mut doc
-        .project
+        .project_mut()
         .sequence_mut(second)
         .unwrap()
         .timeline
@@ -106,13 +118,13 @@ fn save_clamps_sequences_that_are_not_active() {
     // Adoption happens in memory too, not only in the reloaded file.
     doc.select_sequence(second).unwrap();
     assert_eq!(
-        doc.project.playhead,
-        doc.project.last_frame(),
+        doc.project().playhead,
+        doc.project().last_frame(),
         "the media sequence adopted the clamp"
     );
     doc.select_sequence(empty).unwrap();
     assert_eq!(
-        doc.project.playhead,
+        doc.project().playhead,
         Seconds::from_integer(0),
         "the empty sequence adopted 0"
     );
@@ -136,8 +148,8 @@ fn save_clamps_sequences_that_are_not_active() {
         assert!(
             loaded.playhead <= loaded.last_frame(),
             "sequence {id}: playhead {} past last frame {}",
-            crate::time::format_seconds(&loaded.playhead),
-            crate::time::format_seconds(&loaded.last_frame())
+            nle_core::time::format_seconds(&loaded.playhead),
+            nle_core::time::format_seconds(&loaded.last_frame())
         );
     }
     loaded.select_sequence(empty).unwrap();
@@ -154,7 +166,7 @@ fn save_clamps_a_negative_playhead_to_zero() {
     let second = second_sequence(&mut doc);
     // A negative rational writes as "-5/1", which `parse_rate` refuses, so
     // an unclamped save would leave a file that no longer loads.
-    doc.project.sequence_mut(second).unwrap().playhead = Seconds::from_integer(-5);
+    doc.project_mut().sequence_mut(second).unwrap().playhead = Seconds::from_integer(-5);
     doc.select_sequence(1).unwrap();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("nle.json");
@@ -176,7 +188,13 @@ fn a_refused_save_leaves_an_existing_file_unchanged() {
     doc.save(&path).unwrap();
     let valid = std::fs::read(&path).unwrap();
     // An unpooled asset makes the model invalid after a valid write.
-    if let Segment::Clip(c) = &mut doc.project.timeline.video_track_mut().unwrap().segments[0] {
+    if let Segment::Clip(c) = &mut doc
+        .project_mut()
+        .timeline
+        .video_track_mut()
+        .unwrap()
+        .segments[0]
+    {
         c.asset = 99;
     }
     doc.save(&path)
@@ -191,7 +209,7 @@ fn a_refused_save_leaves_an_existing_file_unchanged() {
 #[test]
 fn a_failed_persist_keeps_the_stale_cursor_in_memory() {
     let mut doc = document();
-    doc.project.playhead = Seconds::from_integer(99);
+    doc.project_mut().playhead = Seconds::from_integer(99);
     let revision = doc.revision();
     let dir = tempfile::tempdir().unwrap();
     // The parent is missing, so `Project::save`'s temp file cannot be
@@ -199,7 +217,7 @@ fn a_failed_persist_keeps_the_stale_cursor_in_memory() {
     let path = dir.path().join("missing").join("nle.json");
     doc.save(&path).expect_err("no directory to write into");
     assert_eq!(
-        doc.project.playhead,
+        doc.project().playhead,
         Seconds::from_integer(99),
         "the repaired copy was not adopted"
     );
@@ -216,19 +234,29 @@ fn a_refused_save_leaves_the_document_unchanged() {
     let mut doc = document();
     // An unpooled asset makes the model invalid, and the stale cursor is
     // what save would otherwise repair before the refusal.
-    if let Segment::Clip(c) = &mut doc.project.timeline.video_track_mut().unwrap().segments[0] {
+    if let Segment::Clip(c) = &mut doc
+        .project_mut()
+        .timeline
+        .video_track_mut()
+        .unwrap()
+        .segments[0]
+    {
         c.asset = 99;
     }
-    doc.project.playhead = Seconds::from_integer(99);
+    doc.project_mut().playhead = Seconds::from_integer(99);
     let revision = doc.revision();
-    let playhead = doc.project.playhead;
+    let playhead = doc.project_mut().playhead;
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("nle.json");
     let err = doc
         .save(&path)
         .expect_err("an unpooled asset refuses the save");
     assert!(matches!(err, ProjectError::Asset(99, _)), "{err}");
-    assert_eq!(doc.project.playhead, playhead, "the cursor is not repaired");
+    assert_eq!(
+        doc.project_mut().playhead,
+        playhead,
+        "the cursor is not repaired"
+    );
     assert_eq!(
         doc.revision(),
         revision,
@@ -277,7 +305,7 @@ fn save_history_takes_the_project_path_and_leaves_the_project_file() {
         "the project file stays a project"
     );
     assert!(
-        crate::edit::Histories::sidecar_path(&path).exists(),
+        nle_core::edit::Histories::sidecar_path(&path).exists(),
         "the sidecar lands in the project state directory"
     );
 }
@@ -292,7 +320,7 @@ fn save_refuses_an_empty_project_instead_of_panicking() {
     let mut doc = Document::new(empty);
     assert!(matches!(
         doc.save(&path),
-        Err(crate::project::ProjectError::NoSequences)
+        Err(nle_core::project::ProjectError::NoSequences)
     ));
 
     let mut value = serde_json::to_value(Project::new()).unwrap();
@@ -301,7 +329,7 @@ fn save_refuses_an_empty_project_instead_of_panicking() {
     let mut doc = Document::new(missing_active);
     assert!(matches!(
         doc.save(&path),
-        Err(crate::project::ProjectError::SequenceNotFound(99))
+        Err(nle_core::project::ProjectError::SequenceNotFound(99))
     ));
 
     let mut empty = Project::new();
@@ -309,14 +337,20 @@ fn save_refuses_an_empty_project_instead_of_panicking() {
     let (mut doc, _) = Document::rebuild(empty);
     assert!(matches!(
         doc.save(&path),
-        Err(crate::project::ProjectError::NoSequences)
+        Err(nle_core::project::ProjectError::NoSequences)
     ));
 }
 
 #[test]
 fn a_repairing_save_bumps_the_revision() {
     let mut doc = document();
-    if let Segment::Clip(c) = &mut doc.project.timeline.video_track_mut().unwrap().segments[0] {
+    if let Segment::Clip(c) = &mut doc
+        .project_mut()
+        .timeline
+        .video_track_mut()
+        .unwrap()
+        .segments[0]
+    {
         c.asset_out = Seconds::from_integer(9);
     }
     let dir = tempfile::tempdir().unwrap();
@@ -388,7 +422,7 @@ fn a_pasted_clip_undoes_after_save_on_an_adopted_grid() {
 #[test]
 fn a_register_paste_undoes_after_save_on_an_adopted_grid() {
     let (mut doc, asset) = rate_less_document();
-    let mut register = Some(Register::of(&doc.project, one_second_clip(asset)));
+    let mut register = Some(Register::of(doc.project(), one_second_clip(asset)));
     doc.edit(
         &Action::Paste {
             track: 0,
@@ -412,7 +446,7 @@ fn a_register_paste_undoes_after_save_on_an_adopted_grid() {
 #[test]
 fn a_range_paste_undoes_after_save_on_an_adopted_grid() {
     let (mut doc, asset) = rate_less_document();
-    let mut register = Some(Register::of_range(&doc.project, &[one_second_clip(asset)]));
+    let mut register = Some(Register::of_range(doc.project(), &[one_second_clip(asset)]));
     doc.edit(
         &Action::PasteRange { track: 0, at: 0.0 },
         0.0,
@@ -430,12 +464,12 @@ fn a_range_paste_undoes_after_save_on_an_adopted_grid() {
 #[test]
 fn a_base_sync_repair_is_a_model_write_and_bumps_the_revision() {
     let mut doc = document();
-    doc.project.timeline.track_mut(0).unwrap().sync = false;
+    doc.project_mut().timeline.track_mut(0).unwrap().sync = false;
     let before = doc.revision();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("nile.json");
     doc.save(&path).unwrap();
-    assert!(doc.project.timeline.track(0).unwrap().sync);
+    assert!(doc.project_mut().timeline.track(0).unwrap().sync);
     assert_eq!(doc.revision(), before + 1, "the clamp repaired the model");
     assert!(
         Project::load(&path)
@@ -450,22 +484,24 @@ fn a_base_sync_repair_is_a_model_write_and_bumps_the_revision() {
 #[test]
 fn save_refuses_an_invalid_annotation_and_writes_nothing() {
     let mut doc = document();
-    let seq = doc.project.active_id();
-    doc.project.annotations.push(crate::annotation::Annotation {
-        id: 1,
-        sequence: seq,
-        kind: crate::annotation::AnnotationKind::Note {
-            text: String::new(),
-        },
-        anchor: crate::annotation::Anchor::Sequence {
-            time: Seconds::from_integer(0),
-        },
-        provenance: crate::provenance::Provenance {
-            actor: crate::provenance::Actor::Human,
-            at: 0,
-        },
-        status: crate::annotation::AnnotationStatus::Open,
-    });
+    let seq = doc.project_mut().active_id();
+    doc.project_mut()
+        .annotations
+        .push(nle_core::annotation::Annotation {
+            id: 1,
+            sequence: seq,
+            kind: nle_core::annotation::AnnotationKind::Note {
+                text: String::new(),
+            },
+            anchor: nle_core::annotation::Anchor::Sequence {
+                time: Seconds::from_integer(0),
+            },
+            provenance: nle_core::provenance::Provenance {
+                actor: nle_core::provenance::Actor::Human,
+                at: 0,
+            },
+            status: nle_core::annotation::AnnotationStatus::Open,
+        });
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("nile.json");
     let err = doc.save(&path).unwrap_err();
@@ -483,9 +519,48 @@ fn reset_history_drops_persisted_stacks_and_sidecar() {
         .unwrap();
     assert_eq!(doc.depth(), 1);
     doc.save_history(&path).unwrap();
-    let sidecar = crate::edit::Histories::sidecar_path(&path);
+    let sidecar = nle_core::edit::Histories::sidecar_path(&path);
     assert!(sidecar.is_file());
     doc.reset_history(&path);
     assert!(!sidecar.exists(), "reset_history removes the sidecar");
     assert_eq!(doc.depth(), 0, "re-baselined to an empty stack");
+}
+
+#[test]
+fn the_sidecar_round_trips_every_sequence() {
+    let mut doc = document();
+    let second = second_sequence(&mut doc);
+    let batch = edit::split_on(&doc, 0, 1.0).unwrap();
+    doc.apply(batch, 0).unwrap();
+    doc.select_sequence(1).unwrap();
+    let batch = edit::split_on(&doc, 0, 1.0).unwrap();
+    doc.apply(batch, 0).unwrap();
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nle.json");
+    doc.save(&path).unwrap();
+    doc.save_history(&path).unwrap();
+    let loaded = Histories::load(&Histories::sidecar_path(&path)).unwrap();
+    assert_eq!(loaded.get(1).unwrap().depth(), 1);
+    assert_eq!(loaded.get(second).unwrap().depth(), 1);
+
+    let (project, _) = doc.into_parts();
+    let mut reloaded = Document::with_histories(project, loaded);
+    assert_eq!(reloaded.depth(), 1);
+    reloaded.undo().unwrap();
+    reloaded.select_sequence(second).unwrap();
+    assert_eq!(reloaded.depth(), 1);
+    reloaded.undo().unwrap();
+    assert_eq!(reloaded.depth(), 0);
+}
+
+#[test]
+fn a_playhead_only_save_leaves_the_revision_alone() {
+    let mut doc = document();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nle.json");
+    doc.set_playhead(1.0);
+    doc.save(&path).unwrap();
+    assert_eq!(doc.revision(), 0);
+    assert_eq!(Project::load(&path).unwrap().revision, 0);
 }

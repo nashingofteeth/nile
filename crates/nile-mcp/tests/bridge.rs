@@ -6,26 +6,73 @@ use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use nle_core::IntentScope;
 use nle_protocol::{Call, Client, Reply};
 use serde_json::{Value, json};
 
+fn build_nile_if_missing() -> PathBuf {
+    static BIN: OnceLock<PathBuf> = OnceLock::new();
+    BIN.get_or_init(|| {
+        if let Some(bin) = std::env::var_os("NILE_BIN") {
+            return PathBuf::from(bin);
+        }
+        let sibling = Path::new(env!("CARGO_BIN_EXE_nile-mcp"))
+            .parent()
+            .expect("test binary has a parent")
+            .join("nile");
+        if sibling.is_file() {
+            return sibling;
+        }
+        // Package-level tests stay self-contained: build the workspace `nile`
+        // binary when only this package was built, then use Cargo's reported
+        // artifact path (or the sibling in the common same-target case).
+        let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+        let output = Command::new(cargo)
+            .current_dir(&workspace)
+            .args([
+                "build",
+                "--locked",
+                "-p",
+                "nile",
+                "--bin",
+                "nile",
+                "--message-format=json",
+            ])
+            .output()
+            .expect("run cargo build -p nile");
+        assert!(
+            output.status.success(),
+            "building the workspace nile binary for package tests failed:\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let artifact = String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+            .filter(|message| {
+                message["reason"] == "compiler-artifact" && message["target"]["name"] == "nile"
+            })
+            .filter_map(|message| message["executable"].as_str().map(PathBuf::from))
+            .next_back();
+        if let Some(path) = artifact
+            && path.is_file()
+        {
+            return path;
+        }
+        assert!(
+            sibling.is_file(),
+            "package tests could not locate the built nile binary ({}); set NILE_BIN",
+            sibling.display()
+        );
+        sibling
+    })
+    .clone()
+}
 fn nile_bin() -> PathBuf {
-    if let Some(bin) = std::env::var_os("NILE_BIN") {
-        return PathBuf::from(bin);
-    }
-    let sibling = Path::new(env!("CARGO_BIN_EXE_nile-mcp"))
-        .parent()
-        .expect("nile-mcp has a parent")
-        .join("nile");
-    assert!(
-        sibling.is_file(),
-        "nile-mcp tests need the workspace nile binary at {} (build `-p nile` first, or set NILE_BIN)",
-        sibling.display()
-    );
-    sibling
+    build_nile_if_missing()
 }
 
 fn run_nile_out(dir: &Path, project: &Path, args: &[&str]) -> String {
@@ -64,7 +111,7 @@ fn run_ffmpeg(dir: &Path, args: &[&str]) {
 }
 
 fn wait_for_socket(project: &Path, server: &mut Child) -> UnixStream {
-    let socket = nle_core::state::session_socket_path(project);
+    let socket = nle_store::state::session_socket_path(project);
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
         if let Ok(stream) = UnixStream::connect(&socket) {
@@ -81,7 +128,7 @@ fn wait_for_socket(project: &Path, server: &mut Child) -> UnixStream {
 }
 
 fn hello(project: &Path) -> nle_protocol::Hello {
-    let stream = UnixStream::connect(nle_core::state::session_socket_path(project))
+    let stream = UnixStream::connect(nle_store::state::session_socket_path(project))
         .expect("connect to nile serve");
     let reader = stream.try_clone().expect("clone socket");
     let mut client = Client::new(BufReader::new(reader), stream);
@@ -191,7 +238,7 @@ fn nile_mcp_attaches_read_only_and_exposes_the_review_model() {
 
     // Propose one intent through the public protocol so the bridge has a
     // proposal and evidence bundle to inspect.
-    let socket = UnixStream::connect(nle_core::state::session_socket_path(&project))
+    let socket = UnixStream::connect(nle_store::state::session_socket_path(&project))
         .expect("connect to nile serve");
     let reader = socket.try_clone().expect("clone socket");
     let mut client = Client::new(BufReader::new(reader), socket);
@@ -219,7 +266,7 @@ fn nile_mcp_attaches_read_only_and_exposes_the_review_model() {
     };
     drop(client);
 
-    let lock_path = nle_core::state::session_lock_path(&project);
+    let lock_path = nle_store::state::session_lock_path(&project);
     let before_project = std::fs::read(&project).expect("project bytes");
     let before_lock = std::fs::read_to_string(&lock_path).expect("serve lock");
     assert_eq!(before_lock.lines().nth(1), Some("serve"));

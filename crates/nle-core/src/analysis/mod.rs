@@ -20,20 +20,14 @@
 //!
 //! The stores are deliberately outside `nile.json`: words and analysis change
 //! on their own schedule and a project file is a hand-editable document.
-//! [`TranscriptStore`] and [`ProductStore`] keep the root as
-//! `Option<PathBuf>`, so a report-only caller (a unit test, a check with no
-//! project file) says "no store" with [`TranscriptStore::empty`] instead of an
-//! empty string path that would accidentally resolve to `.nile/...` in the
-//! working directory.
-//!
-//! No dependency buys the hash: FNV-1a 64 is a dozen lines, and the stores'
-//! contract (stable spelling, strict validation, atomic writes) is ours to
-//! keep, not a crate's to change.
+//! On-disk stores live in the separate `nle-store` crate; core evaluation
+//! reads them through the pure [`AnalysisSource`] view ([`EmptyAnalysis`] for
+//! report-only callers).
 
 mod product;
-mod sidecar;
 mod transcript;
 mod validation;
+mod view;
 
 pub use product::{
     AnalysisProduct, AnalyzerInfo, AudioWindowLevel, BOX_MIN_SIDE, BoxRect, DetectedBox,
@@ -41,11 +35,10 @@ pub use product::{
     PRODUCT_VERSION, ProductKind, ProductResult, ProductSample, ProductSummary, SAMPLE_VERSION,
     SampleGrid, SourceSignature, SubjectKey, samples_in, sort_detected_boxes,
 };
-pub use sidecar::{
-    AnalysisError, AnalysisStores, ProductError, ProductStore, TranscriptStore, is_product_hash,
-    is_transcript_hash,
-};
 pub use transcript::{TRANSCRIPT_VERSION, Transcript, TranscriptInput, TranscriptSummary, Word};
+pub use view::{
+    AnalysisError, AnalysisSource, EmptyAnalysis, ProductError, is_product_hash, is_transcript_hash,
+};
 
 /// FNV-1a 64. Stable spelling matters more than collision resistance here:
 /// the address is a name for local content, not a security boundary.

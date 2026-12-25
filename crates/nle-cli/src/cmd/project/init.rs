@@ -1,6 +1,7 @@
 //! Project creation, defaults and the history-resetting save.
 
 use super::*;
+use nle_store::prelude::*;
 
 use crate::session::WriteGuard;
 

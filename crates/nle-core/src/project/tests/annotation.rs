@@ -1,5 +1,4 @@
 use super::*;
-use std::fs;
 
 #[test]
 fn annotations_validate_their_source_anchor() {
@@ -401,13 +400,13 @@ fn expectation_selectors_must_name_pooled_media() {
         .unwrap();
     assert!(p.annotation(id).is_some());
 
-    // A hand-edited file is refused on load with the same message.
+    // A hand-edited file is refused with the same message.
     let mut value = serde_json::to_value(&p).unwrap();
     value["annotations"][0]["kind"]["expect"]["asset"] = serde_json::json!(99);
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("nile.json");
-    fs::write(&path, serde_json::to_string_pretty(&value).unwrap()).unwrap();
-    let err = Project::load(&path).unwrap_err();
+    let err = serde_json::from_value::<Project>(value)
+        .unwrap()
+        .validate()
+        .unwrap_err();
     assert!(
         matches!(err, ProjectError::Annotation(_, ref e) if e == "asset #99 not found"),
         "{err}"

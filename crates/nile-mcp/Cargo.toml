@@ -11,6 +11,7 @@ path = "src/main.rs"
 
 [dependencies]
 nle-core = { path = "../nle-core" }
+nle-store = { path = "../nle-store" }
 nle-protocol = { path = "../nle-protocol" }
 anyhow.workspace = true
 serde.workspace = true

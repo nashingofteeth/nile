@@ -1,10 +1,9 @@
 use super::*;
 use crate::analysis::{
     AnalysisProduct, AnalyzerInfo, AudioWindowLevel, PRODUCT_VERSION, ProductResult, ProductSample,
-    ProductStore, SAMPLE_VERSION, SourceSignature,
+    SAMPLE_VERSION, SourceSignature,
 };
 use crate::timeline::{Clip, Segment, Track, TrackKind};
-use std::path::PathBuf;
 
 fn s(n: i64) -> Seconds {
     Seconds::from_integer(n)
@@ -94,12 +93,11 @@ fn audio_product() -> AnalysisProduct {
     }
 }
 
-fn stored_audio() -> (tempfile::TempDir, PathBuf, AnalysisStores, String) {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("p.json");
+fn stored_audio() -> (TestAnalysis, String) {
+    let analysis = TestAnalysis::new();
     let product = audio_product();
-    let hash = ProductStore::at(&path).import(&product).unwrap();
-    (dir, path.clone(), AnalysisStores::at(&path), hash)
+    let hash = analysis.import_product(&product).unwrap();
+    (analysis, hash)
 }
 
 #[test]
@@ -138,7 +136,7 @@ fn catalog_lists_policy_and_existing_checks() {
 #[test]
 fn clamp_and_sync_checks_are_deterministic() {
     let p = project();
-    let analysis = AnalysisStores::empty();
+    let analysis = TestAnalysis::new();
     let clamp = CatalogCheck::ClampInvariants;
     assert_eq!(
         evaluate_catalog(&p, None, &clamp, &analysis)
@@ -172,7 +170,7 @@ fn clamp_and_sync_checks_are_deterministic() {
 #[test]
 fn duration_check_bounds_and_validates() {
     let p = project();
-    let analysis = AnalysisStores::empty();
+    let analysis = TestAnalysis::new();
     let pass = CatalogCheck::Duration {
         min: Some(s(2)),
         max: Some(s(4)),
@@ -218,7 +216,7 @@ fn duration_check_bounds_and_validates() {
 
 #[test]
 fn audio_levels_check_reads_products_and_reports_unverifiable() {
-    let (_dir, _path, analysis, hash) = stored_audio();
+    let (analysis, hash) = stored_audio();
     let p = project();
     let pass = CatalogCheck::AudioLevels {
         product: hash.clone(),
@@ -323,8 +321,6 @@ fn audio_levels_check_reads_products_and_reports_unverifiable() {
 
 #[test]
 fn audio_levels_wrong_kind_is_unverifiable() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("p.json");
     let wrong = AnalysisProduct {
         version: PRODUCT_VERSION,
         analyzer: AnalyzerInfo {
@@ -336,8 +332,8 @@ fn audio_levels_wrong_kind_is_unverifiable() {
             luma_milli: vec![1, 2],
         },
     };
-    let hash = ProductStore::at(&path).import(&wrong).unwrap();
-    let analysis = AnalysisStores::at(&path);
+    let analysis = TestAnalysis::new();
+    let hash = analysis.import_product(&wrong).unwrap();
     let check = CatalogCheck::AudioLevels {
         product: hash,
         start: None,
@@ -354,14 +350,8 @@ fn audio_levels_wrong_kind_is_unverifiable() {
 
 #[test]
 fn audio_levels_check_respects_record_cap() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("p.json");
-    let root = ProductStore::at(&path).dir().unwrap().to_path_buf();
-    std::fs::create_dir_all(&root).unwrap();
-    let oversized = root.join("a1-0000000000000001");
-    let file = std::fs::File::create(&oversized).unwrap();
-    file.set_len(MAX_CATALOG_PRODUCT_BYTES + 1).unwrap();
-    let analysis = AnalysisStores::at(&path);
+    let analysis = TestAnalysis::new();
+    analysis.oversize("a1-0000000000000001");
     let check = CatalogCheck::AudioLevels {
         product: "a1-0000000000000001".into(),
         start: None,

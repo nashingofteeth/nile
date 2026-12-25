@@ -57,7 +57,7 @@ fn a_job_submit_snapshots_the_project_and_reports_progress() {
     };
     assert_eq!(queued.state, nle_core::JobState::Queued);
     assert_eq!(queued.revision, revision);
-    let store = nle_core::JobStore::at(handler.session.path());
+    let store = nle_store::JobStore::at(handler.session.path());
     let snapshot = store.load_snapshot(&queued).expect("snapshot");
     assert_eq!(snapshot.revision, revision);
     assert_eq!(snapshot.active_id(), active);
@@ -274,7 +274,7 @@ fn removing_a_terminal_job_deletes_it_and_refuses_a_queued_one() {
         panic!("expected a job");
     };
     assert_eq!(removed.id, job.id);
-    let store = nle_core::JobStore::at(handler.session.path());
+    let store = nle_store::JobStore::at(handler.session.path());
     assert!(!store.job_dir(job.id).exists());
     assert!(handler.jobs.get(job.id).is_err(), "the record is gone");
 }
@@ -318,7 +318,7 @@ fn job_prune_removes_terminal_jobs_and_spares_live_ones() {
         jobs,
         analyzers: crate::serve::AnalyzerAllowlist::default(),
     };
-    let store = nle_core::JobStore::at(handler.session.path());
+    let store = nle_store::JobStore::at(handler.session.path());
 
     let submit = |handler: &mut ServeHandler, name: &str| {
         let Reply::Job(job) = handler

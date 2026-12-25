@@ -835,10 +835,7 @@ pub use parse::{
     annotation_add, effect_from_args, expect_from_args, normalize_time_ranges, parse,
     parse_dip_color, parse_ease, parse_speed_percent, parse_time_ranges, parse_tokens, split_args,
 };
-pub use register::{
-    REGISTER_VERSION, Register, RegisterEntry, load_register, load_register_without_migration,
-    register_path, save_register,
-};
+pub use register::{REGISTER_VERSION, Register, RegisterEntry};
 
 // ------------------------------------------------------------ parsing
 

@@ -46,7 +46,7 @@ impl History {
     /// Wrap the newest `count` changes in one `Change::Group`, so a batch of
     /// actions undoes as a single step. The group's anchor is the caller's
     /// batch `from`; its provenance is the session's current actor.
-    pub(crate) fn group_newest(
+    pub fn group_newest(
         &mut self,
         count: usize,
         desc: String,

@@ -1,5 +1,6 @@
 //! The expert's full vertical loop on the checked-in 2-cam fixture.
 
+use nle_store::prelude::*;
 mod common;
 
 use std::process::Command;

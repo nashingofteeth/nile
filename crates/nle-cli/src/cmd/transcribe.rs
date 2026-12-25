@@ -17,15 +17,18 @@
 //! sidecar signature. `--force` re-runs it; the transcript itself is always
 //! re-validated against the asset duration before it is stored.
 
+use nle_store::prelude::*;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, bail};
 use nle_core::Seconds;
-use nle_core::analysis::{Transcript, TranscriptStore, Word};
+use nle_core::analysis::{Transcript, Word};
 use nle_core::time::format_seconds;
-use nle_core::{Project, TimeRange, state::state_dir};
+use nle_core::{Project, TimeRange};
+use nle_store::TranscriptStore;
+use nle_store::state::state_dir;
 use serde::Deserialize;
 
 use crate::{say, say_err};
@@ -241,7 +244,7 @@ pub(crate) fn run_transcribe(
 
 /// The cache directory for sidecar work beside the project.
 pub(crate) fn transcribe_cache_dir(project_path: &Path) -> PathBuf {
-    nle_core::state::cache_dir(project_path).join("transcribe")
+    nle_store::state::cache_dir(project_path).join("transcribe")
 }
 
 mod audio;

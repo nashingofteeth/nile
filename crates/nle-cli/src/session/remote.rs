@@ -67,7 +67,7 @@ impl RemoteSession {
     }
 
     pub(super) fn connect(path: &Path) -> std::io::Result<Option<Self>> {
-        let socket = nle_core::state::session_socket_path(path);
+        let socket = nle_store::state::session_socket_path(path);
         let stream = match UnixStream::connect(&socket) {
             Ok(stream) => stream,
             Err(e)

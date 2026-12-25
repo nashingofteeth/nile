@@ -11,7 +11,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::analysis::AnalysisStores;
+use crate::analysis::AnalysisSource;
 use crate::annotation::{Annotation, AnnotationKind};
 use crate::expect::{CheckOutcome, evaluate_with};
 use crate::project::{AudioSource, Project, Sequence};
@@ -309,7 +309,7 @@ impl EvidenceBundle {
         new_expectations: &[Annotation],
         intent: &Intent,
         playhead: PlayheadEvidence,
-        analysis: &AnalysisStores,
+        analysis: &dyn AnalysisSource,
     ) -> Self {
         let diff = EvidenceDiff::new(before, after, playhead);
         let expectations = expectation_verdicts(after, new_expectations, analysis);
@@ -459,7 +459,7 @@ fn clip_map(track: &Track) -> BTreeMap<u32, &crate::timeline::Clip> {
 fn expectation_verdicts(
     after: &Project,
     new_expectations: &[Annotation],
-    analysis: &AnalysisStores,
+    analysis: &dyn AnalysisSource,
 ) -> Vec<ExpectationVerdict> {
     let mut reports: BTreeMap<u32, (Project, RenderReport)> = BTreeMap::new();
     let mut verdicts = Vec::with_capacity(new_expectations.len());

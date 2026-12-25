@@ -23,4 +23,5 @@ thiserror.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+nle-store = { path = "../../crates/nle-store" }
 nle-core = { path = "../../crates/nle-core", features = ["testing"] }

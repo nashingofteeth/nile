@@ -1,6 +1,7 @@
 //! `nile add`: probe a file into the pool and stage a clip for the catalog.
 
 use super::*;
+use nle_store::prelude::*;
 
 use crate::session::{WriteGuard, save_history_with_guard, save_with_guard};
 

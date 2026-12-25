@@ -11,11 +11,9 @@ fn duplicate_asset_ids_are_refused() {
         p.validate(),
         Err(ProjectError::AssetDuplicate(id)) if id == 1
     ));
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("nile.json");
-    std::fs::write(&path, serde_json::to_string(&p).unwrap()).unwrap();
+    let loaded: Project = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
     assert!(matches!(
-        Project::load(&path),
+        loaded.validate(),
         Err(ProjectError::AssetDuplicate(1))
     ));
 }
@@ -203,13 +201,10 @@ fn validate_refuses_a_negative_playhead() {
         p.validate(),
         Err(ProjectError::NegativePlayhead(1))
     ));
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("nile.json");
     assert!(matches!(
-        p.save(&path),
+        p.validate(),
         Err(ProjectError::NegativePlayhead(1))
     ));
-    assert!(!path.exists(), "a refused save writes nothing");
 }
 
 #[test]
@@ -259,11 +254,9 @@ fn adding_a_sequence_with_an_absurd_frame_rate_is_refused() {
 fn load_rejects_a_zero_frame_rate_without_panicking() {
     let mut p = Project::new();
     p.fps = Some(Seconds::from_integer(0));
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("nile.json");
-    std::fs::write(&path, serde_json::to_string(&p).unwrap()).unwrap();
+    let loaded: Project = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
     assert!(matches!(
-        Project::load(&path),
+        loaded.validate(),
         Err(ProjectError::NonPositiveFps(1))
     ));
 }

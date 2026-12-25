@@ -18,14 +18,13 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 
-use nle_core::analysis::{
-    AnalysisError, ProductError, ProductStore, TranscriptStore, is_product_hash, is_transcript_hash,
-};
+use nle_core::analysis::{AnalysisError, ProductError, is_product_hash, is_transcript_hash};
 use nle_ffmpeg::sampling::{AudioSpec, FrameSpec};
 use nle_protocol::{
     AnalysisHash, AnalysisKind, AnalysisListReply, AnalysisRecord, AnalysisSummary, Call, Reply,
     RpcError,
 };
+use nle_store::{ProductStore, TranscriptStore};
 
 use crate::analysis::{
     AnalysisSource, Analyzer, ExternalInput, SidecarError, Task, audio_spec, confidence_floor,

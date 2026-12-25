@@ -1,6 +1,7 @@
 //! `nile edit`: the interactive TUI launcher and its `--dump` path.
 
 use super::*;
+use nle_store::prelude::*;
 
 /// The largest dump grid we will allocate: generous for any terminal-sized
 /// diagnostic, while refusing argv like `--dump-size 65535x65535` before

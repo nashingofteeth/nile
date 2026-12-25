@@ -732,10 +732,10 @@ impl Project {
         }
     }
 
-    /// Bump the monotonic model revision. Crate-private: the mutation paths
-    /// (`History`, `Document::rebuild`, `Document::set_sequence` and
+    /// Bump the monotonic model revision. The mutation paths (`History`,
+    /// `Document::rebuild`, `Document::set_sequence` and the store's
     /// `Document::save`) own the rule.
-    pub(crate) fn bump_revision(&mut self) {
+    pub fn bump_revision(&mut self) {
         self.revision = self.revision.saturating_add(1);
     }
 

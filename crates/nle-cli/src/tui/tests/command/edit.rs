@@ -17,10 +17,10 @@ fn a_yank_writes_the_shared_register_file() {
         Some(TimelineSegment::Clip(_))
     ));
     assert!(
-        nle_core::register_path(&path).exists(),
+        nle_store::register_path(&path).exists(),
         "the register sidecar is written on yank"
     );
-    let _ = std::fs::remove_file(nle_core::register_path(&path));
+    let _ = std::fs::remove_file(nle_store::register_path(&path));
 }
 
 #[test]

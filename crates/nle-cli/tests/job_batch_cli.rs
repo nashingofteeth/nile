@@ -100,7 +100,7 @@ fn sandbox() -> (tempfile::TempDir, PathBuf, PathBuf) {
         .expect("tempdir");
     let project = dir.path().join("p.json");
     std::fs::write(&project, b"{}\n").expect("project file");
-    let socket = nle_core::state::session_socket_path(&project);
+    let socket = nle_store::state::session_socket_path(&project);
     std::fs::create_dir_all(socket.parent().expect("socket parent")).expect("state dir");
     (dir, project, socket)
 }

@@ -425,20 +425,16 @@ fn an_edit_is_recorded_and_undone() {
 }
 
 #[test]
-fn revision_bumps_on_model_changes_not_playhead_saves() {
+fn revision_bumps_on_model_changes_not_playhead_moves() {
     let mut doc = document();
     assert_eq!(doc.revision(), 0, "adopting a project does not bump");
 
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("nile.json");
-
     let before = doc.revision();
     doc.set_playhead(1.0);
-    doc.save(&path).unwrap();
     assert_eq!(
         doc.revision(),
         before,
-        "a playhead-only save leaves the revision alone"
+        "a playhead move leaves the revision alone"
     );
 
     let batch = edit::split_on(&doc, 0, 1.0).unwrap();
@@ -448,9 +444,6 @@ fn revision_bumps_on_model_changes_not_playhead_saves() {
     assert_eq!(doc.revision(), before + 2);
     doc.redo().unwrap();
     assert_eq!(doc.revision(), before + 3);
-
-    doc.save(&path).unwrap();
-    assert_eq!(Project::load(&path).unwrap().revision, doc.revision());
 
     let before_asset = doc.revision();
     doc.add_asset("/media/extra.mp4".into(), probe("2"), 0)

@@ -1,11 +1,11 @@
 use super::*;
-use crate::annotation::{Anchor, ClipPoint};
+use nle_core::annotation::{Anchor, ClipPoint};
 
 #[test]
 fn save_never_stores_end_at_the_extreme_supported_fps() {
     let mut p = Project::new();
     p.fps = Some(Seconds::new(i64::MAX, 86400));
-    p.timeline.video_track_mut().unwrap().segments = vec![Segment::Gap(crate::timeline::Gap {
+    p.timeline.video_track_mut().unwrap().segments = vec![Segment::Gap(nle_core::timeline::Gap {
         duration: Seconds::from_integer(5),
     })];
     p.playhead = Seconds::from_integer(99);
@@ -66,7 +66,7 @@ fn a_pasted_clip_undoes_after_save_with_an_existing_off_grid_clip() {
     let (audio_asset, _) = p
         .add_asset(
             "/media/a.wav".into(),
-            crate::testing::Probe::new()
+            nle_core::testing::Probe::new()
                 .duration("1")
                 .audio_only()
                 .build(),
@@ -75,7 +75,7 @@ fn a_pasted_clip_undoes_after_save_with_an_existing_off_grid_clip() {
     let mut probe = probe("10");
     probe.streams[0].r_frame_rate = Some("30000/1001".into());
     let (video_asset, _) = p.add_asset("/media/v.mp4".into(), probe).unwrap();
-    let audio_track = p.timeline.add_track(crate::timeline::TrackKind::Audio);
+    let audio_track = p.timeline.add_track(nle_core::timeline::TrackKind::Audio);
     p.timeline.tracks[audio_track].segments = vec![Segment::Clip(Clip {
         id: 10,
         asset: audio_asset,
@@ -119,16 +119,16 @@ fn set_sequence_adoption_keeps_prior_history_undoable_after_save() {
     let (asset, _) = p
         .add_asset(
             "/media/a.wav".into(),
-            crate::testing::Probe::new()
+            nle_core::testing::Probe::new()
                 .duration("1")
                 .audio_only()
                 .build(),
         )
         .unwrap();
-    let audio = p.timeline.add_track(crate::timeline::TrackKind::Audio);
-    let mut history = crate::edit::History::default();
+    let audio = p.timeline.add_track(nle_core::timeline::TrackKind::Audio);
+    let mut history = nle_core::edit::History::default();
     let mut register = None;
-    crate::action::run_action(
+    nle_core::action::run_action(
         &mut p,
         &mut history,
         &mut register,
@@ -151,7 +151,7 @@ fn set_sequence_adoption_keeps_prior_history_undoable_after_save() {
     let mut doc = Document::with_history(p, history);
     doc.set_sequence(
         Some(Seconds::new(30000, 1001)),
-        Some(crate::project::VideoSettings {
+        Some(nle_core::project::VideoSettings {
             width: 320,
             height: 240,
         }),
@@ -171,16 +171,16 @@ fn adoption_rescales_recorded_playhead_frames() {
     let (asset, _) = p
         .add_asset(
             "/media/a.wav".into(),
-            crate::testing::Probe::new()
+            nle_core::testing::Probe::new()
                 .duration("3")
                 .audio_only()
                 .build(),
         )
         .unwrap();
-    let audio = p.timeline.add_track(crate::timeline::TrackKind::Audio);
-    let mut history = crate::edit::History::default();
+    let audio = p.timeline.add_track(nle_core::timeline::TrackKind::Audio);
+    let mut history = nle_core::edit::History::default();
     let mut register = None;
-    crate::action::run_action(
+    nle_core::action::run_action(
         &mut p,
         &mut history,
         &mut register,
@@ -209,7 +209,7 @@ fn adoption_rescales_recorded_playhead_frames() {
     let undone = doc.undo().expect("undo prior entry after adoption");
     assert_eq!(
         undone.playhead,
-        crate::time::frame_of(Some(&fps), 2.0),
+        nle_core::time::frame_of(Some(&fps), 2.0),
         "the recorded frame is rescaled to the adopted grid"
     );
 }
@@ -231,7 +231,7 @@ fn format_adoption_reanchors_or_drops_timeline_annotations() {
     let mut doc = Document::new(p);
     let id = doc
         .add_annotation(
-            crate::annotation::AnnotationKind::Note { text: "pin".into() },
+            nle_core::annotation::AnnotationKind::Note { text: "pin".into() },
             Anchor::Timeline {
                 start: ClipPoint {
                     clip: 7,
@@ -251,7 +251,7 @@ fn format_adoption_reanchors_or_drops_timeline_annotations() {
     let path = dir.path().join("nle.json");
     doc.save(&path)
         .expect("adopted clip clamp dropped invalid note");
-    assert!(doc.project.annotation(id).is_none());
+    assert!(doc.project_mut().annotation(id).is_none());
 }
 
 #[test]
@@ -271,7 +271,7 @@ fn prior_history_annotation_survives_adoption_undo_after_save() {
     let mut doc = Document::new(p);
     let id = doc
         .add_annotation(
-            crate::annotation::AnnotationKind::Note { text: "pin".into() },
+            nle_core::annotation::AnnotationKind::Note { text: "pin".into() },
             Anchor::Timeline {
                 start: ClipPoint {
                     clip: 7,
@@ -292,7 +292,7 @@ fn prior_history_annotation_survives_adoption_undo_after_save() {
     doc.save(&path).unwrap();
     doc.undo()
         .expect("prior annotation entry still undoes after adoption and save");
-    assert!(doc.project.annotation(id).is_none());
+    assert!(doc.project_mut().annotation(id).is_none());
     let _ = id;
 }
 
@@ -310,7 +310,7 @@ fn two_track_document_without_canvas() -> (Document, u32) {
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
     })];
-    let second = p.timeline.add_track(crate::timeline::TrackKind::Video);
+    let second = p.timeline.add_track(nle_core::timeline::TrackKind::Video);
     p.timeline.tracks[second].segments = vec![Segment::Clip(Clip {
         id: 2,
         asset,
@@ -335,7 +335,7 @@ fn rate_less_two_track_document() -> (Document, u32) {
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
     })];
-    let second = p.timeline.add_track(crate::timeline::TrackKind::Video);
+    let second = p.timeline.add_track(nle_core::timeline::TrackKind::Video);
     p.timeline.tracks[second].segments = vec![Segment::Clip(Clip {
         id: 2,
         asset,
@@ -352,7 +352,7 @@ fn adoption_keeps_cross_track_annotation_undo() {
     let (mut doc, asset) = two_track_document_without_canvas();
     let note = doc
         .add_annotation(
-            crate::annotation::AnnotationKind::Note {
+            nle_core::annotation::AnnotationKind::Note {
                 text: "other track".into(),
             },
             Anchor::Timeline {
@@ -394,7 +394,7 @@ fn adoption_keeps_cross_track_annotation_undo() {
     doc.save(&path).unwrap();
     doc.undo().expect("undo paste after adoption");
     doc.undo().expect("undo split after adoption");
-    assert!(doc.project.annotation(note).is_some());
+    assert!(doc.project_mut().annotation(note).is_some());
 }
 
 #[test]
@@ -402,7 +402,7 @@ fn annotation_change_survives_later_split_across_adoption() {
     let (mut doc, asset) = two_track_document_without_canvas();
     let note = doc
         .add_annotation(
-            crate::annotation::AnnotationKind::Note {
+            nle_core::annotation::AnnotationKind::Note {
                 text: "later split".into(),
             },
             Anchor::Timeline {
@@ -445,7 +445,7 @@ fn annotation_change_survives_later_split_across_adoption() {
     doc.undo().expect("undo paste");
     doc.undo().expect("undo split");
     doc.undo().expect("undo add-annotation");
-    assert!(doc.project.annotation(note).is_none());
+    assert!(doc.project_mut().annotation(note).is_none());
 }
 
 #[test]
@@ -453,13 +453,13 @@ fn batch_adoption_after_recorded_action_groups() {
     let (mut doc, asset) = rate_less_two_track_document();
     // Record a prior track change whose snapshot contains the sub-frame clip
     // that the adopted grid will drop, forcing a mid-batch re-baseline.
-    if let Segment::Clip(c) = &mut doc.project.timeline.tracks[0].segments[0] {
+    if let Segment::Clip(c) = &mut doc.project_mut().timeline.tracks[0].segments[0] {
         c.asset_out = Seconds::new(1, 120);
     }
     doc.edit_tracks(0, |p| {
         p.timeline.tracks[0]
             .segments
-            .push(Segment::Gap(crate::timeline::Gap {
+            .push(Segment::Gap(nle_core::timeline::Gap {
                 duration: Seconds::from_integer(1),
             }));
         Ok("add gap".to_string())
@@ -470,7 +470,7 @@ fn batch_adoption_after_recorded_action_groups() {
             &[
                 Action::AnnotationAddSequence {
                     at: 0.0,
-                    kind: crate::annotation::AnnotationKind::Marker { text: None },
+                    kind: nle_core::annotation::AnnotationKind::Marker { text: None },
                 },
                 Action::Paste {
                     track: 0,
@@ -509,7 +509,7 @@ fn cross_track_annotation_history_survives_later_split_across_adoption() {
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
     })];
-    let second = p.timeline.add_track(crate::timeline::TrackKind::Video);
+    let second = p.timeline.add_track(nle_core::timeline::TrackKind::Video);
     p.timeline.tracks[second].segments = vec![Segment::Clip(Clip {
         id: 2,
         asset,
@@ -521,7 +521,7 @@ fn cross_track_annotation_history_survives_later_split_across_adoption() {
     let mut doc = Document::new(p);
     let note = doc
         .add_annotation(
-            crate::annotation::AnnotationKind::Note {
+            nle_core::annotation::AnnotationKind::Note {
                 text: "track 2".into(),
             },
             Anchor::Timeline {
@@ -566,19 +566,19 @@ fn cross_track_annotation_history_survives_later_split_across_adoption() {
     doc.undo().expect("undo paste");
     doc.undo().expect("undo split track 2");
     doc.undo().expect("undo split track 1");
-    assert!(doc.project.annotation(note).is_some());
+    assert!(doc.project_mut().annotation(note).is_some());
 }
 
 #[test]
 fn mid_batch_adoption_rebaseline_does_not_orphan_earlier_action() {
     let (mut doc, asset) = rate_less_two_track_document();
-    if let Segment::Clip(c) = &mut doc.project.timeline.tracks[0].segments[0] {
+    if let Segment::Clip(c) = &mut doc.project_mut().timeline.tracks[0].segments[0] {
         c.asset_out = Seconds::new(1, 120);
     }
     doc.edit_tracks(0, |p| {
         p.timeline.tracks[0]
             .segments
-            .push(Segment::Gap(crate::timeline::Gap {
+            .push(Segment::Gap(nle_core::timeline::Gap {
                 duration: Seconds::from_integer(1),
             }));
         Ok("add gap".to_string())
@@ -589,7 +589,7 @@ fn mid_batch_adoption_rebaseline_does_not_orphan_earlier_action() {
             &[
                 Action::AnnotationAddSequence {
                     at: 0.0,
-                    kind: crate::annotation::AnnotationKind::Marker { text: None },
+                    kind: nle_core::annotation::AnnotationKind::Marker { text: None },
                 },
                 Action::Paste {
                     track: 0,
@@ -611,10 +611,10 @@ fn mid_batch_adoption_rebaseline_does_not_orphan_earlier_action() {
         .unwrap();
     assert!(batch.outcome.changed);
     assert_eq!(doc.depth(), 1, "the whole batch is one undo step");
-    assert_eq!(doc.project.annotations.len(), 1);
+    assert_eq!(doc.project_mut().annotations.len(), 1);
     doc.undo().unwrap();
     assert!(
-        doc.project.annotations.is_empty(),
+        doc.project_mut().annotations.is_empty(),
         "undoing the batch also removes the first action's marker"
     );
 }
@@ -636,7 +636,7 @@ fn adoption_clamp_keeps_history_annotations_in_their_own_state() {
     let mut doc = Document::new(p);
     let note = doc
         .add_annotation(
-            crate::annotation::AnnotationKind::Note {
+            nle_core::annotation::AnnotationKind::Note {
                 text: "edge".into(),
             },
             Anchor::Timeline {
@@ -684,40 +684,7 @@ fn adoption_clamp_keeps_history_annotations_in_their_own_state() {
     doc.undo()
         .expect("undo speed change with its own annotation states");
     assert!(
-        doc.project.annotation(note).is_some(),
+        doc.project_mut().annotation(note).is_some(),
         "the speed-1 side still supports the note after undo"
     );
-}
-
-#[test]
-fn adopt_inserted_format_refuses_zero_and_oversized_probe_fps() {
-    for rate in ["0/1", "9223372036854775807/1"] {
-        let mut p = Project::new();
-        let mut probe = probe("1");
-        probe.streams[0].r_frame_rate = Some(rate.into());
-        let (asset, _) = p.add_asset("/media/clip.mp4".into(), probe).unwrap();
-        let seg = Segment::Clip(Clip {
-            id: 1,
-            asset,
-            asset_in: Seconds::from_integer(0),
-            asset_out: Seconds::from_integer(1),
-            speed: Seconds::from_integer(1),
-            effects: Vec::new(),
-        });
-        let err = p
-            .adopt_inserted_format(0, std::slice::from_ref(&seg))
-            .expect_err("a hostile probed rate must be refused");
-        if rate == "0/1" {
-            assert!(
-                matches!(err, ProjectError::NonPositiveFps(1)),
-                "unexpected error: {err}"
-            );
-        } else {
-            assert!(
-                matches!(err, ProjectError::FpsTooLarge(1)),
-                "unexpected error: {err}"
-            );
-        }
-        assert!(p.fps.is_none(), "refused adoption left fps unset");
-    }
 }

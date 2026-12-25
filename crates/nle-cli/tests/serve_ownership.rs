@@ -25,7 +25,7 @@ fn a_second_connection_sees_the_register_owner_and_is_refused() {
     let sandbox = Sandbox::new();
     sandbox.base();
     let _server = KillOnDrop(common::spawn_socket_server(&sandbox, &[]));
-    let socket = nle_core::state::session_socket_path(&sandbox.file(P));
+    let socket = nle_store::state::session_socket_path(&sandbox.file(P));
     let mut a = socket_client(&socket, Duration::from_secs(5));
     let mut b = socket_client(&socket, Duration::from_secs(5));
 

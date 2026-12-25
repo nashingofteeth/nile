@@ -4,6 +4,22 @@ use std::path::PathBuf;
 
 use super::*;
 
+const SEQ: u32 = 1;
+
+fn save(history: &History, path: &Path) {
+    Histories::from_history(SEQ, history.clone())
+        .save(path)
+        .unwrap();
+}
+
+fn load(path: &Path) -> History {
+    <Histories as HistoriesStore>::load(path)
+        .unwrap()
+        .get(SEQ)
+        .expect("sequence stack")
+        .clone()
+}
+
 #[test]
 fn sidecar_path_maps_beside_the_project() {
     // The directory is `project-<file name>`: `p.json`/`p.bak` must differ.
@@ -264,7 +280,7 @@ fn provenance_round_trips_through_the_sidecar() {
 
 #[test]
 fn annotation_history_sidecar_round_trips() {
-    use crate::annotation::{Anchor, AnnotationKind, SourceRef};
+    use nle_core::annotation::{Anchor, AnnotationKind, SourceRef};
 
     let mut p = fixture();
     let mut h = History::default();
@@ -297,7 +313,7 @@ fn annotation_history_sidecar_round_trips() {
 
 #[test]
 fn a_timeline_annotation_track_change_round_trips_through_the_sidecar() {
-    use crate::annotation::{Anchor, AnnotationKind, ClipPoint};
+    use nle_core::annotation::{Anchor, AnnotationKind, ClipPoint};
 
     let mut p = fixture();
     let mut h = History::default();
@@ -370,7 +386,7 @@ fn a_dip_color_round_trips_through_the_sidecar_and_undo() {
             b: 0x01,
         },
     };
-    let batch = crate::edit::add_transition(&p, 0, 2.0, kind, Seconds::from_integer(1)).unwrap();
+    let batch = nle_core::edit::add_transition(&p, 0, 2.0, kind, Seconds::from_integer(1)).unwrap();
     let mut h = History::default();
     h.apply(&mut p, batch, 0).unwrap();
     let dir = tempfile::tempdir().unwrap();
@@ -404,7 +420,7 @@ fn a_v34_sidecar_is_refused_after_the_v35_bump() {
 #[test]
 fn a_full_fade_owner_survives_the_sidecar_and_redo() {
     let mut p = fixture();
-    let batch = crate::edit::add_transition(
+    let batch = nle_core::edit::add_transition(
         &p,
         0,
         2.0,

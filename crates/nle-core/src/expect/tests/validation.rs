@@ -218,24 +218,23 @@ fn a_hand_edited_expectation_is_refused_on_load() {
     let value = serde_json::to_value(&project).unwrap();
     let anchor = value["annotations"][0]["anchor"].clone();
 
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("nile.json");
-
     let mut source_anchored = value.clone();
     source_anchored["annotations"][0]["anchor"] = serde_json::json!({
         "on": "source",
         "source": { "of": "asset", "id": 1 },
         "time": "1/1",
     });
-    std::fs::write(&path, source_anchored.to_string()).unwrap();
-    let error = Project::load(&path).expect_err("a source anchor has no frames");
+    let project: Project = serde_json::from_value(source_anchored).unwrap();
+    let error = project
+        .validate()
+        .expect_err("a source anchor has no frames");
     assert!(error.to_string().contains("timeline"), "{error}");
 
     let mut bad_margin = value;
     bad_margin["annotations"][0]["anchor"] = anchor;
     bad_margin["annotations"][0]["kind"]["expect"]["margin_pct"] = 80.0.into();
-    std::fs::write(&path, bad_margin.to_string()).unwrap();
-    let error = Project::load(&path).expect_err("margin 80 is out of range");
+    let project: Project = serde_json::from_value(bad_margin).unwrap();
+    let error = project.validate().expect_err("margin 80 is out of range");
     assert!(error.to_string().contains("margin_pct"), "{error}");
 }
 

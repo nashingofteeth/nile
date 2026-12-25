@@ -226,6 +226,7 @@ dependencies = [
  "nle-core",
  "nle-expert-kit",
  "nle-protocol",
+ "nle-store",
  "serde",
  "serde_json",
  "tempfile",
@@ -268,6 +269,7 @@ dependencies = [
  "nle-core",
  "nle-expert-kit",
  "nle-protocol",
+ "nle-store",
  "serde",
  "serde_json",
  "tempfile",
@@ -795,6 +797,7 @@ dependencies = [
  "nle-core",
  "nle-ffmpeg",
  "nle-protocol",
+ "nle-store",
  "ratatui",
  "serde",
  "serde_json",
@@ -809,6 +812,7 @@ dependencies = [
  "anyhow",
  "nle-core",
  "nle-protocol",
+ "nle-store",
  "serde",
  "serde_json",
  "tempfile",
@@ -879,6 +883,17 @@ dependencies = [
  "nle-core",
  "serde",
  "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "nle-store"
+version = "0.3.0"
+dependencies = [
+ "nle-core",
+ "serde",
+ "serde_json",
+ "tempfile",
  "thiserror 2.0.21",
 ]
 

@@ -14,7 +14,7 @@
 //! ## States
 //!
 //! `queued` is durable; a restart keeps it. `running` is not resumed: on
-//! startup [`JobStore::recover`] marks it `interrupted`, because a half-run
+//! startup the store's `recover` marks it `interrupted`, because a half-run
 //! ffmpeg child is gone and silently retrying could overwrite a deliverable a
 //! human already inspected. Terminal states (`done`, `failed`, `cancelled`,
 //! `interrupted`) are final.
@@ -22,7 +22,7 @@
 //! ## Retention and crash temps
 //!
 //! [`prune_plan`] is a pure plan over **terminal** records (the queue executes
-//! it, so `nile serve` stays the one writer). [`JobStore::sweep_temps`] runs
+//! it, so `nile serve` stays the one writer). the store's `sweep_temps` runs
 //! at startup: it deletes only the exact [`partial_path`]/[`copy_path`] temps a
 //! terminal record names, never a glob, so a live export's temp and an
 //! unexplained file are both left alone.
@@ -31,11 +31,11 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::fmt;
 use std::path::PathBuf;
 
+mod paths;
 mod retention;
-mod store;
 
+pub use paths::{copy_path, now_secs, partial_path};
 pub use retention::{DAY_SECS, prune_plan, prune_plan_in_batch};
-pub use store::{JobStore, TempSweep, copy_path, now_secs, output_identity, partial_path};
 
 /// The on-disk job schema. Local state, no migrations: a different version is
 /// rejected with a clear error and the fix is to delete the job directory.
@@ -45,11 +45,6 @@ pub const JOB_VERSION: u32 = 2;
 pub const JOB_FILE: &str = "job.json";
 /// File name of the project snapshot a job renders.
 pub const SNAPSHOT_FILE: &str = "project.json";
-
-/// The high-water mark for job ids. It lives beside the job directories so
-/// removing (or pruning) the highest id cannot make `next_id` recycle it: a
-/// stale client's `job.get 3` must not find a newer job.
-const NEXT_ID_FILE: &str = ".next-id";
 
 /// Why a job record could not be read, written, or found.
 #[derive(Debug, thiserror::Error)]
@@ -98,22 +93,6 @@ const NEXT_ID_FILE: &str = ".next-id";
     /// The project would not load back, so it must not become a snapshot.
     #[error("job snapshot refused: {0}")]
     Project(#[from] crate::project::ProjectError),
-}
-
-impl JobError {
-    fn io(path: impl Into<PathBuf>, source: std::io::Error) -> Self {
-        Self::Io {
-            path: path.into(),
-            source,
-        }
-    }
-
-    fn json(path: impl Into<PathBuf>, source: serde_json::Error) -> Self {
-        Self::Json {
-            path: path.into(),
-            source,
-        }
-    }
 }
 
 /// One job's lifecycle. Serialized as `snake_case`.
@@ -341,7 +320,7 @@ impl<'de> Deserialize<'de> for BatchId {
     }
 }
 
-/// The result of [`JobStore::recover`].
+/// The result of the job store's `recover`.
 #[derive(Debug)]
 pub struct Recovery {
     /// Every readable record after recovery, oldest id first.
@@ -351,6 +330,3 @@ pub struct Recovery {
     /// Corrupt or newer records the store skipped (directories untouched).
     pub skipped: Vec<JobError>,
 }
-
-#[cfg(test)]
-mod tests;

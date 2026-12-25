@@ -1,7 +1,7 @@
 //! The dispatch from an annotation's expectation to its check family, and the
 //! frame-range/context resolution every check shares.
 
-use crate::analysis::AnalysisStores;
+use crate::analysis::{AnalysisSource, EmptyAnalysis};
 use crate::annotation::{Annotation, AnnotationKind};
 use crate::project::Project;
 use crate::report::{RenderReport, frame_edge};
@@ -20,23 +20,23 @@ use super::{CheckOutcome, Ctx, Expectation, Section, TimeRange, failed};
 /// A note or marker has no expectation to check and comes back unverifiable;
 /// front-ends should filter by [`AnnotationKind`] first.
 pub fn evaluate(project: &Project, report: &RenderReport, annotation: &Annotation) -> CheckOutcome {
-    evaluate_with(project, report, annotation, &AnalysisStores::empty())
+    evaluate_with(project, report, annotation, &EmptyAnalysis)
 }
 
 /// [`evaluate`] with the project's analysis stores, for the checks that read a
 /// stored product.
 ///
-/// The stores are a parameter, not a path: [`evaluate`] stays a pure function
-/// of its three arguments (report-only callers use empty stores, and a
-/// transcript/product hash comes back unverifiable), while the CLI/TUI/protocol
-/// seam passes `AnalysisStores::at(project_path)`. A missing or corrupt
+/// The analysis view is a parameter, not a path: [`evaluate`] stays a pure
+/// function of its three arguments (report-only callers use [`EmptyAnalysis`]
+/// and a transcript/product hash comes back unverifiable), while the
+/// CLI/TUI/protocol seam passes `nle_store::AnalysisStores::at(project_path)`. A missing or corrupt
 /// product is a detail on an unverifiable outcome, never an error that aborts
 /// the report.
 pub fn evaluate_with(
     project: &Project,
     report: &RenderReport,
     annotation: &Annotation,
-    analysis: &AnalysisStores,
+    analysis: &dyn AnalysisSource,
 ) -> CheckOutcome {
     let expect = match &annotation.kind {
         AnnotationKind::Expectation { expect } => expect,

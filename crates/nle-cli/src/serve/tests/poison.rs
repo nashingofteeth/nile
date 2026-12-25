@@ -14,7 +14,7 @@ fn a_save_failure_poisons_mutations() {
     let jobs = JobQueue::start(&path).expect("queue");
     // The project save succeeds, then the history sidecar save fails: block
     // the state directory itself after load (its stamp still reads as absent).
-    let state = nle_core::state::state_dir(&path);
+    let state = nle_store::state::state_dir(&path);
     std::fs::create_dir_all(state.parent().expect(".nile root")).expect("create .nile");
     std::fs::write(&state, b"not a directory").expect("block state dir");
     let mut handler = ServeHandler {

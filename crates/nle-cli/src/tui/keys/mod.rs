@@ -197,6 +197,21 @@ pub(crate) fn normal_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
         _ => {}
     }
 
+    normal_motion_key(app, player, code, mult, eps);
+    normal_else_key(app, player, key, had_count, mult);
+
+    // Any key other than a pending-sequence starter (or count digits)
+    // cancels a pending two-key sequence.
+    if !matches!(
+        code,
+        KeyCode::Char('g') | KeyCode::Char('d') | KeyCode::Char('y') | KeyCode::Char('0'..='9')
+    ) {
+        app.pending = Pending::None;
+    }
+}
+
+/// Normal-mode motion/navigation keys (counts may multiply the step).
+fn normal_motion_key(app: &mut App, player: &dyn Mpv, code: KeyCode, mult: u32, eps: f64) {
     match code {
         KeyCode::Char(' ') => play_pause_key(app, player),
         KeyCode::Char('h') => app.seek_rel(player, -(mult as f64)),
@@ -264,7 +279,18 @@ pub(crate) fn normal_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
         KeyCode::Char('g') => app.pending = Pending::G,
         KeyCode::Char('d') => app.pending = Pending::D,
         KeyCode::Char('y') => app.pending = Pending::Y,
-        // ---- editing: uniform playhead-based ops (counts don't multiply) ----
+        _ => {}
+    }
+}
+
+fn normal_else_key(app: &mut App, player: &dyn Mpv, key: KeyEvent, had_count: bool, mult: u32) {
+    normal_edit_key(app, player, key.code, mult);
+    normal_panel_key(app, player, key.code, key, had_count, mult);
+}
+
+/// Normal-mode editing keys.
+fn normal_edit_key(app: &mut App, player: &dyn Mpv, code: KeyCode, mult: u32) {
+    match code {
         KeyCode::Char('i') => {
             run_action(
                 app,
@@ -366,6 +392,20 @@ pub(crate) fn normal_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
                 },
             );
         }
+        _ => {}
+    }
+}
+
+/// Normal-mode navigation/transport and panel-opening keys.
+fn normal_panel_key(
+    app: &mut App,
+    player: &dyn Mpv,
+    code: KeyCode,
+    key: KeyEvent,
+    had_count: bool,
+    mult: u32,
+) {
+    match code {
         KeyCode::Char('S') => super::settings::open_settings(app),
         KeyCode::Char('v') => visual::enter_visual(app),
         KeyCode::Char('u') => do_undo(app, player),
@@ -426,7 +466,6 @@ pub(crate) fn normal_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
         KeyCode::Char('<') | KeyCode::Char(',') => seek_clip_end(app, player, true),
         KeyCode::Char('>') | KeyCode::Char('.') => seek_clip_end(app, player, false),
         KeyCode::Char('r') if key.modifiers.contains(KeyModifiers::CONTROL) => do_redo(app, player),
-        // ---- navigation/transport (unchanged) ----
         KeyCode::Char('G') | KeyCode::Char('$') => app.seek_to(player, app.total()),
         KeyCode::Char('R') => app.reload_requested = true,
         KeyCode::Char('q') => app.quit = true,
@@ -441,15 +480,6 @@ pub(crate) fn normal_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
         }
         KeyCode::Char(':') => app.mode = Mode::Command(String::new()),
         _ => {}
-    }
-
-    // Any key other than a pending-sequence starter (or count digits)
-    // cancels a pending two-key sequence.
-    if !matches!(
-        code,
-        KeyCode::Char('g') | KeyCode::Char('d') | KeyCode::Char('y') | KeyCode::Char('0'..='9')
-    ) {
-        app.pending = Pending::None;
     }
 }
 

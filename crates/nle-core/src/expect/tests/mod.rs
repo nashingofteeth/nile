@@ -5,10 +5,132 @@
 
 use super::*;
 use crate::analysis::{
-    AnalysisProduct, AnalysisStores, AnalyzerInfo, BoxRect, DetectedBox, FrameBoxes, ProductResult,
-    ProductSample, ProductStore, SAMPLE_VERSION, SampleGrid, SourceSignature, SubjectKey,
-    Transcript, TranscriptStore, Word,
+    AnalysisError, AnalysisProduct, AnalysisSource, AnalyzerInfo, BoxRect, DetectedBox, FrameBoxes,
+    Freshness, ProductError, ProductResult, ProductSample, SAMPLE_VERSION, SampleGrid,
+    SourceSignature, SubjectKey, Transcript, Word, is_product_hash, is_transcript_hash,
 };
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
+
+/// In-memory analysis view for pure expectation tests.
+#[derive(Clone, Default)]
+struct TestAnalysis {
+    transcripts: Rc<RefCell<BTreeMap<String, Transcript>>>,
+    products: Rc<RefCell<BTreeMap<String, AnalysisProduct>>>,
+    oversized: Rc<RefCell<BTreeSet<String>>>,
+}
+
+impl TestAnalysis {
+    fn new() -> Self {
+        Self::default()
+    }
+
+    fn import(&self, transcript: &Transcript) -> Result<String, AnalysisError> {
+        transcript.validate(None)?;
+        let hash = transcript.hash();
+        self.transcripts
+            .borrow_mut()
+            .insert(hash.clone(), transcript.clone());
+        Ok(hash)
+    }
+
+    fn import_product(&self, product: &AnalysisProduct) -> Result<String, ProductError> {
+        product.validate()?;
+        let hash = product.hash();
+        self.products
+            .borrow_mut()
+            .insert(hash.clone(), product.clone());
+        Ok(hash)
+    }
+
+    fn oversize(&self, address: &str) {
+        self.oversized.borrow_mut().insert(address.to_string());
+    }
+}
+
+impl AnalysisSource for TestAnalysis {
+    fn transcript(&self, hash: &str) -> Result<Transcript, AnalysisError> {
+        if !is_transcript_hash(hash) {
+            return Err(AnalysisError::Invalid(format!(
+                "not a transcript hash: {hash:?}"
+            )));
+        }
+        self.transcripts
+            .borrow()
+            .get(hash)
+            .cloned()
+            .ok_or_else(|| AnalysisError::NotFound(hash.to_string()))
+    }
+
+    fn product(&self, address: &str, max_bytes: u64) -> Result<AnalysisProduct, ProductError> {
+        if !is_product_hash(address) {
+            return Err(ProductError::Invalid(format!(
+                "not a product hash: {address:?}"
+            )));
+        }
+        if self.oversized.borrow().contains(address) {
+            return Err(ProductError::TooLarge {
+                hash: address.to_string(),
+                bytes: max_bytes + 1,
+                limit: max_bytes,
+            });
+        }
+        match self.products.borrow().get(address).cloned() {
+            Some(product) => {
+                let bytes = product.canonical_bytes().len() as u64;
+                if bytes > max_bytes {
+                    Err(ProductError::TooLarge {
+                        hash: address.to_string(),
+                        bytes,
+                        limit: max_bytes,
+                    })
+                } else {
+                    Ok(product)
+                }
+            }
+            None => Err(ProductError::NotFound(address.to_string())),
+        }
+    }
+
+    fn product_freshness(&self, product: &AnalysisProduct) -> Freshness {
+        let primary = Path::new(&product.sample.source.source);
+        let path = if primary.is_file() {
+            primary
+        } else {
+            Path::new(&product.sample.source.source_arg)
+        };
+        let Ok(meta) = std::fs::metadata(path) else {
+            return Freshness::Offline;
+        };
+        if !meta.is_file() {
+            return Freshness::Offline;
+        }
+        let (secs, nanos) = meta
+            .modified()
+            .ok()
+            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| (d.as_secs(), d.subsec_nanos()))
+            .unwrap_or((0, 0));
+        let recorded = &product.sample.source;
+        if meta.len() == recorded.source_size
+            && secs == recorded.source_mtime_secs
+            && nanos == recorded.source_mtime_nanos
+        {
+            Freshness::Fresh
+        } else {
+            Freshness::Stale
+        }
+    }
+
+    fn absolute_source(&self, path: &Path) -> Option<String> {
+        if path.is_absolute() {
+            path.to_str().map(str::to_string)
+        } else {
+            None
+        }
+    }
+}
 use crate::annotation::{Anchor, Annotation, AnnotationKind, AnnotationStatus, ClipPoint};
 use crate::group::MediaPart;
 use crate::media::RawProbe;
@@ -232,12 +354,9 @@ fn words(min: f64) -> Expectation {
     }
 }
 
-/// A temp transcript store beside a (not necessarily existing) project
-/// file, plus the tempdir that owns it.
-fn temp_store() -> (tempfile::TempDir, TranscriptStore) {
-    let dir = tempfile::tempdir().unwrap();
-    let store = TranscriptStore::at(&dir.path().join("nile.json"));
-    (dir, store)
+/// An in-memory transcript source.
+fn temp_store() -> TestAnalysis {
+    TestAnalysis::new()
 }
 
 fn detected(x: u32, y: u32, w: u32, h: u32, confidence_milli: u32) -> DetectedBox {
@@ -303,12 +422,13 @@ fn subject_fixture(fps: Seconds, count: u64, boxes: Vec<DetectedBox>) -> Analysi
     subject_product(Path::new("/media/a.mp4"), s(0), fps, 0, frames)
 }
 
-/// A temp product store holding `product`, plus the tempdir that owns it.
-fn subject_stores(product: &AnalysisProduct) -> (tempfile::TempDir, AnalysisStores) {
-    let dir = tempfile::tempdir().unwrap();
-    let store = ProductStore::at(&dir.path().join("nile.json"));
-    store.import(product).expect("import the subject product");
-    (dir, AnalysisStores::with_products(store))
+/// An in-memory product source holding `product`.
+fn subject_stores(product: &AnalysisProduct) -> TestAnalysis {
+    let store = TestAnalysis::new();
+    store
+        .import_product(product)
+        .expect("import the subject product");
+    store
 }
 
 fn subject(

@@ -143,7 +143,7 @@ fn off_geometry(project: &Project, asset: u32) -> bool {
 
 /// The proxy directory inside a project's state folder.
 pub fn proxy_cache_dir(project_path: &Path) -> PathBuf {
-    nle_core::state::cache_dir(project_path).join("proxy")
+    nle_store::state::cache_dir(project_path).join("proxy")
 }
 
 #[cfg(test)]

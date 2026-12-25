@@ -389,7 +389,7 @@ fn socket_is_the_default_and_is_single_writer() {
 
     let sandbox = Sandbox::new();
     sandbox.base();
-    let socket = nle_core::state::session_socket_path(&sandbox.file(P));
+    let socket = nle_store::state::session_socket_path(&sandbox.file(P));
     let spawn = || {
         Command::new(env!("CARGO_BIN_EXE_nile"))
             .current_dir(sandbox.path())
@@ -464,7 +464,7 @@ fn socket_is_the_default_and_is_single_writer() {
     let _stream = connect(Instant::now() + Duration::from_secs(5));
     third.kill();
     let _ = std::fs::remove_file(&socket);
-    let _ = std::fs::remove_file(nle_core::state::session_lock_path(&sandbox.file(P)));
+    let _ = std::fs::remove_file(nle_store::state::session_lock_path(&sandbox.file(P)));
 }
 
 // A peer that stops draining stdout must not wedge the stdio server on the
@@ -595,7 +595,7 @@ fn socket_partial_frame_cannot_wedge() {
     let sandbox = Sandbox::new();
     sandbox.base();
     let server = KillOnDrop(common::spawn_socket_server(&sandbox, &[]));
-    let socket = nle_core::state::session_socket_path(&sandbox.file(P));
+    let socket = nle_store::state::session_socket_path(&sandbox.file(P));
 
     let mut stream = UnixStream::connect(&socket).expect("connect");
     stream
@@ -664,7 +664,7 @@ fn socket_partial_frame_cannot_wedge() {
 
     drop(server);
     let _ = std::fs::remove_file(&socket);
-    let _ = std::fs::remove_file(nle_core::state::session_lock_path(&sandbox.file(P)));
+    let _ = std::fs::remove_file(nle_store::state::session_lock_path(&sandbox.file(P)));
 }
 
 #[test]

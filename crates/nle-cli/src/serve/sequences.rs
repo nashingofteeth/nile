@@ -1,11 +1,12 @@
 use std::path::Path;
 
-use nle_core::analysis::{AnalysisError, Transcript, TranscriptStore, Word};
+use nle_core::analysis::{AnalysisError, Transcript, Word};
 use nle_core::{AudioSettings, AudioSource, ExportPreset, Fit, Seconds};
 use nle_protocol::{
     AnalysisHash, AnnotationList, Event, Reply, RpcError, SequenceList, SequenceReply,
     SequenceSummary,
 };
+use nle_store::TranscriptStore;
 
 use super::ServeHandler;
 

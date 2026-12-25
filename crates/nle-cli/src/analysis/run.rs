@@ -12,10 +12,11 @@ use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 
-use nle_core::analysis::{AnalysisProduct, ProductStore};
+use nle_core::analysis::AnalysisProduct;
 use nle_core::time::checked_sub;
 use nle_core::{Asset, Seconds};
 use nle_ffmpeg::sampling::{AudioSpec, FrameMode, FrameSpec, SampleCache, SampleError, samples_in};
+use nle_store::ProductStore;
 
 use super::{
     Analyzer, ErrorCode, SampleRequest, SidecarError, StageDir, Task, check_sample_budget,

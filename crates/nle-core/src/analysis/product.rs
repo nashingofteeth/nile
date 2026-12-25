@@ -425,38 +425,6 @@ impl AnalysisProduct {
         self.version == PRODUCT_VERSION && self.sample.version == sample_version
     }
 
-    /// Judge freshness against the recorded signature. A missing source is
-    /// [`Freshness::Offline`] — readable, not an error.
-    pub fn freshness(&self) -> Freshness {
-        let primary = Path::new(&self.sample.source.source);
-        let path = if primary.is_file() {
-            primary
-        } else {
-            Path::new(&self.sample.source.source_arg)
-        };
-        let Ok(meta) = std::fs::metadata(path) else {
-            return Freshness::Offline;
-        };
-        if !meta.is_file() {
-            return Freshness::Offline;
-        }
-        let (secs, nanos) = meta
-            .modified()
-            .ok()
-            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
-            .map(|d| (d.as_secs(), d.subsec_nanos()))
-            .unwrap_or((0, 0));
-        let recorded = &self.sample.source;
-        if meta.len() == recorded.source_size
-            && secs == recorded.source_mtime_secs
-            && nanos == recorded.source_mtime_nanos
-        {
-            Freshness::Fresh
-        } else {
-            Freshness::Stale
-        }
-    }
-
     /// Refuse a product that cannot be true of the schema: an unknown version,
     /// empty analyzer name, a malformed sample fingerprint, a non-absolute
     /// source, or a per-frame luma outside 0..=255 000.

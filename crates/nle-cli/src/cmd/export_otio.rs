@@ -2,6 +2,7 @@
 //! document from a nile sequence. Pure serialization in `nle-core`; this
 //! module only chooses the sequence, prints warnings and writes the file.
 
+use nle_store::prelude::*;
 use std::collections::BTreeSet;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};

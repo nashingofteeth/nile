@@ -218,7 +218,7 @@ fn a_remote_session_refuses_the_local_history_panel() {
     let path = dir.path().join("t.json");
     let project = asset_project();
     project.save(&path).expect("save");
-    let socket = nle_core::state::session_socket_path(&path);
+    let socket = nle_store::state::session_socket_path(&path);
     std::fs::create_dir_all(socket.parent().unwrap()).unwrap();
     let listener = UnixListener::bind(&socket).expect("bind");
     let serve = std::thread::spawn(move || {

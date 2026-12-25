@@ -1,6 +1,7 @@
 //! `nile serve` intent lifecycle: propose, preview, approve/skip/reject,
 //! CAS, one undo, and the expectations an apply attaches.
 
+use nle_store::prelude::*;
 mod common;
 
 use common::rpc::{active, call};
@@ -373,7 +374,7 @@ fn the_cli_lists_reviews_and_applies_one_intent() {
         force: false,
     });
     intent.actions = vec![Action::Split { track: 0, at: 1.0 }];
-    let store = nle_core::IntentStore::at(&sandbox.file(P));
+    let store = nle_store::IntentStore::at(&sandbox.file(P));
     let intent = store.create(intent).expect("store intent");
 
     let listed = sandbox.ok(&["intent", "ls"]);
@@ -435,7 +436,7 @@ fn a_failed_cli_intent_store_save_surfaces_the_saved_project_update() {
         force: false,
     });
     intent.actions = vec![Action::Split { track: 0, at: 1.0 }];
-    let store = nle_core::IntentStore::at(&sandbox.file(P));
+    let store = nle_store::IntentStore::at(&sandbox.file(P));
     let intent = store.create(intent).expect("store intent");
     let approved = sandbox.ok(&["intent", "approve", &intent.id.to_string()]);
     assert!(approved.contains("approved"), "{approved}");
@@ -505,7 +506,7 @@ fn a_failed_remote_session_intent_store_save_surfaces_the_warning() {
         force: false,
     });
     intent.actions = vec![Action::Split { track: 0, at: 1.0 }];
-    let store = nle_core::IntentStore::at(&sandbox.file(P));
+    let store = nle_store::IntentStore::at(&sandbox.file(P));
     let intent = store.create(intent).expect("store intent");
     let approved = sandbox.ok(&["intent", "approve", &intent.id.to_string()]);
     assert!(approved.contains("approved"), "{approved}");
@@ -751,7 +752,7 @@ fn the_cli_shows_the_alternate_work() {
         scope: IntentScope::default(),
         payload: serde_json::json!({"aspect": "16x9"}),
     });
-    let store = nle_core::IntentStore::at(&sandbox.file(P));
+    let store = nle_store::IntentStore::at(&sandbox.file(P));
     let intent = store.create(intent).expect("store intent");
 
     let listed = sandbox.ok(&["intent", "ls"]);
@@ -787,7 +788,7 @@ fn the_cli_shows_a_no_plan_alternate_target() {
         scope: IntentScope::default(),
         payload: serde_json::json!({"aspect": "16x9"}),
     });
-    let store = nle_core::IntentStore::at(&sandbox.file(P));
+    let store = nle_store::IntentStore::at(&sandbox.file(P));
     let intent = store.create(intent).expect("store intent");
 
     let listed = sandbox.ok(&["intent", "ls"]);

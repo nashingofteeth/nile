@@ -4,6 +4,7 @@
 resolver = "2"
 members = [
     "crates/nle-core",
+    "crates/nle-store",
     "crates/nle-ffmpeg",
     "crates/nle-protocol",
     "crates/nle-expert-kit",

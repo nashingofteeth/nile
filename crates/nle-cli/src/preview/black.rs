@@ -8,7 +8,7 @@ use super::BLACK_FILE_SECS;
 
 /// Black-gap cache inside the project's state folder.
 pub fn black_cache_dir(project_path: &Path) -> PathBuf {
-    nle_core::state::cache_dir(project_path).join("black")
+    nle_store::state::cache_dir(project_path).join("black")
 }
 
 /// Ensure a silent black clip of `BLACK_FILE_SECS` exists for this

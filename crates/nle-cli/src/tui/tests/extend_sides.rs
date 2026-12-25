@@ -315,7 +315,7 @@ fn brackets_arm_the_documented_side() {
     // A bounded gap head preview asks for a black cache file; a pre-made
     // cache hit keeps `ensure_black_file` off ffmpeg in the test.
     let path = temp_project_path("bracket-sides");
-    let black = nle_core::state::cache_dir(&path).join("black");
+    let black = nle_store::state::cache_dir(&path).join("black");
     std::fs::create_dir_all(&black).unwrap();
     std::fs::write(black.join("320x240_30_1.mp4"), b"stub").unwrap();
 

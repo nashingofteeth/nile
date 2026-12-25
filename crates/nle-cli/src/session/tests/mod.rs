@@ -68,17 +68,17 @@ fn save_if_does_not_clobber_a_foreign_register() {
             duration: nle_core::Seconds::from_integer(2),
         }),
     );
-    nle_core::save_register(&path, Some(&ours)).expect("seed register");
+    nle_store::save_register(&path, Some(&ours)).expect("seed register");
     let mut session = Session::load(&path).expect("load");
     assert_eq!(session.register(), Some(&ours));
 
     // A file writer replaces the register after we loaded.
-    nle_core::save_register(&path, Some(&foreign)).expect("foreign yank");
+    nle_store::save_register(&path, Some(&foreign)).expect("foreign yank");
     session.set_register(Some(ours.clone()));
     session.save_if(true, true).expect("save");
 
     assert_eq!(
-        nle_core::load_register(&path),
+        nle_store::load_register(&path),
         Some(foreign.clone()),
         "the shell's register survived"
     );
@@ -87,7 +87,7 @@ fn save_if_does_not_clobber_a_foreign_register() {
     // The stamp is re-baselined, so the next save writes again.
     session.set_register(Some(ours.clone()));
     session.save_if(true, true).expect("save");
-    assert_eq!(nle_core::load_register(&path), Some(ours));
+    assert_eq!(nle_store::load_register(&path), Some(ours));
 }
 
 #[test]
@@ -100,8 +100,8 @@ fn a_refused_command_does_not_migrate_the_legacy_register() {
             duration: nle_core::Seconds::from_integer(1),
         }),
     );
-    nle_core::save_register(&path, Some(&reg)).expect("seed register");
-    let current = nle_core::register_path(&path);
+    nle_store::save_register(&path, Some(&reg)).expect("seed register");
+    let current = nle_store::register_path(&path);
     let legacy = path.with_extension("clipboard.json");
     std::fs::copy(&current, &legacy).expect("copy legacy register");
     std::fs::remove_file(&current).expect("remove current register");
@@ -128,12 +128,12 @@ fn save_if_does_not_restamp_an_unchanged_register() {
             duration: nle_core::Seconds::from_integer(1),
         }),
     );
-    nle_core::save_register(&path, Some(&reg)).expect("seed register");
+    nle_store::save_register(&path, Some(&reg)).expect("seed register");
     let mut session = Session::load(&path).expect("load");
     #[cfg(unix)]
     let before = {
         use std::os::unix::fs::MetadataExt as _;
-        std::fs::metadata(nle_core::register_path(&path))
+        std::fs::metadata(nle_store::register_path(&path))
             .expect("register metadata")
             .ino()
     };
@@ -143,7 +143,7 @@ fn save_if_does_not_restamp_an_unchanged_register() {
     assert_eq!(
         {
             use std::os::unix::fs::MetadataExt as _;
-            std::fs::metadata(nle_core::register_path(&path))
+            std::fs::metadata(nle_store::register_path(&path))
                 .expect("register metadata")
                 .ino()
         },
@@ -349,13 +349,13 @@ fn a_same_value_yank_batch_restamps_the_register() {
             duration: nle_core::Seconds::from_integer(2),
         }),
     );
-    nle_core::save_register(&path, Some(&reg)).expect("seed register");
+    nle_store::save_register(&path, Some(&reg)).expect("seed register");
     let mut session = Session::load(&path).expect("load");
     let revision = session.revision();
     #[cfg(unix)]
     let before = {
         use std::os::unix::fs::MetadataExt as _;
-        std::fs::metadata(nle_core::register_path(&path))
+        std::fs::metadata(nle_store::register_path(&path))
             .expect("register metadata")
             .ino()
     };
@@ -375,7 +375,7 @@ fn a_same_value_yank_batch_restamps_the_register() {
     assert_ne!(
         {
             use std::os::unix::fs::MetadataExt as _;
-            std::fs::metadata(nle_core::register_path(&path))
+            std::fs::metadata(nle_store::register_path(&path))
                 .expect("register metadata")
                 .ino()
         },
@@ -424,7 +424,7 @@ fn set_actor_after_unsaved_edit_keeps_saved_baseline() {
         .expect("unsaved edit");
     let actor = Actor::Agent("nile-serve".into());
     session.set_actor(actor.clone());
-    let state = nle_core::state::state_dir(&path);
+    let state = nle_store::state::state_dir(&path);
     std::fs::create_dir_all(state.parent().expect(".nile root")).expect("create .nile");
     std::fs::write(&state, b"not a directory").expect("block state dir");
 
@@ -455,7 +455,7 @@ fn failed_save_preserves_the_session_actor() {
             0.0,
         )
         .expect("edit before the failed save");
-    let state = nle_core::state::state_dir(&path);
+    let state = nle_store::state::state_dir(&path);
     std::fs::create_dir_all(state.parent().expect(".nile root")).expect("create .nile");
     std::fs::write(&state, b"not a directory").expect("block state dir");
 
@@ -478,7 +478,7 @@ fn failed_rollback_does_not_rebaseline_project_stamp() {
     session.set_playhead(1.0);
     let original = std::fs::metadata(&path).expect("meta").permissions();
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o444)).expect("read-only");
-    let state = nle_core::state::state_dir(&path);
+    let state = nle_store::state::state_dir(&path);
     std::fs::create_dir_all(state.parent().expect(".nile root")).expect("create .nile");
     std::fs::write(&state, b"not a directory").expect("block state dir");
 
@@ -505,7 +505,7 @@ fn a_remote_session_round_trips_actions_and_sequences() {
     let path = dir.path().join("p.json");
     let project = project_with_clip();
     project.save(&path).unwrap();
-    let socket = nle_core::state::session_socket_path(&path);
+    let socket = nle_store::state::session_socket_path(&path);
     std::fs::create_dir_all(socket.parent().unwrap()).unwrap();
     let listener = UnixListener::bind(&socket).unwrap();
     let direct = Session::from_history(project, History::default(), path.clone());
@@ -709,7 +709,7 @@ fn a_history_write_failure_restores_the_project_file() {
     let mut session = Session::load(&path).expect("load");
     session.set_playhead(1.0);
     let project_before = std::fs::read(&path).expect("project bytes");
-    let state = nle_core::state::state_dir(&path);
+    let state = nle_store::state::state_dir(&path);
     std::fs::create_dir_all(state.parent().expect(".nile root")).expect("create .nile");
     std::fs::write(&state, b"not a directory").expect("block state dir");
 
@@ -734,7 +734,7 @@ fn a_late_audio_save_failure_leaves_no_audio_change_on_disk_or_in_memory() {
     let mut session = Session::load(&path).expect("load");
     let before = session.project().clone();
     let project_before = std::fs::read(&path).expect("project bytes");
-    let state = nle_core::state::state_dir(&path);
+    let state = nle_store::state::state_dir(&path);
     std::fs::create_dir_all(state.parent().expect(".nile root")).expect("create .nile");
     std::fs::write(&state, b"not a directory").expect("block state dir");
 

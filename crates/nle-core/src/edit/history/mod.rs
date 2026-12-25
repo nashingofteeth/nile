@@ -11,11 +11,9 @@
 //! `apply`. This file owns the stacks, their sidecar, and the record methods.
 
 use std::collections::BTreeMap;
-use std::io::Write as _;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
-use tempfile::NamedTempFile;
 
 use crate::annotation::{Anchor, Annotation, AnnotationKind, reanchor_timeline};
 use crate::media::RawProbe;
@@ -26,7 +24,7 @@ use super::{EditError, HISTORY_VERSION, MAX_HISTORY};
 
 mod apply;
 mod change;
-mod persist;
+mod state;
 mod undo;
 
 use apply::substitute;
@@ -717,11 +715,4 @@ pub struct HistoriesState {
     pub version: u32,
     /// One stack pair per sequence id.
     pub stacks: BTreeMap<u32, HistoryState>,
-}
-
-/// Only the version, so a pre-v28 sidecar (with no `stacks`) is refused by
-/// version instead of failing as a missing field.
-#[derive(serde::Deserialize)]
-struct VersionProbe {
-    version: u32,
 }

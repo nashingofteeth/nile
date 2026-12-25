@@ -9,6 +9,7 @@
 //! window crossing a rollover or an on-air gap samples each column from the
 //! part that was live then; a gap or an audio-only part is a black cell.
 
+use nle_store::prelude::*;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;

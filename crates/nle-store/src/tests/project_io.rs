@@ -1,5 +1,83 @@
 use super::*;
 
+fn probe_report(duration: &str, w: u32, h: u32, rate: &str, audio: bool) -> RawProbe {
+    let mut probe = Probe::new()
+        .duration(duration)
+        .size(w, h)
+        .rate(rate)
+        .pix_fmt("yuv420p");
+    if audio {
+        probe = probe.stereo_layout();
+    }
+    probe.build()
+}
+
+fn sample_project() -> Project {
+    let mut p = Project::new();
+    let (a0, _) = p
+        .add_asset("a.mp4".into(), probe_report("10", 1920, 1080, "30/1", true))
+        .expect("asset");
+    let (a1, _) = p
+        .add_asset(
+            "b.mp4".into(),
+            probe_report("8", 1280, 720, "30000/1001", false),
+        )
+        .expect("asset");
+    let mut h = History::default();
+    let batch = edit::paste_ripple(
+        &p,
+        &Segment::Clip(Clip {
+            id: 0,
+            asset: a0,
+            asset_in: Seconds::from_integer(0),
+            asset_out: Seconds::from_integer(2),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+        }),
+        0.0,
+    )
+    .unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    let batch = edit::paste_ripple(
+        &p,
+        &Segment::Clip(Clip {
+            id: 0,
+            asset: a1,
+            asset_in: Seconds::from_integer(2),
+            asset_out: Seconds::from_integer(5),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+        }),
+        2.0,
+    )
+    .unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    p
+}
+
+fn audio_track_clip(id: u32) -> Track {
+    Track {
+        kind: TrackKind::Audio,
+        muted: false,
+        sync: true,
+        segments: vec![Segment::Clip(Clip {
+            id,
+            asset: 1,
+            asset_in: Seconds::from_integer(0),
+            asset_out: Seconds::from_integer(2),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+        })],
+    }
+}
+
+fn provenance() -> Provenance {
+    Provenance {
+        actor: Actor::Human,
+        at: 0,
+    }
+}
+
 #[test]
 fn serde_round_trip_is_exact() {
     let p = sample_project();
@@ -393,7 +471,7 @@ fn a_dip_transition_round_trips_and_a_malformed_color_refuses_load() {
             id,
             dur: Seconds::from_integer(1),
             kind: TransitionKind::Dip {
-                color: crate::timeline::Rgb {
+                color: nle_core::timeline::Rgb {
                     r: 0x0a,
                     g: 0xbc,
                     b: 0xde,
@@ -418,7 +496,7 @@ fn a_dip_transition_round_trips_and_a_malformed_color_refuses_load() {
             Some(Segment::Transition(t))
                 if t.kind
                     == TransitionKind::Dip {
-                        color: crate::timeline::Rgb {
+                        color: nle_core::timeline::Rgb {
                             r: 0x0a,
                             g: 0xbc,
                             b: 0xde
@@ -468,4 +546,54 @@ fn save_refuses_a_wrong_project_version() {
     let old: Project = serde_json::from_value(value).unwrap();
     assert!(matches!(old.save(&path), Err(ProjectError::Version(25))));
     assert!(!path.exists(), "a wrong-version save writes nothing");
+}
+
+fn adjustment_segment(id: u32, duration: i64) -> Segment {
+    Segment::Adjustment(nle_core::timeline::AdjustmentSegment {
+        id,
+        duration: Seconds::from_integer(duration),
+        effects: vec![Effect::eq(0.2, 1.0, 0.0)],
+    })
+}
+
+#[test]
+fn project_v33_persists_an_adjustment_and_rejects_old_files() {
+    assert_eq!(PROJECT_VERSION, 33);
+    let mut p = sample_project();
+    p.timeline
+        .video_track_mut()
+        .unwrap()
+        .segments
+        .push(adjustment_segment(3, 2));
+    p.validate().expect("valid adjustment");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nile.json");
+    p.save(&path).unwrap();
+    let loaded = Project::load(&path).unwrap();
+    assert_eq!(loaded, p);
+    assert_eq!(p.next_clip_id().unwrap(), 4, "shared id space");
+
+    // A v32 file is refused, not migrated silently.
+    let mut value: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    value["version"] = serde_json::json!(32);
+    let old = dir.path().join("old.json");
+    std::fs::write(&old, serde_json::to_string_pretty(&value).unwrap()).unwrap();
+    assert!(matches!(
+        Project::load(&old),
+        Err(ProjectError::Version(32))
+    ));
+}
+
+#[test]
+fn validate_refuses_a_negative_playhead_even_when_saving() {
+    let mut p = Project::new();
+    p.playhead = Seconds::from_integer(-5);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nile.json");
+    assert!(matches!(
+        p.save(&path),
+        Err(ProjectError::NegativePlayhead(1))
+    ));
+    assert!(!path.exists(), "a refused save writes nothing");
 }

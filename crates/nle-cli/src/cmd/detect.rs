@@ -1,6 +1,7 @@
 //! `nile detect-edits`: probe a rendered file for its cuts and rebuild the
 //! timeline from the spans.
 
+use nle_store::prelude::*;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};

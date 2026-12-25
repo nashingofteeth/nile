@@ -1,4 +1,4 @@
-//! Project file I/O: load (version-checked and validated) and atomic save.
+//! Project file loading and atomic saving.
 //!
 //! The format is the EDL, JSON with exact rational times. There is no silent
 //! migration: an unknown version is rejected, never misread. `nile project
@@ -9,9 +9,20 @@ use std::fs;
 use std::io::Write as _;
 use std::path::Path;
 
+use nle_core::project::{PROJECT_VERSION, Project, ProjectError};
 use tempfile::NamedTempFile;
 
-use super::{PROJECT_VERSION, Project, ProjectError};
+/// Read and atomically persist a [`Project`] file.
+pub trait ProjectStore: Sized {
+    /// Read and validate a project file.
+    ///
+    /// A missing file is [`ProjectError::NotFound`]; a version other than
+    /// `PROJECT_VERSION` is refused rather than migrated.
+    fn load(path: &Path) -> Result<Self, ProjectError>;
+
+    /// Validate and atomically save this project.
+    fn save(&self, path: &Path) -> Result<(), ProjectError>;
+}
 
 /// Only the version, so a newer body's unknown fields/variants never reach
 /// serde before the gate.
@@ -20,13 +31,8 @@ struct VersionProbe {
     version: u32,
 }
 
-impl Project {
-    /// Read and validate a project file.
-    ///
-    /// A missing file is [`ProjectError::NotFound`]; a version other than
-    /// [`PROJECT_VERSION`] is refused rather than migrated. Structural checks
-    /// run before the project is handed back, so a loaded project is valid.
-    pub fn load(path: &Path) -> Result<Self, ProjectError> {
+impl ProjectStore for Project {
+    fn load(path: &Path) -> Result<Self, ProjectError> {
         let text = match fs::read_to_string(path) {
             Ok(t) => t,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -56,9 +62,9 @@ impl Project {
     /// first so the rename updates the real file and the link survives (a
     /// rename over the link would replace the link with a regular file). The
     /// fallback keeps `init`'s not-yet-created path lexical.
-    pub fn save(&self, path: &Path) -> Result<(), ProjectError> {
-        if self.version != PROJECT_VERSION {
-            return Err(ProjectError::Version(self.version));
+    fn save(&self, path: &Path) -> Result<(), ProjectError> {
+        if self.version() != PROJECT_VERSION {
+            return Err(ProjectError::Version(self.version()));
         }
         self.validate()?;
         self.check_source_bounds()?;

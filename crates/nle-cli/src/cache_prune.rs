@@ -13,7 +13,7 @@ use std::time::{Duration, SystemTime};
 use crate::proxy::{ProxyError, PruneReport};
 
 fn cache_subdir(project_path: &Path, name: &str) -> PathBuf {
-    nle_core::state::cache_dir(project_path).join(name)
+    nle_store::state::cache_dir(project_path).join(name)
 }
 
 /// The keyframe-list cache directory.

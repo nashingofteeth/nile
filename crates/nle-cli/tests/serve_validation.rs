@@ -79,7 +79,7 @@ fn a_zero_speed_paste_does_not_latch_the_socket_server_read_only() {
     let sandbox = Sandbox::new();
     sandbox.base();
     let _server = KillOnDrop(common::spawn_socket_server(&sandbox, &[]));
-    let socket = nle_core::state::session_socket_path(&sandbox.file(P));
+    let socket = nle_store::state::session_socket_path(&sandbox.file(P));
     let mut client = common::socket_client(&socket, Duration::from_secs(5));
     let hello = client.hello().expect("hello");
     let bad = nle_core::Action::Paste {
@@ -174,7 +174,7 @@ fn a_refused_job_submit_removes_parents_it_created() {
 
     let sandbox = Sandbox::new();
     sandbox.base();
-    let jobs_dir = nle_core::state::jobs_dir(&sandbox.file(P));
+    let jobs_dir = nle_store::state::jobs_dir(&sandbox.file(P));
     std::fs::create_dir_all(&jobs_dir).expect("jobs dir");
     let original = std::fs::metadata(&jobs_dir).unwrap().permissions();
     std::fs::set_permissions(&jobs_dir, std::fs::Permissions::from_mode(0o555)).unwrap();

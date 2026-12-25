@@ -1,6 +1,7 @@
 //! Behaviour: project state, history, cache, defaults and file layout.
 //!
 
+use nle_store::prelude::*;
 mod common;
 
 use std::fs;
@@ -629,7 +630,7 @@ fn a_symlinked_project_directory_keeps_state_beside_the_real_file() {
     // the same directory: what matters is that the history lands in the real
     // tree, and that no second `.nile` appears beside the sandbox's other
     // entries.
-    let history = nle_core::state::history_path(&real.join("nile.json"));
+    let history = nle_store::state::history_path(&real.join("nile.json"));
     assert!(
         history.is_file(),
         "history is not under the real project's state dir: {history:?} in {:?}",

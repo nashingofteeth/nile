@@ -26,7 +26,6 @@ mod fit;
 mod group;
 mod id;
 mod invariants;
-mod io;
 mod sequence;
 mod track_no;
 mod validate;
@@ -465,6 +464,13 @@ pub struct Project {
 
 fn default_active() -> u32 {
     1
+}
+
+impl Project {
+    /// The serialized project schema version ([`PROJECT_VERSION`]).
+    pub fn version(&self) -> u32 {
+        self.version
+    }
 }
 
 impl Deref for Project {

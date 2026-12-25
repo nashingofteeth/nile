@@ -1,5 +1,6 @@
 //! Synthetic Kumquat-style action-batch fixture shared by the behaviour test.
 
+use nle_store::prelude::*;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};

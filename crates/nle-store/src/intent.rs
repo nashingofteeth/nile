@@ -1,10 +1,12 @@
+//! The intent store and approval-policy sidecar under
+//! `.nile/<project-id>/`.
+
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::state::state_dir;
+use nle_core::intent::{ApprovalPolicy, Intent, IntentError};
 
-use super::error::*;
-use super::model::*;
+use crate::state::state_dir;
 
 /// The intent store under `.nile/<project-id>/intents/`.
 pub struct IntentStore {
@@ -143,11 +145,47 @@ impl IntentStore {
     }
 }
 
-pub(super) fn approval_path(project_path: &Path) -> PathBuf {
+/// Read and write the project's approval policy sidecar.
+pub trait ApprovalPolicyStore: Sized {
+    /// Read the policy beside a project, or the default when absent.
+    fn load(project_path: &Path) -> Result<Self, IntentError>;
+
+    /// Write the policy atomically.
+    fn save(&self, project_path: &Path) -> Result<(), IntentError>;
+}
+
+impl ApprovalPolicyStore for ApprovalPolicy {
+    fn load(project_path: &Path) -> Result<Self, IntentError> {
+        let path = approval_path(project_path);
+        match std::fs::read_to_string(&path) {
+            Ok(text) => {
+                let policy: Self = serde_json::from_str(&text)
+                    .map_err(|error| IntentError::Json(0, format!("approval: {error}")))?;
+                policy.validate()?;
+                Ok(policy)
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(error) => Err(IntentError::Io(error.to_string())),
+        }
+    }
+
+    fn save(&self, project_path: &Path) -> Result<(), IntentError> {
+        self.validate()?;
+        let path = approval_path(project_path);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| IntentError::Io(e.to_string()))?;
+        }
+        let bytes = serde_json::to_vec_pretty(self)
+            .map_err(|e| IntentError::Invalid(format!("approval: {e}")))?;
+        write_atomic(&path, &bytes)
+    }
+}
+
+fn approval_path(project_path: &Path) -> PathBuf {
     state_dir(project_path).join("approval.json")
 }
 
-pub(super) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), IntentError> {
+fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), IntentError> {
     let dir = path.parent().unwrap_or_else(|| Path::new("."));
     std::fs::create_dir_all(dir).map_err(|e| IntentError::Io(e.to_string()))?;
     let tmp = dir.join(format!(
@@ -164,23 +202,9 @@ pub(super) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), IntentError>
     })
 }
 
-pub(super) fn now_ms() -> u64 {
+fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0)
-}
-
-pub(super) fn validate_relative(path: &str) -> Result<(), IntentError> {
-    let path = Path::new(path);
-    if path.is_absolute()
-        || path
-            .components()
-            .any(|c| matches!(c, std::path::Component::ParentDir))
-    {
-        return Err(IntentError::Invalid(format!(
-            "artifact path {path:?} must stay relative and inside the expert workspace"
-        )));
-    }
-    Ok(())
 }

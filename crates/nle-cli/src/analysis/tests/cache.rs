@@ -87,7 +87,7 @@ fn prune_removes_old_samples_and_staging_but_never_products() {
     stage("notes", 9, old);
 
     // Products are state, under `analysis/`, not under `cache/`.
-    let products = nle_core::state::state_dir(&project).join("analysis/products");
+    let products = nle_store::state::state_dir(&project).join("analysis/products");
     std::fs::create_dir_all(&products).unwrap();
     let product = products.join("a1-0123456789abcdef");
     std::fs::write(&product, b"product").unwrap();

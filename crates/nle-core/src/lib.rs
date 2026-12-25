@@ -1,9 +1,9 @@
 //! nle-core: the pure heart of the editor.
 //!
-//! Everything in here is *logic* — time math, media metadata, the EDL
-//! data model and edit operations. No files are executed, no processes
-//! spawned (the project save/load is I/O but pure-data I/O).
-//! Keeping it pure means it can be unit-tested exhaustively and instantly.
+//! Everything in here is *logic* — time math, media metadata, the EDL data
+//! model and edit operations. It performs no filesystem, process or network
+//! I/O; durable stores and sidecars live in `nle-store`. Keeping it pure means
+//! it can be unit-tested exhaustively and instantly.
 
 #![warn(missing_docs)]
 
@@ -27,7 +27,6 @@ pub mod perceive;
 pub mod project;
 pub mod provenance;
 pub mod report;
-pub mod state;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 pub mod time;
@@ -43,14 +42,13 @@ pub use crate::{
 };
 pub use action::{
     Action, DEFAULT_TRANSITION_FRAMES, Edge, GapLen, Outcome, ParseDefaults, ParseError, Register,
-    RegisterEntry, SpeedPercent, Target, TextLen, TransitionLen, TrimTarget, load_register,
-    load_register_without_migration, parse_speed_percent, register_path, run_action, save_register,
-    track_label,
+    RegisterEntry, SpeedPercent, Target, TextLen, TransitionLen, TrimTarget, parse_speed_percent,
+    run_action, track_label,
 };
 pub use analysis::{
-    AnalysisError, AnalysisProduct, AnalysisStores, AnalyzerInfo, BoxRect, DetectedBox, FrameBoxes,
-    ProductError, ProductResult, ProductSample, ProductStore, SampleGrid, SourceSignature,
-    SubjectKey, Transcript, TranscriptInput, TranscriptStore, Word,
+    AnalysisError, AnalysisProduct, AnalysisSource, AnalyzerInfo, BoxRect, DetectedBox,
+    EmptyAnalysis, FrameBoxes, ProductError, ProductResult, ProductSample, SampleGrid,
+    SourceSignature, SubjectKey, Transcript, TranscriptInput, Word,
 };
 pub use annotation::{Anchor, Annotation, AnnotationKind, AnnotationStatus, ClipPoint, SourceRef};
 pub use detect::{Span, reconstruct};
@@ -69,13 +67,13 @@ pub use intent::{
     Approval, ApprovalPolicy, ArtifactRef, AudioSnapshot, AudioSummaryRef, CONTACT_SHEET_COLUMNS,
     ContactSheetRef, EvidenceBundle, EvidenceDiff, EvidenceProvenance, EvidenceRefs,
     ExpectationVerdict, Intent, IntentError, IntentExpectation, IntentRange, IntentScope,
-    IntentSequence, IntentState, IntentStore, IntentWork, MAX_EVIDENCE_AUDIO_SUMMARIES,
-    MAX_EVIDENCE_REPORTS, MAX_EVIDENCE_STILLS, MAX_REVIEW_NOTE_BYTES, PlayheadAnchor,
-    PlayheadEvidence, ReportEvidenceRef, SequenceEvidence, StillRef, TrackEvidence,
+    IntentSequence, IntentState, IntentWork, MAX_EVIDENCE_AUDIO_SUMMARIES, MAX_EVIDENCE_REPORTS,
+    MAX_EVIDENCE_STILLS, MAX_REVIEW_NOTE_BYTES, PlayheadAnchor, PlayheadEvidence,
+    ReportEvidenceRef, SequenceEvidence, StillRef, TrackEvidence,
 };
 pub use jobs::{
     BatchId, ExportPreset, JOB_VERSION, JobError, JobExport, JobProgress, JobRecord, JobState,
-    JobStore, Recovery,
+    Recovery,
 };
 pub use media::{RawFormat, RawProbe, RawStream};
 pub use project::{

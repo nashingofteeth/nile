@@ -9,6 +9,7 @@
 //! `sequence #N: segment #M is duplicated` and deliberately leaves a project
 //! that does not load. Change those messages only with their tests.
 
+use nle_store::prelude::*;
 mod common;
 
 use common::*;

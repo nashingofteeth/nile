@@ -1,6 +1,7 @@
 //! Sequence, group, annotation and report commands.
 
 use super::*;
+use nle_store::prelude::*;
 
 use crate::session::WriteGuard;
 

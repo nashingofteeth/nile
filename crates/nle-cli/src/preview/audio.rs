@@ -10,7 +10,7 @@ use super::{PreviewError, Segment, assemble_edl, ensure_black_file};
 
 /// The cache directory for continuous preview audio masters.
 pub fn preview_audio_cache_dir(project_path: &Path) -> PathBuf {
-    nle_core::state::cache_dir(project_path).join("audio")
+    nle_store::state::cache_dir(project_path).join("audio")
 }
 
 /// Prune this project's continuous preview audio masters.

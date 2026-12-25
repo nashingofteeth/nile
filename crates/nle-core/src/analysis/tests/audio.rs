@@ -43,21 +43,6 @@ fn audio_product(dir: &Path) -> AnalysisProduct {
 }
 
 #[test]
-fn audio_levels_round_trip_with_integer_amplitudes() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = ProductStore::at(&dir.path().join("nile.json"));
-    let product = audio_product(dir.path());
-    let hash = store.import(&product).unwrap();
-    assert!(hash.starts_with("a1-"), "{hash}");
-    assert_eq!(store.load(&hash).unwrap(), product);
-    let text = String::from_utf8(product.canonical_bytes()).unwrap();
-    assert!(text.contains("\"kind\":\"audio_levels\""), "{text}");
-    assert!(text.contains("\"rms_millionths\":500000"), "{text}");
-    assert!(text.contains("\"peak_millionths\":500000"), "{text}");
-    assert!(!text.contains(".0,"), "amplitudes stay integers: {text}");
-}
-
-#[test]
 fn audio_levels_validation_refuses_non_tiling_windows_and_bad_levels() {
     let dir = tempfile::tempdir().unwrap();
     let product = audio_product(dir.path());

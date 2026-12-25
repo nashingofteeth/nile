@@ -12,7 +12,7 @@ fn project_with_lock(name: &str, owner: &str, pid: u32) -> (tempfile::TempDir, P
     let dir = tempfile::tempdir().expect("tempdir");
     let project = dir.path().join(name);
     std::fs::write(&project, "{}").expect("project");
-    let lock = nle_core::state::session_lock_path(&project);
+    let lock = nle_store::state::session_lock_path(&project);
     std::fs::create_dir_all(lock.parent().unwrap()).expect("state dir");
     std::fs::write(&lock, format!("{pid}\n{owner}\n")).expect("lock");
     (dir, project)

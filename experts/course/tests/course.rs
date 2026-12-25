@@ -2,16 +2,18 @@
 
 pub mod course {
     pub mod fixture;
+    pub mod nile;
 }
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Output};
 
 use course::fixture::{
     file_start_mic_fixture, fixture, long_mic_fixture, long_mic_without_shape_fixture,
     renamed_iso_fixture, same_name_fixture, words,
 };
+use course::nile::nile_bin;
 
 use course_expert::plan::PickupKind;
 use course_expert::{
@@ -487,7 +489,7 @@ fn a_real_project_stays_read_only_across_a_plan() {
         ".nile changed outside analysis/"
     );
     // The transcript is the analysis.add product the snapshot excludes.
-    let state = nle_core::state::state_dir(&root.join("nile.json"));
+    let state = nle_store::state::state_dir(&root.join("nile.json"));
     assert!(state.join("analysis/transcripts").is_dir(), "analysis");
     assert!(plan.report.contains("S1/CAM 1"), "{}", plan.report);
     let switcher = plan
@@ -580,22 +582,6 @@ fn walk_state(base: &Path, dir: &Path, files: &mut BTreeMap<String, Vec<u8>>) {
             );
         }
     }
-}
-
-fn nile_bin() -> PathBuf {
-    if let Some(bin) = std::env::var_os("NILE_BIN") {
-        return PathBuf::from(bin);
-    }
-    let sibling = Path::new(env!("CARGO_BIN_EXE_course"))
-        .parent()
-        .unwrap()
-        .join("nile");
-    assert!(
-        sibling.is_file(),
-        "course tests need the workspace nile binary at {}; run `cargo build -p nile`, or set NILE_BIN",
-        sibling.display()
-    );
-    sibling
 }
 
 fn run_nile_ok(nile: &Path, root: &Path, args: &[&str]) -> Output {

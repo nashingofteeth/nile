@@ -174,7 +174,7 @@ fn a_foreign_register_write_is_foreign_owned() {
             duration: Seconds::from_integer(1),
         }),
     );
-    nle_core::save_register(&path, Some(&register)).expect("foreign yank");
+    nle_store::save_register(&path, Some(&register)).expect("foreign yank");
     handler
         .handle(&Call::Hello)
         .expect("hello refreshes the register");
@@ -252,7 +252,7 @@ fn a_persisted_register_starts_foreign_owned() {
             duration: Seconds::from_integer(1),
         }),
     );
-    nle_core::save_register(&path, Some(&register)).expect("persisted register");
+    nle_store::save_register(&path, Some(&register)).expect("persisted register");
 
     let handler = crate::serve::build_handler(&path).expect("build");
     assert_eq!(
@@ -300,7 +300,7 @@ fn a_persisted_register_refuses_the_mcp_session() {
             duration: Seconds::from_integer(1),
         }),
     );
-    nle_core::save_register(&path, Some(&register)).expect("persisted register");
+    nle_store::save_register(&path, Some(&register)).expect("persisted register");
 
     let mut handler = crate::serve::build_read_only_handler(&path).expect("mcp handler");
     assert_eq!(handler.ownership.client, Some(1));
@@ -356,7 +356,7 @@ fn a_foreign_register_clear_has_no_owner() {
     assert_eq!(handler.ownership.register_owner, Some(1));
 
     let path = handler.session.path().to_path_buf();
-    nle_core::save_register(&path, None).expect("foreign clear");
+    nle_store::save_register(&path, None).expect("foreign clear");
     handler
         .handle(&Call::Hello)
         .expect("hello refreshes the register");

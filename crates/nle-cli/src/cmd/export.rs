@@ -1,5 +1,6 @@
 //! `nile export`: choose a quality tier and render the timeline.
 
+use nle_store::prelude::*;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};

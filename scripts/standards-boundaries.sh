@@ -3,7 +3,7 @@
 #
 # Usage: scripts/standards-boundaries.sh [--self-test]
 #
-# Checks crate purity (no process/network/ffmpeg in nle-core or nle-protocol),
+# Checks crate purity (no filesystem/process/network/ffmpeg in nle-core or nle-protocol),
 # expert/client boundaries, frozen runtime dependencies, no-shell ffmpeg/mpv
 # invocation with -- terminators and isolated mpv config/IPC, loopback-only
 # networking, cargo ownership, quiet monitor renders, Rex pane lifecycle/order
@@ -18,7 +18,7 @@ root=$(cd "${BOUNDARY_ROOT:-$self_dir/..}" && pwd -P)
 if [ "${1:-}" = "--self-test" ]; then
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp" "$tmp.keep"' EXIT
-  mkdir -p "$tmp/scripts" "$tmp/crates/nle-core/src" "$tmp/crates/nle-protocol/src" \
+  mkdir -p "$tmp/scripts" "$tmp/crates/nle-core/src" "$tmp/crates/nle-store/src" "$tmp/crates/nle-protocol/src" \
     "$tmp/crates/nle-expert-kit/src" "$tmp/crates/nle-ffmpeg/src/graph" \
     "$tmp/crates/nle-ffmpeg/src/sampling" "$tmp/crates/nle-cli/src/cmd" \
     "$tmp/crates/nle-cli/src/cmd/project" "$tmp/crates/nle-cli/src/preview" \
@@ -51,7 +51,7 @@ rustflags = ["-C", "target-cpu=native", "-C", "link-arg=-fuse-ld=lld"]
 linker = "clang"
 rustflags = ["-C", "target-cpu=native", "-C", "link-arg=-fuse-ld=lld"]
 EOF
-  for crate in nle-core nle-protocol nle-expert-kit nle-ffmpeg nle-cli; do
+  for crate in nle-core nle-store nle-protocol nle-expert-kit nle-ffmpeg nle-cli; do
     printf '[package]\nname = "%s"\n\n[dependencies]\nserde.workspace = true\n' "$crate" \
       > "$tmp/crates/$crate/Cargo.toml"
     printf 'pub fn ok() {}\n' > "$tmp/crates/$crate/src/lib.rs"
@@ -256,6 +256,32 @@ EOF
 
   printf 'use std::net::TcpStream;\n' > "$tmp/crates/nle-core/src/bad.rs"
   expect_fail "nle-core network"
+  restore
+
+  printf 'fn bad() { let _ = std::fs::read_to_string("x"); }\n' \
+    > "$tmp/crates/nle-core/src/bad.rs"
+  expect_fail "nle-core filesystem I/O"
+  restore
+
+  cat > "$tmp/crates/nle-core/src/bad.rs" <<'EOF'
+fn ok() {}
+#[cfg(test)]
+mod tests {
+    fn helper() { let _ = std::fs::read_to_string("x"); }
+}
+EOF
+  expect_pass "nle-core test-only filesystem fixture"
+  restore
+
+  cat > "$tmp/crates/nle-core/Cargo.toml" <<'EOF'
+[package]
+name = "nle-core"
+
+[dependencies]
+serde.workspace = true
+tempfile = "3"
+EOF
+  expect_fail "nle-core filesystem runtime dependency"
   restore
 
   printf 'use std::fs;\n' > "$tmp/crates/nle-protocol/src/bad.rs"
@@ -1122,7 +1148,10 @@ def files_under(*dirs: str) -> list[Path]:
     return out
 
 
-NILE_CRATES = ("nle-core", "nle-ffmpeg", "nle-protocol", "nle-expert-kit", "nle-cli", "nile-mcp")
+NILE_CRATES = (
+    "nle-core", "nle-store", "nle-ffmpeg", "nle-protocol", "nle-expert-kit", "nle-cli",
+    "nile-mcp",
+)
 def crate_sources(crate: str) -> list[Path]:
     base = root / "crates" / crate
     paths = list(sorted((base / "src").rglob("*.rs"))) if (base / "src").is_dir() else []
@@ -1177,6 +1206,23 @@ for crate in NILE_CRATES:
                     (r"\bnle_ffmpeg\b", "nle-core must not import nle-ffmpeg"),
                 ],
             )
+            core_text = production_text(path)
+            rel = path.relative_to(root).as_posix()
+            for pattern, why in [
+                (r"\bstd::fs\b", "nle-core must not do filesystem I/O"),
+                (r"\bfs\s*::", "nle-core must not do filesystem I/O"),
+                (r"\bfs\s+as\b", "nle-core must not alias the filesystem module"),
+                (r"\bstd\s*::\s*\{[^}]*\bfs\b",
+                 "nle-core must not import the filesystem module group"),
+                (r"\b(?:File|OpenOptions|NamedTempFile)::",
+                 "nle-core must not open files or temp files"),
+                (r"\btempfile\b", "nle-core must not use tempfile"),
+                (r"\bstd::path::absolute\b", "nle-core must not resolve filesystem paths"),
+            ]:
+                m = re.search(pattern, core_text)
+                if m:
+                    add(rel, core_text.count("\n", 0, m.start()) + 1, why)
+                    break
         elif crate == "nle-protocol":
             scan_file(
                 path,
@@ -1281,7 +1327,7 @@ ALLOWED_EXTERNAL = {
     "clap", "anyhow", "thiserror", "serde", "serde_json", "num-rational", "tempfile",
     "ratatui", "crossterm",
 }
-ALLOWED_INTERNAL = {"nle-core", "nle-ffmpeg", "nle-protocol", "nle-expert-kit"}
+ALLOWED_INTERNAL = {"nle-core", "nle-store", "nle-ffmpeg", "nle-protocol", "nle-expert-kit"}
 ALLOWED_WORKSPACE = ALLOWED_EXTERNAL
 
 
@@ -1328,8 +1374,15 @@ if workspace.is_file():
             continue
         for table, deps in dependency_tables(data):
             for key in deps:
+                if (
+                    cargo.parent.name == "nle-core"
+                    and key == "tempfile"
+                    and not table.endswith("dev-dependencies")
+                ):
+                    add(rel, 1, "nle-core production dependencies must not include tempfile")
                 if key in expert_programs | expert_dirs | {"nle-expert-kit"} and cargo.parent.name in {
-                    "nle-core", "nle-ffmpeg", "nle-protocol", "nle-cli", "nile-mcp"
+                    "nle-core", "nle-store", "nle-ffmpeg", "nle-protocol", "nle-cli",
+                    "nile-mcp",
                 }:
                     add(rel, 1, f"nile crate must not depend on experts: {key}")
                 if key in ALLOWED_INTERNAL or key in ALLOWED_EXTERNAL:

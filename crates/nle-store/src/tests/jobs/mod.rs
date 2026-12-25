@@ -1,11 +1,13 @@
 use super::*;
 
+const NEXT_ID_FILE: &str = ".next-id";
+
 mod hardening;
 use std::path::Path;
 
-use crate::Seconds;
-use crate::project::{Project, ProjectError};
-use crate::timeline::{Clip, Segment};
+use nle_core::Seconds;
+use nle_core::project::{Project, ProjectError};
+use nle_core::timeline::{Clip, Segment};
 
 fn project() -> Project {
     let mut project = Project::new();
@@ -101,7 +103,7 @@ fn create_refuses_a_project_that_would_not_load() {
 fn create_clamps_a_snapshot_that_reads_past_its_media() {
     let (_dir, store) = store();
     let mut project = project();
-    let probe = crate::testing::probe_video("10");
+    let probe = nle_core::testing::probe_video("10");
     let (asset, _) = project
         .add_asset("/media/red.mp4".into(), probe)
         .expect("asset");

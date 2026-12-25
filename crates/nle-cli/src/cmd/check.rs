@@ -14,13 +14,15 @@
 //! what counts as unverifiable — live in `nle-core/src/expect/`; the report
 //! it reads is described in `docs/pitfalls/render-report.md`.
 
+use nle_store::prelude::*;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
 
 use nle_core::expect::{CheckReport, CheckResult, evaluate_with};
 use nle_core::report::RenderReport;
-use nle_core::{AnalysisStores, AnnotationKind, AnnotationStatus, Project, ProjectError};
+use nle_core::{AnnotationKind, AnnotationStatus, Project, ProjectError};
+use nle_store::AnalysisStores;
 
 use crate::{say, say_err};
 
@@ -211,8 +213,9 @@ mod tests {
     use nle_core::timeline::{Clip, Segment, Track, TrackKind};
     use nle_core::{
         Actor, Anchor, AnnotationKind, ClipPoint, Expectation, Provenance, Transcript,
-        TranscriptStore, VideoSettings, Word,
+        VideoSettings, Word,
     };
+    use nle_store::TranscriptStore;
 
     fn s(n: i64) -> Seconds {
         Seconds::from_integer(n)

@@ -146,7 +146,7 @@ id = "AGENTS.21"
 statement = "Writes through History record; whole-project rebuilds re-baseline via save_and_reset_history; Change::Tracks covers track/sync changes by exact equality; stacks persist."
 kind = "enforced"
 doc = "AGENTS.md#model-invariants"
-enforced_by = ["test:crates/nle-core/src/document/tests/persist.rs", "test:crates/nle-core/src/edit/tests/history/sidecar.rs", "test:crates/nle-core/src/document/tests/sequence.rs", "test:crates/nle-core/src/action/tests/run/tracks.rs", "test:crates/nle-core/src/document/tests/editing.rs"]
+enforced_by = ["test:crates/nle-store/src/tests/document_persist.rs", "test:crates/nle-store/src/tests/history_sidecar.rs", "test:crates/nle-core/src/document/tests/sequence.rs", "test:crates/nle-core/src/action/tests/run/tracks.rs", "test:crates/nle-core/src/document/tests/editing.rs"]
 
 [[rule]]
 id = "AGENTS.22"
@@ -425,7 +425,7 @@ ticket = "T-20261217-standards-rationale-maintenance"
 
 [[rule]]
 id = "AGENTS.rule.nle-core-pure"
-statement = "nle-core is pure timeline logic with no processes."
+statement = "nle-core is pure timeline logic with no filesystem, process or network I/O."
 kind = "enforced"
 doc = "AGENTS.md#layout-and-where-to-read-first"
 enforced_by = ["script:scripts/standards-boundaries.sh"]
@@ -813,7 +813,7 @@ id = "PITFALLS.analysis.053"
 statement = "Analysis list and get are pure reads that never mutate project state."
 kind = "enforced"
 doc = "docs/pitfalls/analysis.md#wire-and-allowlist"
-enforced_by = ["test:crates/nle-cli/tests/serve_analysis.rs", "test:crates/nle-core/src/analysis/tests/product.rs", "test:crates/nle-core/src/analysis/tests/transcript.rs"]
+enforced_by = ["test:crates/nle-cli/tests/serve_analysis.rs", "test:crates/nle-store/src/tests/analysis.rs"]
 
 [[rule]]
 id = "PITFALLS.analysis.054"
@@ -946,7 +946,7 @@ id = "PITFALLS.analysis.072"
 statement = "ProductStore staleness covers Fresh/Stale/Offline and schema/sampler bumps; pruned samples leave products readable."
 kind = "enforced"
 doc = "docs/pitfalls/analysis.md#test-plan"
-enforced_by = ["test:crates/nle-core/src/analysis/tests/product.rs", "test:crates/nle-cli/src/analysis/tests/cache.rs"]
+enforced_by = ["test:crates/nle-store/src/tests/analysis.rs", "test:crates/nle-cli/src/analysis/tests/cache.rs"]
 
 [[rule]]
 id = "PITFALLS.analysis.073"
@@ -1051,14 +1051,14 @@ id = "PITFALLS.analysis.087"
 statement = "Store reads: list summarizes both families, skips foreign/corrupt members, and get returns the validated record (nle-core analysis tests)."
 kind = "enforced"
 doc = "docs/pitfalls/analysis.md#test-plan"
-enforced_by = ["test:crates/nle-core/src/analysis/tests/product.rs", "test:crates/nle-core/src/analysis/tests/transcript.rs"]
+enforced_by = ["test:crates/nle-store/src/tests/analysis.rs"]
 
 [[rule]]
 id = "PITFALLS.analysis.088"
 statement = "External product schema round-trips through ProductStore, summarizes schema without counts and rejects bad payloads."
 kind = "enforced"
 doc = "docs/pitfalls/analysis.md#test-plan"
-enforced_by = ["test:crates/nle-core/src/analysis/tests/product.rs", "test:crates/nle-cli/src/analysis/tests/product.rs"]
+enforced_by = ["test:crates/nle-store/src/tests/analysis.rs", "test:crates/nle-cli/src/analysis/tests/product.rs"]
 
 [[rule]]
 id = "PITFALLS.analysis.089"
@@ -1142,7 +1142,7 @@ id = "PITFALLS.annotations.007"
 statement = "Annotation validation runs on every project save and load."
 kind = "enforced"
 doc = "docs/pitfalls/annotations.md#annotations"
-enforced_by = ["test:crates/nle-core/src/document/tests/persist.rs", "test:crates/nle-core/src/project/tests/annotation.rs", "test:crates/nle-core/src/expect/tests/validation.rs", "test:crates/nle-cli/tests/hostile_ids.rs"]
+enforced_by = ["test:crates/nle-store/src/tests/document_persist.rs", "test:crates/nle-core/src/project/tests/annotation.rs", "test:crates/nle-core/src/expect/tests/validation.rs", "test:crates/nle-cli/tests/hostile_ids.rs"]
 
 [[rule]]
 id = "PITFALLS.annotations.008"
@@ -1310,14 +1310,14 @@ id = "PITFALLS.annotations.031"
 statement = "Import stores a transcript by asset hash under analysis/transcripts from a local file."
 kind = "enforced"
 doc = "docs/pitfalls/annotations.md#transcripts"
-enforced_by = ["test:crates/nle-cli/tests/behaviour_analysis.rs", "test:crates/nle-cli/tests/serve_analysis.rs", "test:crates/nle-cli/tests/hostile_io.rs", "test:crates/nle-core/src/analysis/tests/transcript.rs"]
+enforced_by = ["test:crates/nle-cli/tests/behaviour_analysis.rs", "test:crates/nle-cli/tests/serve_analysis.rs", "test:crates/nle-cli/tests/hostile_io.rs", "test:crates/nle-store/src/tests/analysis.rs"]
 
 [[rule]]
 id = "PITFALLS.annotations.032"
 statement = "Frame and audio samples are disposable cache, not stored transcripts."
 kind = "enforced"
 doc = "docs/pitfalls/annotations.md#transcripts"
-enforced_by = ["test:crates/nle-core/src/analysis/tests/transcript.rs"]
+enforced_by = ["test:crates/nle-store/src/tests/analysis.rs"]
 
 [[rule]]
 id = "PITFALLS.annotations.033"
@@ -1492,7 +1492,7 @@ id = "PITFALLS.crop-keyframes.010"
 statement = "Compatibility: current project v33 / history v36; migrate converts v25/v26/v28/v29/v30/v31/v32 to v33, resets pre-v36 history."
 kind = "enforced"
 doc = "docs/pitfalls/crop-keyframes.md#effect-keyframes"
-enforced_by = ["test:crates/nle-cli/src/cmd/project/migrate.rs", "test:crates/nle-cli/tests/hostile_text.rs", "test:crates/nle-core/src/project/tests/io.rs"]
+enforced_by = ["test:crates/nle-cli/src/cmd/project/migrate.rs", "test:crates/nle-cli/tests/hostile_text.rs", "test:crates/nle-store/src/tests/project_io.rs"]
 
 [[rule]]
 id = "PITFALLS.crop-keyframes.011"
@@ -1646,7 +1646,7 @@ id = "PITFALLS.intents.002"
 statement = "Intent storage uses one schema with bounded work items and payload sizes."
 kind = "enforced"
 doc = "docs/pitfalls/intents.md#intents-and-runs"
-enforced_by = ["test:crates/nle-core/src/intent/tests.rs"]
+enforced_by = ["test:crates/nle-core/src/intent/tests.rs", "test:crates/nle-store/src/tests/intent.rs"]
 
 [[rule]]
 id = "PITFALLS.intents.003"
@@ -2262,7 +2262,7 @@ id = "PITFALLS.playhead.007"
 statement = "Every playhead write clamps to last_frame (dur - 1/fps), never end, including undo/redo and every sequence."
 kind = "enforced"
 doc = "docs/pitfalls/playhead.md#playhead-anchoring"
-enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs", "test:crates/nle-core/src/document/tests/persist.rs", "test:crates/nle-core/src/project/tests/sequence.rs", "test:crates/nle-cli/src/session/playhead.rs"]
+enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs", "test:crates/nle-store/src/tests/document_persist.rs", "test:crates/nle-core/src/project/tests/sequence.rs", "test:crates/nle-cli/src/session/playhead.rs"]
 
 [[rule]]
 id = "PITFALLS.playhead.008"
@@ -2521,42 +2521,42 @@ id = "PITFALLS.sequences.001"
 statement = "Project derefs to the active sequence, so project.timeline and project.fps stay the sequence-agnostic spelling every edit path already uses."
 kind = "enforced"
 doc = "docs/pitfalls/sequences.md#one-active-sequence-one-undo-stack"
-enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs", "test:crates/nle-core/src/project/tests/sequence.rs", "test:crates/nle-core/src/document/tests/editing.rs", "test:crates/nle-core/src/edit/tests/history/sidecar.rs", "test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/nle-cli/tests/serve_sequence.rs", "test:crates/nle-cli/tests/serve_sequence_preset.rs", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs", "test:crates/nle-cli/src/tui/tests/command/sequence.rs", "test:crates/nle-cli/src/tui/tests/settings_panel.rs"]
+enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs", "test:crates/nle-core/src/project/tests/sequence.rs", "test:crates/nle-core/src/document/tests/editing.rs", "test:crates/nle-store/src/tests/history_sidecar.rs", "test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/nle-cli/tests/serve_sequence.rs", "test:crates/nle-cli/tests/serve_sequence_preset.rs", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs", "test:crates/nle-cli/src/tui/tests/command/sequence.rs", "test:crates/nle-cli/src/tui/tests/settings_panel.rs"]
 
 [[rule]]
 id = "PITFALLS.sequences.002"
 statement = "Document owns Histories keyed by sequence id and routes every edit, asset change, undo and redo through project.active_id()."
 kind = "enforced"
 doc = "docs/pitfalls/sequences.md#one-active-sequence-one-undo-stack"
-enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs", "test:crates/nle-core/src/project/tests/sequence.rs", "test:crates/nle-core/src/document/tests/editing.rs", "test:crates/nle-core/src/edit/tests/history/sidecar.rs", "test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/nle-cli/tests/serve_sequence.rs", "test:crates/nle-cli/tests/serve_sequence_preset.rs", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs", "test:crates/nle-cli/src/tui/tests/command/sequence.rs", "test:crates/nle-cli/src/tui/tests/settings_panel.rs"]
+enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs", "test:crates/nle-core/src/project/tests/sequence.rs", "test:crates/nle-core/src/document/tests/editing.rs", "test:crates/nle-store/src/tests/history_sidecar.rs", "test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/nle-cli/tests/serve_sequence.rs", "test:crates/nle-cli/tests/serve_sequence_preset.rs", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs", "test:crates/nle-cli/src/tui/tests/command/sequence.rs", "test:crates/nle-cli/src/tui/tests/settings_panel.rs"]
 
 [[rule]]
 id = "PITFALLS.sequences.003"
 statement = "History sidecars are v36 with per-id stacks, grouped changes, media groups, annotations, anchors and keyed stacks."
 kind = "enforced"
 doc = "docs/pitfalls/sequences.md#one-active-sequence-one-undo-stack"
-enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs", "test:crates/nle-core/src/project/tests/sequence.rs", "test:crates/nle-core/src/document/tests/editing.rs", "test:crates/nle-core/src/edit/tests/history/sidecar.rs", "test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/nle-cli/tests/serve_sequence.rs", "test:crates/nle-cli/tests/serve_sequence_preset.rs", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs", "test:crates/nle-cli/src/tui/tests/command/sequence.rs", "test:crates/nle-cli/src/tui/tests/settings_panel.rs"]
+enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs", "test:crates/nle-core/src/project/tests/sequence.rs", "test:crates/nle-core/src/document/tests/editing.rs", "test:crates/nle-store/src/tests/history_sidecar.rs", "test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/nle-cli/tests/serve_sequence.rs", "test:crates/nle-cli/tests/serve_sequence_preset.rs", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs", "test:crates/nle-cli/src/tui/tests/command/sequence.rs", "test:crates/nle-cli/src/tui/tests/settings_panel.rs"]
 
 [[rule]]
 id = "PITFALLS.sequences.004"
 statement = "Media-group changes are project-wide but recorded on the active sequence's stack; changing a group from another sequence can strand older entries."
 kind = "enforced"
 doc = "docs/pitfalls/sequences.md#one-active-sequence-one-undo-stack"
-enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs", "test:crates/nle-core/src/project/tests/sequence.rs", "test:crates/nle-core/src/document/tests/editing.rs", "test:crates/nle-core/src/edit/tests/history/sidecar.rs", "test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/nle-cli/tests/serve_sequence.rs", "test:crates/nle-cli/tests/serve_sequence_preset.rs", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs", "test:crates/nle-cli/src/tui/tests/command/sequence.rs", "test:crates/nle-cli/src/tui/tests/settings_panel.rs"]
+enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs", "test:crates/nle-core/src/project/tests/sequence.rs", "test:crates/nle-core/src/document/tests/editing.rs", "test:crates/nle-store/src/tests/history_sidecar.rs", "test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/nle-cli/tests/serve_sequence.rs", "test:crates/nle-cli/tests/serve_sequence_preset.rs", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs", "test:crates/nle-cli/src/tui/tests/command/sequence.rs", "test:crates/nle-cli/src/tui/tests/settings_panel.rs"]
 
 [[rule]]
 id = "PITFALLS.sequences.005"
 statement = "history.list and nile history derive logs from the active sequence stack, showing project-wide changes in whichever stack was active."
 kind = "enforced"
 doc = "docs/pitfalls/sequences.md#one-active-sequence-one-undo-stack"
-enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs", "test:crates/nle-core/src/project/tests/sequence.rs", "test:crates/nle-core/src/document/tests/editing.rs", "test:crates/nle-core/src/edit/tests/history/sidecar.rs", "test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/nle-cli/tests/serve_sequence.rs", "test:crates/nle-cli/tests/serve_sequence_preset.rs", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs", "test:crates/nle-cli/src/tui/tests/command/sequence.rs", "test:crates/nle-cli/src/tui/tests/settings_panel.rs"]
+enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs", "test:crates/nle-core/src/project/tests/sequence.rs", "test:crates/nle-core/src/document/tests/editing.rs", "test:crates/nle-store/src/tests/history_sidecar.rs", "test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/nle-cli/tests/serve_sequence.rs", "test:crates/nle-cli/tests/serve_sequence_preset.rs", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs", "test:crates/nle-cli/src/tui/tests/command/sequence.rs", "test:crates/nle-cli/src/tui/tests/settings_panel.rs"]
 
 [[rule]]
 id = "PITFALLS.sequences.006"
 statement = "Project::select_sequence is a model-only switch and callers persist it explicitly."
 kind = "enforced"
 doc = "docs/pitfalls/sequences.md#one-active-sequence-one-undo-stack"
-enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs", "test:crates/nle-core/src/project/tests/sequence.rs", "test:crates/nle-core/src/document/tests/editing.rs", "test:crates/nle-core/src/edit/tests/history/sidecar.rs", "test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/nle-cli/tests/serve_sequence.rs", "test:crates/nle-cli/tests/serve_sequence_preset.rs", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs", "test:crates/nle-cli/src/tui/tests/command/sequence.rs", "test:crates/nle-cli/src/tui/tests/settings_panel.rs"]
+enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs", "test:crates/nle-core/src/project/tests/sequence.rs", "test:crates/nle-core/src/document/tests/editing.rs", "test:crates/nle-store/src/tests/history_sidecar.rs", "test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/nle-cli/tests/serve_sequence.rs", "test:crates/nle-cli/tests/serve_sequence_preset.rs", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs", "test:crates/nle-cli/src/tui/tests/command/sequence.rs", "test:crates/nle-cli/src/tui/tests/settings_panel.rs"]
 
 [[rule]]
 id = "PITFALLS.sequences.007"
@@ -2703,49 +2703,49 @@ id = "PITFALLS.sequences.027"
 statement = "The source and copy share the media pool, but not their timelines or undo stacks."
 kind = "enforced"
 doc = "docs/pitfalls/sequences.md#derived-sequences"
-enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs", "test:crates/nle-core/src/project/tests/sequence.rs", "test:crates/nle-core/src/document/tests/editing.rs", "test:crates/nle-core/src/edit/tests/history/sidecar.rs", "test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/nle-cli/tests/serve_sequence.rs", "test:crates/nle-cli/tests/serve_sequence_preset.rs", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs", "test:crates/nle-cli/src/tui/tests/command/sequence.rs", "test:crates/nle-cli/src/tui/tests/settings_panel.rs"]
+enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs", "test:crates/nle-core/src/project/tests/sequence.rs", "test:crates/nle-core/src/document/tests/editing.rs", "test:crates/nle-store/src/tests/history_sidecar.rs", "test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/nle-cli/tests/serve_sequence.rs", "test:crates/nle-cli/tests/serve_sequence_preset.rs", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs", "test:crates/nle-cli/src/tui/tests/command/sequence.rs", "test:crates/nle-cli/src/tui/tests/settings_panel.rs"]
 
 [[rule]]
 id = "PITFALLS.sequences.028"
 statement = "--size/--canvas/--fit/--fps override the copy's canvas/framing/grid; without them the source settings are copied."
 kind = "enforced"
 doc = "docs/pitfalls/sequences.md#derived-sequences"
-enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs", "test:crates/nle-core/src/project/tests/sequence.rs", "test:crates/nle-core/src/document/tests/editing.rs", "test:crates/nle-core/src/edit/tests/history/sidecar.rs", "test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/nle-cli/tests/serve_sequence.rs", "test:crates/nle-cli/tests/serve_sequence_preset.rs", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs", "test:crates/nle-cli/src/tui/tests/command/sequence.rs", "test:crates/nle-cli/src/tui/tests/settings_panel.rs"]
+enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs", "test:crates/nle-core/src/project/tests/sequence.rs", "test:crates/nle-core/src/document/tests/editing.rs", "test:crates/nle-store/src/tests/history_sidecar.rs", "test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/nle-cli/tests/serve_sequence.rs", "test:crates/nle-cli/tests/serve_sequence_preset.rs", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs", "test:crates/nle-cli/src/tui/tests/command/sequence.rs", "test:crates/nle-cli/src/tui/tests/settings_panel.rs"]
 
 [[rule]]
 id = "PITFALLS.sequences.029"
 statement = "The copy is not made active and starts at playhead 0 with manual_edits = 0."
 kind = "enforced"
 doc = "docs/pitfalls/sequences.md#derived-sequences"
-enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs", "test:crates/nle-core/src/project/tests/sequence.rs", "test:crates/nle-core/src/document/tests/editing.rs", "test:crates/nle-core/src/edit/tests/history/sidecar.rs", "test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/nle-cli/tests/serve_sequence.rs", "test:crates/nle-cli/tests/serve_sequence_preset.rs", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs", "test:crates/nle-cli/src/tui/tests/command/sequence.rs", "test:crates/nle-cli/src/tui/tests/settings_panel.rs"]
+enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs", "test:crates/nle-core/src/project/tests/sequence.rs", "test:crates/nle-core/src/document/tests/editing.rs", "test:crates/nle-store/src/tests/history_sidecar.rs", "test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/nle-cli/tests/serve_sequence.rs", "test:crates/nle-cli/tests/serve_sequence_preset.rs", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs", "test:crates/nle-cli/src/tui/tests/command/sequence.rs", "test:crates/nle-cli/src/tui/tests/settings_panel.rs"]
 
 [[rule]]
 id = "PITFALLS.sequences.030"
 statement = "Expectations are copied, with fresh annotation ids and the copy's sequence id."
 kind = "enforced"
 doc = "docs/pitfalls/sequences.md#derived-sequences"
-enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs", "test:crates/nle-core/src/project/tests/sequence.rs", "test:crates/nle-core/src/document/tests/editing.rs", "test:crates/nle-core/src/edit/tests/history/sidecar.rs", "test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/nle-cli/tests/serve_sequence.rs", "test:crates/nle-cli/tests/serve_sequence_preset.rs", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs", "test:crates/nle-cli/src/tui/tests/command/sequence.rs", "test:crates/nle-cli/src/tui/tests/settings_panel.rs"]
+enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs", "test:crates/nle-core/src/project/tests/sequence.rs", "test:crates/nle-core/src/document/tests/editing.rs", "test:crates/nle-store/src/tests/history_sidecar.rs", "test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/nle-cli/tests/serve_sequence.rs", "test:crates/nle-cli/tests/serve_sequence_preset.rs", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs", "test:crates/nle-cli/src/tui/tests/command/sequence.rs", "test:crates/nle-cli/src/tui/tests/settings_panel.rs"]
 
 [[rule]]
 id = "PITFALLS.sequences.031"
 statement = "The new sequence is a whole-project model write (revision bump), not an undoable edit; its history starts empty."
 kind = "enforced"
 doc = "docs/pitfalls/sequences.md#derived-sequences"
-enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs", "test:crates/nle-core/src/project/tests/sequence.rs", "test:crates/nle-core/src/document/tests/editing.rs", "test:crates/nle-core/src/edit/tests/history/sidecar.rs", "test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/nle-cli/tests/serve_sequence.rs", "test:crates/nle-cli/tests/serve_sequence_preset.rs", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs", "test:crates/nle-cli/src/tui/tests/command/sequence.rs", "test:crates/nle-cli/src/tui/tests/settings_panel.rs"]
+enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs", "test:crates/nle-core/src/project/tests/sequence.rs", "test:crates/nle-core/src/document/tests/editing.rs", "test:crates/nle-store/src/tests/history_sidecar.rs", "test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/nle-cli/tests/serve_sequence.rs", "test:crates/nle-cli/tests/serve_sequence_preset.rs", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs", "test:crates/nle-cli/src/tui/tests/command/sequence.rs", "test:crates/nle-cli/src/tui/tests/settings_panel.rs"]
 
 [[rule]]
 id = "PITFALLS.sequences.032"
 statement = "sequence.derive exposes the same operation over the protocol."
 kind = "enforced"
 doc = "docs/pitfalls/sequences.md#derived-sequences"
-enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs", "test:crates/nle-core/src/project/tests/sequence.rs", "test:crates/nle-core/src/document/tests/editing.rs", "test:crates/nle-core/src/edit/tests/history/sidecar.rs", "test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/nle-cli/tests/serve_sequence.rs", "test:crates/nle-cli/tests/serve_sequence_preset.rs", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs", "test:crates/nle-cli/src/tui/tests/command/sequence.rs", "test:crates/nle-cli/src/tui/tests/settings_panel.rs"]
+enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs", "test:crates/nle-core/src/project/tests/sequence.rs", "test:crates/nle-core/src/document/tests/editing.rs", "test:crates/nle-store/src/tests/history_sidecar.rs", "test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/nle-cli/tests/serve_sequence.rs", "test:crates/nle-cli/tests/serve_sequence_preset.rs", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs", "test:crates/nle-cli/src/tui/tests/command/sequence.rs", "test:crates/nle-cli/src/tui/tests/settings_panel.rs"]
 
 [[rule]]
 id = "PITFALLS.sequences.033"
 statement = "Sequence derive copies source timeline/fps/video/audio/preset then applies explicit spec overrides."
 kind = "enforced"
 doc = "docs/pitfalls/sequences.md#regenerating-a-derived-sequence"
-enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs", "test:crates/nle-core/src/project/tests/sequence.rs", "test:crates/nle-core/src/document/tests/editing.rs", "test:crates/nle-core/src/edit/tests/history/sidecar.rs", "test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/nle-cli/tests/serve_sequence.rs", "test:crates/nle-cli/tests/serve_sequence_preset.rs", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs", "test:crates/nle-cli/src/tui/tests/command/sequence.rs", "test:crates/nle-cli/src/tui/tests/settings_panel.rs"]
+enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs", "test:crates/nle-core/src/project/tests/sequence.rs", "test:crates/nle-core/src/document/tests/editing.rs", "test:crates/nle-store/src/tests/history_sidecar.rs", "test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/nle-cli/tests/serve_sequence.rs", "test:crates/nle-cli/tests/serve_sequence_preset.rs", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs", "test:crates/nle-cli/src/tui/tests/command/sequence.rs", "test:crates/nle-cli/src/tui/tests/settings_panel.rs"]
 
 [[rule]]
 id = "PITFALLS.sequences.034"
@@ -2759,42 +2759,42 @@ id = "PITFALLS.sequences.035"
 statement = "The target keeps its id, name and active flag."
 kind = "enforced"
 doc = "docs/pitfalls/sequences.md#regenerating-a-derived-sequence"
-enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs", "test:crates/nle-core/src/project/tests/sequence.rs", "test:crates/nle-core/src/document/tests/editing.rs", "test:crates/nle-core/src/edit/tests/history/sidecar.rs", "test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/nle-cli/tests/serve_sequence.rs", "test:crates/nle-cli/tests/serve_sequence_preset.rs", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs", "test:crates/nle-cli/src/tui/tests/command/sequence.rs", "test:crates/nle-cli/src/tui/tests/settings_panel.rs"]
+enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs", "test:crates/nle-core/src/project/tests/sequence.rs", "test:crates/nle-core/src/document/tests/editing.rs", "test:crates/nle-store/src/tests/history_sidecar.rs", "test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/nle-cli/tests/serve_sequence.rs", "test:crates/nle-cli/tests/serve_sequence_preset.rs", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs", "test:crates/nle-cli/src/tui/tests/command/sequence.rs", "test:crates/nle-cli/src/tui/tests/settings_panel.rs"]
 
 [[rule]]
 id = "PITFALLS.sequences.036"
 statement = "Manual edits gate: manual_edits > 0 refuses with ProjectError::SequenceHasManualEdits unless --force (CLI) / force (wire) is set."
 kind = "enforced"
 doc = "docs/pitfalls/sequences.md#regenerating-a-derived-sequence"
-enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs", "test:crates/nle-core/src/project/tests/sequence.rs", "test:crates/nle-core/src/document/tests/editing.rs", "test:crates/nle-core/src/edit/tests/history/sidecar.rs", "test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/nle-cli/tests/serve_sequence.rs", "test:crates/nle-cli/tests/serve_sequence_preset.rs", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs", "test:crates/nle-cli/src/tui/tests/command/sequence.rs", "test:crates/nle-cli/src/tui/tests/settings_panel.rs"]
+enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs", "test:crates/nle-core/src/project/tests/sequence.rs", "test:crates/nle-core/src/document/tests/editing.rs", "test:crates/nle-store/src/tests/history_sidecar.rs", "test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/nle-cli/tests/serve_sequence.rs", "test:crates/nle-cli/tests/serve_sequence_preset.rs", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs", "test:crates/nle-cli/src/tui/tests/command/sequence.rs", "test:crates/nle-cli/src/tui/tests/settings_panel.rs"]
 
 [[rule]]
 id = "PITFALLS.sequences.037"
 statement = "Annotations: regeneration replaces all target annotations with fresh copies of the source's expectations (new ids, target sequence id)."
 kind = "enforced"
 doc = "docs/pitfalls/sequences.md#regenerating-a-derived-sequence"
-enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs", "test:crates/nle-core/src/project/tests/sequence.rs", "test:crates/nle-core/src/document/tests/editing.rs", "test:crates/nle-core/src/edit/tests/history/sidecar.rs", "test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/nle-cli/tests/serve_sequence.rs", "test:crates/nle-cli/tests/serve_sequence_preset.rs", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs", "test:crates/nle-cli/src/tui/tests/command/sequence.rs", "test:crates/nle-cli/src/tui/tests/settings_panel.rs"]
+enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs", "test:crates/nle-core/src/project/tests/sequence.rs", "test:crates/nle-core/src/document/tests/editing.rs", "test:crates/nle-store/src/tests/history_sidecar.rs", "test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/nle-cli/tests/serve_sequence.rs", "test:crates/nle-cli/tests/serve_sequence_preset.rs", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs", "test:crates/nle-cli/src/tui/tests/command/sequence.rs", "test:crates/nle-cli/src/tui/tests/settings_panel.rs"]
 
 [[rule]]
 id = "PITFALLS.sequences.038"
 statement = "Regeneration replaces the target history with an empty stack because old entries name a dead timeline."
 kind = "enforced"
 doc = "docs/pitfalls/sequences.md#regenerating-a-derived-sequence"
-enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs", "test:crates/nle-core/src/project/tests/sequence.rs", "test:crates/nle-core/src/document/tests/editing.rs", "test:crates/nle-core/src/edit/tests/history/sidecar.rs", "test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/nle-cli/tests/serve_sequence.rs", "test:crates/nle-cli/tests/serve_sequence_preset.rs", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs", "test:crates/nle-cli/src/tui/tests/command/sequence.rs", "test:crates/nle-cli/src/tui/tests/settings_panel.rs"]
+enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs", "test:crates/nle-core/src/project/tests/sequence.rs", "test:crates/nle-core/src/document/tests/editing.rs", "test:crates/nle-store/src/tests/history_sidecar.rs", "test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/nle-cli/tests/serve_sequence.rs", "test:crates/nle-cli/tests/serve_sequence_preset.rs", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs", "test:crates/nle-cli/src/tui/tests/command/sequence.rs", "test:crates/nle-cli/src/tui/tests/settings_panel.rs"]
 
 [[rule]]
 id = "PITFALLS.sequences.039"
 statement = "The listing marks derived rows \u00b7 from #N and shows \u00b7 N manual edit(s) when the gate would refuse a plain regeneration."
 kind = "enforced"
 doc = "docs/pitfalls/sequences.md#regenerating-a-derived-sequence"
-enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs", "test:crates/nle-core/src/project/tests/sequence.rs", "test:crates/nle-core/src/document/tests/editing.rs", "test:crates/nle-core/src/edit/tests/history/sidecar.rs", "test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/nle-cli/tests/serve_sequence.rs", "test:crates/nle-cli/tests/serve_sequence_preset.rs", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs", "test:crates/nle-cli/src/tui/tests/command/sequence.rs", "test:crates/nle-cli/src/tui/tests/settings_panel.rs"]
+enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs", "test:crates/nle-core/src/project/tests/sequence.rs", "test:crates/nle-core/src/document/tests/editing.rs", "test:crates/nle-store/src/tests/history_sidecar.rs", "test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/nle-cli/tests/serve_sequence.rs", "test:crates/nle-cli/tests/serve_sequence_preset.rs", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs", "test:crates/nle-cli/src/tui/tests/command/sequence.rs", "test:crates/nle-cli/src/tui/tests/settings_panel.rs"]
 
 [[rule]]
 id = "PITFALLS.sequences.040"
 statement = "Regeneration adds no project field; PROTOCOL_VERSION stays 6 for the additive method."
 kind = "enforced"
 doc = "docs/pitfalls/sequences.md#regenerating-a-derived-sequence"
-enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs", "test:crates/nle-core/src/project/tests/sequence.rs", "test:crates/nle-core/src/document/tests/editing.rs", "test:crates/nle-core/src/edit/tests/history/sidecar.rs", "test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/nle-cli/tests/serve_sequence.rs", "test:crates/nle-cli/tests/serve_sequence_preset.rs", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs", "test:crates/nle-cli/src/tui/tests/command/sequence.rs", "test:crates/nle-cli/src/tui/tests/settings_panel.rs"]
+enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs", "test:crates/nle-core/src/project/tests/sequence.rs", "test:crates/nle-core/src/document/tests/editing.rs", "test:crates/nle-store/src/tests/history_sidecar.rs", "test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/nle-cli/tests/serve_sequence.rs", "test:crates/nle-cli/tests/serve_sequence_preset.rs", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs", "test:crates/nle-cli/src/tui/tests/command/sequence.rs", "test:crates/nle-cli/src/tui/tests/settings_panel.rs"]
 
 [[rule]]
 id = "PITFALLS.text.001"

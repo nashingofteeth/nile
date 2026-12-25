@@ -286,16 +286,12 @@ fn persisted_edits_undo_by_topology_after_reload() {
     let snapshot = clip_by_id(&p, 1);
     let batch = paste_ripple(&p, &Segment::Clip(snapshot.clone()), 2.5).unwrap();
     h.apply(&mut p, batch, 0).unwrap();
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("nle.history.json");
-    save(&h, &path);
-
-    // Restart simulation: project and history both reloaded from disk
-    // (production saves both after every edit). The reloaded project
-    // is in the post-edit state; history is purely from the sidecar.
+    // Restart simulation: project and history both reloaded.
+    // The reloaded project is in the post-edit state; history is purely
+    // from the serialized snapshot.
     let saved_project = serde_json::to_string(&p).unwrap();
     let mut p2: Project = serde_json::from_str(&saved_project).unwrap();
-    let mut h2 = load(&path);
+    let mut h2 = roundtrip(&h);
     h2.undo(&mut p2).unwrap(); // paste_ripple
     h2.undo(&mut p2).unwrap(); // trim_in
     let outcome = h2.undo(&mut p2).unwrap(); // split
@@ -315,16 +311,12 @@ fn stale_history_fails_cleanly_on_edited_project() {
     let mut h = History::default();
     let batch = split(&p, 4.0).unwrap();
     h.apply(&mut p, batch, 0).unwrap();
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("nle.history.json");
-    save(&h, &path);
-
     // Hand-edit outside undo: renumber a clip id.
     let mut p2 = fixture();
     if let Segment::Clip(c) = &mut p2.timeline.video_track_mut().unwrap().segments[2] {
         c.id = 99;
     }
-    let mut h2 = load(&path);
+    let mut h2 = roundtrip(&h);
     assert!(matches!(h2.undo(&mut p2), Err(EditError::History(_))));
     // project untouched by the failed undo
     assert_eq!(clip_ids(&p2), vec![1, 99]);
@@ -371,11 +363,8 @@ fn history_depth_is_capped_and_redo_clears() {
         h.apply(&mut p, batch, 0).unwrap();
     }
     assert_eq!(h.depth(), MAX_HISTORY);
-    // cap survives a save/load round trip
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("nle.history.json");
-    save(&h, &path);
-    assert_eq!(load(&path).depth(), MAX_HISTORY);
+    // cap survives a snapshot/restore round trip
+    assert_eq!(roundtrip(&h).depth(), MAX_HISTORY);
 
     // a new edit clears the redo stack
     h.undo(&mut p).unwrap();

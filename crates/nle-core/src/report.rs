@@ -5,11 +5,9 @@
 //! hour-long deliverable stays small. Source anchors and
 //! expectation checks read this instead of probing the video.
 
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use tempfile::NamedTempFile;
 use thiserror::Error;
 
 use crate::project::{Fit, Project, VideoSettings};
@@ -118,38 +116,8 @@ impl RenderReport {
         PathBuf::from(path)
     }
 
-    /// Atomically write the report as JSON.
-    pub fn save(&self, path: &Path) -> Result<(), ReportError> {
-        let mut json = serde_json::to_string_pretty(self)?;
-        json.push('\n');
-        let dir = path
-            .parent()
-            .filter(|p| !p.as_os_str().is_empty())
-            .unwrap_or_else(|| Path::new("."));
-        let tmp = NamedTempFile::new_in(dir)?;
-        tmp.as_file().write_all(json.as_bytes())?;
-        tmp.persist(path).map_err(|e| e.error)?;
-        Ok(())
-    }
-
-    /// Read and validate a report, refusing a version mismatch.
-    pub fn load(path: &Path) -> Result<Self, ReportError> {
-        let text = match std::fs::read_to_string(path) {
-            Ok(text) => text,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                return Err(ReportError::NotFound(path.to_path_buf()));
-            }
-            Err(e) => return Err(e.into()),
-        };
-        let report: Self = serde_json::from_str(&text)?;
-        if report.version != REPORT_VERSION {
-            return Err(ReportError::Version(report.version));
-        }
-        report.validate()?;
-        Ok(report)
-    }
-
-    fn validate(&self) -> Result<(), ReportError> {
+    /// Check the report schema invariants (positive fps, ordered non-empty spans).
+    pub fn validate(&self) -> Result<(), ReportError> {
         if self.fps <= Seconds::from_integer(0) {
             return Err(ReportError::Invalid("fps must be positive".into()));
         }
@@ -669,7 +637,7 @@ mod tests {
     }
 
     #[test]
-    fn the_report_records_the_fit_and_canvas_and_round_trips_them() {
+    fn the_report_records_the_fit_and_canvas() {
         let mut project = project(vec![track(vec![clip(1, 1, 0, 2)])]);
         project.fit = Fit::Contain;
         project.video = Some(crate::VideoSettings {
@@ -685,12 +653,6 @@ mod tests {
                 height: 360,
             })
         );
-
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("out.mp4.report.json");
-        report.save(&path).unwrap();
-        let loaded = RenderReport::load(&path).unwrap();
-        assert_eq!(loaded, report, "fit and canvas survive the sidecar");
     }
 
     #[test]
@@ -732,14 +694,6 @@ mod tests {
             height: 360,
         });
         assert!(matches!(report.validate(), Err(ReportError::Invalid(_))));
-
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("out.mp4.report.json");
-        report.save(&path).unwrap();
-        assert!(matches!(
-            RenderReport::load(&path),
-            Err(ReportError::Invalid(_))
-        ));
     }
 
     #[test]
@@ -780,35 +734,5 @@ mod tests {
             "{:?}",
             report.frame_map
         );
-    }
-
-    #[test]
-    fn the_sidecar_round_trips_and_rejects_an_old_version() {
-        let project = project(vec![track(vec![clip(1, 1, 0, 2)])]);
-        let report = RenderReport::build(&project, Path::new("out.mp4"), 60, Some("CPU".into()));
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("out.mp4.report.json");
-        report.save(&path).unwrap();
-        assert_eq!(RenderReport::load(&path).unwrap(), report);
-        assert_eq!(
-            RenderReport::sidecar_path(Path::new("out.mp4")),
-            PathBuf::from("out.mp4.report.json")
-        );
-
-        let mut old = report.clone();
-        old.version = 0;
-        old.save(&path).unwrap();
-        assert!(matches!(
-            RenderReport::load(&path),
-            Err(ReportError::Version(0))
-        ));
-
-        let mut bad_fps = report;
-        bad_fps.fps = Seconds::from_integer(0);
-        bad_fps.save(&path).unwrap();
-        assert!(matches!(
-            RenderReport::load(&path),
-            Err(ReportError::Invalid(_))
-        ));
     }
 }

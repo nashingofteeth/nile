@@ -5,9 +5,10 @@ mod common;
 use common::rpc::call;
 use common::{P, Sandbox};
 use nle_core::analysis::{
-    AnalysisProduct, AnalyzerInfo, PRODUCT_VERSION, ProductResult, ProductSample, ProductStore,
-    SAMPLE_VERSION, SourceSignature,
+    AnalysisProduct, AnalyzerInfo, PRODUCT_VERSION, ProductResult, ProductSample, SAMPLE_VERSION,
+    SourceSignature,
 };
+use nle_store::ProductStore;
 use serde_json::json;
 
 fn hello_revision(serve: &mut common::Serve) -> u64 {

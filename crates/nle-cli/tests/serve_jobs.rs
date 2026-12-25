@@ -188,7 +188,7 @@ fn job_cli_submits_and_lists_through_the_socket() {
 
     let sandbox = Sandbox::new();
     sandbox.base();
-    let socket = nle_core::state::session_socket_path(&sandbox.file(P));
+    let socket = nle_store::state::session_socket_path(&sandbox.file(P));
     let server = Guard(Some(
         Command::new(env!("CARGO_BIN_EXE_nile"))
             .current_dir(sandbox.path())
@@ -333,7 +333,7 @@ fn job_prune_keeps_the_newest_and_deletes_the_rest_through_the_cli() {
         .expect("job prune without --keep");
     assert!(!missing_keep.status.success(), "{missing_keep:?}");
 
-    let socket = nle_core::state::session_socket_path(&sandbox.file(P));
+    let socket = nle_store::state::session_socket_path(&sandbox.file(P));
     let server = Guard(Some(
         Command::new(env!("CARGO_BIN_EXE_nile"))
             .current_dir(sandbox.path())
@@ -434,7 +434,7 @@ fn job_prune_keeps_the_newest_and_deletes_the_rest_through_the_cli() {
     assert!(pruned.status.success(), "{pruned:?}");
     let stdout = String::from_utf8_lossy(&pruned.stdout);
     assert!(stdout.contains("pruned 1 job(s): #1"), "{stdout}");
-    let job_dir = nle_core::state::jobs_dir(&sandbox.file(P)).join("1");
+    let job_dir = nle_store::state::jobs_dir(&sandbox.file(P)).join("1");
     assert!(!job_dir.exists(), "the job directory is gone");
 
     let gone = Command::new(env!("CARGO_BIN_EXE_nile"))
@@ -472,7 +472,7 @@ fn job_batch_queues_one_export_per_sequence_through_the_cli() {
 
     let sandbox = Sandbox::new();
     sandbox.base();
-    let socket = nle_core::state::session_socket_path(&sandbox.file(P));
+    let socket = nle_store::state::session_socket_path(&sandbox.file(P));
     let server = Guard(Some(
         Command::new(env!("CARGO_BIN_EXE_nile"))
             .current_dir(sandbox.path())
@@ -805,7 +805,7 @@ fn job_batch_queues_one_export_per_sequence_through_the_cli() {
     // A submit can fail after the batch created its directory. A read-only
     // jobs dir makes that deterministic; with nothing queued, the directory
     // this batch created must go. Root ignores permissions, so probe first.
-    let jobs_dir = nle_core::state::jobs_dir(&sandbox.file(P));
+    let jobs_dir = nle_store::state::jobs_dir(&sandbox.file(P));
     assert!(jobs_dir.is_dir(), "the server made its jobs directory");
     let original = std::fs::metadata(&jobs_dir)
         .expect("jobs metadata")
