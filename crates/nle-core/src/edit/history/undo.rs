@@ -46,7 +46,7 @@ impl History {
     /// Wrap the newest `count` changes in one `Change::Group`, so a batch of
     /// actions undoes as a single step. The group's anchor is the caller's
     /// batch `from`; its provenance is the session's current actor.
-    pub fn group_newest(
+    pub(crate) fn group_newest(
         &mut self,
         count: usize,
         desc: String,
@@ -66,6 +66,18 @@ impl History {
             provenance,
         }));
         Ok(())
+    }
+
+    /// Test-only access to grouping for store tests; production callers use
+    /// the crate-private method.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn group_newest_for_test(
+        &mut self,
+        count: usize,
+        desc: String,
+        playhead: i64,
+    ) -> Result<(), EditError> {
+        self.group_newest(count, desc, playhead)
     }
 
     /// Whether there is something to undo.

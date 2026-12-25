@@ -409,7 +409,7 @@ the read never migrates or rewrites it. A corrupt or old-version sidecar is
 reported as an error, not mistaken for an empty log. Applied edits come first,
 newest first, then redo entries in redo order; `── now ──` separates them.
 Each row carries the 1-based position in its own stack, a relative age
-(`12s`, `3m`, `2h`, `4d`), the actor (`human`, `nile-serve`, `nile-mcp`, or
+(`12s`, `3m`, `2h`, `4d`), the actor (`human`, `nile-serve`, `nile-mcp-editor`, or
 `analysis:<name>`), the description and the recorded playhead frame.
 **Provenance** is recorded when an edit happens, not when it is reviewed, so
 undoing or redoing a change never rewrites who made it or when.

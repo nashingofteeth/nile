@@ -86,7 +86,35 @@ pub fn run_action(
             effect::clear(project, history, *track, *clip, from)
         }
         Action::Paste { .. } => run_paste(project, history, register, action, from),
-        _ => unreachable!("action dispatched by a helper above"),
+        // Grouped arms are dispatched by the helpers above; listing them keeps
+        // this match exhaustive so a new Action variant is a compile error.
+        Action::Delete { .. }
+        | Action::Yank { .. }
+        | Action::DeleteRange { .. }
+        | Action::YankRange { .. }
+        | Action::PasteRange { .. } => unreachable!("dispatched by run_range_actions"),
+        Action::InsertGap { .. }
+        | Action::SetSpeed { .. }
+        | Action::Extend { .. }
+        | Action::PurgeStumps { .. }
+        | Action::TrackAdd { .. }
+        | Action::TrackMute { .. }
+        | Action::TrackSync { .. }
+        | Action::TrackRm { .. }
+        | Action::AssetRm { .. } => unreachable!("dispatched by run_track_actions"),
+        Action::AnnotationAdd { .. }
+        | Action::AnnotationAddAt { .. }
+        | Action::AnnotationAddSequence { .. }
+        | Action::AnnotationRetitle { .. }
+        | Action::AnnotationRemove { .. }
+        | Action::AnnotationResolve { .. }
+        | Action::AddText { .. }
+        | Action::SetText { .. }
+        | Action::AddAdjustment { .. }
+        | Action::AnnotationRetarget { .. }
+        | Action::ReplaceRange { .. }
+        | Action::Undo
+        | Action::Redo => unreachable!("dispatched by run_annotation_actions"),
     }
 }
 

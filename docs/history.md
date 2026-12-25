@@ -991,7 +991,7 @@ shared by the TUI and agents — with no clipgen code present.
   later.
 - `nile mcp` landed as a thin MCP stdio adapter over the in-process serve
   handler (nine read/edit tools, revision CAS with `project_show` refresh,
-  owner-`mcp` lock, `Agent("nile-mcp")` provenance); job submit stays deferred.
+  owner-`mcp` lock, `Agent("nile-mcp-editor")` provenance); job submit stays deferred.
   Live job events landed for `nile serve`: an `EventBus` plus one writer
   thread per connection pushes `job.progress`/`job.changed` as they happen
   (bounded per-connection queue; request-path remove/prune still ride the

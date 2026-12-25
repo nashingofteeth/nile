@@ -54,7 +54,9 @@ pub(crate) fn cmd_mcp(project_path: &Path) -> Result<()> {
     let mut handler = build_read_only_handler(project_path)?;
     // The server's provenance is `Agent("nile-serve")`; name this front-end
     // so history entries tell an agent edit from a server edit.
-    handler.session.set_actor(Actor::Agent("nile-mcp".into()));
+    handler
+        .session
+        .set_actor(Actor::Agent("nile-mcp-editor".into()));
 
     let stdin = io::stdin();
     let stdout = io::stdout();

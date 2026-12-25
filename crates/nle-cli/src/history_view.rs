@@ -33,7 +33,7 @@ pub(crate) fn relative_age(now_ms: u64, at_ms: u64) -> String {
 }
 
 /// The actor label a review row shows: `human`, the agent name
-/// (`nile-serve`, `nile-mcp`), or `analysis:<name>`.
+/// (`nile-serve`, `nile-mcp-editor`), or `analysis:<name>`.
 pub(crate) fn actor_label(actor: &Actor) -> String {
     match actor {
         Actor::Human => "human".to_string(),

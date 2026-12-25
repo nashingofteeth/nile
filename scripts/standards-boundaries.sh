@@ -263,6 +263,11 @@ EOF
   expect_fail "nle-core filesystem I/O"
   restore
 
+  printf 'fn bad() { let _ = std::path::Path::new("/tmp").exists(); }\n' \
+    > "$tmp/crates/nle-core/src/bad.rs"
+  expect_fail "nle-core Path filesystem probe"
+  restore
+
   cat > "$tmp/crates/nle-core/src/bad.rs" <<'EOF'
 fn ok() {}
 #[cfg(test)]
@@ -1218,6 +1223,10 @@ for crate in NILE_CRATES:
                  "nle-core must not open files or temp files"),
                 (r"\btempfile\b", "nle-core must not use tempfile"),
                 (r"\bstd::path::absolute\b", "nle-core must not resolve filesystem paths"),
+                (
+                    r"\.(?:exists|try_exists|is_file|is_dir|metadata|canonicalize|symlink_metadata|read_link)\s*\(",
+                    "nle-core must not probe the filesystem through Path methods",
+                ),
             ]:
                 m = re.search(pattern, core_text)
                 if m:

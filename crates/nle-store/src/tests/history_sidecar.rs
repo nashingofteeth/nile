@@ -186,7 +186,7 @@ fn a_group_round_trips_through_the_sidecar() {
     h.apply(&mut p, batch, 0).unwrap();
     let batch = trim_in(&p, 1.0).unwrap();
     h.apply(&mut p, batch, 0).unwrap();
-    h.group_newest(2, "batch".into(), 0).unwrap();
+    h.group_newest_for_test(2, "batch".into(), 0).unwrap();
 
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("nle.history.json");

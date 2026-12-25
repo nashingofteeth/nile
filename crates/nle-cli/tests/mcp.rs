@@ -397,7 +397,14 @@ fn mcp_round_trip_tools_edit_and_errors() {
     );
     let history = std::fs::read_to_string(nle_store::state::history_path(&project_path))
         .expect("history sidecar");
-    assert!(history.contains("nile-mcp"), "actor provenance: {history}");
+    assert!(
+        history.contains("nile-mcp-editor"),
+        "writer actor provenance: {history}"
+    );
+    assert!(
+        !history.contains("\"nile-mcp\""),
+        "writer actor must not use the read-only bridge name: {history}"
+    );
 }
 
 #[test]

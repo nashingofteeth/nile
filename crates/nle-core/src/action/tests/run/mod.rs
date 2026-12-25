@@ -21,3 +21,13 @@ mod targeting;
 mod text;
 mod tracks;
 mod transition;
+
+#[test]
+fn every_sample_action_dispatches() {
+    for action in crate::action::sample_actions() {
+        let mut project = crate::Project::new();
+        let mut history = History::default();
+        let mut register = None;
+        let _ = run_action(&mut project, &mut history, &mut register, &action, 0.0);
+    }
+}
