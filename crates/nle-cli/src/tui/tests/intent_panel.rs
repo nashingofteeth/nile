@@ -7,8 +7,9 @@ use ratatui::backend::TestBackend;
 use nle_core::timeline::{Clip, Segment};
 use nle_core::{
     Action, Actor, Anchor, ClipPoint, Expectation, Intent, IntentExpectation, IntentSequence,
-    IntentState, IntentStore, IntentWork, Seconds, Target,
+    IntentState, IntentWork, Seconds, Target,
 };
+use nle_store::IntentStore;
 
 use super::super::keys::handle_key;
 use super::super::panels::intent::render_intents;
@@ -495,7 +496,7 @@ fn accepting_a_register_intent_keeps_stamps_in_sync() {
         !app.external_change(),
         "accepting a register intent re-baselines the register stamp"
     );
-    let _ = std::fs::remove_file(nle_core::register_path(&path));
+    let _ = std::fs::remove_file(nle_store::register_path(&path));
 }
 
 #[test]

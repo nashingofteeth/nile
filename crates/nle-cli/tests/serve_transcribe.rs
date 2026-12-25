@@ -244,7 +244,7 @@ fn a_slow_transcribe_does_not_block_a_second_socket_connection() {
     let script = sandbox.file("fake-sidecar.sh");
     fs::write(&script, FAKE_SIDECAR).expect("write the fake sidecar");
     let marker = sandbox.file("transcribe-started");
-    let socket = nle_core::state::session_socket_path(&sandbox.file(common::P));
+    let socket = nle_store::state::session_socket_path(&sandbox.file(common::P));
     let _server = Guard(Some(common::spawn_socket_server(
         &sandbox,
         &[
@@ -326,7 +326,7 @@ fn socket_transcribe_adopts_a_foreign_project_write() {
     sandbox.base();
     let script = sandbox.file("fake-sidecar.sh");
     fs::write(&script, FAKE_SIDECAR).expect("write the fake sidecar");
-    let socket = nle_core::state::session_socket_path(&sandbox.file(common::P));
+    let socket = nle_store::state::session_socket_path(&sandbox.file(common::P));
     let _server = Guard(Some(common::spawn_socket_server(
         &sandbox,
         &[

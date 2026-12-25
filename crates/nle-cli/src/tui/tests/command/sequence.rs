@@ -364,7 +364,7 @@ fn sequence_regenerate_gates_manual_edits_and_force_resets_the_stack() {
 
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
-    let _ = std::fs::remove_file(nle_core::register_path(&path));
+    let _ = std::fs::remove_file(nle_store::register_path(&path));
 }
 
 #[test]
@@ -446,9 +446,9 @@ fn sequence_audio_does_not_restamp_the_register() {
             duration: Seconds::from_integer(4),
         }),
     );
-    nle_core::save_register(&path, Some(&reg)).unwrap();
+    nle_store::save_register(&path, Some(&reg)).unwrap();
     let mut app = App::new(asset_project(), path.clone());
-    let bytes = std::fs::read(nle_core::register_path(&path)).unwrap();
+    let bytes = std::fs::read(nle_store::register_path(&path)).unwrap();
 
     let set = cmd(&mut app, "sequence audio --normalize");
     assert!(set.contains("normalize on"), "{set}");
@@ -457,13 +457,13 @@ fn sequence_audio_does_not_restamp_the_register() {
         "the project/history save did not touch the register"
     );
     assert_eq!(
-        std::fs::read(nle_core::register_path(&path)).unwrap(),
+        std::fs::read(nle_store::register_path(&path)).unwrap(),
         bytes,
         "the register file stayed byte-identical"
     );
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
-    let _ = std::fs::remove_file(nle_core::register_path(&path));
+    let _ = std::fs::remove_file(nle_store::register_path(&path));
 }
 
 #[test]
@@ -478,8 +478,8 @@ fn sequence_audio_adopts_a_foreign_register() {
             duration: Seconds::from_integer(4),
         }),
     );
-    nle_core::save_register(&path, Some(&foreign)).unwrap();
-    let bytes = std::fs::read(nle_core::register_path(&path)).unwrap();
+    nle_store::save_register(&path, Some(&foreign)).unwrap();
+    let bytes = std::fs::read(nle_store::register_path(&path)).unwrap();
 
     let set = cmd(&mut app, "sequence audio --normalize");
     assert!(set.contains("normalize on"), "{set}");
@@ -489,13 +489,13 @@ fn sequence_audio_adopts_a_foreign_register() {
         "{notice}"
     );
     assert_eq!(
-        std::fs::read(nle_core::register_path(&path)).unwrap(),
+        std::fs::read(nle_store::register_path(&path)).unwrap(),
         bytes,
         "the shell's yank survived the audio save"
     );
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
-    let _ = std::fs::remove_file(nle_core::register_path(&path));
+    let _ = std::fs::remove_file(nle_store::register_path(&path));
 }
 
 #[test]
@@ -594,7 +594,7 @@ fn sequence_preset_sets_adds_derives_and_lists() {
 
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
-    let _ = std::fs::remove_file(nle_core::register_path(&path));
+    let _ = std::fs::remove_file(nle_store::register_path(&path));
 }
 
 #[test]
@@ -649,7 +649,7 @@ fn sequence_regenerate_can_repin_or_inherit_a_derived_preset() {
 
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
-    let _ = std::fs::remove_file(nle_core::register_path(&path));
+    let _ = std::fs::remove_file(nle_store::register_path(&path));
 }
 
 #[test]
@@ -690,7 +690,7 @@ fn a_foreign_write_is_not_hidden_by_a_sequence_preset() {
 
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
-    let _ = std::fs::remove_file(nle_core::register_path(&path));
+    let _ = std::fs::remove_file(nle_store::register_path(&path));
 }
 
 #[test]
@@ -730,7 +730,7 @@ fn switching_flushes_the_outgoing_playhead_and_follows_the_new_one() {
 
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
-    let _ = std::fs::remove_file(nle_core::register_path(&path));
+    let _ = std::fs::remove_file(nle_store::register_path(&path));
 }
 
 #[test]
@@ -771,7 +771,7 @@ fn a_foreign_write_is_not_hidden_by_a_switch_notice() {
 
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
-    let _ = std::fs::remove_file(nle_core::register_path(&path));
+    let _ = std::fs::remove_file(nle_store::register_path(&path));
 }
 
 #[test]

@@ -7,7 +7,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::analysis::{AnalysisStores, is_product_hash};
+use crate::analysis::{AnalysisSource, is_product_hash};
 use crate::perceive::{MAX_SLICE_SECONDS, level_windows_in};
 use crate::project::Project;
 use crate::time::{Seconds, format_seconds, rational_ser};
@@ -316,7 +316,7 @@ pub fn evaluate_catalog(
     project: &Project,
     sequence: Option<u32>,
     check: &CatalogCheck,
-    analysis: &AnalysisStores,
+    analysis: &dyn AnalysisSource,
 ) -> Result<CatalogVerdict, String> {
     check.validate()?;
     match check {
@@ -471,12 +471,9 @@ fn evaluate_audio(
     max_rms: Option<u32>,
     min_peak: Option<u32>,
     max_peak: Option<u32>,
-    analysis: &AnalysisStores,
+    analysis: &dyn AnalysisSource,
 ) -> CatalogVerdict {
-    let product = match analysis
-        .products
-        .get_with_limit(product, MAX_CATALOG_PRODUCT_BYTES)
-    {
+    let product = match analysis.product(product, MAX_CATALOG_PRODUCT_BYTES) {
         Ok(product) => product,
         Err(error) => {
             return verdict(

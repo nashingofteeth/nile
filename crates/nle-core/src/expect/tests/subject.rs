@@ -10,7 +10,7 @@ fn subject_in_frame_passes_a_box_that_keeps_the_margin() {
         5,
         vec![detected(300_000, 300_000, 200_000, 200_000, 1000)],
     );
-    let (_dir, stores) = subject_stores(&product);
+    let stores = subject_stores(&product);
     let outcome = evaluate_with(
         &project,
         &report,
@@ -27,7 +27,7 @@ fn subject_in_frame_fails_a_box_outside_the_margin() {
     let project = project_with(vec![track(vec![clip(1, 1, 10)])]);
     let report = report_at(s(5), &[(5, shot(1, 1))]);
     let product = subject_fixture(s(5), 5, vec![detected(0, 300_000, 200_000, 200_000, 1000)]);
-    let (_dir, stores) = subject_stores(&product);
+    let stores = subject_stores(&product);
     let outcome = evaluate_with(
         &project,
         &report,
@@ -45,7 +45,7 @@ fn subject_in_frame_checks_the_box_against_the_crop_window() {
         5,
         vec![detected(600_000, 300_000, 100_000, 200_000, 1000)],
     );
-    let (_dir, stores) = subject_stores(&product);
+    let stores = subject_stores(&product);
     let project = project_with(vec![track(vec![clip_with(vec![Effect::Crop {
         x: 50.0,
         y: 0.0,
@@ -69,7 +69,7 @@ fn subject_in_frame_checks_the_box_against_the_crop_window() {
         5,
         vec![detected(100_000, 300_000, 100_000, 200_000, 1000)],
     );
-    let (_dir, stores) = subject_stores(&product);
+    let stores = subject_stores(&product);
     let outcome = evaluate_with(
         &project,
         &report,
@@ -88,7 +88,7 @@ fn subject_in_frame_composes_static_scale_and_offset() {
         5,
         vec![detected(100_000, 100_000, 100_000, 100_000, 1000)],
     );
-    let (_dir, stores) = subject_stores(&product);
+    let stores = subject_stores(&product);
     let expect = range(subject(&product.hash(), "face", None, 5.0, 1.0), 0, 1);
 
     let plain = project_with(vec![track(vec![clip(1, 1, 10)])]);
@@ -116,7 +116,7 @@ fn subject_in_frame_composes_static_scale_and_offset() {
         5,
         vec![detected(300_000, 300_000, 200_000, 200_000, 1000)],
     );
-    let (_dir, stores) = subject_stores(&centred);
+    let stores = subject_stores(&centred);
     let expect = range(subject(&centred.hash(), "face", None, 5.0, 1.0), 0, 1);
     let right = project_with(vec![track(vec![clip_with(vec![Effect::offset(
         50.0, 0.0,
@@ -141,7 +141,7 @@ fn subject_in_frame_checks_a_keyed_crop_at_each_key() {
         300,
         vec![detected(300_000, 300_000, 200_000, 200_000, 1000)],
     );
-    let (_dir, stores) = subject_stores(&product);
+    let stores = subject_stores(&product);
 
     // From 0 to 5 s the keyed crop ramps from the full frame to the right
     // half; the centred box stays visible early, then is cut away.
@@ -197,7 +197,7 @@ fn subject_in_frame_judges_the_canvas_space_crop_window() {
         0,
         frames(457_943),
     );
-    let (_dir, stores) = subject_stores(&inside);
+    let stores = subject_stores(&inside);
     let outcome = evaluate_with(
         &project,
         &report,
@@ -214,7 +214,7 @@ fn subject_in_frame_judges_the_canvas_space_crop_window() {
         0,
         frames(464_174),
     );
-    let (_dir, stores) = subject_stores(&outside);
+    let stores = subject_stores(&outside);
     let outcome = evaluate_with(
         &project,
         &report,
@@ -261,7 +261,7 @@ fn subject_in_frame_is_unverifiable_without_a_frame_size() {
             })
             .collect(),
     );
-    let (_dir, stores) = subject_stores(&product);
+    let stores = subject_stores(&product);
     let outcome = evaluate_with(
         &project,
         &report_at(s(5), &[(5, shot(1, 1))]),
@@ -280,7 +280,7 @@ fn subject_in_frame_fails_when_the_subject_is_absent_or_the_frame_is_wrong() {
     let project = project_with(vec![track(vec![clip(1, 1, 10)])]);
     let report = report_at(s(5), &[(5, shot(1, 1))]);
     let empty = subject_fixture(s(5), 5, Vec::new());
-    let (_dir, stores) = subject_stores(&empty);
+    let stores = subject_stores(&empty);
     let outcome = evaluate_with(
         &project,
         &report,
@@ -296,7 +296,7 @@ fn subject_in_frame_fails_when_the_subject_is_absent_or_the_frame_is_wrong() {
         5,
         vec![detected(300_000, 300_000, 200_000, 200_000, 1000)],
     );
-    let (_dir, stores) = subject_stores(&product);
+    let stores = subject_stores(&product);
     let other = report_at(s(5), &[(5, shot(1, 2))]);
     let outcome = evaluate_with(
         &project,
@@ -326,7 +326,7 @@ fn subject_in_frame_models_cover_fit() {
         5,
         vec![detected(400_000, 300_000, 200_000, 200_000, 1000)],
     );
-    let (_dir, stores) = subject_stores(&product);
+    let stores = subject_stores(&product);
     let expect = range(subject(&product.hash(), "face", None, 5.0, 1.0), 0, 1);
     let project = project_with(vec![track(vec![clip(1, 1, 10)])]);
 
@@ -351,7 +351,7 @@ fn subject_in_frame_models_cover_fit() {
         5,
         vec![detected(300_000, 300_000, 200_000, 200_000, 1000)],
     );
-    let (_dir, edge_stores) = subject_stores(&edge);
+    let edge_stores = subject_stores(&edge);
     let outcome = evaluate_with(
         &project,
         &report,
@@ -381,7 +381,7 @@ fn subject_in_frame_is_unverifiable_without_a_single_source_picture() {
         5,
         vec![detected(300_000, 300_000, 200_000, 200_000, 1000)],
     );
-    let (_dir, stores) = subject_stores(&product);
+    let stores = subject_stores(&product);
     let expect = range(subject(&product.hash(), "face", None, 5.0, 1.0), 0, 1);
 
     let blend = report_at(s(5), &[(5, blend(7, Some(1), Some(2)))]);
@@ -401,7 +401,7 @@ fn subject_in_frame_checks_a_keyed_crop_with_a_keyed_colour_effect() {
         90,
         vec![detected(300_000, 300_000, 200_000, 200_000, 1000)],
     );
-    let (_dir, stores) = subject_stores(&product);
+    let stores = subject_stores(&product);
     let eq = Effect::Eq {
         brightness: 0.0,
         contrast: 1.0,
@@ -460,7 +460,7 @@ fn subject_in_frame_resolves_keyed_scale_geometry() {
         300,
         vec![detected(60_000, 300_000, 200_000, 200_000, 1000)],
     );
-    let (_dir, stores) = subject_stores(&product);
+    let stores = subject_stores(&product);
     let project = project_with(vec![track(vec![clip_with(vec![Effect::Scale {
         w: 100.0,
         h: 100.0,
@@ -529,7 +529,7 @@ fn subject_in_frame_accepts_a_cover_reframe_stack() {
             })
             .collect(),
     );
-    let (_dir, stores) = subject_stores(&product);
+    let stores = subject_stores(&product);
     let outcome = evaluate_with(
         &project,
         &report,
@@ -552,7 +552,7 @@ fn subject_in_frame_accepts_a_cover_reframe_stack() {
             })
             .collect(),
     );
-    let (_dir, stores) = subject_stores(&hidden);
+    let stores = subject_stores(&hidden);
     let outcome = evaluate_with(
         &project,
         &report,
@@ -572,7 +572,7 @@ fn subject_in_frame_reports_missing_grid_coverage_and_bad_products() {
         2,
         vec![detected(300_000, 300_000, 200_000, 200_000, 1000)],
     );
-    let (_dir, stores) = subject_stores(&short);
+    let stores = subject_stores(&short);
     let outcome = evaluate_with(
         &project,
         &report,
@@ -588,7 +588,7 @@ fn subject_in_frame_reports_missing_grid_coverage_and_bad_products() {
         vec![detected(300_000, 300_000, 200_000, 200_000, 1000)],
     );
     incompatible.sample.version = SAMPLE_VERSION + 1;
-    let (_dir, stores) = subject_stores(&incompatible);
+    let stores = subject_stores(&incompatible);
     let outcome = evaluate_with(
         &project,
         &report,
@@ -636,7 +636,7 @@ fn subject_in_frame_filters_label_instance_and_confidence() {
         },
     ];
     let product = subject_fixture(s(5), 5, boxes);
-    let (_dir, stores) = subject_stores(&product);
+    let stores = subject_stores(&product);
     let expect = subject(&product.hash(), "face", None, 5.0, 1.0);
     let outcome = evaluate_with(&project, &report, &range(expect, 0, 1), &stores);
     assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
@@ -657,7 +657,7 @@ fn subject_in_frame_filters_label_instance_and_confidence() {
     if let ProductResult::SubjectBoxes { floor_milli, .. } = &mut floored.result {
         *floor_milli = 900;
     }
-    let (_dir, stores) = subject_stores(&floored);
+    let stores = subject_stores(&floored);
     let outcome = evaluate_with(
         &project,
         &report,
@@ -676,7 +676,7 @@ fn subject_in_frame_names_boxes_below_the_threshold() {
         5,
         vec![detected(300_000, 300_000, 200_000, 200_000, 400)],
     );
-    let (_dir, stores) = subject_stores(&product);
+    let stores = subject_stores(&product);
     let outcome = evaluate_with(
         &project,
         &report,
@@ -713,7 +713,7 @@ fn subject_in_frame_is_unverifiable_when_the_source_moved() {
         source_mtime_secs: secs,
         source_mtime_nanos: nanos,
     };
-    let (_dir, stores) = subject_stores(&product);
+    let stores = subject_stores(&product);
     let mut project = project_with(vec![track(vec![clip(1, 1, 10)])]);
     project.media[0].path = source.clone();
     let report = report_at(s(5), &[(5, shot(1, 1))]);

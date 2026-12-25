@@ -684,7 +684,7 @@ fn import_succeeds_beside_a_legacy_history_sidecar() {
     let s = Sandbox::new();
     s.base();
     s.ok(&["split", "--at", "1"]);
-    let current = nle_core::state::history_path(&s.file(P));
+    let current = nle_store::state::history_path(&s.file(P));
     let legacy = s.file("p.history.json");
     assert!(current.is_file(), "the split seeded a current sidecar");
     fs::rename(&current, &legacy).expect("move history to the legacy path");

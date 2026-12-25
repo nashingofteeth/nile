@@ -19,10 +19,10 @@ use std::time::{Duration, SystemTime};
 
 use anyhow::{Context, Result};
 
-use nle_core::state;
 use nle_core::time::secs_f64;
 use nle_core::timeline::{Segment, Track, Transition};
 use nle_core::{AudioSettings, Project, Seconds, Sequence};
+use nle_store::state;
 
 use nle_ffmpeg::local_path_arg;
 use nle_ffmpeg::trim::run_ffmpeg_opt;

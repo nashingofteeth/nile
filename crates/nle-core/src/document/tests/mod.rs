@@ -1,18 +1,16 @@
 use super::*;
-use crate::action::{Action, Register};
+use crate::action::Action;
 use crate::edit::EditError;
 use crate::testing::{probe_video, without_revision};
 use crate::time::Seconds;
 use crate::timeline::{Clip, Segment};
 use std::path::Path;
 
-mod adoption;
 mod editing;
 mod evidence;
 mod intent;
 mod invariant_cases;
 mod invariants;
-mod persist;
 mod sequence;
 
 fn probe(duration: &str) -> crate::RawProbe {

@@ -15,6 +15,7 @@
 //! A pre-v36 undo sidecar cannot be replayed by v36; it is backed up and reset,
 //! which is the same manual recovery the version error used to require.
 
+use nle_store::prelude::*;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};

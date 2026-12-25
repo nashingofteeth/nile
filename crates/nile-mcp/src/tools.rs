@@ -1,9 +1,11 @@
-//! MCP tool catalog and argument decoding for the read-only review bridge.
+//! MCP tool catalog and argument decoding for the **read-only review bridge**.
 //!
-//! Every MCP tool is one typed [`nle_protocol::Call`]. Tool schemas mirror
-//! the wire call's arguments (with time strings accepting exact rationals or
-//! decimal/timecode forms); mutations, approval transitions and render jobs
-//! are deliberately absent.
+//! This surface is deliberately separate from the in-process `nile mcp`
+//! editor adapter: `nile-mcp` attaches to a running server's socket, never
+//! takes `serve.lock` or opens project files, and exposes only review and
+//! perception reads. Its tool list is owned here, not shared with the editor
+//! adapter: mutations, approval transitions, `sequence_use`, action tools,
+//! job submission/list and render execution are absent.
 
 use nle_core::expect::CatalogCheck;
 use nle_core::{Seconds, parse_rate, parse_time};
@@ -433,6 +435,8 @@ mod tests {
             assert!(tool["description"].as_str().is_some_and(|d| !d.is_empty()));
         }
         for forbidden in [
+            "sequence_use",
+            "action_preview",
             "action_apply",
             "intent_apply",
             "intent_propose",
@@ -441,6 +445,8 @@ mod tests {
             "intent_reject",
             "intent_annotate",
             "job_submit",
+            "job_list",
+            "job_get",
         ] {
             assert!(!names(&list).contains(&forbidden), "{forbidden}");
         }

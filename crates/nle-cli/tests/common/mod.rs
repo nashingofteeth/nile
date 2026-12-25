@@ -104,11 +104,11 @@ impl Sandbox {
     /// The project's state directory (keyed on the real path, so an alias
     /// resolves here too).
     pub fn state_dir(&self) -> PathBuf {
-        nle_core::state::state_dir(&self.file(P))
+        nle_store::state::state_dir(&self.file(P))
     }
 
     pub fn cache_dir(&self) -> PathBuf {
-        nle_core::state::cache_dir(&self.file(P))
+        nle_store::state::cache_dir(&self.file(P))
     }
 
     // ---------------------------------------------------------------- running
@@ -628,9 +628,8 @@ impl Sandbox {
     }
 
     pub fn assert_loads(&self, label: &str, context: &str) {
-        let project = nle_core::Project::load(&self.file(P)).unwrap_or_else(|e| {
-            panic!("[{label}] left a project that no longer loads: {e}\n{context}")
-        });
+        let project = <nle_core::Project as nle_store::ProjectStore>::load(&self.file(P))
+            .unwrap_or_else(|e| panic!("[{label}] bad project: {e}\n{context}"));
         let secs = nle_core::secs_f64(&project.timeline.end());
         assert!(
             (0.0..1e9).contains(&secs),
@@ -733,7 +732,7 @@ pub fn spawn_socket_server(sandbox: &Sandbox, envs: &[(&str, &str)]) -> std::pro
     use std::os::unix::net::UnixStream;
     use std::time::{Duration, Instant};
 
-    let socket = nle_core::state::session_socket_path(&sandbox.file(P));
+    let socket = nle_store::state::session_socket_path(&sandbox.file(P));
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_nile"));
     cmd.current_dir(sandbox.path())
         .args(["--project", P, "serve"])

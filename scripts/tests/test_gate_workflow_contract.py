@@ -122,6 +122,11 @@ class GateWorkflowContract(unittest.TestCase):
         self.assertIn("run: ./scripts/check.sh --quick\n", macos)
         self.assertIn("cargo build --locked --release", macos)
         self.assertNotIn("scripts/install.sh", macos)
+        # A pinned, available runner label; macos-26 never started steps and
+        # `-latest` moves silently under the pixel/toolchain contracts.
+        self.assertRegex(macos, r"(?m)^    runs-on: macos-15$")
+        self.assertNotIn("macos-26", macos)
+        self.assertNotRegex(macos, r"runs-on: macos-latest")
 
         for command in [
             "cargo fmt --all --check",

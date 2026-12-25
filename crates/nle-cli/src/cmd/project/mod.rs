@@ -9,7 +9,6 @@ use anyhow::{Context, Result, bail};
 
 use nle_core::edit;
 use nle_core::project::wrong_kind;
-use nle_core::state;
 use nle_core::time::{parse_signed_time, parse_time};
 use nle_core::timeline::{Clip, Segment, TrackKind};
 use nle_core::{
@@ -17,6 +16,7 @@ use nle_core::{
     frame_of, track_label,
 };
 use nle_ffmpeg::probe;
+use nle_store::state;
 
 use super::asset_summary;
 use super::import::{parse_size_arg, validate_import_path};

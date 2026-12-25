@@ -296,7 +296,7 @@ fn a_slow_external_analyzer_does_not_block_a_second_connection() {
         ),
     );
     let allow = json!({"slow": script}).to_string();
-    let socket = nle_core::state::session_socket_path(&sandbox.file(common::P));
+    let socket = nle_store::state::session_socket_path(&sandbox.file(common::P));
     let _server = Guard(Some(common::spawn_socket_server(
         &sandbox,
         &[("NILE_ANALYZER_ALLOW", &allow)],

@@ -1,5 +1,6 @@
 //! `nile still`: one timeline composite frame as an image.
 
+use nle_store::prelude::*;
 use std::fs;
 use std::path::Path;
 

@@ -1,6 +1,7 @@
 //! The hostile I/O battery: bad media, truncated files, project/report
 //! plumbing and non-UTF-8 argv must be refused cleanly, never panic.
 
+use nle_store::prelude::*;
 mod common;
 
 use std::fs;

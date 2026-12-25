@@ -26,7 +26,6 @@ use crate::time::Seconds;
 mod actions;
 mod assets;
 mod intent;
-mod persist;
 
 /// A project plus one undo stack per sequence. Undo acts on the active
 /// sequence only, so a switch can never replay a change recorded against a
@@ -495,6 +494,14 @@ impl Document {
             self.project.bump_revision();
         }
         Ok(())
+    }
+}
+
+#[cfg(any(test, feature = "testing"))]
+impl Document {
+    /// Mutable access to the underlying project for test fixtures.
+    pub fn project_mut(&mut self) -> &mut Project {
+        &mut self.project
     }
 }
 

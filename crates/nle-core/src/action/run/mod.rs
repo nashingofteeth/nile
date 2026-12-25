@@ -36,6 +36,15 @@ pub fn run_action(
     action: &Action,
     from: f64,
 ) -> Result<Outcome, EditError> {
+    if let Some(result) = run_range_actions(project, history, register, action, from) {
+        return result;
+    }
+    if let Some(result) = run_track_actions(project, history, action, from) {
+        return result;
+    }
+    if let Some(result) = run_annotation_actions(project, history, action, from) {
+        return result;
+    }
     match action {
         Action::TrimIn {
             track,
@@ -51,17 +60,6 @@ pub fn run_action(
         } => run_trim(project, history, *track, *at, true, *ripple, *target, from),
         Action::Split { track, at } => run_split(project, history, Some(*track), *at, from),
         Action::SplitAll { at } => run_split(project, history, None, *at, from),
-        Action::InsertGap { track, at, len } => {
-            let frames = match len {
-                GapLen::Frames(n) => *n,
-                GapLen::Seconds(s) => {
-                    let fps = project.fps.ok_or(EditError::NoFps)?;
-                    (s * secs_f64(&fps)).round() as i64
-                }
-            };
-            let batch = edit::insert_gap_on(project, *track, *at, frames)?;
-            apply_synced(project, history, *track, batch, from)
-        }
         Action::Transition {
             track,
             at,
@@ -87,209 +85,335 @@ pub fn run_action(
         Action::ClearEffects { track, clip } => {
             effect::clear(project, history, *track, *clip, from)
         }
-        Action::Delete {
-            track,
-            target,
-            ripple,
-        } => {
-            let ti = resolve_track(project, *track, *target)?;
-            let batch = delete_batch(project, ti, *target, *ripple)?;
-            apply_synced(project, history, ti, batch, from)
-        }
-        Action::Yank { track, target } => {
-            let ti = resolve_track(project, *track, *target)?;
-            let seg = segment_at(project, ti, *target)?;
-            let desc = yank_desc(project, &seg);
-            // Keep the asset's identity with it: ids don't survive a
-            // rebuilt project, paths do.
-            *register = Some(Register::of(project, seg));
-            Ok(Outcome {
-                desc,
-                changed: false,
-                playhead: None,
-            })
-        }
         Action::Paste { .. } => run_paste(project, history, register, action, from),
-        Action::DeleteRange {
-            track,
-            start,
-            end,
-            ripple,
-        } => {
-            let batch = edit::delete_range_on(project, *track, *start, *end, *ripple)?;
-            let range_start = project.timeline.track(*track).map(|tr| tr.start_of(*start));
-            let mut out = apply_synced(project, history, *track, batch, from)?;
-            // Only an Extract lands on the range start: it closed the span, so
-            // the survivors meet there. A Lift keeps the timeline length and
-            // the playhead's offset inside the same-length gap, so it reports
-            // no landing at all — a no-op (an isolated gap lifted) included.
-            if *ripple
-                && out.changed
-                && let Some(at) = range_start
-            {
-                out.playhead = Some(frame_of(project.fps.as_ref(), secs_f64(&at)));
+        // Grouped arms are dispatched by the helpers above; listing them keeps
+        // this match exhaustive so a new Action variant is a compile error.
+        Action::Delete { .. }
+        | Action::Yank { .. }
+        | Action::DeleteRange { .. }
+        | Action::YankRange { .. }
+        | Action::PasteRange { .. } => unreachable!("dispatched by run_range_actions"),
+        Action::InsertGap { .. }
+        | Action::SetSpeed { .. }
+        | Action::Extend { .. }
+        | Action::PurgeStumps { .. }
+        | Action::TrackAdd { .. }
+        | Action::TrackMute { .. }
+        | Action::TrackSync { .. }
+        | Action::TrackRm { .. }
+        | Action::AssetRm { .. } => unreachable!("dispatched by run_track_actions"),
+        Action::AnnotationAdd { .. }
+        | Action::AnnotationAddAt { .. }
+        | Action::AnnotationAddSequence { .. }
+        | Action::AnnotationRetitle { .. }
+        | Action::AnnotationRemove { .. }
+        | Action::AnnotationResolve { .. }
+        | Action::AddText { .. }
+        | Action::SetText { .. }
+        | Action::AddAdjustment { .. }
+        | Action::AnnotationRetarget { .. }
+        | Action::ReplaceRange { .. }
+        | Action::Undo
+        | Action::Redo => unreachable!("dispatched by run_annotation_actions"),
+    }
+}
+
+fn run_range_actions(
+    project: &mut Project,
+    history: &mut History,
+    register: &mut Option<Register>,
+    action: &Action,
+    from: f64,
+) -> Option<Result<Outcome, EditError>> {
+    if !matches!(
+        action,
+        Action::Delete { .. }
+            | Action::Yank { .. }
+            | Action::DeleteRange { .. }
+            | Action::YankRange { .. }
+            | Action::PasteRange { .. }
+    ) {
+        return None;
+    }
+    let result = (|| -> Result<Outcome, EditError> {
+        match action {
+            Action::Delete {
+                track,
+                target,
+                ripple,
+            } => {
+                let ti = resolve_track(project, *track, *target)?;
+                let batch = delete_batch(project, ti, *target, *ripple)?;
+                apply_synced(project, history, ti, batch, from)
             }
-            Ok(out)
-        }
-        Action::YankRange { track, start, end } => {
-            let tr = project
-                .timeline
-                .track(*track)
-                .ok_or(EditError::TrackNotFound(*track))?;
-            // Name the offending index (both range ops share the rule): an
-            // out-of-range end must not blame a valid start.
-            if let Some(index) = [*end, *start]
-                .into_iter()
-                .find(|index| *index >= tr.segments.len())
-            {
-                return Err(EditError::SegmentNotFound(index));
-            }
-            if start > end {
-                return Err(EditError::SegmentNotFound(*start));
-            }
-            let segments = tr.segments[*start..=*end].to_vec();
-            *register = Some(Register::of_range(project, &segments));
-            Ok(Outcome {
-                desc: format!("yanked {} segment(s)", segments.len()),
-                changed: false,
-                playhead: None,
-            })
-        }
-        Action::PasteRange { track, at } => {
-            let register = register.as_ref().ok_or(EditError::RegisterEmpty)?;
-            if register.entries.is_empty() {
-                return Err(EditError::RegisterEmpty);
-            }
-            let segments = register.resolve_range(project)?;
-            for segment in &segments {
-                validate_paste_segment(project, *track, segment)?;
-            }
-            // Range pastes share the paste rule: the first inserted video clip
-            // fills a rate/canvas-less sequence before the landing frame is
-            // read and before the batch is clamped/recorded.
-            let mut out =
-                apply_adopting_format(project, history, *track, &segments, from, |project| {
-                    let mut batch = edit::insert_segments_on(project, *track, *at, &segments)?;
-                    let plan = plan_sync(project, *track, &batch)?;
-                    if let Some(reason) = plan.skipped {
-                        batch.desc.push_str(&format!(" — sync skipped: {reason}"));
-                    }
-                    batch.ops.extend(plan.ops);
-                    Ok((batch, plan.shift))
-                })?;
-            if out.changed {
-                out.playhead = Some(frame_of(project.fps.as_ref(), *at));
-            }
-            Ok(out)
-        }
-        Action::SetSpeed { track, clip, rate } => {
-            // Clip ids are unique across tracks, so a clip-addressed action
-            // finds its own track — same as delete/yank/extend (`--track` is
-            // the default for position-addressed targets, not a constraint).
-            let ti = resolve_track(project, *track, Target::Clip(*clip))?;
-            let batch = edit::set_speed_on(project, ti, *clip, *rate)?;
-            // The current rate builds no ops: report it as unchanged instead
-            // of persisting and reanchoring a project that did not move.
-            if batch.ops.is_empty() {
-                return Ok(Outcome {
-                    desc: batch.desc,
+            Action::Yank { track, target } => {
+                let ti = resolve_track(project, *track, *target)?;
+                let seg = segment_at(project, ti, *target)?;
+                let desc = yank_desc(project, &seg);
+                // Keep the asset's identity with it: ids don't survive a
+                // rebuilt project, paths do.
+                *register = Some(Register::of(project, seg));
+                Ok(Outcome {
+                    desc,
                     changed: false,
                     playhead: None,
-                });
+                })
             }
-            apply_synced(project, history, ti, batch, from)
+            Action::DeleteRange {
+                track,
+                start,
+                end,
+                ripple,
+            } => {
+                let batch = edit::delete_range_on(project, *track, *start, *end, *ripple)?;
+                let range_start = project.timeline.track(*track).map(|tr| tr.start_of(*start));
+                let mut out = apply_synced(project, history, *track, batch, from)?;
+                // Only an Extract lands on the range start: it closed the span, so
+                // the survivors meet there. A Lift keeps the timeline length and
+                // the playhead's offset inside the same-length gap, so it reports
+                // no landing at all — a no-op (an isolated gap lifted) included.
+                if *ripple
+                    && out.changed
+                    && let Some(at) = range_start
+                {
+                    out.playhead = Some(frame_of(project.fps.as_ref(), secs_f64(&at)));
+                }
+                Ok(out)
+            }
+            Action::YankRange { track, start, end } => {
+                let tr = project
+                    .timeline
+                    .track(*track)
+                    .ok_or(EditError::TrackNotFound(*track))?;
+                // Name the offending index (both range ops share the rule): an
+                // out-of-range end must not blame a valid start.
+                if let Some(index) = [*end, *start]
+                    .into_iter()
+                    .find(|index| *index >= tr.segments.len())
+                {
+                    return Err(EditError::SegmentNotFound(index));
+                }
+                if start > end {
+                    return Err(EditError::SegmentNotFound(*start));
+                }
+                let segments = tr.segments[*start..=*end].to_vec();
+                *register = Some(Register::of_range(project, &segments));
+                Ok(Outcome {
+                    desc: format!("yanked {} segment(s)", segments.len()),
+                    changed: false,
+                    playhead: None,
+                })
+            }
+            Action::PasteRange { track, at } => {
+                let register = register.as_ref().ok_or(EditError::RegisterEmpty)?;
+                if register.entries.is_empty() {
+                    return Err(EditError::RegisterEmpty);
+                }
+                let segments = register.resolve_range(project)?;
+                for segment in &segments {
+                    validate_paste_segment(project, *track, segment)?;
+                }
+                // Range pastes share the paste rule: the first inserted video clip
+                // fills a rate/canvas-less sequence before the landing frame is
+                // read and before the batch is clamped/recorded.
+                let mut out =
+                    apply_adopting_format(project, history, *track, &segments, from, |project| {
+                        let mut batch = edit::insert_segments_on(project, *track, *at, &segments)?;
+                        let plan = plan_sync(project, *track, &batch)?;
+                        if let Some(reason) = plan.skipped {
+                            batch.desc.push_str(&format!(" — sync skipped: {reason}"));
+                        }
+                        batch.ops.extend(plan.ops);
+                        Ok((batch, plan.shift))
+                    })?;
+                if out.changed {
+                    out.playhead = Some(frame_of(project.fps.as_ref(), *at));
+                }
+                Ok(out)
+            }
+            _ => unreachable!("matched the guard above"),
         }
-        Action::Extend {
-            track,
-            target,
-            edge,
-            to,
-            ripple,
-        } => {
-            let ti = resolve_track(project, *track, *target)?;
-            let armed = arm(project, ti, *target, *edge)?;
-            let edge_pos = extend::armed_edge(project, &armed, ti).map_err(EditError::Extend)?;
-            let kind = extend::plan_commit(project, &armed, edge_pos, *to, ti)
-                .map_err(EditError::Extend)?;
-            let batch = extend::commit_batch(project, *to, &armed, kind, *ripple, ti)?;
-            // Undo attribution comes from the caller's `from`: extend mode
-            // passes the armed edge while CLI/serve pass the stored cursor.
-            apply_synced(project, history, ti, batch, from)
-        }
-        Action::PurgeStumps { track } => purge_stumps(project, history, *track, from),
-        Action::TrackAdd { kind } => {
-            let playhead = frame_of(project.fps.as_ref(), from);
-            let desc = history.edit_tracks(project, playhead, |p| {
-                let idx = p.timeline.add_track(*kind);
-                Ok(format!("added track {}", track_label(p, idx)))
-            })?;
-            Ok(Outcome {
-                desc,
-                changed: true,
-                playhead: None,
-            })
-        }
-        Action::TrackMute { track } => track_mute(project, history, *track, from),
-        Action::TrackSync { track, sync } => track_sync(project, history, *track, *sync, from),
-        Action::TrackRm { track } => track_rm(project, history, *track, from),
-        Action::AssetRm { id } => {
-            let playhead = frame_of(project.fps.as_ref(), from);
-            let desc = history.remove_asset(project, *id, playhead)?;
-            Ok(Outcome {
-                desc,
-                changed: true,
-                playhead: None,
-            })
-        }
-        Action::AnnotationAdd { anchor, kind } => {
-            annotations::add(project, history, anchor, kind, from)
-        }
-        Action::AnnotationAddAt {
-            track,
-            at,
-            to,
-            kind,
-        } => annotations::add_at(project, history, *track, *at, *to, kind, from),
-        Action::AnnotationAddSequence { at, kind } => {
-            annotations::add_sequence(project, history, *at, kind, from)
-        }
-        Action::AnnotationRetitle { id, text } => {
-            annotations::retitle(project, history, *id, text, from)
-        }
-        Action::AnnotationRemove { id } => annotations::remove(project, history, *id, from),
-        Action::AnnotationResolve { id } => annotations::resolve(project, history, *id, from),
-        Action::AddText { .. } | Action::SetText { .. } => {
-            text::run(project, history, action, from)
-        }
-        Action::AddAdjustment { track, at, len } => {
-            adjustment::add(project, history, *track, *at, *len, from)
-        }
-        Action::AnnotationRetarget { id, anchor } => {
-            replace::retarget(project, history, *id, anchor, from)
-        }
-        Action::ReplaceRange {
-            track,
-            start,
-            end,
-            segments,
-        } => replace::run(project, history, *track, *start, *end, segments, from),
-        Action::Undo => {
-            let o = history.undo(project)?;
-            Ok(Outcome {
-                desc: format!("undo: {}", o.desc),
-                changed: true,
-                playhead: Some(o.playhead),
-            })
-        }
-        Action::Redo => {
-            let o = history.redo(project)?;
-            Ok(Outcome {
-                desc: format!("redo: {}", o.desc),
-                changed: true,
-                playhead: Some(o.playhead),
-            })
-        }
+    })();
+    Some(result)
+}
+
+fn run_track_actions(
+    project: &mut Project,
+    history: &mut History,
+    action: &Action,
+    from: f64,
+) -> Option<Result<Outcome, EditError>> {
+    if !matches!(
+        action,
+        Action::InsertGap { .. }
+            | Action::SetSpeed { .. }
+            | Action::Extend { .. }
+            | Action::PurgeStumps { .. }
+            | Action::TrackAdd { .. }
+            | Action::TrackMute { .. }
+            | Action::TrackSync { .. }
+            | Action::TrackRm { .. }
+            | Action::AssetRm { .. }
+    ) {
+        return None;
     }
+    let result = (|| -> Result<Outcome, EditError> {
+        match action {
+            Action::InsertGap { track, at, len } => {
+                let frames = match len {
+                    GapLen::Frames(n) => *n,
+                    GapLen::Seconds(s) => {
+                        let fps = project.fps.ok_or(EditError::NoFps)?;
+                        (s * secs_f64(&fps)).round() as i64
+                    }
+                };
+                let batch = edit::insert_gap_on(project, *track, *at, frames)?;
+                apply_synced(project, history, *track, batch, from)
+            }
+            Action::SetSpeed { track, clip, rate } => {
+                // Clip ids are unique across tracks, so a clip-addressed action
+                // finds its own track — same as delete/yank/extend (`--track` is
+                // the default for position-addressed targets, not a constraint).
+                let ti = resolve_track(project, *track, Target::Clip(*clip))?;
+                let batch = edit::set_speed_on(project, ti, *clip, *rate)?;
+                // The current rate builds no ops: report it as unchanged instead
+                // of persisting and reanchoring a project that did not move.
+                if batch.ops.is_empty() {
+                    return Ok(Outcome {
+                        desc: batch.desc,
+                        changed: false,
+                        playhead: None,
+                    });
+                }
+                apply_synced(project, history, ti, batch, from)
+            }
+            Action::Extend {
+                track,
+                target,
+                edge,
+                to,
+                ripple,
+            } => {
+                let ti = resolve_track(project, *track, *target)?;
+                let armed = arm(project, ti, *target, *edge)?;
+                let edge_pos =
+                    extend::armed_edge(project, &armed, ti).map_err(EditError::Extend)?;
+                let kind = extend::plan_commit(project, &armed, edge_pos, *to, ti)
+                    .map_err(EditError::Extend)?;
+                let batch = extend::commit_batch(project, *to, &armed, kind, *ripple, ti)?;
+                // Undo attribution comes from the caller's `from`: extend mode
+                // passes the armed edge while CLI/serve pass the stored cursor.
+                apply_synced(project, history, ti, batch, from)
+            }
+            Action::PurgeStumps { track } => purge_stumps(project, history, *track, from),
+            Action::TrackAdd { kind } => {
+                let playhead = frame_of(project.fps.as_ref(), from);
+                let desc = history.edit_tracks(project, playhead, |p| {
+                    let idx = p.timeline.add_track(*kind);
+                    Ok(format!("added track {}", track_label(p, idx)))
+                })?;
+                Ok(Outcome {
+                    desc,
+                    changed: true,
+                    playhead: None,
+                })
+            }
+            Action::TrackMute { track } => track_mute(project, history, *track, from),
+            Action::TrackSync { track, sync } => track_sync(project, history, *track, *sync, from),
+            Action::TrackRm { track } => track_rm(project, history, *track, from),
+            Action::AssetRm { id } => {
+                let playhead = frame_of(project.fps.as_ref(), from);
+                let desc = history.remove_asset(project, *id, playhead)?;
+                Ok(Outcome {
+                    desc,
+                    changed: true,
+                    playhead: None,
+                })
+            }
+            _ => unreachable!("matched the guard above"),
+        }
+    })();
+    Some(result)
+}
+
+fn run_annotation_actions(
+    project: &mut Project,
+    history: &mut History,
+    action: &Action,
+    from: f64,
+) -> Option<Result<Outcome, EditError>> {
+    if !matches!(
+        action,
+        Action::AnnotationAdd { .. }
+            | Action::AnnotationAddAt { .. }
+            | Action::AnnotationAddSequence { .. }
+            | Action::AnnotationRetitle { .. }
+            | Action::AnnotationRemove { .. }
+            | Action::AnnotationResolve { .. }
+            | Action::AddText { .. }
+            | Action::SetText { .. }
+            | Action::AddAdjustment { .. }
+            | Action::AnnotationRetarget { .. }
+            | Action::ReplaceRange { .. }
+            | Action::Undo
+            | Action::Redo
+    ) {
+        return None;
+    }
+    let result = (|| -> Result<Outcome, EditError> {
+        match action {
+            Action::AnnotationAdd { anchor, kind } => {
+                annotations::add(project, history, anchor, kind, from)
+            }
+            Action::AnnotationAddAt {
+                track,
+                at,
+                to,
+                kind,
+            } => annotations::add_at(project, history, *track, *at, *to, kind, from),
+            Action::AnnotationAddSequence { at, kind } => {
+                annotations::add_sequence(project, history, *at, kind, from)
+            }
+            Action::AnnotationRetitle { id, text } => {
+                annotations::retitle(project, history, *id, text, from)
+            }
+            Action::AnnotationRemove { id } => annotations::remove(project, history, *id, from),
+            Action::AnnotationResolve { id } => annotations::resolve(project, history, *id, from),
+            Action::AddText { .. } | Action::SetText { .. } => {
+                text::run(project, history, action, from)
+            }
+            Action::AddAdjustment { track, at, len } => {
+                adjustment::add(project, history, *track, *at, *len, from)
+            }
+            Action::AnnotationRetarget { id, anchor } => {
+                replace::retarget(project, history, *id, anchor, from)
+            }
+            Action::ReplaceRange {
+                track,
+                start,
+                end,
+                segments,
+            } => replace::run(project, history, *track, *start, *end, segments, from),
+            Action::Undo => {
+                let o = history.undo(project)?;
+                Ok(Outcome {
+                    desc: format!("undo: {}", o.desc),
+                    changed: true,
+                    playhead: Some(o.playhead),
+                })
+            }
+            Action::Redo => {
+                let o = history.redo(project)?;
+                Ok(Outcome {
+                    desc: format!("redo: {}", o.desc),
+                    changed: true,
+                    playhead: Some(o.playhead),
+                })
+            }
+            _ => unreachable!("matched the guard above"),
+        }
+    })();
+    Some(result)
 }
 
 /// The `Paste` action: resolve the payload (explicit wire segment or the

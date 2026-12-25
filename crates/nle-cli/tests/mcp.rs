@@ -3,13 +3,15 @@
 //! the lock. No media is probed: two synthetic sequences are enough to prove
 //! edits persist and land on the active one.
 
+use nle_store::prelude::*;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 use nle_core::jobs::{JobExport, JobState};
 use nle_core::timeline::Segment;
-use nle_core::{Clip, JobStore, Project, Seconds, TrackKind, VideoSettings};
+use nle_core::{Clip, Project, Seconds, TrackKind, VideoSettings};
+use nle_store::JobStore;
 use serde_json::{Value, json};
 
 /// Two sequences with one 4 s clip each (`clip.mp4`), at 30 fps, and no
@@ -377,7 +379,7 @@ fn mcp_round_trip_tools_edit_and_errors() {
     assert_eq!(parse["error"]["code"], -32700);
 
     // The session owns the lock while it runs, under owner `mcp`.
-    let lock = std::fs::read_to_string(nle_core::state::session_lock_path(&project_path))
+    let lock = std::fs::read_to_string(nle_store::state::session_lock_path(&project_path))
         .expect("serve.lock exists while mcp runs");
     assert_eq!(lock.lines().nth(1), Some("mcp"), "lock owner: {lock:?}");
 
@@ -393,9 +395,16 @@ fn mcp_round_trip_tools_edit_and_errors() {
         saved.sequence(1).unwrap().timeline.tracks[0].segments.len(),
         2
     );
-    let history = std::fs::read_to_string(nle_core::state::history_path(&project_path))
+    let history = std::fs::read_to_string(nle_store::state::history_path(&project_path))
         .expect("history sidecar");
-    assert!(history.contains("nile-mcp"), "actor provenance: {history}");
+    assert!(
+        history.contains("nile-mcp-editor"),
+        "writer actor provenance: {history}"
+    );
+    assert!(
+        !history.contains("\"nile-mcp\""),
+        "writer actor must not use the read-only bridge name: {history}"
+    );
 }
 
 #[test]
@@ -467,7 +476,7 @@ fn a_second_session_refuses_while_mcp_owns_the_project() {
 
     assert!(mcp.finish().success());
     assert!(
-        !nle_core::state::session_lock_path(&project_path).exists(),
+        !nle_store::state::session_lock_path(&project_path).exists(),
         "the lock is removed when mcp exits"
     );
 }

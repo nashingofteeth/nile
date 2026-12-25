@@ -19,6 +19,7 @@ tui = ["dep:ratatui", "dep:crossterm"]
 
 [dependencies]
 nle-core = { path = "../nle-core" }
+nle-store = { path = "../nle-store" }
 nle-ffmpeg = { path = "../nle-ffmpeg" }
 nle-protocol = { path = "../nle-protocol" }
 clap.workspace = true

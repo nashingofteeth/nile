@@ -1,11 +1,11 @@
+use nle_store::prelude::*;
 use std::path::Path;
 #[cfg(any(test, feature = "tui"))]
 use std::time::{Duration, Instant};
 
 use nle_core::edit::Histories;
-use nle_core::{
-    Register, grid_time, load_register_without_migration, register_path, save_register, secs_f64,
-};
+use nle_core::{Register, grid_time, secs_f64};
+use nle_store::{load_register_without_migration, register_path, save_register};
 
 use super::{Backend, DocumentSnapshot, Session, SessionError, file_stamp};
 

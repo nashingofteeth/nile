@@ -7,55 +7,18 @@
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
-use crate::state::state_dir;
+use nle_core::analysis::{
+    AnalysisError, AnalysisProduct, AnalysisSource, Freshness, ProductError, ProductSummary,
+    Transcript, TranscriptSummary, is_product_hash, is_transcript_hash,
+};
 
-use super::fnv1a64;
-use super::product::AnalysisProduct;
-use super::transcript::Transcript;
+use crate::state::state_dir;
 
 /// The file's byte length when it exceeds `max_bytes`; missing/unreadable
 /// files fall through to the real read so its error keeps its normal shape.
 fn file_too_large(path: &Path, max_bytes: u64) -> Option<u64> {
     let bytes = std::fs::metadata(path).ok()?.len();
     (bytes > max_bytes).then_some(bytes)
-}
-
-/// A transcript-store failure. Every variant is a message for the check's
-/// unverifiable detail: a missing or corrupt store must never become a panic
-/// in the middle of a render review.
-#[derive(Debug, thiserror::Error)]
-pub enum AnalysisError {
-    /// Reading or writing a transcript file failed.
-    #[error("transcript io: {0}")]
-    Io(#[from] std::io::Error),
-    /// A transcript file is not valid JSON.
-    #[error("transcript json: {0}")]
-    Json(#[from] serde_json::Error),
-    /// The transcript payload is invalid; the string says why.
-    #[error("invalid transcript: {0}")]
-    Invalid(String),
-    /// No transcript is stored at that hash.
-    #[error("transcript {0} not found")]
-    NotFound(String),
-    /// A stored transcript does not hash to its address; the second string
-    /// says what was found.
-    #[error("transcript {0} is corrupt: {1}")]
-    Corrupt(String, String),
-    /// A stored transcript exceeds a caller's byte limit (wired reads use
-    /// this to refuse before allocating the whole file).
-    #[error("transcript {hash} is {bytes} bytes (limit {limit})")]
-    TooLarge {
-        /// The transcript hash.
-        hash: String,
-        /// Actual file size.
-        bytes: u64,
-        /// Caller-supplied byte limit.
-        limit: u64,
-    },
-    /// The store has no directory (the report-only case), so writes are
-    /// refused.
-    #[error("no transcript store")]
-    NoStore,
 }
 
 /// Where transcripts live for one project.
@@ -96,7 +59,7 @@ impl TranscriptStore {
         let root = self.root.as_deref().ok_or(AnalysisError::NoStore)?;
         transcript.validate(None)?;
         let bytes = transcript.canonical_bytes();
-        let hash = format!("t1-{:016x}", fnv1a64(&bytes));
+        let hash = transcript.hash();
         std::fs::create_dir_all(root)?;
         let path = root.join(&hash);
         // The address is the identity: accept any encoding that parses to the
@@ -127,15 +90,12 @@ impl TranscriptStore {
     /// whose name is not a `t1-` address or whose file no longer validates is
     /// skipped rather than failing the listing. Listing is a view, not a
     /// repair: it never rewrites a file or bumps the project revision.
-    pub fn list(&self) -> Result<Vec<super::TranscriptSummary>, AnalysisError> {
+    pub fn list(&self) -> Result<Vec<TranscriptSummary>, AnalysisError> {
         self.list_with_limit(u64::MAX)
     }
 
     /// [`Self::list`] skipping files over `max_bytes` before loading them.
-    pub fn list_with_limit(
-        &self,
-        max_bytes: u64,
-    ) -> Result<Vec<super::TranscriptSummary>, AnalysisError> {
+    pub fn list_with_limit(&self, max_bytes: u64) -> Result<Vec<TranscriptSummary>, AnalysisError> {
         let Some(root) = self.root.as_deref() else {
             return Ok(Vec::new());
         };
@@ -153,7 +113,7 @@ impl TranscriptStore {
                 continue;
             }
             if let Ok(transcript) = self.load_with_limit(hash, max_bytes) {
-                summaries.push(super::TranscriptSummary::of(hash, &transcript));
+                summaries.push(TranscriptSummary::of(hash, &transcript));
             }
         }
         summaries.sort_by(|a, b| a.hash.cmp(&b.hash));
@@ -221,65 +181,6 @@ impl TranscriptStore {
         }
         Ok(transcript)
     }
-}
-
-/// `t1-` + 16 lowercase hex digits. Lowercase only: that is the one spelling
-/// [`Transcript::hash`] writes, so any other case is a typo, not an address.
-pub fn is_transcript_hash(hash: &str) -> bool {
-    is_hash("t1-", hash)
-}
-
-/// `a1-` + 16 lowercase hex digits, the spelling [`AnalysisProduct::hash`]
-/// writes.
-pub fn is_product_hash(hash: &str) -> bool {
-    is_hash("a1-", hash)
-}
-
-fn is_hash(prefix: &str, hash: &str) -> bool {
-    let Some(digits) = hash.strip_prefix(prefix) else {
-        return false;
-    };
-    digits.len() == 16
-        && digits
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-}
-
-/// A product-store failure. Like [`AnalysisError`], every variant is a message
-/// for a consumer's "unverifiable" detail: a missing or corrupt product must
-/// never become a panic in the middle of a render review.
-#[derive(Debug, thiserror::Error)]
-pub enum ProductError {
-    /// Reading or writing a product file failed.
-    #[error("product io: {0}")]
-    Io(#[from] std::io::Error),
-    /// A product file is not valid JSON.
-    #[error("product json: {0}")]
-    Json(#[from] serde_json::Error),
-    /// The product payload is invalid; the string says why.
-    #[error("invalid product: {0}")]
-    Invalid(String),
-    /// No product is stored at that address.
-    #[error("product {0} not found")]
-    NotFound(String),
-    /// A stored product does not hash to its address; the second string says
-    /// what was found.
-    #[error("product {0} is corrupt: {1}")]
-    Corrupt(String, String),
-    /// A stored product exceeds a caller's byte limit.
-    #[error("product {hash} is {bytes} bytes (limit {limit})")]
-    TooLarge {
-        /// The product address.
-        hash: String,
-        /// Actual file size.
-        bytes: u64,
-        /// Caller-supplied byte limit.
-        limit: u64,
-    },
-    /// The store has no directory (the report-only case), so writes are
-    /// refused.
-    #[error("no product store")]
-    NoStore,
 }
 
 /// Where analyzer products live for one project: `.nile/<project-id>/analysis/products`.
@@ -408,15 +309,12 @@ impl ProductStore {
     /// Best-effort like [`TranscriptStore::list`]: a missing store is empty,
     /// and a non-`a1-` name or a file that does not validate is skipped. A
     /// listing never rewrites a product or touches the project revision.
-    pub fn list(&self) -> Result<Vec<super::ProductSummary>, ProductError> {
+    pub fn list(&self) -> Result<Vec<ProductSummary>, ProductError> {
         self.list_with_limit(u64::MAX)
     }
 
     /// [`Self::list`] skipping files over `max_bytes` before loading them.
-    pub fn list_with_limit(
-        &self,
-        max_bytes: u64,
-    ) -> Result<Vec<super::ProductSummary>, ProductError> {
+    pub fn list_with_limit(&self, max_bytes: u64) -> Result<Vec<ProductSummary>, ProductError> {
         let Some(root) = self.root.as_deref() else {
             return Ok(Vec::new());
         };
@@ -434,7 +332,7 @@ impl ProductStore {
                 continue;
             }
             if let Ok(product) = self.load_with_limit(hash, max_bytes) {
-                summaries.push(super::ProductSummary::of(hash, &product));
+                summaries.push(ProductSummary::of(hash, &product));
             }
         }
         summaries.sort_by(|a, b| a.hash.cmp(&b.hash));
@@ -547,5 +445,64 @@ impl AnalysisStores {
             transcripts: TranscriptStore::empty(),
             products,
         }
+    }
+}
+
+/// Freshness of a product against its recorded source signature.
+pub trait ProductFreshness {
+    /// Judge freshness against the recorded signature. A missing source is
+    /// [`Freshness::Offline`] — readable, not an error.
+    fn freshness(&self) -> Freshness;
+}
+
+impl ProductFreshness for AnalysisProduct {
+    fn freshness(&self) -> Freshness {
+        let primary = Path::new(&self.sample.source.source);
+        let path = if primary.is_file() {
+            primary
+        } else {
+            Path::new(&self.sample.source.source_arg)
+        };
+        let Ok(meta) = std::fs::metadata(path) else {
+            return Freshness::Offline;
+        };
+        if !meta.is_file() {
+            return Freshness::Offline;
+        }
+        let (secs, nanos) = meta
+            .modified()
+            .ok()
+            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| (d.as_secs(), d.subsec_nanos()))
+            .unwrap_or((0, 0));
+        let recorded = &self.sample.source;
+        if meta.len() == recorded.source_size
+            && secs == recorded.source_mtime_secs
+            && nanos == recorded.source_mtime_nanos
+        {
+            Freshness::Fresh
+        } else {
+            Freshness::Stale
+        }
+    }
+}
+
+impl AnalysisSource for AnalysisStores {
+    fn transcript(&self, hash: &str) -> Result<Transcript, AnalysisError> {
+        self.transcripts.load(hash)
+    }
+
+    fn product(&self, address: &str, max_bytes: u64) -> Result<AnalysisProduct, ProductError> {
+        self.products.get_with_limit(address, max_bytes)
+    }
+
+    fn product_freshness(&self, product: &AnalysisProduct) -> Freshness {
+        product.freshness()
+    }
+
+    fn absolute_source(&self, path: &Path) -> Option<String> {
+        std::path::absolute(path)
+            .ok()
+            .and_then(|path| path.into_os_string().into_string().ok())
     }
 }

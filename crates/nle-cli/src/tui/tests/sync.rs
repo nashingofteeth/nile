@@ -21,7 +21,7 @@ fn adopting_a_remote_change_takes_the_server_cursor() {
     assert!(!playhead_moved(&app));
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
-    let _ = std::fs::remove_file(nle_core::register_path(&path));
+    let _ = std::fs::remove_file(nle_store::register_path(&path));
 }
 
 #[test]
@@ -55,7 +55,7 @@ fn transport_moves_flush_the_stored_playhead() {
     );
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
-    let _ = std::fs::remove_file(nle_core::register_path(&path));
+    let _ = std::fs::remove_file(nle_store::register_path(&path));
 }
 
 // A shell write (`nile seek`, `nile yank`, an edit) is adopted within a
@@ -77,7 +77,7 @@ fn a_foreign_write_is_seen_and_adopted() {
             duration: Seconds::from_integer(2),
         }),
     );
-    nle_core::save_register(&path, Some(&reg)).unwrap();
+    nle_store::save_register(&path, Some(&reg)).unwrap();
 
     assert!(app.external_change());
     assert!(watch_foreign(&mut app), "Normal mode adopts it right away");
@@ -87,7 +87,7 @@ fn a_foreign_write_is_seen_and_adopted() {
     assert!(!app.external_change(), "the watch re-baselines");
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
-    let _ = std::fs::remove_file(nle_core::register_path(&path));
+    let _ = std::fs::remove_file(nle_store::register_path(&path));
 }
 
 // `R` is a manual reload: it must keep the live cursor, while a foreign
@@ -112,7 +112,7 @@ fn a_user_reload_keeps_the_live_playhead() {
 
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
-    let _ = std::fs::remove_file(nle_core::register_path(&path));
+    let _ = std::fs::remove_file(nle_store::register_path(&path));
 }
 
 // A manual reload clamps the live cursor into a shorter timeline.
@@ -128,7 +128,7 @@ fn a_user_reload_clamps_a_stale_playhead() {
 
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
-    let _ = std::fs::remove_file(nle_core::register_path(&path));
+    let _ = std::fs::remove_file(nle_store::register_path(&path));
 }
 
 // The guard: never write over a change we haven't seen.
@@ -150,7 +150,7 @@ fn a_foreign_write_is_not_clobbered() {
     );
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
-    let _ = std::fs::remove_file(nle_core::register_path(&path));
+    let _ = std::fs::remove_file(nle_store::register_path(&path));
 }
 
 // The register is shared too (`nile yank`/`nile paste`): an action that
@@ -168,7 +168,7 @@ fn a_foreign_register_write_is_not_clobbered() {
             duration: Seconds::from_integer(2),
         }),
     );
-    nle_core::save_register(&path, Some(&r1)).unwrap();
+    nle_store::save_register(&path, Some(&r1)).unwrap();
     let mut app = App::new(watchable_project(), path.clone());
     assert_eq!(app.project.register(), Some(&r1));
 
@@ -179,8 +179,8 @@ fn a_foreign_register_write_is_not_clobbered() {
             duration: Seconds::from_integer(4),
         }),
     );
-    nle_core::save_register(&path, Some(&r2)).unwrap();
-    let foreign = std::fs::read(nle_core::register_path(&path)).unwrap();
+    nle_store::save_register(&path, Some(&r2)).unwrap();
+    let foreign = std::fs::read(nle_store::register_path(&path)).unwrap();
     assert!(app.external_change(), "the shell's yank is seen");
 
     // `run_action` saves the register, so it hits the guard and adopts the
@@ -195,7 +195,7 @@ fn a_foreign_register_write_is_not_clobbered() {
     );
     assert!(!applied, "the refused action is not reported as applied");
     assert_eq!(
-        std::fs::read(nle_core::register_path(&path)).unwrap(),
+        std::fs::read(nle_store::register_path(&path)).unwrap(),
         foreign,
         "the shell's yank survived"
     );
@@ -212,7 +212,7 @@ fn a_foreign_register_write_is_not_clobbered() {
     );
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
-    let _ = std::fs::remove_file(nle_core::register_path(&path));
+    let _ = std::fs::remove_file(nle_store::register_path(&path));
 }
 
 // A register-only foreign write must not block an unrelated project edit:
@@ -229,7 +229,7 @@ fn a_visual_delete_ignores_a_foreign_register() {
             duration: Seconds::from_integer(2),
         }),
     );
-    nle_core::save_register(&path, Some(&ours)).unwrap();
+    nle_store::save_register(&path, Some(&ours)).unwrap();
     let mut app = App::new(watchable_project(), path.clone());
     app.mode = Mode::Visual(VisualState {
         track: 0,
@@ -245,8 +245,8 @@ fn a_visual_delete_ignores_a_foreign_register() {
             duration: Seconds::from_integer(1),
         }),
     );
-    nle_core::save_register(&path, Some(&foreign)).unwrap();
-    let register_before = std::fs::read(nle_core::register_path(&path)).unwrap();
+    nle_store::save_register(&path, Some(&foreign)).unwrap();
+    let register_before = std::fs::read(nle_store::register_path(&path)).unwrap();
 
     visual_key(&mut app, &FakeMpv::new(), key('d'));
 
@@ -265,7 +265,7 @@ fn a_visual_delete_ignores_a_foreign_register() {
         "the delete saved the project"
     );
     assert_eq!(
-        std::fs::read(nle_core::register_path(&path)).unwrap(),
+        std::fs::read(nle_store::register_path(&path)).unwrap(),
         register_before,
         "the shell's register survived"
     );
@@ -275,7 +275,7 @@ fn a_visual_delete_ignores_a_foreign_register() {
     );
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
-    let _ = std::fs::remove_file(nle_core::register_path(&path));
+    let _ = std::fs::remove_file(nle_store::register_path(&path));
 }
 
 #[test]
@@ -290,7 +290,7 @@ fn a_foreign_register_does_not_block_the_playhead_save() {
         }),
     );
     let mut app = App::new(watchable_project(), path.clone());
-    nle_core::save_register(&path, Some(&foreign)).unwrap();
+    nle_store::save_register(&path, Some(&foreign)).unwrap();
     assert!(app.external_change());
 
     app.playhead = 2.0;
@@ -305,7 +305,7 @@ fn a_foreign_register_does_not_block_the_playhead_save() {
     assert!(app.external_change(), "the register is still foreign");
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
-    let _ = std::fs::remove_file(nle_core::register_path(&path));
+    let _ = std::fs::remove_file(nle_store::register_path(&path));
 }
 
 // `dd` yanks first; a refused yank must stop the composite so the delete
@@ -321,7 +321,7 @@ fn dd_after_a_foreign_register_keeps_notice_or_refuses() {
             duration: Seconds::from_integer(2),
         }),
     );
-    nle_core::save_register(&path, Some(&ours)).unwrap();
+    nle_store::save_register(&path, Some(&ours)).unwrap();
     let mut app = App::new(watchable_project(), path.clone());
     app.playhead = 1.0;
 
@@ -331,8 +331,8 @@ fn dd_after_a_foreign_register_keeps_notice_or_refuses() {
             duration: Seconds::from_integer(1),
         }),
     );
-    nle_core::save_register(&path, Some(&foreign)).unwrap();
-    let register_before = std::fs::read(nle_core::register_path(&path)).unwrap();
+    nle_store::save_register(&path, Some(&foreign)).unwrap();
+    let register_before = std::fs::read(nle_store::register_path(&path)).unwrap();
     let project_before = std::fs::read(&path).unwrap();
 
     edit_delete(&mut app, &FakeMpv::new());
@@ -344,7 +344,7 @@ fn dd_after_a_foreign_register_keeps_notice_or_refuses() {
         app.message
     );
     assert_eq!(
-        std::fs::read(nle_core::register_path(&path)).unwrap(),
+        std::fs::read(nle_store::register_path(&path)).unwrap(),
         register_before,
         "the shell's register survived"
     );
@@ -355,7 +355,7 @@ fn dd_after_a_foreign_register_keeps_notice_or_refuses() {
     );
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
-    let _ = std::fs::remove_file(nle_core::register_path(&path));
+    let _ = std::fs::remove_file(nle_store::register_path(&path));
 }
 
 // The positive path: no foreign file, so a yank writes the register through
@@ -371,10 +371,10 @@ fn a_normal_yank_writes_the_register() {
             duration: Seconds::from_integer(2),
         }),
     );
-    nle_core::save_register(&path, Some(&before)).unwrap();
+    nle_store::save_register(&path, Some(&before)).unwrap();
     let mut app = App::new(watchable_project(), path.clone());
     app.playhead = 1.0;
-    let bytes_before = std::fs::read(nle_core::register_path(&path)).unwrap();
+    let bytes_before = std::fs::read(nle_store::register_path(&path)).unwrap();
 
     let applied = run_action(
         &mut app,
@@ -387,7 +387,7 @@ fn a_normal_yank_writes_the_register() {
 
     assert!(applied, "a normal yank applies");
     assert_ne!(
-        std::fs::read(nle_core::register_path(&path)).unwrap(),
+        std::fs::read(nle_store::register_path(&path)).unwrap(),
         bytes_before,
         "the yank reached the sidecar"
     );
@@ -397,7 +397,7 @@ fn a_normal_yank_writes_the_register() {
     );
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
-    let _ = std::fs::remove_file(nle_core::register_path(&path));
+    let _ = std::fs::remove_file(nle_store::register_path(&path));
 }
 
 // `:add` imports through a probe (seconds of ffprobe) and saves the project
@@ -441,20 +441,20 @@ fn an_add_mid_probe_adopts_a_foreign_register() {
             duration: Seconds::from_integer(4),
         }),
     );
-    nle_core::save_register(&path, Some(&foreign)).unwrap();
-    let bytes = std::fs::read(nle_core::register_path(&path)).unwrap();
+    nle_store::save_register(&path, Some(&foreign)).unwrap();
+    let bytes = std::fs::read(nle_store::register_path(&path)).unwrap();
 
     let msg = cmd(&mut app, &format!("add {}", media.display()));
     assert!(!msg.contains("failed"), "{msg}");
     assert_eq!(app.project.media.len(), 2, "the add imported the file");
     assert_eq!(
-        std::fs::read(nle_core::register_path(&path)).unwrap(),
+        std::fs::read(nle_store::register_path(&path)).unwrap(),
         bytes,
         "the shell's yank survived the probe save and the paste"
     );
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
-    let _ = std::fs::remove_file(nle_core::register_path(&path));
+    let _ = std::fs::remove_file(nle_store::register_path(&path));
     let _ = std::fs::remove_file(&media);
 }
 
@@ -491,7 +491,7 @@ fn a_rolled_back_edit_reports_not_applied_and_names_the_project_file() {
     );
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
-    let _ = std::fs::remove_file(nle_core::register_path(&path));
+    let _ = std::fs::remove_file(nle_store::register_path(&path));
 }
 
 // A mode holds indices into the current state, so a foreign write waits
@@ -526,7 +526,7 @@ fn watch_foreign_waits_for_a_mode_to_end() {
     assert!(!app.reload_pending);
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
-    let _ = std::fs::remove_file(nle_core::register_path(&path));
+    let _ = std::fs::remove_file(nle_store::register_path(&path));
 }
 
 // `:seek` moves the playhead and the stored cursor in one step, so a
@@ -556,7 +556,7 @@ fn seek_moves_the_playhead_and_persists_it() {
     );
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
-    let _ = std::fs::remove_file(nle_core::register_path(&path));
+    let _ = std::fs::remove_file(nle_store::register_path(&path));
 }
 
 #[test]

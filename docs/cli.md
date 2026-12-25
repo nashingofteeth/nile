@@ -409,7 +409,7 @@ the read never migrates or rewrites it. A corrupt or old-version sidecar is
 reported as an error, not mistaken for an empty log. Applied edits come first,
 newest first, then redo entries in redo order; `── now ──` separates them.
 Each row carries the 1-based position in its own stack, a relative age
-(`12s`, `3m`, `2h`, `4d`), the actor (`human`, `nile-serve`, `nile-mcp`, or
+(`12s`, `3m`, `2h`, `4d`), the actor (`human`, `nile-serve`, `nile-mcp-editor`, or
 `analysis:<name>`), the description and the recorded playhead frame.
 **Provenance** is recorded when an edit happens, not when it is reviewed, so
 undoing or redoing a change never rewrites who made it or when.
@@ -470,17 +470,17 @@ overwriting the server's edit. In `--stdio` mode `stdout` is protocol-only;
 logs go to stderr or `NLE_LOG` in both modes. The full contract, including
 error codes and event order, is `docs/pitfalls/protocol.md`.
 
-`nile mcp` exposes the same project session to an agent over the Model Context
-Protocol (JSON-RPC 2.0, NDJSON stdio), reusing the `nile serve` handler
-in-process — same preview/apply seam, undo, save policy and CAS — and taking
-`serve.lock` owner `mcp` (a TUI, server or second MCP cannot edit). Tools:
-`project_show`, `sequence_list`, `sequence_use`, `action_preview`,
-`action_apply`, `annotation_list`, `history_list`, `job_list`, `job_get`;
-actions use the catalog wire form, one undo step per batch, with tracked
-`base_revision` and conflicts as `isError` tool errors (re-read with
-`project_show`); `job.submit`/live events are absent and reads never dispatch.
-The separate `nile-mcp --project nile.json` binary attaches to a running server
-socket read-only (no lock/file opens), exposing `intent_list/get/preview`,
-`look_sheet`, `listen_transcript/levels`, `expectation_catalog/check`; no
-mutations, approvals, applies or jobs. `python3 scripts/benchmark.py` scores the
-2-cam fixture on invariants + perception. Shapes: `docs/pitfalls/protocol.md`.
+`nile mcp` is the in-process editor MCP surface (separate from `nile-mcp`) over
+MCP (JSON-RPC 2.0, NDJSON stdio), using the `nile serve` handler — same
+preview/apply seam, undo, save policy and CAS — and taking `serve.lock` owner
+`mcp` (a TUI, server or second MCP cannot edit). Tools: `project_show`,
+`sequence_list`, `sequence_use`, `action_preview`, `action_apply`,
+`annotation_list`, `history_list`, `job_list`, `job_get`; actions use the
+catalog wire form, one undo step per batch, tracked `base_revision`, conflicts
+as `isError` `-32001` (re-read with `project_show`); `job.submit`/live events
+are absent and reads never dispatch. The read-only `nile-mcp --project
+nile.json` attaches to a running server socket (no lock/file opens), with its
+own catalog: `intent_list/get/preview`, `look_sheet`, `listen_transcript/levels`,
+`expectation_catalog/check`; no writer/action/job/approval/apply tools. The
+surfaces share no registry; `python3 scripts/benchmark.py` scores the 2-cam
+fixture on invariants + perception. Shapes: `docs/pitfalls/protocol.md`.

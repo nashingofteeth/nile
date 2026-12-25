@@ -23,17 +23,15 @@ fn refused_on_load(p: &Project, needle: &str) {
         "validate should report {needle:?}: {:?}",
         p.validate()
     );
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("nile.json");
-    std::fs::write(&path, serde_json::to_string(p).unwrap()).unwrap();
+    let loaded: Project = serde_json::from_str(&serde_json::to_string(p).unwrap()).unwrap();
     assert!(
         matches!(
-            Project::load(&path),
+            loaded.validate(),
             Err(ProjectError::Timeline(TimelineError::Corrupt(ref msg)))
                 if msg.contains(needle)
         ),
-        "load should report {needle:?}: {:?}",
-        Project::load(&path)
+        "round-trip should report {needle:?}: {:?}",
+        loaded.validate()
     );
 }
 

@@ -338,6 +338,11 @@ mod tests {
                 "job_get",
             ]
         );
+        // Explicit split: the in-process adapter is the writer/editor
+        // surface; the socket-backed review bridge never exposes these.
+        for writer in ["sequence_use", "action_preview", "action_apply"] {
+            assert!(names(&list).contains(&writer), "{writer}");
+        }
         for tool in list["tools"].as_array().expect("tools") {
             assert_eq!(tool["inputSchema"]["type"], "object", "{tool}");
             assert!(tool["description"].as_str().is_some_and(|d| !d.is_empty()));

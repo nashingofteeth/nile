@@ -1,13 +1,15 @@
 //! The live event loop and the `--dump` renderer: the only code that owns a
 //! terminal, a scratch directory, or a monitor-less `App`.
 
+use nle_store::prelude::*;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::Context;
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
-use nle_core::{Histories, Project, frame_of, load_register_without_migration, track_label};
+use nle_core::{Histories, Project, frame_of, track_label};
+use nle_store::load_register_without_migration;
 
 use crate::mpv::{Mpv, PlaybackState};
 use crate::session::Session;

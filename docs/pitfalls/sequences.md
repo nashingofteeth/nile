@@ -10,7 +10,7 @@ Read before touching sequence storage, switching, audio source, fit, presets, or
 
 ## Save and validation span sequences
 
-`Project::validate` walks every sequence: unique ids, valid active, positive fps under the i64 frame ceiling, non-zero canvas, valid derived origins, ids in `1..=u32::MAX-1` (zero and `u32::MAX` refused), unique segment ids across all tracks, valid pooled assets/kinds/effects/anchors. `Document::save` clamps every sequence (`clamp_project_all`): clips to media and each stored cursor to `[0, its last_frame]`; validation runs on a copy so a refused save leaves memory untouched. `asset_usage` spans sequences and refuses removing a used asset. Guards: `crates/nle-core/src/project/tests/validate.rs`, `id.rs`, `crates/nle-core/src/document/tests/persist.rs`, `invariants*.rs`.
+`Project::validate` walks every sequence: unique ids, valid active, positive fps under the i64 frame ceiling, non-zero canvas, valid derived origins, ids in `1..=u32::MAX-1` (zero and `u32::MAX` refused), unique segment ids across all tracks, valid pooled assets/kinds/effects/anchors. `Document::save` clamps every sequence (`clamp_project_all`): clips to media and each stored cursor to `[0, its last_frame]`; validation runs on a copy so a refused save leaves memory untouched. `asset_usage` spans sequences and refuses removing a used asset. Guards: `crates/nle-core/src/project/tests/validate.rs`, `id.rs`, `crates/nle-store/src/tests/document_persist.rs`, `invariants*.rs`.
 
 ## Where the sound comes from
 

@@ -10,6 +10,7 @@
 //! the sampler's own format, so no image crate is needed and an expert's
 //! Python/Pillow contact sheet reads it directly.
 
+use nle_store::prelude::*;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -291,7 +292,7 @@ pub(crate) fn cmd_frames(project_path: &Path, args: FramesArgs<'_>) -> Result<()
 
 /// The project's agent-facing visual cache root (`cache/visual/`).
 pub(crate) fn visual_cache_dir(project_path: &Path) -> PathBuf {
-    nle_core::state::cache_dir(project_path).join("visual")
+    nle_store::state::cache_dir(project_path).join("visual")
 }
 
 /// Prune whole `seq-N-clip-N/` cache entries older than `max_age`. The

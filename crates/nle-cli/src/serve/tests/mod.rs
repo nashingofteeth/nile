@@ -1,5 +1,6 @@
 use super::*;
 use nle_core::{Project, Seconds};
+use nle_store::prelude::*;
 
 mod actions;
 mod history;
@@ -34,7 +35,7 @@ fn a_failed_load_does_not_recover_the_job_store() {
     let mut project = Project::new();
     project.fps = Some(Seconds::from_integer(30));
     project.save(&path).expect("save");
-    let store = nle_core::JobStore::at(&path);
+    let store = nle_store::JobStore::at(&path);
     let mut running = store
         .create(
             &project,

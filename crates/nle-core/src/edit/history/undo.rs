@@ -68,6 +68,18 @@ impl History {
         Ok(())
     }
 
+    /// Test-only access to grouping for store tests; production callers use
+    /// the crate-private method.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn group_newest_for_test(
+        &mut self,
+        count: usize,
+        desc: String,
+        playhead: i64,
+    ) -> Result<(), EditError> {
+        self.group_newest(count, desc, playhead)
+    }
+
     /// Whether there is something to undo.
     pub fn can_undo(&self) -> bool {
         !self.done.is_empty()

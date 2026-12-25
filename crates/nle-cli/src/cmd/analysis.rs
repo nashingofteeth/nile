@@ -7,12 +7,14 @@
 //! handler lock and calls the same functions, so the CLI and the wire cannot
 //! drift.
 
+use nle_store::prelude::*;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 
-use nle_core::analysis::{Transcript, TranscriptInput, TranscriptStore};
+use nle_core::analysis::{Transcript, TranscriptInput};
 use nle_core::{Project, Seconds, parse_time};
+use nle_store::TranscriptStore;
 
 use crate::{analysis, parse_fps_arg, say};
 

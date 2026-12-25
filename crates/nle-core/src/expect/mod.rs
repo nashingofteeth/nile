@@ -6,9 +6,9 @@
 //! the "illegal state" is unrepresentable, not guarded against at run time.
 //!
 //! Results are **computed**, never stored: [`evaluate`] is a pure function of
-//! `(project, report, annotation)`, and [`evaluate_with`] only adds the
-//! project's [`AnalysisStores`] (transcripts
-//! and products) for the checks that read stored analysis. A pass cannot
+//! `(project, report, annotation)`, and [`evaluate_with`] only adds a pure
+//! [`AnalysisSource`] view (transcripts and
+//! products) for the checks that read stored analysis. A pass cannot
 //! outlive the render it describes. Either reads a [`RenderReport`] and the
 //! project; neither spawns a process, touches a socket or decodes a frame.
 //! Asset-only `cam`/`absent` and `no_sliver` are report-only; the crop, word,
@@ -20,7 +20,7 @@
 //! it fail, and copies the status into the outcome, so a reader can tell
 //! "known and accepted" from "not looked at yet".
 
-use crate::analysis::AnalysisStores;
+use crate::analysis::AnalysisSource;
 use crate::project::Project;
 use crate::report::{FrameSpan, RenderReport};
 use crate::time::Seconds;
@@ -57,7 +57,7 @@ struct Ctx<'a> {
     f1: i64,
     sections: Vec<Section<'a>>,
     /// The project's analysis stores (empty for a report-only [`evaluate`]).
-    analysis: &'a AnalysisStores,
+    analysis: &'a dyn AnalysisSource,
 }
 
 /// One slice of the checked frame range inside one report span:

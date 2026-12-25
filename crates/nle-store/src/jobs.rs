@@ -3,16 +3,32 @@
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
+use nle_core::jobs::{
+    BatchId, JOB_FILE, JOB_VERSION, JobError, JobExport, JobProgress, JobRecord, JobState,
+    Recovery, SNAPSHOT_FILE, copy_path, now_secs, partial_path,
+};
+use nle_core::project::Project;
 use serde::Serialize;
 
-use super::{
-    BatchId, JOB_FILE, JOB_VERSION, JobError, JobExport, JobProgress, JobRecord, JobState,
-    NEXT_ID_FILE, Recovery, SNAPSHOT_FILE,
-};
-use crate::project::Project;
+use crate::project::ProjectStore;
 use crate::state;
+
+const NEXT_ID_FILE: &str = ".next-id";
+
+fn job_io(path: impl Into<PathBuf>, source: std::io::Error) -> JobError {
+    JobError::Io {
+        path: path.into(),
+        source,
+    }
+}
+
+fn job_json(path: impl Into<PathBuf>, source: serde_json::Error) -> JobError {
+    JobError::Json {
+        path: path.into(),
+        source,
+    }
+}
 
 /// The per-project job directory. One store instance is cheap; it is just the
 /// path.
@@ -49,15 +65,15 @@ impl JobStore {
     /// a stale client's `job.get 3` must not find a newer job. The directory
     /// scan alone is not enough, because `remove`/`prune` can delete the
     /// highest id.
-    pub(super) fn next_id(&self) -> Result<u64, JobError> {
+    pub fn next_id(&self) -> Result<u64, JobError> {
         let mut next = self.stored_next_id()?.unwrap_or(1);
         let entries = match std::fs::read_dir(&self.dir) {
             Ok(entries) => entries,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(next),
-            Err(e) => return Err(JobError::io(&self.dir, e)),
+            Err(e) => return Err(job_io(&self.dir, e)),
         };
         for entry in entries {
-            let entry = entry.map_err(|e| JobError::io(&self.dir, e))?;
+            let entry = entry.map_err(|e| job_io(&self.dir, e))?;
             if let Some(id) = entry
                 .file_name()
                 .to_str()
@@ -78,7 +94,7 @@ impl JobStore {
         let text = match std::fs::read_to_string(&path) {
             Ok(text) => text,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(e) => return Err(JobError::io(&path, e)),
+            Err(e) => return Err(job_io(&path, e)),
         };
         match text.trim().parse::<u64>().ok().filter(|id| *id > 0) {
             Some(id) => Ok(Some(id)),
@@ -89,13 +105,12 @@ impl JobStore {
     /// Persist the high-water mark before the record is written: a crash
     /// between the two skips an id (harmless) instead of recycling one.
     fn write_next_id(&self, next: u64) -> Result<(), JobError> {
-        std::fs::create_dir_all(&self.dir).map_err(|e| JobError::io(&self.dir, e))?;
+        std::fs::create_dir_all(&self.dir).map_err(|e| job_io(&self.dir, e))?;
         let path = self.dir.join(NEXT_ID_FILE);
         let mut tmp =
-            tempfile::NamedTempFile::new_in(&self.dir).map_err(|e| JobError::io(&self.dir, e))?;
-        writeln!(tmp, "{next}").map_err(|e| JobError::io(&path, e))?;
-        tmp.persist(&path)
-            .map_err(|e| JobError::io(&path, e.error))?;
+            tempfile::NamedTempFile::new_in(&self.dir).map_err(|e| job_io(&self.dir, e))?;
+        writeln!(tmp, "{next}").map_err(|e| job_io(&path, e))?;
+        tmp.persist(&path).map_err(|e| job_io(&path, e.error))?;
         Ok(())
     }
 
@@ -131,12 +146,12 @@ impl JobStore {
         // anything still invalid *before* allocating an id or a directory.
         project.validate()?;
         let mut snapshot = project.clone();
-        crate::edit::clamp_project_all(&mut snapshot);
+        nle_core::edit::clamp_project_all(&mut snapshot);
         snapshot.validate()?;
         let id = self.next_id()?;
         self.write_next_id(id + 1)?;
         let dir = self.job_dir(id);
-        std::fs::create_dir_all(&dir).map_err(|e| JobError::io(&dir, e))?;
+        std::fs::create_dir_all(&dir).map_err(|e| job_io(&dir, e))?;
         let snapshot_path = PathBuf::from(SNAPSHOT_FILE);
         write_json(&dir.join(&snapshot_path), &snapshot)?;
         let record = JobRecord {
@@ -166,10 +181,9 @@ impl JobStore {
         let text = match std::fs::read_to_string(&path) {
             Ok(text) => text,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(e) => return Err(JobError::io(path, e)),
+            Err(e) => return Err(job_io(path, e)),
         };
-        let probe: VersionProbe =
-            serde_json::from_str(&text).map_err(|e| JobError::json(&path, e))?;
+        let probe: VersionProbe = serde_json::from_str(&text).map_err(|e| job_json(&path, e))?;
         if probe.version != JOB_VERSION {
             return Err(JobError::Version {
                 path,
@@ -177,8 +191,7 @@ impl JobStore {
                 supported: JOB_VERSION,
             });
         }
-        let record: JobRecord =
-            serde_json::from_str(&text).map_err(|e| JobError::json(&path, e))?;
+        let record: JobRecord = serde_json::from_str(&text).map_err(|e| job_json(&path, e))?;
         Ok(Some(record))
     }
 
@@ -198,11 +211,11 @@ impl JobStore {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 return Ok((Vec::new(), Vec::new()));
             }
-            Err(e) => return Err(JobError::io(&self.dir, e)),
+            Err(e) => return Err(job_io(&self.dir, e)),
         };
         let mut ids: Vec<u64> = Vec::new();
         for entry in entries {
-            let entry = entry.map_err(|e| JobError::io(&self.dir, e))?;
+            let entry = entry.map_err(|e| job_io(&self.dir, e))?;
             if let Some(id) = entry
                 .file_name()
                 .to_str()
@@ -228,7 +241,7 @@ impl JobStore {
     /// Rewrite one record atomically. The record's id names its directory.
     pub fn update(&self, record: &JobRecord) -> Result<(), JobError> {
         let dir = self.job_dir(record.id);
-        std::fs::create_dir_all(&dir).map_err(|e| JobError::io(&dir, e))?;
+        std::fs::create_dir_all(&dir).map_err(|e| job_io(&dir, e))?;
         write_json(&dir.join(JOB_FILE), record)
     }
 
@@ -249,7 +262,7 @@ impl JobStore {
         match std::fs::remove_dir_all(&dir) {
             Ok(()) => Ok(()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(JobError::NotFound(id)),
-            Err(e) => Err(JobError::io(dir, e)),
+            Err(e) => Err(job_io(dir, e)),
         }
     }
 
@@ -371,49 +384,6 @@ pub struct TempSweep {
     pub failed: Vec<(PathBuf, std::io::Error)>,
 }
 
-/// The hidden temp path the renderer writes before publishing.
-///
-/// It keeps the output's extension (ffmpeg picks the muxer from it) and lives
-/// beside the output so the publish stays on one filesystem. This spelling and
-/// [`copy_path`] (derived from it) are the two the executor and the startup
-/// sweep share; a different shape here would make a crash leftover invisible to
-/// the sweep.
-pub fn partial_path(output: &Path, id: u64) -> PathBuf {
-    let name = output
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "out.mp4".to_string());
-    let (stem, ext) = match name.rsplit_once('.') {
-        Some((stem, ext)) if !stem.is_empty() && !ext.is_empty() => (stem, ext),
-        _ => (name.as_str(), "mp4"),
-    };
-    output.with_file_name(format!(".{stem}.job{id}.{ext}"))
-}
-
-/// The staging path the link-less publish copies into before its final rename.
-///
-/// Deriving it from [`partial_path`] keeps both names in the same directory and
-/// hidden, so a crash mid-copy leaves a file the startup sweep knows to remove
-/// and never a truncated deliverable. The executor and the sweep share this
-/// function; a different shape here would strand the staged copy.
-pub fn copy_path(output: &Path, id: u64) -> PathBuf {
-    let temp = partial_path(output, id);
-    let mut name = temp
-        .file_name()
-        .map(|n| n.to_os_string())
-        .unwrap_or_default();
-    name.push(".copy");
-    temp.with_file_name(name)
-}
-
-/// Seconds since the epoch; 0 if the clock is before it (never panics).
-pub fn now_secs() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
-}
-
 /// Serialize pretty JSON and rename a temp file over `path`. The temp lives in
 /// the same directory so the rename is atomic (same filesystem).
 fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), JobError> {
@@ -421,12 +391,12 @@ fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), JobError> {
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
-    std::fs::create_dir_all(dir).map_err(|e| JobError::io(dir, e))?;
-    let mut json = serde_json::to_string_pretty(value).map_err(|e| JobError::json(path, e))?;
+    std::fs::create_dir_all(dir).map_err(|e| job_io(dir, e))?;
+    let mut json = serde_json::to_string_pretty(value).map_err(|e| job_json(path, e))?;
     json.push('\n');
-    let mut tmp = tempfile::NamedTempFile::new_in(dir).map_err(|e| JobError::io(dir, e))?;
+    let mut tmp = tempfile::NamedTempFile::new_in(dir).map_err(|e| job_io(dir, e))?;
     tmp.write_all(json.as_bytes())
-        .map_err(|e| JobError::io(path, e))?;
-    tmp.persist(path).map_err(|e| JobError::io(path, e.error))?;
+        .map_err(|e| job_io(path, e))?;
+    tmp.persist(path).map_err(|e| job_io(path, e.error))?;
     Ok(())
 }

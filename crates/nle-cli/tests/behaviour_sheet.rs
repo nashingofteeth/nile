@@ -1,5 +1,6 @@
 //! Behaviour: contact-sheet sampling and tiling.
 
+use nle_store::prelude::*;
 mod common;
 
 use std::fs;

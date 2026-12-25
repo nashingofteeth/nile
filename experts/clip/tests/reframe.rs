@@ -1,5 +1,6 @@
 //! Fit-aware reframe stacks render full-frame in both aspects.
 
+use nle_store::prelude::*;
 mod common;
 
 use std::path::Path;

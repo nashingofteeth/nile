@@ -7,13 +7,14 @@
 //! usual guarded path, then marks the intent applied.
 
 use nle_core::{
-    Actor, AnalysisStores, ApprovalPolicy, BatchOutcome, EvidenceBundle, Intent, IntentState,
-    IntentStore, PlayheadAnchor, PlayheadEvidence, Seconds, TrackKind, frame_to_secs, grid_time,
-    secs_f64,
+    Actor, ApprovalPolicy, BatchOutcome, EvidenceBundle, Intent, IntentState, PlayheadAnchor,
+    PlayheadEvidence, Seconds, TrackKind, frame_to_secs, grid_time, secs_f64,
 };
 use nle_protocol::{
     ClientError, IntentApplied as WireIntentApplied, IntentSummary, Preview as WirePreview,
 };
+use nle_store::prelude::*;
+use nle_store::{AnalysisStores, IntentStore};
 
 use super::playhead;
 use super::remote::remote_action_outcome;

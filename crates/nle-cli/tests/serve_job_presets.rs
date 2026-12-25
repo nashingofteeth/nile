@@ -29,7 +29,7 @@ fn job_submit_and_batch_follow_each_sequences_preset() {
         "sequence", "derive", "--from", "1", "--name", "Second", "--preset", "preview",
     ]);
 
-    let socket = nle_core::state::session_socket_path(&sandbox.file(P));
+    let socket = nle_store::state::session_socket_path(&sandbox.file(P));
     let server = Guard(Some(
         Command::new(env!("CARGO_BIN_EXE_nile"))
             .current_dir(sandbox.path())

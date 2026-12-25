@@ -98,7 +98,7 @@ fn a_late_audio_save_failure_is_not_adopted_after_refusal() {
     let hello = call(&mut serve, 1, "hello", None);
     let revision = hello["result"]["revision"].as_u64().expect("revision");
     let path = sandbox.file(P);
-    let state = nle_core::state::state_dir(&path);
+    let state = nle_store::state::state_dir(&path);
     if state.exists() {
         std::fs::remove_dir_all(&state).expect("remove state dir");
     }
@@ -137,7 +137,7 @@ fn failed_preset_save_is_not_adopted_after_refusal() {
     let hello = call(&mut serve, 1, "hello", None);
     let revision = hello["result"]["revision"].as_u64().expect("revision");
     let path = sandbox.file(P);
-    let state = nle_core::state::state_dir(&path);
+    let state = nle_store::state::state_dir(&path);
     if state.exists() {
         std::fs::remove_dir_all(&state).expect("remove state dir");
     }

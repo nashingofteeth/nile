@@ -1,0 +1,17 @@
+[package]
+name = "nle-store"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Durable per-project stores and sidecars for nile (filesystem I/O)"
+
+[dependencies]
+nle-core = { path = "../nle-core" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tempfile.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+nle-core = { path = "../nle-core", features = ["testing"] }

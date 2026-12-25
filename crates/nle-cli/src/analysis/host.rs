@@ -12,7 +12,7 @@ use super::*;
 /// The analysis sample cache inside a project's state folder, mirroring
 /// `proxy::proxy_cache_dir`: `.nile/<project-id>/cache/analysis`.
 pub(crate) fn sample_cache_dir(project_path: &Path) -> PathBuf {
-    nle_core::state::cache_dir(project_path).join("analysis")
+    nle_store::state::cache_dir(project_path).join("analysis")
 }
 
 /// Prune this project's packed samples and stale per-run staging directories.

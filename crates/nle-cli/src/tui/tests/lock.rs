@@ -8,8 +8,8 @@ fn a_local_tui_takes_the_lock_and_a_remote_one_does_not() {
     let dir = tempfile::tempdir().expect("tempdir");
     let path = dir.path().join("p.json");
     Project::new().save(&path).expect("save");
-    let lock = nle_core::state::session_lock_path(&path);
-    let socket = nle_core::state::session_socket_path(&path);
+    let lock = nle_store::state::session_lock_path(&path);
+    let socket = nle_store::state::session_socket_path(&path);
 
     assert!(
         lock_for_tui(&path, true).expect("remote").is_none(),

@@ -118,10 +118,11 @@ jobs:
     # Linux only) and VideoToolbox as the preview engine. The pixel demo
     # stays Linux-only so the end-to-end contract has one reference renderer;
     # the macOS-gated behaviour tests carry the export coverage here
-    # (VideoToolbox and the CPU retry). Pinned, not `-latest` (arm64): the
-    # image picks the toolchain and the exact frames the batteries assert, so
-    # move it deliberately.
-    runs-on: macos-26
+    # (VideoToolbox and the CPU retry). Pinned to an available arm64 image,
+    # not `-latest` or the unavailable `macos-26` label: the image picks the
+    # toolchain and the exact frames the batteries assert, so move it
+    # deliberately.
+    runs-on: macos-15
     timeout-minutes: 30
     env:
       CARGO_TERM_COLOR: always

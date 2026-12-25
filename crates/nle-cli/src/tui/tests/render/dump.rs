@@ -133,8 +133,8 @@ fn the_dump_does_not_migrate_a_legacy_register() {
             path: None,
         }],
     };
-    nle_core::save_register(&path, Some(&reg)).unwrap();
-    let new = nle_core::register_path(&path);
+    nle_store::save_register(&path, Some(&reg)).unwrap();
+    let new = nle_store::register_path(&path);
     let legacy = path.with_extension("clipboard.json");
     std::fs::copy(&new, &legacy).unwrap();
     std::fs::remove_file(&new).unwrap();

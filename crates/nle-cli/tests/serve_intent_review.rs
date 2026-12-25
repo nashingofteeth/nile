@@ -1,11 +1,13 @@
 //! `intent.annotate`: human reviewer notes on the intent store, never the
 //! project.
 
+use nle_store::prelude::*;
 mod common;
 
 use common::rpc::call;
 use common::{P, Sandbox};
-use nle_core::{Actor, Intent, IntentStore, Project};
+use nle_core::{Actor, Intent, Project};
+use nle_store::IntentStore;
 use serde_json::json;
 
 fn hello_revision(serve: &mut common::Serve) -> u64 {

@@ -12,6 +12,9 @@ Usage:
     python3 scripts/benchmark.py --nile target/debug/nile --media-dir DIR
     NILE_BIN=target/release/nile scripts/benchmark.py --tasks FILE
 
+With no --nile, the binary resolves from $NILE_BIN, then
+target/debug/nile, target/release/nile, and finally `nile` on PATH.
+
 The report is JSON on stdout; any failed check is explained in its entry and
 the process exits 1. Setup errors exit 2.
 """
@@ -42,6 +45,31 @@ class RpcError(BenchmarkError):
         self.code = error.get("code")
         self.error_data = error.get("data")
         super().__init__(error.get("message", "protocol error"))
+
+
+
+def resolve_nile(
+    explicit: Path | None,
+    root: Path = ROOT,
+    env: dict[str, str] | None = None,
+    which=shutil.which,
+) -> Path:
+    """Resolve the nile binary: explicit, $NILE_BIN, target, then PATH."""
+    if explicit is not None:
+        return explicit
+    env = os.environ if env is None else env
+    if env.get("NILE_BIN"):
+        return Path(env["NILE_BIN"])
+    for candidate in (
+        root / "target" / "debug" / "nile",
+        root / "target" / "release" / "nile",
+    ):
+        if candidate.is_file():
+            return candidate
+    found = which("nile")
+    if found:
+        return Path(found)
+    return root / "target" / "debug" / "nile"
 
 
 def ratio(value: str) -> Fraction:
@@ -621,8 +649,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--nile",
         type=Path,
-        default=Path(os.environ.get("NILE_BIN", ROOT / "target/debug/nile")),
-        help="nile binary (default: $NILE_BIN or target/debug/nile)",
+        default=None,
+        help=(
+            "nile binary (default: $NILE_BIN, target/debug/nile, "
+            "target/release/nile, or nile on PATH)"
+        ),
     )
     parser.add_argument(
         "--tasks",
@@ -641,7 +672,9 @@ def main(argv: list[str] | None = None) -> int:
         help="write the throwaway fixtures under this directory instead of a tempdir",
     )
     args = parser.parse_args(argv)
-    nile = args.nile if args.nile.is_absolute() else (Path.cwd() / args.nile)
+    nile = resolve_nile(args.nile)
+    if not nile.is_absolute():
+        nile = Path.cwd() / nile
     if not nile.is_file():
         print(
             f"benchmark: nile binary is missing: {nile} (build it or pass --nile)",

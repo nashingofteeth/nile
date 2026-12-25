@@ -8,8 +8,10 @@
 //! events, and only then marks the intent applied. A proposed intent may be
 //! applied directly; `--propose-only` is a caller choice to stop before apply.
 
-use nle_core::{Actor, ApprovalPolicy, Intent, IntentError, IntentState, IntentStore, secs_f64};
+use nle_core::{Actor, ApprovalPolicy, Intent, IntentError, IntentState, secs_f64};
 use nle_protocol::{Event, IntentApplied, IntentListReply, IntentSummary, Reply, RpcError};
+use nle_store::IntentStore;
+use nle_store::prelude::*;
 
 use crate::session::playhead;
 

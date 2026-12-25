@@ -1,4 +1,5 @@
 use super::*;
+use nle_store::prelude::*;
 
 // `nile show` names a clip's effects, in the order the export applies
 // them, so a shell-only session can see what is on a clip.

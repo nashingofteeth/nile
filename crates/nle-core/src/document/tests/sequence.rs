@@ -287,34 +287,6 @@ fn a_pool_edit_belongs_to_the_active_sequences_stack() {
 }
 
 #[test]
-fn the_sidecar_round_trips_every_sequence() {
-    let mut doc = document();
-    let second = second_sequence(&mut doc);
-    let batch = edit::split_on(&doc, 0, 1.0).unwrap();
-    doc.apply(batch, 0).unwrap();
-    doc.select_sequence(1).unwrap();
-    let batch = edit::split_on(&doc, 0, 1.0).unwrap();
-    doc.apply(batch, 0).unwrap();
-
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("nle.json");
-    doc.save(&path).unwrap();
-    doc.save_history(&path).unwrap();
-    let loaded = Histories::load(&Histories::sidecar_path(&path)).unwrap();
-    assert_eq!(loaded.get(1).unwrap().depth(), 1);
-    assert_eq!(loaded.get(second).unwrap().depth(), 1);
-
-    let (project, _) = doc.into_parts();
-    let mut reloaded = Document::with_histories(project, loaded);
-    assert_eq!(reloaded.depth(), 1);
-    reloaded.undo().unwrap();
-    reloaded.select_sequence(second).unwrap();
-    assert_eq!(reloaded.depth(), 1);
-    reloaded.undo().unwrap();
-    assert_eq!(reloaded.depth(), 0);
-}
-
-#[test]
 fn setting_an_export_preset_bumps_once_and_a_no_op_changes_nothing() {
     let mut doc = document();
     let revision = doc.revision();

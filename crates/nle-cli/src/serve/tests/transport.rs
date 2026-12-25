@@ -15,7 +15,7 @@ fn a_second_bind_refuses_before_recovering_jobs() {
 
     // A leftover `running` record is only touched by `JobQueue::start`;
     // the refused second server must not reach it.
-    let store = nle_core::JobStore::at(&path);
+    let store = nle_store::JobStore::at(&path);
     let mut job = store
         .create(
             &project,
@@ -48,7 +48,7 @@ fn bind_socket_makes_the_state_directory_owner_only() {
     let dir = tempfile::tempdir().expect("tempdir");
     let path = dir.path().join("p.json");
     Project::new().save(&path).expect("save");
-    let state_dir = nle_core::state::state_dir(&path);
+    let state_dir = nle_store::state::state_dir(&path);
     // Start permissive so the assertion detects the chmod, not the test
     // umask: a directory left at 0755 would expose the socket during the
     // bind-before-chmod window.
@@ -67,7 +67,7 @@ fn bind_socket_makes_the_state_directory_owner_only() {
         "the state directory must be owner-only before the socket is reachable"
     );
 
-    let socket = nle_core::state::session_socket_path(&path);
+    let socket = nle_store::state::session_socket_path(&path);
     let mode = std::fs::metadata(&socket)
         .expect("socket metadata")
         .permissions()

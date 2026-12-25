@@ -792,7 +792,7 @@ fn import_atem_append_keeps_canvas_tracks_and_resets_history() {
     s.local_base();
     s.ok(&["track", "add", "audio"]);
     s.write("show.jsonl", ATEM_LOG);
-    let history = nle_core::state::history_path(&s.file(P));
+    let history = nle_store::state::history_path(&s.file(P));
     std::fs::write(&history, b"{}").unwrap();
     assert!(
         history.is_file(),

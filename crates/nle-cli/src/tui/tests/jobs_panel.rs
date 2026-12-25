@@ -133,7 +133,7 @@ fn x_cancels_the_selected_job_through_the_server() {
     let path = dir.path().join("t.json");
     let project = asset_project();
     project.save(&path).unwrap();
-    let socket = nle_core::state::session_socket_path(&path);
+    let socket = nle_store::state::session_socket_path(&path);
     std::fs::create_dir_all(socket.parent().unwrap()).unwrap();
     let listener = UnixListener::bind(&socket).unwrap();
     let cancelled = Arc::new(Mutex::new(Vec::new()));
@@ -181,7 +181,7 @@ fn opening_jobs_does_not_put_key_hints_in_the_message() {
     let path = dir.path().join("t.json");
     let project = asset_project();
     project.save(&path).unwrap();
-    let socket = nle_core::state::session_socket_path(&path);
+    let socket = nle_store::state::session_socket_path(&path);
     std::fs::create_dir_all(socket.parent().unwrap()).unwrap();
     let listener = UnixListener::bind(&socket).unwrap();
     let jobs = vec![

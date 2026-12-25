@@ -28,6 +28,31 @@ benchmark = load()
 
 
 class Helpers(unittest.TestCase):
+    def test_default_binary_prefers_explicit_env_then_release_then_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            explicit = root / "custom-nile"
+            self.assertEqual(
+                benchmark.resolve_nile(explicit, root, env={"NILE_BIN": "/ignored"}),
+                explicit,
+            )
+            env_bin = benchmark.resolve_nile(
+                None, root, env={"NILE_BIN": "/env/nile"}, which=lambda _: "/path/nile"
+            )
+            self.assertEqual(env_bin, Path("/env/nile"))
+            (root / "target" / "release").mkdir(parents=True)
+            release = root / "target" / "release" / "nile"
+            release.write_text("#!/bin/sh\n", encoding="utf-8")
+            self.assertEqual(
+                benchmark.resolve_nile(None, root, env={}, which=lambda _: "/path/nile"),
+                release,
+            )
+            release.unlink()
+            self.assertEqual(
+                benchmark.resolve_nile(None, root, env={}, which=lambda _: "/path/nile"),
+                Path("/path/nile"),
+            )
+
     def test_wire_rationals_parse_exactly(self):
         self.assertEqual(benchmark.ratio("4/5"), Fraction(4, 5))
         self.assertEqual(benchmark.ratio("0.25"), Fraction(1, 4))

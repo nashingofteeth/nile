@@ -1,6 +1,7 @@
 //! Action batches through the CLI/protocol front door: the Kumquat-style
 //! synthetic fixture, preview/apply/undo, typed refusals, stdin and catalog.
 
+use nle_store::prelude::*;
 mod common;
 
 use std::process::{Command, Stdio};
@@ -173,9 +174,9 @@ fn preview_reads_a_legacy_history_sidecar_without_migrating_it() {
     f.ok(&["split", "--at", "6.0"]);
     let revision = f.revision();
     let current = nle_core::edit::Histories::sidecar_path(&f.project_path());
-    let legacy = nle_core::state::legacy_history_path(&f.project_path());
+    let legacy = nle_store::state::legacy_history_path(&f.project_path());
     std::fs::copy(&current, &legacy).expect("seed the legacy history sidecar");
-    let state = nle_core::state::state_dir(&f.project_path());
+    let state = nle_store::state::state_dir(&f.project_path());
     let nile_dir = state.parent().expect(".nile root");
     std::fs::remove_dir_all(nile_dir).expect("remove current state");
 
@@ -235,7 +236,7 @@ fn a_long_socket_path_falls_back_to_the_guarded_local_session() {
     std::fs::create_dir(&dir).expect("long dir");
     let project_path = dir.join("p.json");
     kumquat_project().save(&project_path).expect("save fixture");
-    let socket = nle_core::state::session_socket_path(&project_path);
+    let socket = nle_store::state::session_socket_path(&project_path);
     assert!(
         socket.as_os_str().to_string_lossy().len() > 104,
         "the socket path is past SUN_LEN: {}",
@@ -506,7 +507,7 @@ fn a_cli_batch_routes_through_the_live_socket_and_emits_one_project_changed() {
     });
     let path = f.write("live.json", &batch);
     let project_path = f.project_path();
-    let socket = nle_core::state::session_socket_path(&project_path);
+    let socket = nle_store::state::session_socket_path(&project_path);
     let _server = KillOnDrop(
         Command::new(env!("CARGO_BIN_EXE_nile"))
             .current_dir(f.path())

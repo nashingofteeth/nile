@@ -226,7 +226,7 @@ fn check_transcript_words(
             Some("a transcript words check needs a timeline range, not a point".to_string());
         return out;
     }
-    let transcript = match ctx.analysis.transcripts.load(hash) {
+    let transcript = match ctx.analysis.transcript(hash) {
         Ok(transcript) => transcript,
         Err(error) => {
             out.detail = Some(error.to_string());

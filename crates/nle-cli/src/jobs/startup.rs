@@ -3,8 +3,9 @@ use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use nle_core::jobs::{JobProgress, JobRecord, JobState, JobStore, now_secs};
+use nle_core::jobs::{JobProgress, JobRecord, JobState, now_secs};
 use nle_protocol::Event;
+use nle_store::JobStore;
 
 use crate::log;
 use crate::serve::EventBus;

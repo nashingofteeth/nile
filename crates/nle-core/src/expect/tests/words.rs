@@ -148,7 +148,7 @@ fn a_transcript_payload_is_unverifiable() {
 fn a_stored_word_inside_one_clip_passes() {
     let project = project_with(vec![track(vec![spanned_clip(1, 0, 10, 1)])]);
     let report = report(&[(300, shot(1, 1))]);
-    let (_dir, store) = temp_store();
+    let store = temp_store();
     let hash = store
         .import(&transcript(1, vec![word("hello", 1, 2)]))
         .unwrap();
@@ -156,7 +156,7 @@ fn a_stored_word_inside_one_clip_passes() {
         &project,
         &report,
         &range(with_transcript(&hash, 1.0), 0, 5),
-        &AnalysisStores::with_transcripts(store.clone()),
+        &store,
     );
     assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
     assert_eq!(outcome.detail.as_deref(), Some("1/1 words complete"));
@@ -167,7 +167,7 @@ fn a_word_cut_by_a_trim_is_incomplete() {
     // The clip starts at source 2, so the word's first second is gone.
     let project = project_with(vec![track(vec![spanned_clip(1, 2, 12, 1)])]);
     let report = report(&[(300, shot(1, 1))]);
-    let (_dir, store) = temp_store();
+    let store = temp_store();
     let hash = store
         .import(&transcript(1, vec![word("hello", 1, 3)]))
         .unwrap();
@@ -176,7 +176,7 @@ fn a_word_cut_by_a_trim_is_incomplete() {
         &report,
         // source 2..7 is timeline 0..5
         &range(with_transcript(&hash, 1.0), 2, 7),
-        &AnalysisStores::with_transcripts(store.clone()),
+        &store,
     );
     assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
     let detail = outcome.detail.unwrap();
@@ -191,7 +191,7 @@ fn a_word_cut_by_a_trim_is_incomplete() {
 fn a_word_cut_by_either_span_edge_is_incomplete() {
     let project = project_with(vec![track(vec![spanned_clip(1, 0, 10, 1)])]);
     let report = report(&[(300, shot(1, 1))]);
-    let (_dir, store) = temp_store();
+    let store = temp_store();
     let hash = store
         .import(&transcript(
             1,
@@ -203,7 +203,7 @@ fn a_word_cut_by_either_span_edge_is_incomplete() {
         &project,
         &report,
         &range(with_transcript(&hash, 1.0), 2, 7),
-        &AnalysisStores::with_transcripts(store.clone()),
+        &store,
     );
     assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
     let detail = outcome.detail.unwrap();
@@ -218,7 +218,7 @@ fn a_word_cut_by_either_span_edge_is_incomplete() {
 fn a_transcript_words_check_refuses_a_point_anchor() {
     let project = project_with(vec![track(vec![spanned_clip(1, 0, 10, 1)])]);
     let report = report(&[(300, shot(1, 1))]);
-    let (_dir, store) = temp_store();
+    let store = temp_store();
     let hash = store
         .import(&transcript(1, vec![word("hello", 1, 2)]))
         .unwrap();
@@ -228,7 +228,7 @@ fn a_transcript_words_check_refuses_a_point_anchor() {
         &project,
         &report,
         &range(with_transcript(&hash, 1.0), 2, 2),
-        &AnalysisStores::with_transcripts(store.clone()),
+        &store,
     );
     assert_eq!(outcome.result, CheckResult::Unverifiable, "{outcome:?}");
     let detail = outcome.detail.unwrap_or_default();
@@ -241,7 +241,7 @@ fn a_speed_change_maps_words_through_the_rate() {
     // source 4..8 is timeline 2..4.
     let project = project_with(vec![track(vec![spanned_clip(1, 0, 10, 2)])]);
     let report = report(&[(300, shot(1, 1))]);
-    let (_dir, store) = temp_store();
+    let store = temp_store();
     let hash = store
         .import(&transcript(1, vec![word("inside", 4, 6)]))
         .unwrap();
@@ -249,7 +249,7 @@ fn a_speed_change_maps_words_through_the_rate() {
         &project,
         &report,
         &range(with_transcript(&hash, 1.0), 4, 8),
-        &AnalysisStores::with_transcripts(store.clone()),
+        &store,
     );
     assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
     // "no words" would also pass; the count proves the word mapped in.
@@ -267,7 +267,7 @@ fn a_speed_change_maps_words_through_the_rate() {
         &project,
         &report,
         &range(with_transcript(&hash, 1.0), 4, 8),
-        &AnalysisStores::with_transcripts(store.clone()),
+        &store,
     );
     assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
     assert!(
@@ -291,7 +291,7 @@ fn a_word_span_end_maps_through_the_shown_rate() {
         spanned_clip(1, 0, 10, 2),
     ])]);
     let report = report(&[(300, shot(1, 1))]);
-    let (_dir, store) = temp_store();
+    let store = temp_store();
     let hash = store
         .import(&transcript(1, vec![word("tail", 8, 10)]))
         .unwrap();
@@ -300,7 +300,7 @@ fn a_word_span_end_maps_through_the_shown_rate() {
         &report,
         // Clip-relative source 8..10 is timeline 8..9.
         &range(with_transcript(&hash, 1.0), 8, 10),
-        &AnalysisStores::with_transcripts(store.clone()),
+        &store,
     );
     assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
     assert_eq!(outcome.detail.as_deref(), Some("1/1 words complete"));
@@ -313,7 +313,7 @@ fn a_split_inside_a_word_is_incomplete() {
         Segment::Clip(Clip::new(2, 1, s(5), s(10))),
     ])]);
     let report = report(&[(300, shot(1, 1))]);
-    let (_dir, store) = temp_store();
+    let store = temp_store();
     let hash = store
         .import(&transcript(1, vec![word("split", 4, 6)]))
         .unwrap();
@@ -321,7 +321,7 @@ fn a_split_inside_a_word_is_incomplete() {
         &project,
         &report,
         &range(with_transcript(&hash, 1.0), 0, 5),
-        &AnalysisStores::with_transcripts(store.clone()),
+        &store,
     );
     assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
     assert!(
@@ -336,7 +336,7 @@ fn a_split_inside_a_word_is_incomplete() {
 fn a_word_outside_the_span_is_a_vacuous_pass() {
     let project = project_with(vec![track(vec![spanned_clip(1, 0, 10, 1)])]);
     let report = report(&[(300, shot(1, 1))]);
-    let (_dir, store) = temp_store();
+    let store = temp_store();
     let hash = store
         .import(&transcript(1, vec![word("later", 8, 9)]))
         .unwrap();
@@ -344,7 +344,7 @@ fn a_word_outside_the_span_is_a_vacuous_pass() {
         &project,
         &report,
         &range(with_transcript(&hash, 1.0), 0, 5),
-        &AnalysisStores::with_transcripts(store.clone()),
+        &store,
     );
     assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
     assert_eq!(
@@ -363,17 +363,12 @@ fn a_transcript_asset_outside_the_anchor_is_unverifiable() {
         clip(1, 1, 5),
     ])]);
     let report = report(&[(150, shot(2, 2)), (150, shot(1, 1))]);
-    let (_dir, store) = temp_store();
+    let store = temp_store();
     let hash = store
         .import(&transcript(1, vec![word("hello", 1, 2)]))
         .unwrap();
     let annotation = expectation(with_transcript(&hash, 1.0), 2, s(0), s(5));
-    let outcome = evaluate_with(
-        &project,
-        &report,
-        &annotation,
-        &AnalysisStores::with_transcripts(store.clone()),
-    );
+    let outcome = evaluate_with(&project, &report, &annotation, &store);
     assert_eq!(outcome.result, CheckResult::Unverifiable, "{outcome:?}");
     let detail = outcome.detail.unwrap_or_default();
     assert!(detail.contains("not in the anchored span"), "{detail}");
@@ -383,27 +378,17 @@ fn a_transcript_asset_outside_the_anchor_is_unverifiable() {
 fn partial_word_coverage_honours_min_coverage() {
     let project = project_with(vec![track(vec![spanned_clip(1, 0, 10, 1)])]);
     let report = report(&[(300, shot(1, 1))]);
-    let (_dir, store) = temp_store();
+    let store = temp_store();
     let hash = store
         .import(&transcript(1, vec![word("whole", 1, 2), word("cut", 4, 7)]))
         .unwrap();
     let annotation = range(with_transcript(&hash, 0.5), 0, 5);
-    let outcome = evaluate_with(
-        &project,
-        &report,
-        &annotation,
-        &AnalysisStores::with_transcripts(store.clone()),
-    );
+    let outcome = evaluate_with(&project, &report, &annotation, &store);
     assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
     assert_eq!(outcome.detail.as_deref(), Some("1/2 words complete"));
 
     let strict = range(with_transcript(&hash, 0.75), 0, 5);
-    let outcome = evaluate_with(
-        &project,
-        &report,
-        &strict,
-        &AnalysisStores::with_transcripts(store.clone()),
-    );
+    let outcome = evaluate_with(&project, &report, &strict, &store);
     assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
     assert!(outcome.detail.unwrap().contains("1/2 words complete"));
 }
@@ -412,27 +397,17 @@ fn partial_word_coverage_honours_min_coverage() {
 fn a_missing_or_misspelled_transcript_is_unverifiable() {
     let project = project_with(vec![track(vec![spanned_clip(1, 0, 10, 1)])]);
     let report = report(&[(300, shot(1, 1))]);
-    let (_dir, store) = temp_store();
+    let store = temp_store();
 
     let missing = range(with_transcript("t1-0000000000000000", 1.0), 0, 5);
-    let outcome = evaluate_with(
-        &project,
-        &report,
-        &missing,
-        &AnalysisStores::with_transcripts(store.clone()),
-    );
+    let outcome = evaluate_with(&project, &report, &missing, &store);
     assert_eq!(outcome.result, CheckResult::Unverifiable, "{outcome:?}");
     let detail = outcome.detail.unwrap();
     assert!(detail.contains("not found"), "{detail}");
     assert!(detail.contains("t1-0000000000000000"), "{detail}");
 
     let misspelled = range(with_transcript("../take", 1.0), 0, 5);
-    let outcome = evaluate_with(
-        &project,
-        &report,
-        &misspelled,
-        &AnalysisStores::with_transcripts(store.clone()),
-    );
+    let outcome = evaluate_with(&project, &report, &misspelled, &store);
     assert_eq!(outcome.result, CheckResult::Unverifiable, "{outcome:?}");
     assert!(outcome.detail.unwrap().contains("not a transcript hash"));
 }
@@ -440,7 +415,7 @@ fn a_missing_or_misspelled_transcript_is_unverifiable() {
 #[test]
 fn a_transcript_asset_must_exist_sound_and_be_shown() {
     let report = report(&[(300, shot(1, 1))]);
-    let (_dir, store) = temp_store();
+    let store = temp_store();
 
     // The transcript names an asset the project does not have.
     let project = project_with(vec![track(vec![spanned_clip(1, 0, 10, 1)])]);
@@ -451,7 +426,7 @@ fn a_transcript_asset_must_exist_sound_and_be_shown() {
         &project,
         &report,
         &range(with_transcript(&hash, 1.0), 0, 5),
-        &AnalysisStores::with_transcripts(store.clone()),
+        &store,
     );
     assert_eq!(outcome.result, CheckResult::Unverifiable, "{outcome:?}");
     assert!(outcome.detail.unwrap().contains("not in the project"));
@@ -470,7 +445,7 @@ fn a_transcript_asset_must_exist_sound_and_be_shown() {
         &silent,
         &report,
         &range(with_transcript(&hash, 1.0), 0, 5),
-        &AnalysisStores::with_transcripts(store.clone()),
+        &store,
     );
     assert_eq!(outcome.result, CheckResult::Unverifiable, "{outcome:?}");
     assert!(outcome.detail.unwrap().contains("has no audio"));
@@ -483,7 +458,7 @@ fn a_transcript_asset_must_exist_sound_and_be_shown() {
         &project,
         &report,
         &range(with_transcript(&hash, 1.0), 0, 5),
-        &AnalysisStores::with_transcripts(store.clone()),
+        &store,
     );
     assert_eq!(outcome.result, CheckResult::Unverifiable, "{outcome:?}");
     assert!(
@@ -515,17 +490,12 @@ fn hostile_transition_side_does_not_panic() {
     });
     let project = project_with(vec![track(vec![hostile]), track(vec![clip(1, 3, 5)])]);
     let report = report(&[(150, shot(1, 3))]);
-    let (_dir, store) = temp_store();
+    let store = temp_store();
     let hash = store
         .import(&transcript(1, vec![word("blend", 1, 2)]))
         .unwrap();
     let expect = range(with_transcript(&hash, 1.0), 0, 5);
-    let outcome = evaluate_with(
-        &project,
-        &report,
-        &expect,
-        &AnalysisStores::with_transcripts(store.clone()),
-    );
+    let outcome = evaluate_with(&project, &report, &expect, &store);
     assert_eq!(outcome.result, CheckResult::Unverifiable, "{outcome:?}");
     assert!(
         outcome
@@ -538,7 +508,7 @@ fn hostile_transition_side_does_not_panic() {
 #[test]
 fn a_transition_side_shows_words_and_a_muted_track_does_not() {
     let report = report(&[(150, shot(1, 3))]);
-    let (_dir, store) = temp_store();
+    let store = temp_store();
     let hash = store
         .import(&transcript(1, vec![word("blend", 1, 2)]))
         .unwrap();
@@ -550,12 +520,7 @@ fn a_transition_side_shows_words_and_a_muted_track_does_not() {
         track(vec![clip(1, 3, 5)]),
         track(vec![dissolve(1, Some(2), 5)]),
     ]);
-    let outcome = evaluate_with(
-        &crossfade,
-        &report,
-        &expect,
-        &AnalysisStores::with_transcripts(store.clone()),
-    );
+    let outcome = evaluate_with(&crossfade, &report, &expect, &store);
     assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
     assert_eq!(outcome.detail.as_deref(), Some("1/1 words complete"));
 
@@ -563,12 +528,7 @@ fn a_transition_side_shows_words_and_a_muted_track_does_not() {
     let mut muted = track(vec![Segment::Clip(Clip::new(2, 1, s(0), s(5)))]);
     muted.muted = true;
     let hidden = project_with(vec![track(vec![clip(1, 3, 5)]), muted]);
-    let outcome = evaluate_with(
-        &hidden,
-        &report,
-        &expect,
-        &AnalysisStores::with_transcripts(store.clone()),
-    );
+    let outcome = evaluate_with(&hidden, &report, &expect, &store);
     assert_eq!(outcome.result, CheckResult::Unverifiable, "{outcome:?}");
     assert!(
         outcome

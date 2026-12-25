@@ -1,16 +1,24 @@
-//! `nile mcp`: a Model Context Protocol adapter over the wire catalog.
+//! `nile mcp`: the **in-process editor adapter** MCP surface.
+//!
+//! Splits deliberately from `nile-mcp` (the read-only review bridge):
+//!
+//! | | `nile mcp` (this module) | `nile-mcp` crate |
+//! |---|---|---|
+//! | transport | in-process `ServeHandler` | Unix-socket `nle-protocol::Client` |
+//! | project ownership | takes `serve.lock` as owner `mcp` | never locks or opens project files |
+//! | capabilities | reads + `sequence_use`, `action_preview`, `action_apply` | strict read-only review/perception |
+//! | jobs | `job_list`/`job_get` only; never dispatches | absent (no job tools) |
 //!
 //! MCP speaks JSON-RPC 2.0 over newline-delimited stdio. We own an
 //! in-process `ServeHandler` — the same handler `nile serve --stdio` uses —
 //! so `action.preview`/`action.apply`, save-on-write, the undo history,
 //! compare-and-swap and the job queue cannot drift from the server. The
 //! adapter never touches `Document`: every tool becomes one typed
-//! [`nle_protocol::Call`].
+//! [`nle_protocol::Call`]. It has its own tool catalog (`tools.rs`); it does
+//! not share a registry with `nile-mcp`.
 //!
-//! The process takes `.nile/<project-id>/serve.lock` with owner `mcp`, so a TUI,
-//! socket server or another MCP session cannot edit the same project at the
-//! same time. `stdout` is MCP JSON only; diagnostics go through
-//! [`crate::log`] / `NLE_LOG`.
+//! `stdout` is MCP JSON only; diagnostics go through [`crate::log`] /
+//! `NLE_LOG`.
 
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::Path;
@@ -46,7 +54,9 @@ pub(crate) fn cmd_mcp(project_path: &Path) -> Result<()> {
     let mut handler = build_read_only_handler(project_path)?;
     // The server's provenance is `Agent("nile-serve")`; name this front-end
     // so history entries tell an agent edit from a server edit.
-    handler.session.set_actor(Actor::Agent("nile-mcp".into()));
+    handler
+        .session
+        .set_actor(Actor::Agent("nile-mcp-editor".into()));
 
     let stdin = io::stdin();
     let stdout = io::stdout();

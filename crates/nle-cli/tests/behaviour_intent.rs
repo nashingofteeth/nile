@@ -4,14 +4,16 @@
 //! copy legacy sidecars into `.nile/<project>/`, which a later write would
 //! then treat as the current state.
 
+use nle_store::prelude::*;
 mod common;
 
 use common::*;
 
 use nle_core::{
     Action, Actor, Anchor, ClipPoint, Expectation, Intent, IntentExpectation, IntentSequence,
-    IntentStore, Project, Seconds,
+    Project, Seconds,
 };
+use nle_store::IntentStore;
 use serde_json::Value;
 
 #[test]

@@ -1,6 +1,7 @@
 //! Behaviour: analysis products, sampling and detection.
 //!
 
+use nle_store::prelude::*;
 mod common;
 
 use std::fs;
@@ -20,7 +21,7 @@ fn analysis_import_stores_a_transcript_and_words_complete_uses_it() {
         .trim()
         .to_string();
     assert!(hash.starts_with("t1-"), "{hash}");
-    let store = nle_core::state::state_dir(&s.file(P)).join("analysis/transcripts");
+    let store = nle_store::state::state_dir(&s.file(P)).join("analysis/transcripts");
     assert!(store.join(&hash).is_file(), "stored {hash} in {store:?}");
 
     // A whole word in the first clip.
@@ -97,7 +98,7 @@ fn analysis_analyze_stores_a_mean_luma_product_and_reuses_the_sample_offline() {
     assert!(hash.starts_with("a1-"), "{hash}");
     assert_eq!(hash.len(), 19, "{hash}");
 
-    let state = nle_core::state::state_dir(&s.file(P));
+    let state = nle_store::state::state_dir(&s.file(P));
     let product_path = state.join("analysis/products").join(&hash);
     let product: serde_json::Value =
         serde_json::from_slice(&fs::read(&product_path).expect("the product file")).unwrap();
@@ -182,7 +183,7 @@ fn analysis_analyze_audio_stores_levels_and_reuses_the_sample_offline() {
     assert!(hash.starts_with("a1-"), "{hash}");
     assert_eq!(hash.len(), 19, "{hash}");
 
-    let state = nle_core::state::state_dir(&s.file(P));
+    let state = nle_store::state::state_dir(&s.file(P));
     let product_path = state.join("analysis/products").join(&hash);
     let product: serde_json::Value =
         serde_json::from_slice(&fs::read(&product_path).expect("the audio product")).unwrap();
@@ -314,7 +315,7 @@ fn analysis_analyze_audio_defaults_to_the_probe_rate_and_channels() {
         ])
         .trim()
         .to_string();
-    let state = nle_core::state::state_dir(&s.file(P));
+    let state = nle_store::state::state_dir(&s.file(P));
     let product: serde_json::Value = serde_json::from_slice(
         &fs::read(state.join("analysis/products").join(&hash)).expect("audio product"),
     )
@@ -386,7 +387,7 @@ fn analysis_detect_feeds_a_subject_in_frame_check() {
         .to_string();
     assert!(hash.starts_with("a1-"), "{hash}");
 
-    let state = nle_core::state::state_dir(&s.file(P));
+    let state = nle_store::state::state_dir(&s.file(P));
     let product: serde_json::Value = serde_json::from_slice(
         &fs::read(state.join("analysis/products").join(&hash)).expect("product file"),
     )
@@ -606,7 +607,7 @@ fn frames_writes_ppm_stills_and_a_manifest_and_reuses_the_cache() {
 
     // The stills come from the sample cache: the source can be gone and a
     // second run produces the same manifest without a new cache entry.
-    let cache = nle_core::state::state_dir(&s.file(P)).join("cache/analysis");
+    let cache = nle_store::state::state_dir(&s.file(P)).join("cache/analysis");
     let entries = || {
         fs::read_dir(&cache)
             .unwrap()

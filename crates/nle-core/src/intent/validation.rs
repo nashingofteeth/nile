@@ -1,4 +1,5 @@
 use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
 
@@ -7,7 +8,27 @@ use crate::provenance::Actor;
 
 use super::error::*;
 use super::model::*;
-use super::store::{approval_path, now_ms, validate_relative, write_atomic};
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+fn validate_relative(path: &str) -> Result<(), IntentError> {
+    let path = Path::new(path);
+    if path.is_absolute()
+        || path
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return Err(IntentError::Invalid(format!(
+            "artifact path {path:?} must stay relative and inside the expert workspace"
+        )));
+    }
+    Ok(())
+}
 
 impl Intent {
     /// Build a proposed intent; the store assigns the id.
@@ -264,21 +285,6 @@ impl Intent {
 }
 
 impl ApprovalPolicy {
-    /// Read the policy beside a project, or the default when absent.
-    pub fn load(project_path: &Path) -> Result<Self, IntentError> {
-        let path = approval_path(project_path);
-        match std::fs::read_to_string(&path) {
-            Ok(text) => {
-                let policy: Self = serde_json::from_str(&text)
-                    .map_err(|error| IntentError::Json(0, format!("approval: {error}")))?;
-                policy.validate()?;
-                Ok(policy)
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
-            Err(error) => Err(IntentError::Io(error.to_string())),
-        }
-    }
-
     /// Validate the schema and actor lists.
     pub fn validate(&self) -> Result<(), IntentError> {
         if self.version != APPROVAL_VERSION {
@@ -302,17 +308,5 @@ impl ApprovalPolicy {
             }
         }
         Ok(())
-    }
-
-    /// Write the policy atomically.
-    pub fn save(&self, project_path: &Path) -> Result<(), IntentError> {
-        self.validate()?;
-        let path = approval_path(project_path);
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| IntentError::Io(e.to_string()))?;
-        }
-        let bytes = serde_json::to_vec_pretty(self)
-            .map_err(|e| IntentError::Invalid(format!("approval: {e}")))?;
-        write_atomic(&path, &bytes)
     }
 }

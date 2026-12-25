@@ -51,7 +51,7 @@ fn run() -> Result<()> {
     let Some(project) = project else {
         return Ok(());
     };
-    let socket = nle_core::state::session_socket_path(&project);
+    let socket = nle_store::state::session_socket_path(&project);
     let stream = UnixStream::connect(&socket).with_context(|| {
         format!(
             "cannot reach a running nile server for {} at {} (start `nile serve --project {}`)",

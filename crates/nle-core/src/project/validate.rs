@@ -232,7 +232,7 @@ impl Project {
     /// save runs it: `Document` clamps clips before saving, so only a
     /// hand-edited or malformed file hits the clip arm. Transition sides are
     /// never clamp-repaired, so this is the only guard for a foreign blend.
-    pub(crate) fn check_source_bounds(&self) -> Result<(), ProjectError> {
+    pub fn check_source_bounds(&self) -> Result<(), ProjectError> {
         for sequence in &self.sequences {
             for track in &sequence.timeline.tracks {
                 for segment in &track.segments {

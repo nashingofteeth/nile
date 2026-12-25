@@ -4,11 +4,9 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 
 use nle_core::Project;
-use nle_core::jobs::{
-    BatchId, JobError, JobExport, JobProgress, JobRecord, JobState, JobStore, now_secs,
-    output_identity,
-};
+use nle_core::jobs::{BatchId, JobError, JobExport, JobProgress, JobRecord, JobState, now_secs};
 use nle_protocol::Event;
+use nle_store::{JobStore, output_identity};
 
 use crate::serve::EventBus;
 

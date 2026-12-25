@@ -7,8 +7,9 @@ use std::process::Command;
 
 use nle_core::analysis::{
     AnalysisProduct, AnalyzerInfo, BoxRect, DetectedBox, FrameBoxes, PRODUCT_VERSION,
-    ProductSample, ProductStore, SAMPLE_VERSION, SampleGrid, SourceSignature, SubjectKey,
+    ProductSample, SAMPLE_VERSION, SampleGrid, SourceSignature, SubjectKey,
 };
+use nle_store::ProductStore;
 use serde_json::Value;
 
 fn clipgen(args: &[&str], cwd: &Path) -> std::process::Output {

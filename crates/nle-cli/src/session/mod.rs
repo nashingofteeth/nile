@@ -11,6 +11,7 @@
 //! The media-frame playhead policy lives in [`playhead`] and is shared by the
 //! TUI and `nile serve`.
 
+use nle_store::prelude::*;
 pub mod playhead;
 
 mod edit;
@@ -33,11 +34,9 @@ use std::time::SystemTime;
 #[cfg(any(test, feature = "tui"))]
 use nle_core::edit::History;
 use nle_core::edit::{Actor, EditError, Histories};
-use nle_core::{
-    Action, Document, Project, ProjectError, Register, load_register_without_migration,
-    register_path,
-};
+use nle_core::{Action, Document, Project, ProjectError, Register};
 use nle_protocol::ClientError;
+use nle_store::{load_register_without_migration, register_path};
 
 /// A session file or remote failure. Project-loader errors pass through
 /// unchanged; sidecar/register problems are I/O; protocol failures are

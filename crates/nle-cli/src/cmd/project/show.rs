@@ -1,6 +1,7 @@
 //! `nile show`/`seek`: the project report, JSON view and playhead.
 
 use super::*;
+use nle_store::prelude::*;
 
 fn secs_string(t: &Seconds) -> String {
     format!("{}/{}", t.numer(), t.denom())

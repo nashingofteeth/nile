@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 
-use nle_core::state::{session_lock_path, session_socket_path, state_dir};
+use nle_store::state::{session_lock_path, session_socket_path, state_dir};
 
 /// Which process owns the lock. The live message names it, and the second
 /// line of the lock file lets a later starter do the same.
@@ -248,7 +248,7 @@ impl Drop for SessionLock {
 /// The state directory holds history, clipboard and analysis; keep it private
 /// even when a permissive umask created it.
 fn private_dir(dir: &Path) -> io::Result<()> {
-    nle_core::state::create_private_dir(dir)
+    nle_store::state::create_private_dir(dir)
 }
 
 /// The PID and owner of a readable existing lock. A partial/unreadable file is
@@ -286,6 +286,7 @@ fn pid_alive(pid: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nle_store::prelude::*;
 
     fn project() -> (tempfile::TempDir, PathBuf) {
         let dir = tempfile::tempdir().expect("tempdir");
@@ -405,7 +406,7 @@ mod tests {
     fn the_state_directory_is_private_even_under_a_permissive_umask() {
         use std::os::unix::fs::PermissionsExt;
         let (_dir, path) = project();
-        let state = nle_core::state::state_dir(&path);
+        let state = nle_store::state::state_dir(&path);
         std::fs::create_dir_all(&state).unwrap();
         std::fs::set_permissions(&state, std::fs::Permissions::from_mode(0o755)).unwrap();
         let _guard = SessionLock::acquire(&path, Owner::Tui).expect("acquire");

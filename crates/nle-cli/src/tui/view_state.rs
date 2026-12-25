@@ -34,7 +34,7 @@ struct ViewFile {
 
 /// `nile.json` → `.nile/project-nile.json/view.json`.
 pub(crate) fn path(project_path: &Path) -> PathBuf {
-    nle_core::state::state_dir(project_path).join("view.json")
+    nle_store::state::state_dir(project_path).join("view.json")
 }
 
 pub(crate) fn load(project_path: &Path) -> SessionState {

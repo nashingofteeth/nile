@@ -13,35 +13,6 @@ fn adjustment(id: u32, secs: i64) -> Segment {
 }
 
 #[test]
-fn project_v33_persists_an_adjustment_and_rejects_old_files() {
-    assert_eq!(PROJECT_VERSION, 33);
-    let mut p = sample_project();
-    p.timeline
-        .video_track_mut()
-        .unwrap()
-        .segments
-        .push(adjustment(3, 2));
-    p.validate().expect("valid adjustment");
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("nile.json");
-    p.save(&path).unwrap();
-    let loaded = Project::load(&path).unwrap();
-    assert_eq!(loaded, p);
-    assert_eq!(p.next_clip_id().unwrap(), 4, "shared id space");
-
-    // A v32 file is refused, not migrated silently.
-    let mut value: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-    value["version"] = serde_json::json!(32);
-    let old = dir.path().join("old.json");
-    std::fs::write(&old, serde_json::to_string_pretty(&value).unwrap()).unwrap();
-    assert!(matches!(
-        Project::load(&old),
-        Err(ProjectError::Version(32))
-    ));
-}
-
-#[test]
 fn validate_refuses_bad_adjustment_layers() {
     let mut p = sample_project();
     let track = p.timeline.video_track_mut().unwrap();
@@ -104,4 +75,37 @@ fn an_adjustment_does_not_adopt_sequence_format() {
     p.timeline.tracks = vec![track];
     assert!(!p.adopt_inserted_format(0, &[adjustment(2, 1)]).unwrap());
     assert!(p.fps.is_none() && p.video.is_none());
+}
+
+#[test]
+fn adopt_inserted_format_refuses_zero_and_oversized_probe_fps() {
+    for rate in ["0/1", "9223372036854775807/1"] {
+        let mut p = Project::new();
+        let mut probe = crate::testing::probe_video("1");
+        probe.streams[0].r_frame_rate = Some(rate.into());
+        let (asset, _) = p.add_asset("/media/clip.mp4".into(), probe).unwrap();
+        let seg = Segment::Clip(Clip {
+            id: 1,
+            asset,
+            asset_in: Seconds::from_integer(0),
+            asset_out: Seconds::from_integer(1),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+        });
+        let err = p
+            .adopt_inserted_format(0, std::slice::from_ref(&seg))
+            .expect_err("a hostile probed rate must be refused");
+        if rate == "0/1" {
+            assert!(
+                matches!(err, ProjectError::NonPositiveFps(1)),
+                "unexpected error: {err}"
+            );
+        } else {
+            assert!(
+                matches!(err, ProjectError::FpsTooLarge(1)),
+                "unexpected error: {err}"
+            );
+        }
+        assert!(p.fps.is_none(), "refused adoption left fps unset");
+    }
 }

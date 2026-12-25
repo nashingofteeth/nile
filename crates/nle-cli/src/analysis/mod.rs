@@ -29,13 +29,13 @@ use std::time::{Duration, SystemTime};
 use nle_core::Seconds;
 use nle_core::analysis::{
     AnalysisProduct, AnalyzerInfo, AudioWindowLevel, BoxRect, DetectedBox, FrameBoxes,
-    ProductResult, ProductSample, ProductStore, SampleGrid, SourceSignature, SubjectKey,
-    sort_detected_boxes,
+    ProductResult, ProductSample, SampleGrid, SourceSignature, SubjectKey, sort_detected_boxes,
 };
 use nle_ffmpeg::sampling::{
     AudioSpec, FrameMode, FrameSpec, MAX_SAMPLE_BYTES, SAMPLE_VERSION, SampleData, SampleEntry,
     SampleMeta, samples_in,
 };
+use nle_store::ProductStore;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use thiserror::Error;

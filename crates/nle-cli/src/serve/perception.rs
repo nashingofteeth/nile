@@ -6,7 +6,7 @@
 //! project and its analysis stores: no project revision, save, history or
 //! event.
 
-use nle_core::analysis::{ProductStore, TranscriptStore, is_product_hash, is_transcript_hash};
+use nle_core::analysis::{is_product_hash, is_transcript_hash};
 use nle_core::expect::{CATALOG_VERSION, CatalogCheck, catalog, evaluate_catalog};
 use nle_core::perceive::{
     DEFAULT_LEVEL_WINDOWS, DEFAULT_SHEET_CELL_WIDTH, DEFAULT_TRANSCRIPT_WORDS, MAX_LEVEL_WINDOWS,
@@ -14,8 +14,10 @@ use nle_core::perceive::{
     MAX_SLICE_SECONDS, MAX_TRANSCRIPT_WORDS, sheet_cells, slice_levels, slice_transcript,
 };
 use nle_core::time::{Seconds, checked_add, checked_sub};
-use nle_core::{AnalysisStores, Project, VideoSettings};
+use nle_core::{Project, VideoSettings};
 use nle_protocol::{Call, ExpectationCatalogReply, LookSheetReply, Reply, RpcError};
+use nle_store::AnalysisStores;
+use nle_store::{ProductStore, TranscriptStore};
 use std::path::PathBuf;
 
 use crate::serve::analysis::{
@@ -308,7 +310,7 @@ impl ServeHandler {
             cell_width,
             cell_height,
         );
-        let image_path = nle_core::state::cache_dir(self.session.path())
+        let image_path = nle_store::state::cache_dir(self.session.path())
             .join("perception")
             .join(format!("{key:016x}.ppm"));
         Ok(Some(PerceptionJob::Sheet(LookSheetJob {

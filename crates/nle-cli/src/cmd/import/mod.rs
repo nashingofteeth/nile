@@ -1,6 +1,7 @@
 //! `nile import`, `nile import-edl` and `nile import-otio`: probe media into
 //! the pool and rebuild a timeline from an EDL or an OTIO document.
 
+use nle_store::prelude::*;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::str::FromStr;

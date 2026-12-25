@@ -324,15 +324,3 @@ fn product_validation_refuses_impossible_results() {
     luma_milli[0] = 255_001;
     assert!(bad.validate().is_err());
 }
-
-#[test]
-fn an_empty_product_store_loads_nothing_and_refuses_writes() {
-    let store = ProductStore::empty();
-    assert_eq!(store.dir(), None);
-    assert!(matches!(
-        store.load("a1-0000000000000000"),
-        Err(ProductError::NotFound(_))
-    ));
-    let product = product(Path::new("/media/red.mp4"), 1, 2, 3);
-    assert!(matches!(store.import(&product), Err(ProductError::NoStore)));
-}

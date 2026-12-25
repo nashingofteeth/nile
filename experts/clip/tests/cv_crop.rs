@@ -65,7 +65,7 @@ fn crop_analysis_merges_subject_rows_and_refuses_a_transcript() {
             frames: vec![face(0, 400_000), face(1, 300_000)],
         },
     };
-    let hash = nle_core::ProductStore::at(&show.root().join("nile.json"))
+    let hash = nle_store::ProductStore::at(&show.root().join("nile.json"))
         .import(&product)
         .expect("import product");
     let out = run(

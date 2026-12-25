@@ -2,6 +2,7 @@
 //! atomic restoration of the project/history files around an explicit format
 //! rewrite.
 
+use nle_store::prelude::*;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
@@ -27,10 +28,10 @@ impl HistoryReset {
         for (path, force) in [
             (Histories::sidecar_path(project_path), false),
             (
-                nle_core::state::legacy_stem_history_path(project_path),
+                nle_store::state::legacy_stem_history_path(project_path),
                 true,
             ),
-            (nle_core::state::legacy_history_path(project_path), false),
+            (nle_store::state::legacy_history_path(project_path), false),
         ] {
             let text = match std::fs::read_to_string(&path) {
                 Ok(text) => text,
