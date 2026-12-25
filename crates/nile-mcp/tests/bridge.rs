@@ -18,14 +18,14 @@ use serde_json::{Value, json};
 /// socket-mode tests would fail to bind on `/private/var/folders/...`.
 fn tempdir() -> tempfile::TempDir {
     let short = Path::new("/tmp");
-    if short.is_dir() {
-        tempfile::Builder::new()
+    if short.is_dir()
+        && let Ok(dir) = tempfile::Builder::new()
             .prefix("nile-mcp-")
             .tempdir_in(short)
-            .expect("temp dir under /tmp")
-    } else {
-        tempfile::tempdir().expect("temp dir")
+    {
+        return dir;
     }
+    tempfile::tempdir().expect("temp dir")
 }
 
 fn build_nile_if_missing() -> PathBuf {
