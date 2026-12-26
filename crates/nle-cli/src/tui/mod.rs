@@ -222,6 +222,10 @@ pub struct App {
     fx_scale_lock: bool,
     /// Which track edits and navigation act on. Clamped via `active()`.
     pub active_track: usize,
+    /// The track whose timeline row started the current mouse drag (`None`
+    /// between gestures), so a failed press or stray release cannot mutate a
+    /// previous Visual range.
+    pub(crate) mouse_drag: Option<usize>,
     /// Horizontal timeline view (session-only). `zoom == 1` fits.
     pub(crate) timeline_view: TimelineView,
     /// Last known timeline bar width: usable columns for zoom limits and
@@ -354,6 +358,7 @@ impl App {
             import_job: None,
             fx_scale_lock: true,
             active_track: 0,
+            mouse_drag: None,
             timeline_view: TimelineView::default(),
             timeline_width: 80,
             job: None,

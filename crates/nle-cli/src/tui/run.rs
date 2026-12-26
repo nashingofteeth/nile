@@ -22,7 +22,7 @@ use super::jobs::{
     poll_keyframes, poll_preview, poll_still, poll_stream, poll_thumbnails, poll_waveforms,
     start_filmstrips, start_import, start_preview,
 };
-use super::keys::handle_key;
+use super::keys::{handle_key, handle_mouse};
 use super::motion::secs;
 use super::panels::render;
 use super::{
@@ -285,13 +285,114 @@ pub(crate) fn sync_media_title(
     }
 }
 
+/// Enter the TUI's raw alternate screen and turn on mouse reporting. The
+/// panic hook is installed once and wraps whatever hook was active, so the
+/// import-picker handoff cannot nest hooks.
+fn init_terminal() -> anyhow::Result<ratatui::DefaultTerminal> {
+    use std::sync::Once;
+    static HOOK: Once = Once::new();
+    crossterm::terminal::enable_raw_mode().context("enabling raw mode")?;
+    if let Err(error) = crossterm::execute!(
+        std::io::stdout(),
+        crossterm::terminal::EnterAlternateScreen,
+        crossterm::event::EnableMouseCapture
+    ) {
+        let _ = crossterm::terminal::disable_raw_mode();
+        let _ = crossterm::execute!(std::io::stdout(), crossterm::terminal::LeaveAlternateScreen);
+        return Err(error).context("entering alternate screen");
+    }
+    let backend = ratatui::backend::CrosstermBackend::new(std::io::stdout());
+    let terminal = match ratatui::Terminal::new(backend) {
+        Ok(terminal) => terminal,
+        Err(error) => {
+            restore_terminal();
+            return Err(error).context("creating the terminal");
+        }
+    };
+    HOOK.call_once(|| {
+        let previous = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            restore_terminal();
+            previous(info);
+        }));
+    });
+    Ok(terminal)
+}
+
+fn restore_terminal() {
+    let _ = crossterm::execute!(std::io::stdout(), crossterm::event::DisableMouseCapture);
+    ratatui::restore();
+}
+
+/// One input poll: a key press goes through the key handler, and a mouse
+/// cell is resolved against the full terminal rect (the same rect `render`
+/// lays out) before the drag handler runs.
+fn poll_event(app: &mut App, player: &dyn Mpv) -> anyhow::Result<()> {
+    if event::poll(Duration::from_millis(50))? {
+        match event::read()? {
+            Event::Key(key) if key.kind == KeyEventKind::Press => handle_key(app, player, key),
+            Event::Mouse(mouse) => {
+                if let Ok((width, height)) = crossterm::terminal::size() {
+                    let area = ratatui::layout::Rect::new(0, 0, width, height);
+                    handle_mouse(app, mouse, area);
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// Drop guard for the terminal session: any `?` error in `run` restores raw
+/// mode, the alternate screen and mouse capture; an explicit suspend for the
+/// import picker disarms it until resume.
+pub(crate) struct TerminalRestore {
+    active: bool,
+    restore: fn(),
+}
+
+impl TerminalRestore {
+    fn new() -> Self {
+        Self {
+            active: true,
+            restore: restore_terminal,
+        }
+    }
+
+    pub(crate) fn suspend(&mut self) {
+        if self.active {
+            (self.restore)();
+            self.active = false;
+        }
+    }
+
+    pub(crate) fn resume(&mut self) {
+        self.active = true;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_restore(restore: fn()) -> Self {
+        Self {
+            active: true,
+            restore,
+        }
+    }
+}
+
+impl Drop for TerminalRestore {
+    fn drop(&mut self) {
+        self.suspend();
+    }
+}
+
 pub(crate) fn run<P: Mpv>(
     session: Session,
     player: P,
     _lock: Option<SessionLock>,
     stream_enabled: bool,
 ) -> anyhow::Result<()> {
-    let mut terminal = ratatui::init(); // raw mode + alternate screen + panic hook
+    let mut terminal = init_terminal()?;
+    let mut terminal_guard = TerminalRestore::new();
     let mut app = App::with_session(session);
     app.stream_enabled = stream_enabled;
     // Open where `nile seek` (or the last session) left the playhead.
@@ -406,9 +507,10 @@ pub(crate) fn run<P: Mpv>(
                 app.set_message("a job is already running — wait for it");
             } else if import_picker::yazi_available() {
                 let start = app.import_start_dir();
-                ratatui::restore();
+                terminal_guard.suspend();
                 let picked = import_picker::run_yazi(&start);
-                terminal = ratatui::init();
+                terminal = init_terminal()?;
+                terminal_guard.resume();
                 terminal.clear()?;
                 match picked {
                     Ok(import_picker::Picked { paths, cwd }) => {
@@ -436,12 +538,7 @@ pub(crate) fn run<P: Mpv>(
 
         terminal.draw(|f| render(f, &app))?;
 
-        if event::poll(Duration::from_millis(50))?
-            && let Event::Key(key) = event::read()?
-            && key.kind == KeyEventKind::Press
-        {
-            handle_key(&mut app, &player, key);
-        }
+        poll_event(&mut app, &player)?;
 
         if st.dead {
             app.exit_message = Some("mpv monitor closed — exiting".to_string());
@@ -457,7 +554,7 @@ pub(crate) fn run<P: Mpv>(
     }
     app.save_session_state();
 
-    ratatui::restore();
+    terminal_guard.suspend();
     if let Some(msg) = app.exit_message {
         crate::say!("{msg}");
     }

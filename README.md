@@ -186,12 +186,13 @@ Zoom is centred on the playhead; maximum zoom-in is one frame per column, and
 | `r` | Speed command prompt (100 = normal) |
 | `R` | Reload the project from disk |
 
-**Visual mode.** `v` selects whole segments on the active track; motions
-extend the range, `d` extracts it (ripples followers left) as one undo step,
-`D` lifts it (leaves a gap of the same length), `y` copies it into the shared
-register, and `p` pastes it at the playhead. `V` narrows to one segment. The
-CLI expresses the same as `delete --from-seg A --to-seg B` (add `--lift` for
-the gap), `yank --from-seg A --to-seg B`, and `paste --range`.
+**Visual mode.** `v` selects whole segments on the active track; mouse dragging
+across a track row builds the same inclusive range (columns quantized through
+`Viewport::col`). Motions extend the range, `d` extracts it (ripples followers left)
+as one undo step, `D` lifts it (leaves a gap of the same length), `y` copies it into
+the shared register, and `p` pastes it at the playhead. `V` narrows to one segment.
+The CLI expresses the same as `delete --from-seg A --to-seg B` (add `--lift` for the
+gap), `yank --from-seg A --to-seg B`, and `paste --range`.
 
 **Transcript panel.** `:transcript [HASH]` opens the words of the clip under the playhead (or a named `t1-…`); `j`/`k` move, `v` anchors a range, `d` cuts it, `K` keeps only it, and `Enter` seeks to the mapped timeline start. The CLI is `nile transcript show|cut|keep`; details in [docs/text-edit.md](docs/text-edit.md).
 
@@ -202,7 +203,6 @@ On a keyed effect, `K` opens the **effect-key editor** (Enter on a keyed effect 
 **Text titles.** `:text add "Opening title" --at 1 --dur 2` adds a rendered text segment on a video track (the only TUI entry; there is no key); `:text set "New title" --clip N` edits its content and style. Style flags are `--size-pct N` (percent of frame height), `--color #rrggbb`, `--background #rrggbb|none` (an opaque full-frame card), `--box-color #rrggbb|none`, `--align left|center|right`, `--position top|center|bottom` and `--font PATH` (default: a system font). A text trims, ripples, deletes, yanks/pastes and undoes like a clip; split, speed, effects and transitions refuse it. Transparent text composites over lower tracks and is text over black on the base track; the monitor proxies text through the export graph (`docs/pitfalls/text.md`).
 
 **Adjustment layers.** `:adjustment add --at 1 --dur 2 [--track N]` (or `--frames N`) creates a transparent, asset-free video segment whose effects grade the composite of all unmuted video tracks below its own track during its span, in bottom→top layer order. It starts with an empty stack; `x` over it (or `nile effect … --clip ID`) adds effects, keyframes and nudges through the same panel and action path as clips, and geometry resolves against the output canvas. It splits (both halves keep time-aligned keyed effects; the right half gets a fresh id), trims, ripples, deletes, yanks/pastes and undoes like a clip; speed, extend and same-track transitions refuse it, and tracks above or other segments on its own track are unaffected. On the base track it grades black. The monitor and export render adjustment spans as composites, and OTIO export emits a lossy gap with a warning (`docs/pitfalls/transitions.md`).
-
 
 **Transition form.** Inside a blend, `x`/`X` open the menu on frames and `r` opens it on the
 rate row. `Tab`/`↑`/`↓` move rows; `←`/`→` or `t` cycles dissolve/fade/dip (`t` completes named

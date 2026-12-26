@@ -2804,6 +2804,13 @@ doc = "docs/pitfalls/sequences.md#regenerating-a-derived-sequence"
 enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs", "test:crates/nle-core/src/project/tests/sequence.rs", "test:crates/nle-core/src/document/tests/editing.rs", "test:crates/nle-store/src/tests/history_sidecar.rs", "test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/nle-cli/tests/serve_sequence.rs", "test:crates/nle-cli/tests/serve_sequence_preset.rs", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs", "test:crates/nle-cli/src/tui/tests/command/sequence.rs", "test:crates/nle-cli/src/tui/tests/settings_panel.rs"]
 
 [[rule]]
+id = "PITFALLS.sequences.041"
+statement = "A Visual-mode mouse drag selects the same inclusive segment range as the keys, quantized through the rendered Viewport::col."
+kind = "enforced"
+doc = "docs/pitfalls/sequences.md#front-ends"
+enforced_by = ["test:crates/nle-cli/src/tui/tests/visual_drag.rs", "test:crates/nle-cli/src/tui/tests/motion.rs"]
+
+[[rule]]
 id = "PITFALLS.text.001"
 statement = "A title is a segment, not an annotation."
 kind = "enforced"
