@@ -8,6 +8,7 @@ use super::*;
 mod adjustment;
 mod annotation;
 mod clip;
+mod clip_linked;
 mod effect;
 mod extend;
 mod purge;

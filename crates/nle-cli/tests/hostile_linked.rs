@@ -214,3 +214,93 @@ fn old_project_and_history_formats_refuse_v33_and_v36() {
         "{old_hist}"
     );
 }
+
+#[test]
+fn split_all_partial_linked_group_stays_valid() {
+    let s = Sandbox::new();
+    s.ok(&["init"]);
+    s.ok(&[
+        "add", "red.mp4", "--track", "1", "--at", "0", "--in", "0", "--out", "4",
+    ]);
+    s.ok(&["track", "add", "video"]);
+    s.ok(&[
+        "add",
+        "green.mp4",
+        "--track",
+        "2",
+        "--at",
+        "1",
+        "--in",
+        "0",
+        "--out",
+        "2",
+    ]);
+    s.ok(&["link", "1", "2"]);
+    s.ok(&["split-all", "--at", "0.5"]);
+    let p = project(&s);
+    let left = clips(&p, 0);
+    let right = clips(&p, 0);
+    assert_eq!(left.len(), 2, "base split into two pieces");
+    assert_eq!(right.len(), 2);
+    assert!(
+        left[0].get("link").is_some(),
+        "left remains in the group with track 2"
+    );
+    assert!(
+        clips(&p, 1)[0].get("link").is_some(),
+        "unsplit partner keeps the group"
+    );
+    assert!(
+        clips(&p, 0)[1].get("link").is_none(),
+        "the lone right piece is unlinked, not dangling"
+    );
+    assert!(s.ok(&["show"]).contains("3 clip(s)"));
+}
+
+#[test]
+fn range_delete_with_offset_partner_keeps_groups_valid() {
+    let s = Sandbox::new();
+    s.ok(&["init"]);
+    s.ok(&[
+        "add", "red.mp4", "--track", "1", "--at", "0", "--in", "0", "--out", "2",
+    ]);
+    s.ok(&["track", "add", "audio"]);
+    s.ok(&[
+        "add",
+        "green.mp4",
+        "--track",
+        "2",
+        "--at",
+        "4",
+        "--in",
+        "0",
+        "--out",
+        "2",
+    ]);
+    s.ok(&["link", "1", "2"]);
+    s.ok(&[
+        "delete",
+        "--from-seg",
+        "0",
+        "--to-seg",
+        "0",
+        "--track",
+        "1",
+        "--lift",
+    ]);
+    let p = project(&s);
+    let base = p["sequences"][0]["timeline"]["tracks"][0]["segments"]
+        .as_array()
+        .unwrap();
+    assert_eq!(base.len(), 1);
+    assert_eq!(base[0]["Gap"]["duration"], "2/1");
+    let audio = clips(&p, 1);
+    assert_eq!(audio.len(), 1);
+    assert_eq!(field(&audio[0], "asset_in"), "0/1");
+    assert_eq!(field(&audio[0], "asset_out"), "2/1");
+    assert!(
+        audio[0].get("link").is_none(),
+        "offset survivor is unlinked"
+    );
+    assert!(s.ok(&["show"]).contains("1 clip(s)"));
+}

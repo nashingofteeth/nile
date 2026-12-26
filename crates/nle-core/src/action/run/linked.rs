@@ -7,7 +7,7 @@
 //! speed); the link group is ordered by track, and a base track in the group
 //! syncs the remaining non-linked tracks exactly once.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, HashSet};
 
 use crate::edit::{self, Batch, EditError, EditOp, History};
 use crate::extend::{self as extend_ops, Armed};
@@ -91,6 +91,30 @@ fn segment_link(segment: &Segment) -> Option<LinkId> {
 
 /// Apply a linked plan as one history entry, running base-track sync once on
 /// the remaining synced tracks while skipping tracks the link already moved.
+pub(super) fn plan_batch(
+    project: &Project,
+    plan: LinkedPlan,
+) -> Result<(Batch, Option<edit::TimelineShift>), EditError> {
+    if plan.ops.is_empty() {
+        return Ok((Batch::new(Vec::new(), plan.desc), None));
+    }
+    let base = project
+        .timeline
+        .tracks
+        .iter()
+        .position(|t| t.kind == TrackKind::Video);
+    let Some(base) = base.filter(|base| plan.touched.contains(base)) else {
+        return Ok((Batch::new(plan.ops, plan.desc), None));
+    };
+    let mut batch = edit::plan_ops(project, base, plan.ops, plan.desc)?;
+    let synced = plan_sync_skipping(project, base, &batch, &plan.touched)?;
+    if let Some(reason) = synced.skipped {
+        batch.desc.push_str(&format!(" — sync skipped: {reason}"));
+    }
+    batch.ops.extend(synced.ops);
+    Ok((batch, synced.shift))
+}
+
 pub(super) fn apply_plan(
     project: &mut Project,
     history: &mut History,
@@ -104,27 +128,8 @@ pub(super) fn apply_plan(
             playhead: None,
         });
     }
-    let base = project
-        .timeline
-        .tracks
-        .iter()
-        .position(|t| t.kind == TrackKind::Video);
-    let Some(base) = base.filter(|base| plan.touched.contains(base)) else {
-        return apply_shifted(
-            project,
-            history,
-            Batch::new(plan.ops, plan.desc),
-            from,
-            None,
-        );
-    };
-    let mut batch = edit::plan_ops(project, base, plan.ops, plan.desc)?;
-    let synced = plan_sync_skipping(project, base, &batch, &plan.touched)?;
-    if let Some(reason) = synced.skipped {
-        batch.desc.push_str(&format!(" — sync skipped: {reason}"));
-    }
-    batch.ops.extend(synced.ops);
-    apply_shifted(project, history, batch, from, synced.shift)
+    let (batch, shift) = plan_batch(project, plan)?;
+    apply_shifted(project, history, batch, from, shift)
 }
 
 mod range;
@@ -144,12 +149,10 @@ pub(super) struct AddLinkedArgs<'a> {
     pub(super) audio: &'a Segment,
 }
 
-pub(super) fn add_linked(
-    project: &mut Project,
-    history: &mut History,
+pub(super) fn add_linked_plan(
+    project: &Project,
     args: AddLinkedArgs<'_>,
-    from: f64,
-) -> Result<Outcome, EditError> {
+) -> Result<LinkedPlan, EditError> {
     let AddLinkedArgs {
         track,
         audio_track,
@@ -221,8 +224,6 @@ pub(super) fn add_linked(
         at,
         std::slice::from_ref(&audio_seg),
     )?;
-    video_doc.apply_batch_ops(&audio_batch.ops)?;
-    let _ = video_doc;
     let mut ops = video_batch.ops;
     ops.extend(audio_batch.ops);
     let mut touched = HashSet::new();
@@ -245,7 +246,7 @@ pub(super) fn add_linked(
     // Rewrite the placeholder id in the message after planning: paste-style
     // inserts allocate fresh ids, so use the actual inserted clip ids.
     let desc = add_linked_desc(project, &ops, track, audio_track, desc);
-    apply_plan(project, history, LinkedPlan { ops, touched, desc }, from)
+    Ok(LinkedPlan { ops, touched, desc })
 }
 
 fn add_linked_desc(
@@ -272,21 +273,6 @@ fn add_linked_desc(
             super::track_label(project, audio_track)
         ),
         _ => fallback,
-    }
-}
-
-/// Apply ops to a cloned project purely to advance allocators while a
-/// multi-track linked insert is planned.
-trait ApplyOpsForPlan {
-    fn apply_batch_ops(&mut self, ops: &[EditOp]) -> Result<(), EditError>;
-}
-
-impl ApplyOpsForPlan for Project {
-    fn apply_batch_ops(&mut self, ops: &[EditOp]) -> Result<(), EditError> {
-        for op in ops {
-            op.apply(self)?;
-        }
-        Ok(())
     }
 }
 
@@ -633,6 +619,12 @@ pub(super) fn extend_plan(
             extend_ops::armed_edge(project, &armed, m.track).map_err(EditError::Extend)?;
         let kind = extend_ops::plan_commit(project, &armed, edge_pos, to, m.track)
             .map_err(EditError::Extend)?;
+        if matches!(kind, extend_ops::CommitKind::Delete) {
+            return Err(EditError::Extend(format!(
+                "linked clip #{} would be deleted at this edge",
+                m.clip.id
+            )));
+        }
         let batch = extend_ops::commit_batch(project, to, &armed, kind, ripple, m.track)?;
         if i == 0 {
             desc = batch.desc.clone();
@@ -717,24 +709,25 @@ pub(super) fn fix_split_all(
     project: &Project,
     mut batch: Batch,
 ) -> Result<Option<LinkedPlan>, EditError> {
-    let mut old_links = BTreeSet::new();
+    let mut split_tracks: BTreeMap<LinkId, HashSet<usize>> = BTreeMap::new();
     for op in &batch.ops {
         if let EditOp::Insert {
+            track,
             segment: Segment::Clip(right),
             ..
         } = op
             && let Some(link) = right.link
         {
-            old_links.insert(link);
+            split_tracks.entry(link).or_default().insert(*track);
         }
     }
-    if old_links.is_empty() {
+    if split_tracks.is_empty() {
         return Ok(None);
     }
     let mut next_link = project.next_link_id().ok().map(LinkId::get);
     let mut replacements = BTreeMap::new();
-    for old in old_links {
-        replacements.insert(old, Project::take_link_id(&mut next_link)?);
+    for old in split_tracks.keys() {
+        replacements.insert(*old, Project::take_link_id(&mut next_link)?);
     }
     for op in &mut batch.ops {
         if let EditOp::Insert {
@@ -744,7 +737,7 @@ pub(super) fn fix_split_all(
             && let Some(link) = right.link
             && let Some(new) = replacements.get(&link)
         {
-            right.link = Some(*new);
+            right.link = (split_tracks[&link].len() >= 2).then_some(*new);
         }
     }
     let mut touched = HashSet::new();

@@ -2811,6 +2811,13 @@ doc = "docs/pitfalls/sequences.md#front-ends"
 enforced_by = ["test:crates/nle-cli/src/tui/tests/visual_drag.rs", "test:crates/nle-cli/src/tui/tests/motion.rs"]
 
 [[rule]]
+id = "PITFALLS.sequences.042"
+statement = "Clip.link groups edit as one timeline-mapped undo entry across distinct tracks; base sync skips link members once; unlink clears pairs or detaches one member."
+kind = "enforced"
+doc = "docs/pitfalls/sequences.md#where-the-sound-comes-from"
+enforced_by = ["test:crates/nle-cli/tests/behaviour_linked_av.rs", "test:crates/nle-cli/tests/behaviour_linked_video.rs", "test:crates/nle-cli/tests/hostile_linked.rs"]
+
+[[rule]]
 id = "PITFALLS.text.001"
 statement = "A title is a segment, not an annotation."
 kind = "enforced"

@@ -92,16 +92,13 @@ pub(crate) fn delete_range_plan(
             }
         }
     }
-    let mut touched = HashSet::new();
-    touched.insert(track);
     for (ti, cuts) in &cuts_by_track {
         let before = &project.timeline.tracks[*ti].segments;
         let after = transform_track(before, cuts, ripple, &right_links, &mut next_id, project)?;
-        if after != *before {
-            if let Some(target) = post.timeline.track_mut(*ti) {
-                target.segments = after;
-            }
-            touched.insert(*ti);
+        if after != *before
+            && let Some(target) = post.timeline.track_mut(*ti)
+        {
+            target.segments = after;
         }
     }
     // Clear links left with no distinct-track partner after splits/removals.
@@ -112,11 +109,13 @@ pub(crate) fn delete_range_plan(
         }
     }
     let mut ops = Vec::new();
-    for ti in &touched {
-        let before = &project.timeline.tracks[*ti].segments;
-        let after = &post.timeline.tracks[*ti].segments;
+    let mut touched = HashSet::new();
+    for ti in 0..project.timeline.tracks.len() {
+        let before = &project.timeline.tracks[ti].segments;
+        let after = &post.timeline.tracks[ti].segments;
         if before != after {
-            ops.extend(replace_track_ops(*ti, before, after));
+            ops.extend(replace_track_ops(ti, before, after));
+            touched.insert(ti);
         }
     }
     let desc = format!(

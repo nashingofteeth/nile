@@ -159,3 +159,41 @@ fn multicam_split_cuts_both_angles_with_aligned_group_ids() {
     assert_eq!(clips(&p, 0).len(), 1);
     assert_eq!(clips(&p, 1).len(), 1);
 }
+
+#[test]
+fn linked_extend_shorter_member_does_not_delete() {
+    let s = Sandbox::new();
+    s.ok(&["init"]);
+    s.ok(&[
+        "add", "red.mp4", "--track", "1", "--at", "2", "--in", "0", "--out", "5",
+    ]);
+    s.ok(&["track", "add", "video"]);
+    s.ok(&[
+        "add",
+        "green.mp4",
+        "--track",
+        "2",
+        "--at",
+        "2",
+        "--in",
+        "0",
+        "--out",
+        "2",
+    ]);
+    s.ok(&["track", "add", "video"]);
+    s.ok(&[
+        "add", "blue.mp4", "--track", "3", "--at", "2", "--in", "0", "--out", "5",
+    ]);
+    s.ok(&["link", "1", "2", "3"]);
+    let before = project(&s);
+    let err = s.err(&["extend", "--clip", "1", "--edge", "in", "--to", "4.5"]);
+    assert!(err.contains("would be deleted"), "{err}");
+    let after = project(&s);
+    for ti in 0..3 {
+        assert_eq!(
+            clips(&after, ti),
+            clips(&before, ti),
+            "track {ti} unchanged"
+        );
+    }
+}

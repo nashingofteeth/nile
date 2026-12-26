@@ -93,18 +93,26 @@ pub fn run_action(
             at,
             video,
             audio,
-        } => linked::add_linked(
-            project,
-            history,
-            linked::AddLinkedArgs {
+        } => {
+            let args = linked::AddLinkedArgs {
                 track: *track,
                 audio_track: *audio_track,
                 at: *at,
                 video,
                 audio,
-            },
-            from,
-        ),
+            };
+            apply_adopting_format(
+                project,
+                history,
+                *track,
+                std::slice::from_ref(video),
+                from,
+                |project| {
+                    let plan = linked::add_linked_plan(project, args)?;
+                    linked::plan_batch(project, plan)
+                },
+            )
+        }
         Action::Link { clips } => linked::link(project, history, clips, from),
         Action::Unlink { clip } => linked::unlink(project, history, *clip, from),
         // Grouped arms are dispatched by the helpers above; listing them keeps
