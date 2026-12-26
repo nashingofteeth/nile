@@ -20,6 +20,7 @@ use self::jobs::jobs_key;
 use self::pool::{open_pool, pool_key};
 use self::sequences::sequences_key;
 use self::settings::settings_key;
+use self::transcript::transcript_key;
 use super::actions::{edit_delete, edit_yank, run_action, seek_clip_end};
 use super::motion::{
     cut_points, half_frame, next_clip_start, next_cut, next_gap_start, prev_clip_start, prev_cut,
@@ -28,7 +29,7 @@ use super::motion::{
 use super::sequences::open_sequences;
 use super::{
     App, Mode, Pending, TransitionFocus, is_effect_keys, is_fx, is_history, is_intents, is_jobs,
-    is_markers, is_pool, is_sequences, is_settings,
+    is_markers, is_pool, is_sequences, is_settings, is_transcript,
 };
 
 pub(crate) mod command;
@@ -43,6 +44,7 @@ pub(crate) mod markers;
 pub(crate) mod pool;
 pub(crate) mod sequences;
 pub(crate) mod settings;
+pub(crate) mod transcript;
 pub(crate) mod visual;
 use self::markers::markers_key;
 
@@ -84,6 +86,8 @@ pub fn handle_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
         effect_keys_key(app, player, key);
     } else if is_markers(app) {
         markers_key(app, player, key);
+    } else if is_transcript(app) {
+        transcript_key(app, player, key);
     } else {
         normal_key(app, player, key);
     }

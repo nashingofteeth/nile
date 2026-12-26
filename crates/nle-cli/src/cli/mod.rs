@@ -45,6 +45,9 @@ pub(crate) use sequence::SequenceCmd;
 mod project;
 pub(crate) use project::ProjectCmd;
 
+mod transcript;
+pub(crate) use transcript::{TranscriptCmd, TranscriptEditArgs};
+
 /// The product version plus every schema version a binary can care about.
 /// Built from the constants (not a second literal list) so a bump cannot
 /// leave `--version` naming an old format.
@@ -477,6 +480,11 @@ pub(crate) enum Cmd {
     Analysis {
         #[command(subcommand)]
         action: AnalysisCmd,
+    },
+    /// Stored-transcript text editing: show numbered words, cut or keep a selection
+    Transcript {
+        #[command(subcommand)]
+        action: TranscriptCmd,
     },
     /// Expert proposals: list, show, approve, skip, reject, apply
     Intent {

@@ -51,6 +51,7 @@ pub(crate) fn render_status(f: &mut Frame, area: Rect, app: &App) {
         Mode::Visual(_) => "VISUAL".to_string(),
         Mode::Command(buf) => format!(":{buf}▏"),
         Mode::Markers(_) => "MARKERS".to_string(),
+        Mode::Transcript(_) => "TRANSCRIPT".to_string(),
         Mode::Extend(st) => {
             if st.ripple {
                 "EXTEND·RIPPLE".to_string()

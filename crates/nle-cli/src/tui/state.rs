@@ -146,6 +146,34 @@ pub(crate) struct VisualState {
     pub cursor: usize,
 }
 
+/// Text-based transcript selection over one stored transcript. `anchor` and
+/// `cursor` are 0-based word indices; `None` means the single word under the
+/// cursor. The transcript is already loaded, so the panel needs no I/O to
+/// render or map a selection.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct TranscriptState {
+    pub hash: String,
+    pub transcript: nle_core::Transcript,
+    pub cursor: usize,
+    pub anchor: Option<usize>,
+    pub track: usize,
+}
+
+impl TranscriptState {
+    /// Inclusive selected word range and the 0-based indices behind it.
+    pub(crate) fn selection(&self) -> (usize, usize) {
+        let anchor = self.anchor.unwrap_or(self.cursor);
+        (anchor.min(self.cursor), anchor.max(self.cursor))
+    }
+
+    /// The core selection value for the current cursor/anchor.
+    pub(crate) fn word_selection(&self) -> nle_core::transcript_edit::WordSelection {
+        let (first, last) = self.selection();
+        nle_core::transcript_edit::WordSelection::new(first, last)
+            .expect("min/max of two indices is an ordered word selection")
+    }
+}
+
 /// Extend-mode session state. All bounds are timeline seconds; `hi` is
 /// `None` for unbounded ranges (gap extension past the end). `mat` is
 /// the asset-material span for display (clip-armed only — gaps have no

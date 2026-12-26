@@ -101,6 +101,10 @@ nile track mute
 nile track rm
 nile track sync
 nile transcribe
+nile transcript
+nile transcript cut
+nile transcript keep
+nile transcript show
 nile transition
 nile trim
 nile trim-in

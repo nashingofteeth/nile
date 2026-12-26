@@ -19,10 +19,11 @@ use self::sequences::render_sequences;
 use self::settings::render_settings;
 use self::status::render_status;
 use self::timeline::{filmstrip_rows, render_timeline, track_has_audio};
+use self::transcript::render_transcript;
 use super::state::IntentComposerKind;
 use super::{
     App, Mode, fx_state, is_effect_keys, is_fx, is_history, is_intents, is_jobs, is_markers,
-    is_pool, is_sequences, is_settings, pool_strip_active,
+    is_pool, is_sequences, is_settings, is_transcript, pool_strip_active,
 };
 
 pub(super) mod crop_keys;
@@ -37,6 +38,7 @@ pub(super) mod sequences;
 pub(super) mod settings;
 pub(super) mod status;
 pub(super) mod timeline;
+pub(super) mod transcript;
 
 /// Inner rows the keys panel reserves for the hint sheet (two borders make
 /// the panel eight rows tall). A sheet that wraps past this is dropped whole
@@ -148,6 +150,8 @@ pub(crate) fn render(f: &mut Frame, app: &App) {
         render_effect_keys(f, info, app);
     } else if is_markers(app) {
         render_markers(f, info, app);
+    } else if is_transcript(app) {
+        render_transcript(f, info, app);
     } else {
         render_info(f, info, app);
     }
@@ -343,6 +347,12 @@ pub(crate) fn hints_for(app: &App) -> Vec<&'static str> {
             "markers — ↑/↓ select · enter jump · e edit · a add",
             "x delete · c resolve · ]/[ next/prev · m/q close",
             "space play · h/l ±1s · j/k cuts · w/b clips · n/N gaps",
+        ];
+    }
+    if is_transcript(app) {
+        return vec![
+            "transcript — j/k or ↑↓ word · g/G ends · v anchor/extend selection",
+            "enter seek to mapped start · d cut selected · K keep only selected · q/esc close",
         ];
     }
     if matches!(app.mode, Mode::Visual(_)) {

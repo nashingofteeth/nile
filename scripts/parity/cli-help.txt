@@ -36,6 +36,7 @@ Commands:
   text           Rendered text titles: add or edit a text segment on a video track
   adjustment     Adjustment layers: transparent effect layers over the lower composite
   analysis       Analysis products stored beside the project: transcripts
+  transcript     Stored-transcript text editing: show numbered words, cut or keep a selection
   intent         Expert proposals: list, show, approve, skip, reject, apply
   transcribe     Transcribe audio through the Python ML sidecars (ASR + diarization)
   frames         Write numbered PPM stills plus a JSON manifest for one source window
@@ -1634,6 +1635,52 @@ Options:
       --diarization-out <FILE>  Turns JSONL path (default: `.nile/<project-id>/analysis/turns-<hash>.jsonl`)
       --force                   Re-run the sidecars even when a cached transcript/turns exist
   -h, --help                    Print help
+########## nile transcript ##########
+Stored-transcript text editing: show numbered words, cut or keep a selection
+
+Usage: nile transcript [OPTIONS] <COMMAND>
+
+Commands:
+  show  Print a stored transcript's numbered words (1-based labels)
+  cut   Cut the selected transcript words' mapped timeline ranges
+  keep  Keep only the selected transcript words (cut the unselected prefix/suffix)
+  help  Print this message or the help of the given subcommand(s)
+
+Options:
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+  -h, --help            Print help
+########## nile transcript cut ##########
+Cut the selected transcript words' mapped timeline ranges
+
+Usage: nile transcript cut [OPTIONS] --transcript <TRANSCRIPT> --words <FROM:TO>
+
+Options:
+  -p, --project <FILE>           Project file (default: .nile/config.json, else nile.json)
+      --transcript <TRANSCRIPT>  Transcript address (`t1-…`)
+      --words <FROM:TO>          1-based inclusive word labels, FROM:TO (or one label; see `transcript show`)
+      --track <TRACK>            Track number (1-based; default 1) [default: 1]
+  -h, --help                     Print help
+########## nile transcript keep ##########
+Keep only the selected transcript words (cut the unselected prefix/suffix)
+
+Usage: nile transcript keep [OPTIONS] --transcript <TRANSCRIPT> --words <FROM:TO>
+
+Options:
+  -p, --project <FILE>           Project file (default: .nile/config.json, else nile.json)
+      --transcript <TRANSCRIPT>  Transcript address (`t1-…`)
+      --words <FROM:TO>          1-based inclusive word labels, FROM:TO (or one label; see `transcript show`)
+      --track <TRACK>            Track number (1-based; default 1) [default: 1]
+  -h, --help                     Print help
+########## nile transcript show ##########
+Print a stored transcript's numbered words (1-based labels)
+
+Usage: nile transcript show [OPTIONS] --transcript <TRANSCRIPT>
+
+Options:
+  -p, --project <FILE>           Project file (default: .nile/config.json, else nile.json)
+      --transcript <TRANSCRIPT>  Transcript address (`t1-…`)
+      --track <N>                Also print each word's mapped range on this 1-based track
+  -h, --help                     Print help
 ########## nile transition ##########
 Add or edit a transition at a boundary (TUI `x`/`X`; omitting kind/length keeps an existing blend, while a new blend defaults to dissolve/12 frames)
 
