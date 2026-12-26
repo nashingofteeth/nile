@@ -75,6 +75,7 @@ fn create_refuses_a_project_that_would_not_load() {
         asset_out: Seconds::from_integer(1),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     })];
 
     let err = store
@@ -114,6 +115,7 @@ fn create_clamps_a_snapshot_that_reads_past_its_media() {
         asset_out: Seconds::from_integer(12),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     })];
     project.validate().expect("a span past EOF is valid");
 

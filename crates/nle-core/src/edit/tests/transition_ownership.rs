@@ -11,6 +11,7 @@ fn clip(id: u32, asset: u32, in_: i64, out: i64) -> Segment {
         asset_out: Seconds::from_integer(out),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     })
 }
 

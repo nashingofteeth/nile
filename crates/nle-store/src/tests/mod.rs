@@ -89,6 +89,7 @@ fn document() -> Document {
         asset_out: Seconds::from_integer(2),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     })];
     Document::new(p)
 }
@@ -110,6 +111,7 @@ fn second_sequence(doc: &mut Document) -> u32 {
         asset_out: Seconds::from_integer(2),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     })];
     id
 }

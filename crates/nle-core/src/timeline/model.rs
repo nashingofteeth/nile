@@ -4,6 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::{AdjustmentSegment, Effect, Rgb, TextSegment, Track};
+use crate::project::LinkId;
 use crate::time::{Seconds, checked_add, checked_div, checked_mul, checked_sub, rational_ser};
 
 /// One piece of media on a track. Its timeline position is derived from
@@ -29,6 +30,9 @@ pub struct Clip {
     /// Per-clip video effects, applied in order at export.
     #[serde(default)]
     pub effects: Vec<Effect>,
+    /// Optional explicit link group shared with clips on other tracks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<LinkId>,
 }
 
 impl Clip {
@@ -41,6 +45,7 @@ impl Clip {
             asset_out,
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         }
     }
 

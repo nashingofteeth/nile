@@ -595,6 +595,7 @@ fn edits_preserve_per_clip_effects() {
                 asset_out: Seconds::from_integer(2),
                 speed: Seconds::from_integer(1),
                 effects: vec![eff.clone()],
+                link: None,
             }),
             Segment::Gap(Gap {
                 duration: Seconds::new(1, 100), // a stump, dropped

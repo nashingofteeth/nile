@@ -173,16 +173,7 @@ fn a_trim_beside_a_blend_grows_it() {
         let (a, _) = p
             .add_asset("/media/red.mp4".into(), probe_report("10"))
             .expect("asset");
-        let clip = |id, in_, out| {
-            Segment::Clip(Clip {
-                id,
-                asset: a,
-                asset_in: Seconds::from_integer(in_),
-                asset_out: Seconds::from_integer(out),
-                speed: Seconds::from_integer(1),
-                effects: Vec::new(),
-            })
-        };
+        let clip = |id, in_, out| crate::testing::clip(id, a, in_, out);
         p.timeline.video_track_mut().unwrap().segments = vec![clip(1, 0, 3), clip(2, 1, 4)];
         let mut h = History::default();
         let batch = add_transition(
@@ -682,16 +673,7 @@ fn speed_retimes_a_clip_between_two_transitions() {
     let (a, _) = p
         .add_asset("/media/red.mp4".into(), probe_report("30"))
         .expect("asset");
-    let clip = |id, in_, out| {
-        Segment::Clip(Clip {
-            id,
-            asset: a,
-            asset_in: Seconds::from_integer(in_),
-            asset_out: Seconds::from_integer(out),
-            speed: Seconds::from_integer(1),
-            effects: Vec::new(),
-        })
-    };
+    let clip = |id, in_, out| crate::testing::clip(id, a, in_, out);
     p.timeline.video_track_mut().unwrap().segments =
         vec![clip(1, 0, 4), clip(2, 0, 4), clip(3, 0, 4)];
     let mut h = History::default();

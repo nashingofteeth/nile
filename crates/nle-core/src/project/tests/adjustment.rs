@@ -91,6 +91,7 @@ fn adopt_inserted_format_refuses_zero_and_oversized_probe_fps() {
             asset_out: Seconds::from_integer(1),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         });
         let err = p
             .adopt_inserted_format(0, std::slice::from_ref(&seg))

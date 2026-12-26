@@ -431,6 +431,7 @@ fn consumed_clip(project: &Project, t: &Transition) -> Result<Option<Clip>, Edit
         asset_out: *src_out,
         speed,
         effects: effects.clone(),
+        link: None,
     }))
 }
 

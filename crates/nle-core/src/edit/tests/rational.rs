@@ -18,6 +18,7 @@ fn a_hostile_blend_side_refuses_trim_through_the_blend() {
             asset_out: Seconds::from_integer(2),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         }),
         Segment::Transition(Transition {
             id: 3,
@@ -119,6 +120,7 @@ fn a_hostile_speed_gap_grow_refuses_instead_of_panicking() {
             asset_out: Seconds::from_integer(4),
             speed: hostile_speed,
             effects: Vec::new(),
+            link: None,
         }),
     ];
     p.validate()
@@ -157,6 +159,7 @@ fn a_hostile_speed_gap_grow_refuses_instead_of_panicking() {
             asset_out: Seconds::from_integer(4),
             speed: hostile_speed,
             effects: Vec::new(),
+            link: None,
         }),
         Segment::Gap(Gap {
             duration: Seconds::from_integer(10),
@@ -190,6 +193,7 @@ fn a_hostile_speed_extend_with_coprime_gap_and_playhead_refuses_instead_of_panic
             asset_out: Seconds::from_integer(1),
             speed: big,
             effects: Vec::new(),
+            link: None,
         }),
     ];
     p.validate().expect("the hostile fixture passes validation");

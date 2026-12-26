@@ -15,6 +15,7 @@ mod adjustment;
 mod annotation;
 mod effect;
 mod gap;
+mod linked;
 mod media;
 mod replace;
 mod sequence;
@@ -65,6 +66,7 @@ pub const BOOL_FLAGS: &[&str] = &[
     "cache",
     "copy",
     "diarize",
+    "linked",
     "dry-run",
     "dump",
     "force",
@@ -389,6 +391,9 @@ fn parse_verb(verb: &str, f: &mut Flags, d: &ParseDefaults) -> Result<Action, Pa
         "annotation" => annotation::parse(f, d),
         "text" => text::parse(f, d),
         "adjustment" => adjustment::parse(f, d),
+        "add-linked" | "add_linked" => linked::add_linked(f, d),
+        "link" => linked::link(f),
+        "unlink" => linked::unlink(f, d),
         "delete" | "del" => sequence::delete(f, d),
         "yank" => sequence::yank(f, d),
         "paste" => sequence::paste(f, d),

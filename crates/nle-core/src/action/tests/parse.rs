@@ -43,6 +43,9 @@ fn every_action_has_a_colon_spelling() {
         "adjustment add --at 1 --dur 2",
         "annotation retarget 1 --anchor '{\"on\":\"sequence\",\"time\":\"0/1\"}'",
         "replace-range --at 1 --to 2 --segments '[{\"Gap\":{\"duration\":\"1/1\"}}]'",
+        r#"add-linked --track 1 --audio-track 2 --at 2 --video '{"Clip":{"id":0,"asset":1,"asset_in":"0/1","asset_out":"2/1","speed":"1/1","effects":[]}}' --audio '{"Clip":{"id":0,"asset":1,"asset_in":"0/1","asset_out":"2/1","speed":"1/1","effects":[]}}'"#,
+        "link 1 2",
+        "unlink --clip 1",
     ];
     let mut seen = vec![false; SLOTS];
     for spec in SPECS {

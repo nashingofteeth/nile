@@ -209,7 +209,7 @@ fn adjustment_survives_project_and_history_serialization() {
     assert!(json.contains("\"Adjustment\""), "{json}");
     let back: Project = serde_json::from_str(&json).unwrap();
     assert_eq!(p, back);
-    assert_eq!(crate::project::PROJECT_VERSION, 33);
+    assert_eq!(crate::project::PROJECT_VERSION, 34);
 
     let change = Change::Track(TrackChange {
         sequence: 1,
@@ -235,7 +235,7 @@ fn adjustment_survives_project_and_history_serialization() {
     assert!(text.contains("Adjustment"), "{text}");
     let round: Change = serde_json::from_str(&text).unwrap();
     assert_eq!(round, change);
-    assert_eq!(HISTORY_VERSION, 36);
+    assert_eq!(HISTORY_VERSION, 37);
 }
 
 #[test]

@@ -28,6 +28,7 @@ fn source_mapping_scales_by_speed() {
         asset_out: Seconds::from_integer(5),
         speed: Seconds::from_integer(2),
         effects: Vec::new(),
+        link: None,
     };
     assert_eq!(
         c.source_at(Seconds::from_integer(1)),
@@ -93,6 +94,7 @@ fn validate_rejects_bad_spans() {
         asset_out: Seconds::from_integer(2),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     })];
     assert!(p_timeline.validate().is_err());
     p_timeline.tracks[0].segments = vec![gap(0)];
@@ -209,6 +211,7 @@ fn validate_rejects_arithmetic_it_cannot_hold() {
             asset_out: out,
             speed,
             effects: Vec::new(),
+            link: None,
         })
     };
     let one = Seconds::from_integer(1);
@@ -250,6 +253,7 @@ fn the_source_boundary_round_trips_at_a_retime() {
         asset_out: Seconds::from_integer(5),
         speed: Seconds::from_integer(2),
         effects: Vec::new(),
+        link: None,
     };
     let offset = Seconds::new(1, 2); // half a timeline second at 2×
     let source = c.source_at(offset);

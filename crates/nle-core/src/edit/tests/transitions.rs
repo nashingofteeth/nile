@@ -65,6 +65,7 @@ fn add_transition_at_a_clip_clip_seam() {
             asset_out: Seconds::from_integer(out),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         })
     };
     p.timeline.video_track_mut().unwrap().segments = vec![clip(1, 0, 3), clip(2, 0, 3)];
@@ -178,6 +179,7 @@ fn retime_transition_keeps_each_sides_rate() {
             asset_out: Seconds::from_integer(out),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         })
     };
     p.timeline.video_track_mut().unwrap().segments = vec![clip(1, 0, 4), clip(2, 0, 4)];
@@ -297,6 +299,7 @@ fn retime_a_trailing_fade_at_its_far_edge() {
         asset_out: Seconds::from_integer(3),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     })];
     let mut h = History::default();
     let batch = add_transition(&p, 0, 3.0, TransitionKind::FadeBlack, Seconds::new(1, 2)).unwrap();
@@ -594,6 +597,7 @@ fn a_hostile_rate_beside_a_blend_returns_too_long() {
             asset_out: Seconds::from_integer(out),
             speed,
             effects: Vec::new(),
+            link: None,
         })
     };
     p.timeline.video_track_mut().unwrap().segments = vec![
@@ -682,6 +686,7 @@ fn a_full_clip_fade_is_a_transition_only_span() {
         asset_out: Seconds::from_integer(3),
         speed: Seconds::from_integer(1),
         effects: vec![Effect::eq(0.2, 1.0, 1.0)],
+        link: None,
     })];
     let mut h = History::default();
     let batch = add_transition(
@@ -748,6 +753,7 @@ fn a_full_head_fade_leaves_only_the_transition() {
             asset_out: Seconds::from_integer(2),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         }),
     ];
     let mut h = History::default();
@@ -813,6 +819,7 @@ fn a_full_clip_fade_keeps_a_retimed_rate() {
         asset_out: Seconds::from_integer(4),
         speed: Seconds::from_integer(2),
         effects: Vec::new(),
+        link: None,
     })];
     let batch = add_transition(
         &p,

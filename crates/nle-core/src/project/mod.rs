@@ -34,7 +34,7 @@ pub use audio_source::AudioSource;
 pub use canvas::CanvasPreset;
 pub use diff::{ProjectDiff, SequenceDiff, TrackDiff};
 pub use fit::Fit;
-pub use id::{SegmentId, SegmentIdError};
+pub use id::{LinkId, SegmentId, SegmentIdError};
 pub use invariants::InvariantError;
 pub use sequence::{PresetChoice, SequenceCursor};
 pub use track_no::TrackNo;
@@ -67,8 +67,9 @@ pub use track_no::TrackNo;
 /// in `TransitionKind::Dip`; v31 adds `eq` temperature/tint/highlights/shadows;
 /// v32 keeps a consumed clip's id on a full-fade `TransitionSource::Clip`;
 /// v33 adds `Segment::Adjustment` (transparent effect layers over the lower
-/// composite).
-pub const PROJECT_VERSION: u32 = 33;
+/// composite); v34 adds optional `Clip.link` ids for explicit link groups
+/// (video+audio sync, multi-cam, audio+audio).
+pub const PROJECT_VERSION: u32 = 34;
 
 /// Validate a sequence frame rate: positive and small enough that a
 /// full-length timeline's frame count still fits `i64`.
@@ -105,7 +106,7 @@ pub enum ProjectError {
     #[error(
         "project version {0} is not supported (this build reads v{expected}); \
          back up the file and either rebuild it or run `nile project migrate` \
-         (v25/v26/v28/v29/v30/v31/v32 files become v33; a v27 file is rebuild-only; a pre-v36 \
+         (v25/v26/v28/v29/v30/v31/v32/v33 files become v34; a v27 file is rebuild-only; a pre-v37 \
          history sidecar is backed up and reset)",
         expected = PROJECT_VERSION
     )]
@@ -187,6 +188,9 @@ pub enum ProjectError {
     /// A media group failed validation; the string says why.
     #[error("media group #{0}: {1}")]
     Group(u32, String),
+    /// A clip link group failed validation; the string says why.
+    #[error("sequence #{0}: link #{1}: {2}")]
+    LinkGroup(u32, u32, String),
     /// Media groups still reference the asset.
     #[error(
         "asset #{0} is used by media group(s) {1:?} — remove or edit them first (nile group rm ID)"

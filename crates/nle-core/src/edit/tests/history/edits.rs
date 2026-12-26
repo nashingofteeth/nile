@@ -60,6 +60,7 @@ fn clamp_notes_are_collected_for_preview() {
                 asset_out: Seconds::from_integer(99),
                 speed: Seconds::from_integer(1),
                 effects: Vec::new(),
+                link: None,
             }),
         }],
         desc: "paste long clip".into(),
@@ -173,6 +174,7 @@ fn a_clamp_repair_on_another_track_is_recorded() {
         asset_out: Seconds::from_integer(99),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     })];
     let mut h = History::default();
     // A valid edit on track 0; `trim_out` addresses the first video track.
@@ -339,6 +341,7 @@ fn history_atom_is_lossless_for_speed_clips() {
         asset_out: Seconds::new(921 * 1001, 30000),
         speed: Seconds::new(1001, 1250),
         effects: Vec::new(),
+        link: None,
     };
     p.timeline.video_track_mut().unwrap().segments[0] = Segment::Clip(c.clone());
     let mut h = History::default();
@@ -416,6 +419,7 @@ fn a_batch_that_reintroduces_a_duplicate_segment_id_rolls_back() {
         asset_out: Seconds::from_integer(1),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     });
     let batch = Batch {
         ops: vec![EditOp::Replace {

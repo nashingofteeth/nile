@@ -14,6 +14,7 @@ fn range_delete_folds_the_new_neighbours() {
             asset_out: Seconds::from_integer(out),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         })
     };
 
@@ -126,23 +127,15 @@ fn d_on_gap_between_matching_clips_rejoins_them() {
         .expect("asset");
     p.timeline.video_track_mut().unwrap().segments = vec![
         Segment::Clip(Clip {
-            id: 1,
-            asset: a,
-            asset_in: Seconds::from_integer(1),
-            asset_out: Seconds::from_integer(3),
-            speed: Seconds::from_integer(1),
-            effects: Vec::new(),
+            link: None,
+            ..Clip::new(1, a, Seconds::from_integer(1), Seconds::from_integer(3))
         }),
         Segment::Gap(Gap {
             duration: Seconds::from_integer(1),
         }),
         Segment::Clip(Clip {
-            id: 5,
-            asset: a,
-            asset_in: Seconds::from_integer(3),
-            asset_out: Seconds::from_integer(5),
-            speed: Seconds::from_integer(1),
-            effects: Vec::new(),
+            link: None,
+            ..Clip::new(5, a, Seconds::from_integer(3), Seconds::from_integer(5))
         }),
     ];
     let mut h = History::default();
@@ -186,12 +179,8 @@ fn dd_clip_between_gaps_merges_into_one() {
             duration: Seconds::from_integer(2),
         }),
         Segment::Clip(Clip {
-            id: 1,
-            asset: a,
-            asset_in: Seconds::from_integer(0),
-            asset_out: Seconds::from_integer(2),
-            speed: Seconds::from_integer(1),
-            effects: Vec::new(),
+            link: None,
+            ..Clip::new(1, a, Seconds::from_integer(0), Seconds::from_integer(2))
         }),
         Segment::Gap(Gap {
             duration: Seconds::from_integer(3),
@@ -224,12 +213,8 @@ fn d_on_clip_between_gaps_merges_the_gaps() {
             duration: Seconds::from_integer(1),
         }),
         Segment::Clip(Clip {
-            id: 1,
-            asset: a,
-            asset_in: Seconds::from_integer(0),
-            asset_out: Seconds::from_integer(2),
-            speed: Seconds::from_integer(1),
-            effects: Vec::new(),
+            link: None,
+            ..Clip::new(1, a, Seconds::from_integer(0), Seconds::from_integer(2))
         }),
         Segment::Gap(Gap {
             duration: Seconds::from_integer(1),
@@ -371,6 +356,7 @@ fn transitioned_trio() -> Project {
             asset_out: Seconds::from_integer(out),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         })
     };
     p.timeline.video_track_mut().unwrap().segments =
@@ -511,12 +497,8 @@ fn deleting_a_gap_beside_a_transition_restores_the_clip_side() {
         .expect("asset");
     p.timeline.video_track_mut().unwrap().segments = vec![
         Segment::Clip(Clip {
-            id: 1,
-            asset: a,
-            asset_in: Seconds::from_integer(0),
-            asset_out: Seconds::from_integer(3),
-            speed: Seconds::from_integer(1),
-            effects: Vec::new(),
+            link: None,
+            ..Clip::new(1, a, Seconds::from_integer(0), Seconds::from_integer(3))
         }),
         Segment::Gap(Gap {
             duration: Seconds::from_integer(1),
@@ -651,12 +633,8 @@ fn remove_span_merges_the_gap_ends() {
         .add_asset("/media/red.mp4".into(), probe_report("10"))
         .expect("asset");
     p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(Clip {
-        id: 1,
-        asset: a,
-        asset_in: Seconds::from_integer(0),
-        asset_out: Seconds::from_integer(10),
-        speed: Seconds::from_integer(1),
-        effects: Vec::new(),
+        link: None,
+        ..Clip::new(1, a, Seconds::from_integer(0), Seconds::from_integer(10))
     })];
     // A gap inside the clip is not possible; use a track that is one long gap.
     p.timeline.video_track_mut().unwrap().segments = vec![Segment::Gap(Gap {
@@ -694,6 +672,7 @@ fn remove_span_refuses_a_transition_edge() {
             asset_out: Seconds::from_integer(aout),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         })
     };
     p.timeline.video_track_mut().unwrap().segments = vec![clip(1, 0, 2), clip(2, 2, 4)];
@@ -838,6 +817,7 @@ fn dd_on_a_gap_beside_a_blend_follows_the_ripple_rule() {
             asset_out: Seconds::from_integer(out),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         })
     };
     p.timeline.video_track_mut().unwrap().segments = vec![

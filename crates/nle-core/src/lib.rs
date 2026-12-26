@@ -79,9 +79,9 @@ pub use jobs::{
 };
 pub use media::{RawFormat, RawProbe, RawStream};
 pub use project::{
-    Asset, AudioSettings, AudioSource, CanvasPreset, Fit, InvariantError, PresetChoice, Project,
-    ProjectDiff, ProjectError, SegmentId, SegmentIdError, Sequence, SequenceCursor, SequenceOrigin,
-    TrackNo, VideoSettings,
+    Asset, AudioSettings, AudioSource, CanvasPreset, Fit, InvariantError, LinkId, PresetChoice,
+    Project, ProjectDiff, ProjectError, SegmentId, SegmentIdError, Sequence, SequenceCursor,
+    SequenceOrigin, TrackNo, VideoSettings,
 };
 pub use provenance::{Actor, Provenance};
 pub use report::{FrameLocation, RenderReport, RenderWindow};

@@ -318,6 +318,7 @@ pub fn clip_at(id: u32, asset: u32, asset_in: Seconds, asset_out: Seconds) -> Se
         asset_out,
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     })
 }
 

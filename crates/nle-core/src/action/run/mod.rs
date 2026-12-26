@@ -12,6 +12,7 @@ use crate::timeline::{Segment, TextSegment, TrackKind, TransitionSource};
 mod adjustment;
 mod annotations;
 mod effect;
+mod linked;
 mod ops;
 mod replace;
 mod sync;
@@ -86,6 +87,26 @@ pub fn run_action(
             effect::clear(project, history, *track, *clip, from)
         }
         Action::Paste { .. } => run_paste(project, history, register, action, from),
+        Action::AddLinked {
+            track,
+            audio_track,
+            at,
+            video,
+            audio,
+        } => linked::add_linked(
+            project,
+            history,
+            linked::AddLinkedArgs {
+                track: *track,
+                audio_track: *audio_track,
+                at: *at,
+                video,
+                audio,
+            },
+            from,
+        ),
+        Action::Link { clips } => linked::link(project, history, clips, from),
+        Action::Unlink { clip } => linked::unlink(project, history, *clip, from),
         // Grouped arms are dispatched by the helpers above; listing them keeps
         // this match exhaustive so a new Action variant is a compile error.
         Action::Delete { .. }
@@ -143,6 +164,9 @@ fn run_range_actions(
                 ripple,
             } => {
                 let ti = resolve_track(project, *track, *target)?;
+                if let Some(plan) = linked::delete_plan(project, ti, *target, *ripple)? {
+                    return linked::apply_plan(project, history, plan, from);
+                }
                 let batch = delete_batch(project, ti, *target, *ripple)?;
                 apply_synced(project, history, ti, batch, from)
             }
@@ -165,9 +189,15 @@ fn run_range_actions(
                 end,
                 ripple,
             } => {
-                let batch = edit::delete_range_on(project, *track, *start, *end, *ripple)?;
                 let range_start = project.timeline.track(*track).map(|tr| tr.start_of(*start));
-                let mut out = apply_synced(project, history, *track, batch, from)?;
+                let mut out = if let Some(plan) =
+                    linked::delete_range_plan(project, *track, *start, *end, *ripple)?
+                {
+                    linked::apply_plan(project, history, plan, from)?
+                } else {
+                    let batch = edit::delete_range_on(project, *track, *start, *end, *ripple)?;
+                    apply_synced(project, history, *track, batch, from)?
+                };
                 // Only an Extract lands on the range start: it closed the span, so
                 // the survivors meet there. A Lift keeps the timeline length and
                 // the playhead's offset inside the same-length gap, so it reports
@@ -274,6 +304,9 @@ fn run_track_actions(
                 // Clip ids are unique across tracks, so a clip-addressed action
                 // finds its own track — same as delete/yank/extend (`--track` is
                 // the default for position-addressed targets, not a constraint).
+                if let Some(plan) = linked::speed_plan(project, *clip, *rate)? {
+                    return linked::apply_plan(project, history, plan, from);
+                }
                 let ti = resolve_track(project, *track, Target::Clip(*clip))?;
                 let batch = edit::set_speed_on(project, ti, *clip, *rate)?;
                 // The current rate builds no ops: report it as unchanged instead
@@ -294,6 +327,11 @@ fn run_track_actions(
                 to,
                 ripple,
             } => {
+                if let Some(plan) =
+                    linked::extend_plan(project, *track, *target, *edge, *to, *ripple)?
+                {
+                    return linked::apply_plan(project, history, plan, from);
+                }
                 let ti = resolve_track(project, *track, *target)?;
                 let armed = arm(project, ti, *target, *edge)?;
                 let edge_pos =
@@ -499,10 +537,17 @@ fn run_split(
     at: f64,
     from: f64,
 ) -> Result<Outcome, EditError> {
-    let batch = match track {
-        Some(track) => edit::split_on(project, track, at)?,
-        None => edit::split_all(project, at)?,
+    let Some(track) = track else {
+        let batch = edit::split_all(project, at)?;
+        if let Some(plan) = linked::fix_split_all(project, batch.clone())? {
+            return linked::apply_plan(project, history, plan, from);
+        }
+        return apply(project, history, batch, from);
     };
+    if let Some(plan) = linked::split_plan(project, track, at, from)? {
+        return linked::apply_plan(project, history, plan, from);
+    }
+    let batch = edit::split_on(project, track, at)?;
     apply(project, history, batch, from)
 }
 
@@ -518,6 +563,9 @@ fn run_trim(
     target: Option<TrimTarget>,
     from: f64,
 ) -> Result<Outcome, EditError> {
+    if let Some(plan) = linked::trim_plan(project, track, at, out, ripple, target)? {
+        return linked::apply_plan(project, history, plan, from);
+    }
     let (ti, batch) = trim(project, track, at, out, ripple, target)?;
     apply_synced(project, history, ti, batch, from)
 }

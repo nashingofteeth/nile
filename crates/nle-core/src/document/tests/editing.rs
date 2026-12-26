@@ -483,6 +483,7 @@ fn a_clamp_dropped_paste_reports_no_change_and_records_no_history() {
             asset_out: Seconds::from_integer(out),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         })
     };
     p.timeline.video_track_mut().unwrap().segments =

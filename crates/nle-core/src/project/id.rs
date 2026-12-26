@@ -8,6 +8,7 @@
 
 use std::num::NonZeroU32;
 
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use super::{Project, ProjectError};
@@ -42,6 +43,29 @@ impl SegmentId {
             return Err(SegmentIdError::Reserved);
         }
         Ok(Self(NonZeroU32::new(id).expect("non-zero checked above")))
+    }
+
+    /// The raw id stored in the model and on the wire.
+    pub fn get(self) -> u32 {
+        self.0.get()
+    }
+}
+
+/// An explicit linked-group id shared by clips on distinct tracks.
+///
+/// The newtype keeps "unlinked" (`None`) distinct from a stored `0` and makes
+/// the model's link identity typed at every edit boundary. The raw value stays
+/// the serialized shape (a positive integer).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct LinkId(NonZeroU32);
+
+impl LinkId {
+    /// Wrap a raw positive id, rejecting zero and the reserved ceiling.
+    pub fn new(id: u32) -> Option<Self> {
+        NonZeroU32::new(id)
+            .filter(|id| id.get() != u32::MAX)
+            .map(Self)
     }
 
     /// The raw id stored in the model and on the wire.
@@ -128,5 +152,31 @@ impl Project {
     /// inserts against one project share the cursor.
     pub fn take_clip_id(next: &mut Option<u32>) -> Result<u32, ProjectError> {
         take_id("clip", next)
+    }
+
+    /// The next free link-group id in the active sequence.
+    ///
+    /// Link ids are allocated beside clip ids and share the same ceiling:
+    /// `u32::MAX` is reserved. A project with no linked clips allocates `1`.
+    pub fn next_link_id(&self) -> Result<LinkId, ProjectError> {
+        let next = next_id(
+            "link",
+            self.timeline.tracks.iter().flat_map(|t| {
+                t.segments.iter().filter_map(|s| match s {
+                    Segment::Clip(c) => c.link.map(LinkId::get),
+                    Segment::Gap(_)
+                    | Segment::Transition(_)
+                    | Segment::Text(_)
+                    | Segment::Adjustment(_) => None,
+                })
+            }),
+        )?;
+        LinkId::new(next).ok_or(ProjectError::IdExhausted("link", next))
+    }
+
+    /// Take the next link-group id from a shared cursor.
+    pub fn take_link_id(next: &mut Option<u32>) -> Result<LinkId, ProjectError> {
+        let id = take_id("link", next)?;
+        LinkId::new(id).ok_or(ProjectError::IdExhausted("link", id))
     }
 }

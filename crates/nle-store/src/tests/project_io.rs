@@ -33,6 +33,7 @@ fn sample_project() -> Project {
             asset_out: Seconds::from_integer(2),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         }),
         0.0,
     )
@@ -47,6 +48,7 @@ fn sample_project() -> Project {
             asset_out: Seconds::from_integer(5),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         }),
         2.0,
     )
@@ -67,6 +69,7 @@ fn audio_track_clip(id: u32) -> Track {
             asset_out: Seconds::from_integer(2),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         })],
     }
 }
@@ -557,8 +560,8 @@ fn adjustment_segment(id: u32, duration: i64) -> Segment {
 }
 
 #[test]
-fn project_v33_persists_an_adjustment_and_rejects_old_files() {
-    assert_eq!(PROJECT_VERSION, 33);
+fn project_v34_persists_an_adjustment_and_rejects_old_files() {
+    assert_eq!(PROJECT_VERSION, 34);
     let mut p = sample_project();
     p.timeline
         .video_track_mut()
@@ -573,15 +576,15 @@ fn project_v33_persists_an_adjustment_and_rejects_old_files() {
     assert_eq!(loaded, p);
     assert_eq!(p.next_clip_id().unwrap(), 4, "shared id space");
 
-    // A v32 file is refused, not migrated silently.
+    // A v33 file is refused, not migrated silently.
     let mut value: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-    value["version"] = serde_json::json!(32);
+    value["version"] = serde_json::json!(33);
     let old = dir.path().join("old.json");
     std::fs::write(&old, serde_json::to_string_pretty(&value).unwrap()).unwrap();
     assert!(matches!(
         Project::load(&old),
-        Err(ProjectError::Version(32))
+        Err(ProjectError::Version(33))
     ));
 }
 

@@ -13,6 +13,7 @@ fn insert_splits_a_clip_at_the_playhead() {
         asset_out: Seconds::from_integer(5),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     });
     let mut h = History::default();
     let batch = insert_segments_on(&p, 0, 0.5, &[payload]).unwrap();
@@ -88,6 +89,7 @@ fn insert_splits_a_gap_at_the_playhead() {
         asset_out: Seconds::from_integer(5),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     });
     let mut h = History::default();
     let batch = insert_segments_on(&p, 0, 2.5, &[payload]).unwrap();
@@ -155,6 +157,7 @@ fn insert_at_a_cut_coalesces_boundary_gaps() {
         asset_out: Seconds::from_integer(5),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     });
     let gap = Segment::Gap(Gap {
         duration: Seconds::from_integer(1),
@@ -191,6 +194,7 @@ fn range_insert_at_a_blend_start_reanchors_the_a_side() {
         asset_out: Seconds::from_integer(6),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     });
 
     let batch = insert_segments_on(&p, 0, 2.0, &[payload]).expect("a post-roll exists");
@@ -242,6 +246,7 @@ fn range_insert_at_a_blend_far_edge_reanchors_the_b_side() {
         asset_out: Seconds::from_integer(6),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     });
 
     let batch = insert_segments_on(&p, 0, 3.0, &[payload]).expect("a pre-roll exists");
@@ -294,6 +299,7 @@ fn range_boundary_transitions_are_refused() {
         asset_out: Seconds::from_integer(1),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     });
     assert!(matches!(
         insert_segments_on(&p, 0, 0.0, &[blend.clone(), clip.clone()]),

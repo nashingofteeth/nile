@@ -49,6 +49,7 @@ pub(super) fn pasted_piece(snapshot: &Segment, new_id: u32, owner_id: Option<u32
             asset_out: c.asset_out,
             speed: c.speed,
             effects: c.effects.clone(),
+            link: None,
         }),
         Segment::Gap(g) => Segment::Gap(Gap {
             duration: g.duration,
@@ -523,6 +524,9 @@ fn paste_on_mode(
                         }
                         let mut tail = c.split_right_at(off);
                         tail.id = id;
+                        if ei == si && left_ok {
+                            tail.link = None;
+                        }
                         Some(Segment::Clip(tail))
                     }
                     Segment::Adjustment(a) => {
@@ -708,6 +712,7 @@ fn paste_ripple_on_mode(
                 let id = if head_ok { ids.take()? } else { c.id };
                 let mut tail = c.split_right_at(head_len);
                 tail.id = id;
+                tail.link = if head_ok { None } else { tail.link };
                 pieces.push(Segment::Clip(tail));
             }
             (pieces, payload_id)

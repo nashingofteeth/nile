@@ -861,6 +861,7 @@ pub fn build(
                         asset_out: left_out,
                         speed: c.speed,
                         effects: Vec::new(),
+                        link: None,
                     }));
                     let after = if video {
                         match t.items.get(i + 3) {

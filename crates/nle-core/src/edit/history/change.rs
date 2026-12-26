@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::annotation::{Anchor, Annotation};
 use crate::group::MediaGroup;
-use crate::project::{Asset, AudioSettings, Project};
+use crate::project::{Asset, AudioSettings, LinkId, Project};
 use crate::provenance::Provenance;
 use crate::time::Seconds;
 use crate::timeline::{
@@ -47,6 +47,9 @@ pub enum Atom {
         speed: Seconds,
         /// Per-clip effects, so undo/redo restores them bit-for-bit.
         effects: Vec<Effect>,
+        /// Optional explicit link group id.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        link: Option<LinkId>,
     },
     /// Empty space of `duration`.
     Gap {
@@ -349,6 +352,7 @@ pub(super) fn atom_from_segment(seg: &Segment) -> Atom {
             asset_out: c.asset_out,
             speed: c.speed,
             effects: c.effects.clone(),
+            link: c.link,
         },
         Segment::Gap(g) => Atom::Gap {
             duration: g.duration,
@@ -383,6 +387,7 @@ pub(super) fn segment_from_atom(atom: &Atom) -> Segment {
             asset_out,
             speed,
             effects,
+            link,
         } => Segment::Clip(Clip {
             id: *id,
             asset: *asset,
@@ -390,6 +395,7 @@ pub(super) fn segment_from_atom(atom: &Atom) -> Segment {
             asset_out: *asset_out,
             speed: *speed,
             effects: effects.clone(),
+            link: *link,
         }),
         Atom::Gap { duration } => Segment::Gap(Gap {
             duration: *duration,

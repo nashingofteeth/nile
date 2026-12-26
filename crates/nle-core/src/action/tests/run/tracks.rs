@@ -82,6 +82,7 @@ fn track_edits_are_undoable() {
         asset_out: Seconds::from_integer(2),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     });
     run_action(
         &mut p,
