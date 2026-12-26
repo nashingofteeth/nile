@@ -25,10 +25,10 @@ range. The drag must quantize through the same `Viewport::col` as the playhead.
   pure `keys::mouse` handler. Down starts Visual at the hit segment (and makes
   its track active), Drag extends, Up finalizes; other modes/buttons/areas are
   ignored.
-- Tests: `Viewport::time_at_col` inverse quantization; mouse drag range equals
-  `v` + motion range; full-render test pins the selected yellow cells' start
-  and end columns through `Viewport::col`; multi-track gutter/row hit test and
-  ignored-mode cases.
+- Tests: rendered edge-cell selection and column bands through `Viewport::col`;
+  mouse drag range equals `v` + motion range; full-render test pins the selected
+  yellow cells' start and end columns; multi-track gutter/row, edge/empty-track,
+  cancelled-press and terminal-restore guard cases.
 
 ## Acceptance
 - [ ] A drag produces the same range the keys produce; a TUI render test pins

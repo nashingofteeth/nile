@@ -51,6 +51,9 @@ use self::markers::markers_key;
 pub(crate) use self::mouse::handle_mouse;
 
 pub fn handle_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
+    // Any key press ends a mouse gesture: leaving Visual or entering another
+    // mode must not let a stale Drag/Up rewrite the new selection.
+    app.mouse_drag = None;
     // Ctrl-C quits even in raw mode (no SIGINT is generated). One guard for
     // every mode: the panels that grew later (command, pool, transition, fx)
     // each missed their own copy and the key went dead there.

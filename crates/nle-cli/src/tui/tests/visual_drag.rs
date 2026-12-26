@@ -108,8 +108,7 @@ fn a_drag_produces_the_same_segment_range_as_the_keys_and_pins_both_ends() {
     let mut term = Terminal::new(TestBackend::new(AREA_W, AREA_H)).unwrap();
     term.draw(|f| render(f, &dragged)).unwrap();
     let buf = term.backend().buffer().clone();
-    let (timeline, x0, width, row_y) = track_bar(&dragged);
-    let _ = timeline;
+    let (_, x0, width, row_y) = track_bar(&dragged);
     let view = dragged.timeline_viewport(width);
     let lo = x0 + view.col(3.0, width);
     let hi = x0 + view.col(9.0, width) - 1;
@@ -127,12 +126,11 @@ fn a_drag_produces_the_same_segment_range_as_the_keys_and_pins_both_ends() {
         "selection ends at segment 2's Viewport::col - 1"
     );
     assert_eq!(yellow.len() as u16, hi - lo + 1, "one contiguous selection");
-    let marker_row: String = (0..AREA_W)
-        .map(|x| buf[(x, row_y + 1)].symbol().chars().next().unwrap_or(' '))
-        .collect();
-    assert!(
-        marker_row.contains('▏'),
-        "the marker row follows the track row: {marker_row}"
+    let playhead_col = x0 + view.col(dragged.playhead, width);
+    assert_eq!(
+        buf[(playhead_col, row_y + 1)].symbol(),
+        "▏",
+        "the marker row follows the track row at the playhead column"
     );
 }
 
@@ -199,6 +197,73 @@ fn a_failed_click_on_an_empty_track_does_not_extend_an_existing_selection() {
         "the failed press must not let Up rewrite the old track selection"
     );
     assert_eq!(app.message, "nothing to select");
+}
+
+#[test]
+fn a_press_and_release_without_drag_extends_to_the_release_segment() {
+    let mut app = four_clip_app("drag-release");
+    let (_, bar_x, bar_w, row) = track_bar(&app);
+    let view = app.timeline_viewport(bar_w);
+    let down_col = bar_x + view.col(1.0, bar_w); // segment 0
+    let up_col = bar_x + view.col(7.0, bar_w); // segment 2
+    let area = ratatui::layout::Rect::new(0, 0, AREA_W, AREA_H);
+    assert!(handle_mouse(
+        &mut app,
+        mouse(MouseEventKind::Down(MouseButton::Left), down_col, row),
+        area
+    ));
+    assert!(handle_mouse(
+        &mut app,
+        mouse(MouseEventKind::Up(MouseButton::Left), up_col, row),
+        area
+    ));
+    assert_eq!(
+        super::super::keys::visual::selection(&app),
+        Some((0, 0, 2)),
+        "Up without an intervening Drag still applies the release column"
+    );
+}
+
+#[test]
+fn a_cancelled_drag_cannot_extend_a_new_visual_selection() {
+    let mut app = four_clip_app("drag-cancel");
+    let fake = FakeMpv::new();
+    let (_, bar_x, bar_w, row) = track_bar(&app);
+    let view = app.timeline_viewport(bar_w);
+    let area = ratatui::layout::Rect::new(0, 0, AREA_W, AREA_H);
+    let down_col = bar_x + view.col(1.0, bar_w); // segment 0
+    let drag_col = bar_x + view.col(7.0, bar_w); // segment 2
+    assert!(handle_mouse(
+        &mut app,
+        mouse(MouseEventKind::Down(MouseButton::Left), down_col, row),
+        area
+    ));
+    handle_key(
+        &mut app,
+        &fake,
+        crossterm::event::KeyEvent::new(
+            crossterm::event::KeyCode::Esc,
+            crossterm::event::KeyModifiers::NONE,
+        ),
+    );
+    assert!(matches!(app.mode, Mode::Normal), "{:?}", app.mode);
+    handle_key(&mut app, &fake, key('v')); // re-enter Visual on track 0
+    let before = super::super::keys::visual::selection(&app);
+    assert!(!handle_mouse(
+        &mut app,
+        mouse(MouseEventKind::Drag(MouseButton::Left), drag_col, row),
+        area
+    ));
+    assert!(!handle_mouse(
+        &mut app,
+        mouse(MouseEventKind::Up(MouseButton::Left), drag_col, row),
+        area
+    ));
+    assert_eq!(
+        super::super::keys::visual::selection(&app),
+        before,
+        "a cancelled gesture leaves the new Visual selection alone"
+    );
 }
 
 #[test]

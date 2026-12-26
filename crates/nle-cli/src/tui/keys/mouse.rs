@@ -20,15 +20,21 @@ pub(crate) fn handle_mouse(app: &mut App, mouse: MouseEvent, area: Rect) -> bool
         MouseEventKind::Down(MouseButton::Left) => start_or_extend(app, mouse, area),
         MouseEventKind::Drag(MouseButton::Left) => extend_drag(app, mouse, area),
         MouseEventKind::Up(MouseButton::Left) => {
-            if app.mouse_drag.take().is_none() {
+            let Some(track) = app.mouse_drag else {
+                return false;
+            };
+            if !matches!(app.mode, Mode::Visual(st) if st.track == track) {
+                app.mouse_drag = None;
                 return false;
             }
-            if !matches!(app.mode, Mode::Visual(_)) {
-                return false;
+            // Keep the gesture armed while extending to the release column
+            // (a terminal may coalesce the last motion into Up), then finish.
+            let handled = extend_drag(app, mouse, area);
+            app.mouse_drag = None;
+            if handled {
+                finish_drag(app);
             }
-            extend_drag(app, mouse, area);
-            finish_drag(app);
-            true
+            handled
         }
         _ => false,
     }
