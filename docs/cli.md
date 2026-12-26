@@ -83,13 +83,13 @@ nile annotation check --report final.mp4 --sequence 2 --id 3 --json
 nile analysis import --asset 1 take.json    # prints the t1-… transcript hash
 nile transcribe --asset 1 --audio mic.wav --diarize
 nile transcribe --asset 1 --audio-group 2 --ranges "0:600,900..1200"
-# 16 kHz mono proxy -> python/ml sidecars; words use asset 1's clock, prints
-# t1-…, and --diarize writes turns JSONL. --audio-group concatenates a rolling
-# recording on its group clock; --ranges uses the action time grammar
-# (cache/transcribe reused; --force)
+nile transcript show --transcript t1-… --track 1  # numbered words + mapped ranges
+nile transcript cut --transcript t1-… --words 2:4  # cut selected words' timeline ranges
+nile transcript keep --transcript t1-… --words 2:4 # keep them; cut unselected words
+# 16 kHz mono proxy -> python/ml sidecars; words use asset 1's clock and print
+# t1-…; --audio-group and --ranges use the group/timeline grammar (--force)
 nile analysis analyze --asset 1 --duration 1 --fps 5 --width 32 --height 24
-# samples the source window, runs the bundled mean-luma analyzer as a child
-# process, and prints the a1-… product hash (stored under analysis/products/)
+# samples the source window, runs the bundled mean-luma analyzer child, prints a1-…
 nile analysis detect --asset 1 --duration 2 --fps 5 --label red
 # the same host, a subject detector; the bundled colour-box child is a test
 # double (exact labels red/green/blue/white/black). For real CV:

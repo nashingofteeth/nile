@@ -1341,6 +1341,13 @@ doc = "docs/pitfalls/annotations.md#transcripts"
 enforced_by = ["test:crates/nle-core/src/expect/tests/crop.rs", "test:crates/nle-core/src/expect/tests/subject.rs", "test:crates/nle-cli/tests/behaviour_annotation.rs"]
 
 [[rule]]
+id = "PITFALLS.annotations.036"
+statement = "Transcript text selections map through the target track's TimeMap to timeline seconds; cut removes selected ranges and keep removes unselected prefix/suffix ranges."
+kind = "enforced"
+doc = "docs/pitfalls/annotations.md#transcripts"
+enforced_by = ["test:crates/nle-core/src/transcript_edit/tests.rs", "test:crates/nle-cli/tests/behaviour_transcript_edit.rs", "test:crates/nle-cli/src/tui/tests/transcript_panel.rs"]
+
+[[rule]]
 id = "PITFALLS.atem.001"
 statement = "ATEM .drp is a switcher log, not a Resolve project."
 kind = "enforced"

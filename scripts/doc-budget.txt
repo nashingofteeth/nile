@@ -31,3 +31,4 @@ docs/review-loop.md 80
 docs/rust-notes.md 50
 docs/transcribe.md 210
 docs/worktrees.md 143
+docs/text-edit.md 92
