@@ -225,6 +225,36 @@ fn a_press_and_release_without_drag_extends_to_the_release_segment() {
 }
 
 #[test]
+fn up_with_modifiers_still_ends_the_drag() {
+    let mut app = four_clip_app("drag-mod-up");
+    let (_, bar_x, bar_w, row) = track_bar(&app);
+    let view = app.timeline_viewport(bar_w);
+    let down_col = bar_x + view.col(1.0, bar_w);
+    let up_col = bar_x + view.col(7.0, bar_w);
+    let area = ratatui::layout::Rect::new(0, 0, AREA_W, AREA_H);
+    assert!(handle_mouse(
+        &mut app,
+        mouse(MouseEventKind::Down(MouseButton::Left), down_col, row),
+        area
+    ));
+    let mut up = mouse(MouseEventKind::Up(MouseButton::Left), up_col, row);
+    up.modifiers = KeyModifiers::SHIFT;
+    assert!(handle_mouse(&mut app, up, area));
+    assert!(
+        app.mouse_drag.is_none(),
+        "a modified release disarms the drag"
+    );
+    let selection = super::super::keys::visual::selection(&app);
+    // A stray plain Up afterwards must not materialize a stale gesture.
+    assert!(!handle_mouse(
+        &mut app,
+        mouse(MouseEventKind::Up(MouseButton::Left), down_col, row),
+        area
+    ));
+    assert_eq!(super::super::keys::visual::selection(&app), selection);
+}
+
+#[test]
 fn a_cancelled_drag_cannot_extend_a_new_visual_selection() {
     let mut app = four_clip_app("drag-cancel");
     let fake = FakeMpv::new();

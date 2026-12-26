@@ -13,31 +13,35 @@ use super::super::{App, Mode, VisualState};
 use super::select_active_track;
 
 pub(crate) fn handle_mouse(app: &mut App, mouse: MouseEvent, area: Rect) -> bool {
-    if !mouse.modifiers.is_empty() {
-        return false;
-    }
     match mouse.kind {
-        MouseEventKind::Down(MouseButton::Left) => start_or_extend(app, mouse, area),
-        MouseEventKind::Drag(MouseButton::Left) => extend_drag(app, mouse, area),
-        MouseEventKind::Up(MouseButton::Left) => {
-            let Some(track) = app.mouse_drag else {
-                return false;
-            };
-            if !matches!(app.mode, Mode::Visual(st) if st.track == track) {
-                app.mouse_drag = None;
-                return false;
-            }
-            // Keep the gesture armed while extending to the release column
-            // (a terminal may coalesce the last motion into Up), then finish.
-            let handled = extend_drag(app, mouse, area);
-            app.mouse_drag = None;
-            if handled {
-                finish_drag(app);
-            }
-            handled
+        MouseEventKind::Up(MouseButton::Left) => finish_gesture(app, mouse, area),
+        MouseEventKind::Down(MouseButton::Left) if mouse.modifiers.is_empty() => {
+            start_or_extend(app, mouse, area)
+        }
+        MouseEventKind::Drag(MouseButton::Left) if mouse.modifiers.is_empty() => {
+            extend_drag(app, mouse, area)
         }
         _ => false,
     }
+}
+
+fn finish_gesture(app: &mut App, mouse: MouseEvent, area: Rect) -> bool {
+    let Some(track) = app.mouse_drag else {
+        return false;
+    };
+    if !matches!(app.mode, Mode::Visual(st) if st.track == track) {
+        app.mouse_drag = None;
+        return false;
+    }
+    // A release always ends the gesture, even with a modifier held: keep it
+    // armed while extending to the release column (a terminal may coalesce
+    // the last motion into Up), then clear and finish.
+    let handled = extend_drag(app, mouse, area);
+    app.mouse_drag = None;
+    if handled {
+        finish_drag(app);
+    }
+    handled
 }
 
 fn start_or_extend(app: &mut App, mouse: MouseEvent, area: Rect) -> bool {
