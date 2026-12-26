@@ -123,7 +123,14 @@ pub(crate) fn delete_range_plan(
         selected.desc,
         triggered_count(project, start, end, track)
     );
-    Ok(Some(LinkedPlan { ops, touched, desc }))
+    let mut skip_sync: HashSet<usize> = cuts_by_track.keys().copied().collect();
+    skip_sync.insert(track);
+    Ok(Some(LinkedPlan {
+        ops,
+        touched,
+        skip_sync,
+        desc,
+    }))
 }
 
 fn triggered_count(project: &Project, start: usize, end: usize, track: usize) -> usize {

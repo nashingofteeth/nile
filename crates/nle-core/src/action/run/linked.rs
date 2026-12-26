@@ -33,6 +33,9 @@ pub(super) struct Member {
 pub(super) struct LinkedPlan {
     pub(super) ops: Vec<EditOp>,
     pub(super) touched: HashSet<usize>,
+    /// Tracks whose length was already moved by this link plan; base sync
+    /// must not shift them a second time.
+    pub(super) skip_sync: HashSet<usize>,
     pub(super) desc: String,
 }
 
@@ -107,7 +110,14 @@ pub(super) fn plan_batch(
         return Ok((Batch::new(plan.ops, plan.desc), None));
     };
     let mut batch = edit::plan_ops(project, base, plan.ops, plan.desc)?;
-    let synced = plan_sync_skipping(project, base, &batch, &plan.touched)?;
+    // Generate sync ops against the post-plan state so a track the plan also
+    // edited (for example an offset survivor whose link was cleared) composes
+    // after those ops instead of colliding with their indices.
+    let mut post = project.clone();
+    for op in &batch.ops {
+        op.apply(&mut post)?;
+    }
+    let synced = plan_sync_skipping(&post, base, &batch, &plan.skip_sync)?;
     if let Some(reason) = synced.skipped {
         batch.desc.push_str(&format!(" — sync skipped: {reason}"));
     }
@@ -246,7 +256,12 @@ pub(super) fn add_linked_plan(
     // Rewrite the placeholder id in the message after planning: paste-style
     // inserts allocate fresh ids, so use the actual inserted clip ids.
     let desc = add_linked_desc(project, &ops, track, audio_track, desc);
-    Ok(LinkedPlan { ops, touched, desc })
+    Ok(LinkedPlan {
+        ops,
+        skip_sync: touched.clone(),
+        touched,
+        desc,
+    })
 }
 
 fn add_linked_desc(
@@ -320,7 +335,17 @@ pub(super) fn link(
         touched.insert(m.track);
     }
     let desc = format!("linked {} clips as link #{}", clips.len(), link.get());
-    apply_plan(project, history, LinkedPlan { ops, touched, desc }, from)
+    apply_plan(
+        project,
+        history,
+        LinkedPlan {
+            ops,
+            skip_sync: touched.clone(),
+            touched,
+            desc,
+        },
+        from,
+    )
 }
 
 /// `Action::Unlink`: detach one member; a two-member group clears both,
@@ -362,7 +387,17 @@ pub(super) fn unlink(
     } else {
         format!("unlinked clip #{clip_id} from link #{}", link.get())
     };
-    apply_plan(project, history, LinkedPlan { ops, touched, desc }, from)
+    apply_plan(
+        project,
+        history,
+        LinkedPlan {
+            ops,
+            skip_sync: touched.clone(),
+            touched,
+            desc,
+        },
+        from,
+    )
 }
 
 // ------------------------------------------------------------------- trims
@@ -450,7 +485,12 @@ pub(super) fn trim_plan(
         touched.insert(m.track);
     }
     desc = format!("{} (linked {} clips)", desc, members.len());
-    Ok(Some(LinkedPlan { ops, touched, desc }))
+    Ok(Some(LinkedPlan {
+        ops,
+        skip_sync: touched.clone(),
+        touched,
+        desc,
+    }))
 }
 
 /// If trimming a gap edge extends a linked neighbour clip, return that link.
@@ -536,7 +576,12 @@ pub(super) fn delete_plan(
         touched.insert(m.track);
     }
     desc = format!("{} (linked {} clips)", desc, members.len());
-    Ok(Some(LinkedPlan { ops, touched, desc }))
+    Ok(Some(LinkedPlan {
+        ops,
+        skip_sync: touched.clone(),
+        touched,
+        desc,
+    }))
 }
 
 // -------------------------------------------------------------------- speed
@@ -568,7 +613,12 @@ pub(super) fn speed_plan(
         touched.insert(m.track);
     }
     desc = format!("{} (linked {} clips)", desc, members.len());
-    Ok(Some(LinkedPlan { ops, touched, desc }))
+    Ok(Some(LinkedPlan {
+        ops,
+        skip_sync: touched.clone(),
+        touched,
+        desc,
+    }))
 }
 
 // ------------------------------------------------------------------- extend
@@ -633,7 +683,12 @@ pub(super) fn extend_plan(
         touched.insert(m.track);
     }
     desc = format!("{} (linked {} clips)", desc, members.len());
-    Ok(Some(LinkedPlan { ops, touched, desc }))
+    Ok(Some(LinkedPlan {
+        ops,
+        skip_sync: touched.clone(),
+        touched,
+        desc,
+    }))
 }
 
 // -------------------------------------------------------------------- split
@@ -700,7 +755,12 @@ pub(super) fn split_plan(
         touched.insert(m.track);
     }
     desc = format!("{} (linked {} clips)", desc, members.len());
-    Ok(Some(LinkedPlan { ops, touched, desc }))
+    Ok(Some(LinkedPlan {
+        ops,
+        skip_sync: touched.clone(),
+        touched,
+        desc,
+    }))
 }
 
 /// Post-process `SplitAll` so right halves of a linked group share one fresh
@@ -752,6 +812,7 @@ pub(super) fn fix_split_all(
     batch.desc.push_str(" (linked clips)");
     Ok(Some(LinkedPlan {
         ops: batch.ops,
+        skip_sync: touched.clone(),
         touched,
         desc: batch.desc,
     }))

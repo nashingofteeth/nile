@@ -304,3 +304,46 @@ fn range_delete_with_offset_partner_keeps_groups_valid() {
     );
     assert!(s.ok(&["show"]).contains("1 clip(s)"));
 }
+
+#[test]
+fn range_extract_base_syncs_offset_unlinked_survivor() {
+    let s = Sandbox::new();
+    s.ok(&["init"]);
+    s.ok(&[
+        "add", "red.mp4", "--track", "1", "--at", "0", "--in", "0", "--out", "2",
+    ]);
+    s.ok(&["track", "add", "audio"]);
+    s.ok(&[
+        "add",
+        "green.mp4",
+        "--track",
+        "2",
+        "--at",
+        "4",
+        "--in",
+        "0",
+        "--out",
+        "2",
+    ]);
+    s.ok(&["link", "1", "2"]);
+    s.ok(&["delete", "--from-seg", "0", "--to-seg", "0", "--track", "1"]);
+    let p = project(&s);
+    assert!(clips(&p, 0).is_empty());
+    let track = p["sequences"][0]["timeline"]["tracks"][1]["segments"]
+        .as_array()
+        .unwrap();
+    assert_eq!(
+        track.len(),
+        2,
+        "offset survivor stays at 4..6 shifted by base sync"
+    );
+    assert_eq!(
+        track[0]["Gap"]["duration"], "2/1",
+        "leading gap lost base's 2 s"
+    );
+    let audio = clips(&p, 1);
+    assert_eq!(audio.len(), 1);
+    assert_eq!(field(&audio[0], "asset_in"), "0/1");
+    assert_eq!(field(&audio[0], "asset_out"), "2/1");
+    assert!(audio[0].get("link").is_none());
+}
