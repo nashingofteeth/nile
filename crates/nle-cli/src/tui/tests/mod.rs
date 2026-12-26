@@ -35,6 +35,7 @@ mod pool;
 mod pool_insert;
 mod preview;
 mod render;
+mod run_lifecycle;
 mod sequences_panel;
 mod settings_panel;
 mod status;

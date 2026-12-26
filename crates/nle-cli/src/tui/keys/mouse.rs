@@ -4,7 +4,7 @@
 //! inclusive segment state the keys use.
 
 use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
-use nle_core::grid_time;
+use nle_core::secs_f64;
 use ratatui::layout::Rect;
 
 use super::super::panels::frame_areas;
@@ -20,18 +20,24 @@ pub(crate) fn handle_mouse(app: &mut App, mouse: MouseEvent, area: Rect) -> bool
         MouseEventKind::Down(MouseButton::Left) => start_or_extend(app, mouse, area),
         MouseEventKind::Drag(MouseButton::Left) => extend_drag(app, mouse, area),
         MouseEventKind::Up(MouseButton::Left) => {
-            let handled = matches!(app.mode, Mode::Visual(_));
-            if handled {
-                extend_drag(app, mouse, area);
-                finish_drag(app);
+            if app.mouse_drag.take().is_none() {
+                return false;
             }
-            handled
+            if !matches!(app.mode, Mode::Visual(_)) {
+                return false;
+            }
+            extend_drag(app, mouse, area);
+            finish_drag(app);
+            true
         }
         _ => false,
     }
 }
 
 fn start_or_extend(app: &mut App, mouse: MouseEvent, area: Rect) -> bool {
+    // A new press always starts a fresh gesture; a failed press leaves no
+    // drag armed for a later release.
+    app.mouse_drag = None;
     if !matches!(app.mode, Mode::Normal | Mode::Visual(_)) {
         return false;
     }
@@ -53,12 +59,13 @@ fn start_or_extend(app: &mut App, mouse: MouseEvent, area: Rect) -> bool {
         anchor: index,
         cursor: index,
     });
+    app.mouse_drag = Some(hit.track);
     true
 }
 
 fn extend_drag(app: &mut App, mouse: MouseEvent, area: Rect) -> bool {
     let Some(state) = (match &app.mode {
-        Mode::Visual(st) => Some(*st),
+        Mode::Visual(st) if app.mouse_drag == Some(st.track) => Some(*st),
         _ => None,
     }) else {
         return false;
@@ -93,14 +100,37 @@ fn finish_drag(app: &mut App) {
     app.set_message(&format!("visual — {count} segment(s)"));
 }
 
+/// Resolve the bar column to the segment whose drawn cells contain it,
+/// using the same `Viewport::col` boundary columns as `draw_track_row`.
 fn segment_at(app: &App, hit: &TimelineHit) -> Option<usize> {
     let track = app.project.timeline.track(hit.track)?;
     if track.segments.is_empty() {
         return None;
     }
-    let raw = hit.view.time_at_col(hit.column, hit.width);
-    let t = grid_time(app.project.fps.as_ref(), raw);
-    track
-        .index_at(t)
-        .or_else(|| (t >= track.end()).then_some(track.segments.len().saturating_sub(1)))
+    let view = hit.view;
+    let view_end = view.start + view.span;
+    let mut cum = 0.0;
+    for (index, segment) in track.segments.iter().enumerate() {
+        let start = cum;
+        cum += secs_f64(&segment.duration());
+        if start >= view_end - 1e-9 {
+            break;
+        }
+        let start_x = if index == 0 {
+            0
+        } else {
+            view.col(start, hit.width)
+        };
+        let end_x = if cum >= view_end - 1e-9 {
+            hit.width
+        } else {
+            view.col(cum, hit.width)
+        };
+        if hit.column >= start_x && hit.column < end_x {
+            return Some(index);
+        }
+    }
+    // A shorter track is padded with a synthetic trailing gap; mirror
+    // `enter_visual` by resolving that tail to the last real segment.
+    Some(track.segments.len().saturating_sub(1))
 }

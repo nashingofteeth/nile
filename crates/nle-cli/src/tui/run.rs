@@ -343,6 +343,48 @@ fn poll_event(app: &mut App, player: &dyn Mpv) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Drop guard for the terminal session: any `?` error in `run` restores raw
+/// mode, the alternate screen and mouse capture; an explicit suspend for the
+/// import picker disarms it until resume.
+pub(crate) struct TerminalRestore {
+    active: bool,
+    restore: fn(),
+}
+
+impl TerminalRestore {
+    fn new() -> Self {
+        Self {
+            active: true,
+            restore: restore_terminal,
+        }
+    }
+
+    pub(crate) fn suspend(&mut self) {
+        if self.active {
+            (self.restore)();
+            self.active = false;
+        }
+    }
+
+    pub(crate) fn resume(&mut self) {
+        self.active = true;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_restore(restore: fn()) -> Self {
+        Self {
+            active: true,
+            restore,
+        }
+    }
+}
+
+impl Drop for TerminalRestore {
+    fn drop(&mut self) {
+        self.suspend();
+    }
+}
+
 pub(crate) fn run<P: Mpv>(
     session: Session,
     player: P,
@@ -350,6 +392,7 @@ pub(crate) fn run<P: Mpv>(
     stream_enabled: bool,
 ) -> anyhow::Result<()> {
     let mut terminal = init_terminal()?;
+    let mut terminal_guard = TerminalRestore::new();
     let mut app = App::with_session(session);
     app.stream_enabled = stream_enabled;
     // Open where `nile seek` (or the last session) left the playhead.
@@ -464,9 +507,10 @@ pub(crate) fn run<P: Mpv>(
                 app.set_message("a job is already running — wait for it");
             } else if import_picker::yazi_available() {
                 let start = app.import_start_dir();
-                restore_terminal();
+                terminal_guard.suspend();
                 let picked = import_picker::run_yazi(&start);
                 terminal = init_terminal()?;
+                terminal_guard.resume();
                 terminal.clear()?;
                 match picked {
                     Ok(import_picker::Picked { paths, cwd }) => {
@@ -510,7 +554,7 @@ pub(crate) fn run<P: Mpv>(
     }
     app.save_session_state();
 
-    restore_terminal();
+    terminal_guard.suspend();
     if let Some(msg) = app.exit_message {
         crate::say!("{msg}");
     }

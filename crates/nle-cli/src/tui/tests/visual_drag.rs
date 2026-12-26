@@ -109,7 +109,7 @@ fn a_drag_produces_the_same_segment_range_as_the_keys_and_pins_both_ends() {
     term.draw(|f| render(f, &dragged)).unwrap();
     let buf = term.backend().buffer().clone();
     let (timeline, x0, width, row_y) = track_bar(&dragged);
-    let inner = Block::bordered().inner(timeline);
+    let _ = timeline;
     let view = dragged.timeline_viewport(width);
     let lo = x0 + view.col(3.0, width);
     let hi = x0 + view.col(9.0, width) - 1;
@@ -127,11 +127,78 @@ fn a_drag_produces_the_same_segment_range_as_the_keys_and_pins_both_ends() {
         "selection ends at segment 2's Viewport::col - 1"
     );
     assert_eq!(yellow.len() as u16, hi - lo + 1, "one contiguous selection");
-    assert_eq!(
-        inner.y + 1,
-        row_y + 1,
-        "the marker row follows the track row"
+    let marker_row: String = (0..AREA_W)
+        .map(|x| buf[(x, row_y + 1)].symbol().chars().next().unwrap_or(' '))
+        .collect();
+    assert!(
+        marker_row.contains('▏'),
+        "the marker row follows the track row: {marker_row}"
     );
+}
+
+#[test]
+fn a_click_on_a_segment_edge_selects_the_drawn_segment() {
+    // asset_project total 7 s at 30 fps, bar width 78: the 3 s cut rounds to
+    // column 33. The renderer draws segment 1 (the gap) starting at column
+    // 33, so clicking that first cell must select segment 1, not segment 0.
+    let mut app = App::new(asset_project(), temp_project_path("drag-edge"));
+    app.loaded = true;
+    app.note_terminal_width(AREA_W);
+    let (_, bar_x, bar_w, row) = track_bar(&app);
+    let view = app.timeline_viewport(bar_w);
+    let edge = view.col(3.0, bar_w);
+    let area = ratatui::layout::Rect::new(0, 0, AREA_W, AREA_H);
+    assert!(handle_mouse(
+        &mut app,
+        mouse(MouseEventKind::Down(MouseButton::Left), bar_x + edge, row),
+        area
+    ));
+    assert!(handle_mouse(
+        &mut app,
+        mouse(MouseEventKind::Up(MouseButton::Left), bar_x + edge, row),
+        area
+    ));
+    assert_eq!(
+        super::super::keys::visual::selection(&app),
+        Some((0, 1, 1)),
+        "the drawn first cell of the gap is segment 1"
+    );
+}
+
+#[test]
+fn a_failed_click_on_an_empty_track_does_not_extend_an_existing_selection() {
+    let mut p = asset_project();
+    p.timeline.add_track(TrackKind::Video); // empty track 1
+    let mut app = App::new(p, temp_project_path("drag-empty"));
+    app.loaded = true;
+    app.note_terminal_width(AREA_W);
+    app.mode = Mode::Visual(VisualState {
+        track: 0,
+        anchor: 1,
+        cursor: 1,
+    });
+    let (_, bar_x, bar_w, row0) = track_bar(&app);
+    let area = ratatui::layout::Rect::new(0, 0, AREA_W, AREA_H);
+    let view = app.timeline_viewport(bar_w);
+    let col = bar_x + view.col(1.0, bar_w); // over segment 0 on track 0
+    let empty_row = row0 + 1;
+    assert!(!handle_mouse(
+        &mut app,
+        mouse(MouseEventKind::Down(MouseButton::Left), col, empty_row),
+        area
+    ));
+    assert_eq!(app.message, "nothing to select");
+    assert!(!handle_mouse(
+        &mut app,
+        mouse(MouseEventKind::Up(MouseButton::Left), col, empty_row),
+        area
+    ));
+    assert_eq!(
+        super::super::keys::visual::selection(&app),
+        Some((0, 1, 1)),
+        "the failed press must not let Up rewrite the old track selection"
+    );
+    assert_eq!(app.message, "nothing to select");
 }
 
 #[test]

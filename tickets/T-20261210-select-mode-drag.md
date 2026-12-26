@@ -16,10 +16,10 @@ range. The drag must quantize through the same `Viewport::col` as the playhead.
 - Factor the frame layout out of `panels::render` so the timeline hit test and
   render share one `FrameAreas`; resolve a mouse cell to `(track, bar column,
   view)` through the same viewport and track-row window as the renderer.
-- Extend `Viewport` with `time_at_col`, the inverse of `col`: drag columns
-  become timeline seconds, snap through `grid_time`, then resolve the whole
-  segment under that time on the pressed track (`VisualState`), so the range is
-  exactly what the key motions build.
+- Resolve a drag column to the whole segment whose drawn cells contain it,
+  using the same `Viewport::col` boundary columns as `draw_track_row` and the
+  same `VisualState` range as the key motions (click/drag starts on the pressed
+  track).
 - Mouse events in `run`: enable mouse capture on terminal init (disable on
   restore/import-picker handoff), route left Down/Drag/Up on a track row to a
   pure `keys::mouse` handler. Down starts Visual at the hit segment (and makes

@@ -365,18 +365,6 @@ impl Viewport {
         let rel = (t - self.start) / self.span.max(1e-9);
         ((rel * width as f64).round() as i64).clamp(0, width as i64 - 1) as u16
     }
-
-    /// Timeline instant for a row column: the inverse of [`Viewport::col`].
-    /// A mouse drag comes in cells, not seconds; using the same quantizer
-    /// means the picked segment agrees with the playhead and the rendered
-    /// divider columns. The returned time is the column's left edge.
-    pub(crate) fn time_at_col(self, col: u16, width: u16) -> f64 {
-        if width == 0 {
-            return self.start;
-        }
-        let col = col.min(width - 1);
-        self.start + (f64::from(col) / f64::from(width)) * self.span
-    }
 }
 
 /// Column of a time position on the timeline row. Used for BOTH the
