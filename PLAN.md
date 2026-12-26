@@ -3,11 +3,11 @@
 Project and command: **nile**. Status: **M6 shipped; the expert foundation,
 the clipgen port and the keyed-crop renderer are merged.** The landed
 milestone history is in `docs/history.md`; this file is the forward roadmap.
-**Model versions:** Project v33/history v36. Project files are v33 (v33, or
-the build refuses); sidecar v36 (history v36). The schema pair
-(project v33 / history v36) is recorded in `docs/history.md`.
+**Model versions:** Project v34/history v37. Project files are v34 (v34, or
+the build refuses); sidecar v37 (history v37). The schema pair
+(project v34 / history v37) is recorded in `docs/history.md`.
 
-**Next up:** the 2026-12-22 audit ledger (S00–S21) and the 2026-12-23 verifiable edit loop plan (`T-20261217-verifiable-edit-loop`) are closed with 0 open findings; Stages 0–4 (`T-20261223-verifiable-evidence-bundle`, `T-20261223-verifiable-review-queue`, `T-20261223-verifiable-perception-catalog`, `T-20261223-verifiable-flagship-certification`, `T-20261223-verifiable-benchmark-mcp`) landed evidence bundles, the TUI review queue, bounded look/listen + expectation catalog, clip certification and the public 2-cam benchmark + read-only `nile-mcp` bridge. Framing, selection tightening and judge sheet policy landed; the 2026-12-25 structure audit remediation (`T-20261225-structure-audit-remediation`) split stores into `nle-store`, made the MCP split explicit, pinned macOS CI, split hotspots and fixed fixture/benchmark defaults; text-based transcript editing (`T-20261210-text-based-editing`) and visual select-mode mouse drag (`T-20261210-select-mode-drag`) landed.
+**Next up:** the 2026-12-22 audit ledger (S00–S21) and the 2026-12-23 verifiable edit loop plan (`T-20261217-verifiable-edit-loop`) are closed with 0 open findings; Stages 0–4 (`T-20261223-verifiable-evidence-bundle`, `T-20261223-verifiable-review-queue`, `T-20261223-verifiable-perception-catalog`, `T-20261223-verifiable-flagship-certification`, `T-20261223-verifiable-benchmark-mcp`) landed evidence bundles, the TUI review queue, bounded look/listen + expectation catalog, clip certification and the public 2-cam benchmark + read-only `nile-mcp` bridge. Framing, selection tightening and judge sheet policy landed; the 2026-12-25 structure audit remediation (`T-20261225-structure-audit-remediation`) split stores into `nle-store`, made the MCP split explicit, pinned macOS CI, split hotspots and fixed fixture/benchmark defaults; text-based transcript editing (`T-20261210-text-based-editing`) and visual select-mode mouse drag (`T-20261210-select-mode-drag`) landed; linked A/V and multi-cam pairs (`T-20261213-linked-av-pairs`) landed in project v34/history v37.
 `T-20261213-full-fade-clip-identity` landed in project v32/history v35: a consumed clip's id stays on the full-fade transition side as `owner`, so effects, annotations and `dd` keep addressing it.
 The text tool,
 keyed-effect stack, clip-expert canvas-space reframe, preview stream,
@@ -61,11 +61,11 @@ trim clamp, transition/paste sync fixes, full-clip fades, blend-aware retimes
 and range Lift. Its residual cleanups: the structural `track_shift` plan
 (`T-20261213-track-shift-plan`, landed), the full-fade span's clip identity
 (`T-20261213-full-fade-clip-identity`, landed) and linked A/V pairs
-(`T-20261213-linked-av-pairs`, open). The agentic protocol hardening
+(`T-20261213-linked-av-pairs`, landed). The agentic protocol hardening
 (`T-20261213-agentic-protocol-hardening`) landed on protocol v6: the stdio
 lock, stale-writer CAS, structured apply/error kinds, and `hello`
 ownership/poison state. Open backlog in `tickets/` (`scripts/tickets.sh list`):
-linked A/V pairs, nested sequences, mattes,
+nested sequences, mattes,
 GPU offload, GUI, two merge tickets and standards rationale owners; the
 verifiable edit loop is the direction plan. Tickets hold detail; course
 `init`/`transcribe` are inputs, `--no-steps` is `steps-run`, not expert gaps;
@@ -99,12 +99,12 @@ nile (process)                       mpv window (child) or Rex pane (kitty VO)
 | Piece | Decision |
 |---|---|
 | Crates | `nle-core` (pure model) · `nle-store` (durable stores/sidecars, filesystem I/O) · `nle-ffmpeg` (wrappers + graph compiler) · `nle-protocol` (JSON-RPC wire types + blocking client/server, serde only) · `nle-expert-kit` (expert manifest/capability check, intent drafts, stores) · `nile` package (binary `nile` + an `nle` symlink alias + TUI + mpv IPC) |
-| Project file | `nile.json` (v33, or `.nile/config.json` default) — media pool (embedded ffprobe reports), **media groups**, **annotations**, and **one or more sequences**, each with segment tracks. Exact rational times, atomic saves, validated on load; vim is a legitimate UI for it |
+| Project file | `nile.json` (v34, or `.nile/config.json` default) — media pool (embedded ffprobe reports), **media groups**, **annotations**, and **one or more sequences**, each with segment tracks. Exact rational times, atomic saves, validated on load; vim is a legitimate UI for it |
 | Preview | mpv `edl://` — instant cuts, EDL time = timeline time. Gaps → cached 10 s black file. Effects, speed changes and transitions → cached proxy renders |
 | Export | filter-graph compiler: `trim`/`atrim` + normalization + `concat`; gaps → `color`/`anullsrc`; frame-grid snapping; hw tail; `-/filter_complex` script files |
 | Encoders | `cpu` (libx264), `vaapi` (Linux/UHD 630), `qsv` (Quick Sync), `videotoolbox` (macOS), `x265` (HEVC, `max` tier), `svt-av1` |
 | Time | `Rational64` everywhere; floats only at ffmpeg/IPC boundaries |
-| Undo | per-sequence frame-topology history (segment before/after), provenance, sidecar v36 (grouped batches, media groups, annotations, timeline anchors, effect keyframes/origins, sequence audio post, subject checks, full-fade owners, adjustment layers) |
+| Undo | per-sequence frame-topology history (segment before/after), provenance, sidecar v37 (grouped batches, media groups, annotations, timeline anchors, effect keyframes/origins, sequence audio post, subject checks, full-fade owners, adjustment layers, link ids) |
 
 **Lessons banked in comments:** `-filter_complex_script` removed in ffmpeg
 9 → `-/filter_complex`; filter options use `:` not `,`;
@@ -116,8 +116,8 @@ mpv blocks `lavfi://` inside EDL (hence black-file cache).
   clip start is a prefix sum; overlaps unrepresentable; trailing gap ordinary.
 - **No silent compatibility** (detail in AGENTS.md): a format bump rejects
   old files and nothing migrates automatically. `nile project migrate` is the
-  explicit one-way rewrite for v25/v26/v28/v29/v30/v31/v32 files to v33 (and backs
-  up/resets a pre-v36 history sidecar); rebuilding via `./demo.sh` remains the
+  explicit one-way rewrite for v25/v26/v28/v29/v30/v31/v32/v33 files to v34 (and backs
+  up/resets a pre-v37 history sidecar); rebuilding via `./demo.sh` remains the
   fallback for other bumps.
 - **Media pool** shared by id: `add_asset` / `asset_usage` / guarded `remove_asset`.
 - **Id allocation** is checked: allocators issue ids from 1, never assign
@@ -143,7 +143,7 @@ editing (`i/o`, `I/O`, `s`, `_`, `dd/D`, `yy/p/P`, `u`), and extend
 
 ## Open / deferred
 
-- **Open backlog:** linked A/V pairs, nested sequences, mattes, GPU offload, GUI and two merge tickets; standards rationale owners; all in `tickets/`. The verifiable edit loop (`T-20261217-verifiable-edit-loop`) is closed: certification reports (`nile.expert-certification/1`, `clipgen inspect`/`certify`), `scripts/benchmark.py` and read-only `nile-mcp` live in kit/experts/scripts; nile never reads manifests or runs experts.
+- **Open backlog:** nested sequences, mattes, GPU offload, GUI and two merge tickets; standards rationale owners; all in `tickets/`. The verifiable edit loop (`T-20261217-verifiable-edit-loop`) is closed: certification reports (`nile.expert-certification/1`, `clipgen inspect`/`certify`), `scripts/benchmark.py` and read-only `nile-mcp` live in kit/experts/scripts; nile never reads manifests or runs experts.
 - The gate guard covers a live `nile serve` (and any TUI attached to it) via
   `serve.lock`; a standalone local TUI now takes the same lock, so it is
   detected too (a remote TUI still uses its server's lock).
@@ -164,7 +164,7 @@ editing (`i/o`, `I/O`, `s`, `_`, `dd/D`, `yy/p/P`, `u`), and extend
   `volume` plus `alimiter=limit=0.7:level=false`) and warns above ~18 dB.
 - **Migration (landed):** `nile project migrate` converts v25 point markers
   from `Anchor::Timeline` to `Anchor::Sequence` (v26 adds the sync default)
-  and backs up/resets a pre-v36 history sidecar; the version error names the
+  and backs up/resets a pre-v37 history sidecar; the version error names the
   command and backup path. There is still no silent migration, by design.
 - **Audit remediation:** batches one through nine from the durable ledger
   (`~/.local/state/nile/review/`) are merged: batch one — F02.1 state key,
