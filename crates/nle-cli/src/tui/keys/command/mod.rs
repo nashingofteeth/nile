@@ -160,6 +160,7 @@ pub(crate) fn command_key(app: &mut App, player: &dyn Mpv, buf: String, key: Key
                         | Mode::Intents(_)
                         | Mode::Sequences(_)
                         | Mode::Markers(_)
+                        | Mode::Transcript(_)
                 )
             {
                 // A view toggle from the pool leaves the panel (and the asset

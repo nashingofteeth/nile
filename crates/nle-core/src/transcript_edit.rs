@@ -58,6 +58,31 @@ pub enum TranscriptEditError {
     TimeMap(#[from] TimeMapError),
 }
 
+impl TranscriptEditError {
+    /// User-facing text with 1-based track and word labels. Core errors keep
+    /// 0-based model indices; the CLI and TUI both translate through this one
+    /// method so their refusals cannot drift.
+    pub fn user_message(&self) -> String {
+        match self {
+            Self::ReversedSelection { first, last } => format!(
+                "word selection starts at {} after it ends at {}",
+                first + 1,
+                last + 1
+            ),
+            Self::WordOutOfRange { index, count } => format!(
+                "word {} is out of range for a transcript with {count} word(s)",
+                index + 1
+            ),
+            Self::TrackNotFound { track } => format!("no track #{}", track + 1),
+            Self::NoTimelineRange { track, asset } => format!(
+                "selected words map to no timeline range on track {} for asset #{asset}",
+                track + 1
+            ),
+            other => other.to_string(),
+        }
+    }
+}
+
 /// An inclusive, 0-based word selection (the CLI prints 1-based labels).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WordSelection {
@@ -137,7 +162,8 @@ pub struct TranscriptEditPlan {
     pub selected: Vec<MappedRange>,
     /// The ranges the plan removes, merged and in timeline order.
     pub removed: Vec<MappedRange>,
-    /// Where the playhead should land: the selected mapping's start.
+    /// Where the playhead lands after the removals: the selected mapping's
+    /// start in the resulting timeline (removed ranges before it compact it).
     pub focus: Seconds,
     /// `ReplaceRange` actions in reverse timeline order (one undo batch).
     pub actions: Vec<Action>,
@@ -204,11 +230,12 @@ pub fn plan_transcript_edit(
             segments: Vec::new(),
         })
         .collect();
+    let focus = focus_after_removals(first.start, &removed);
     Ok(TranscriptEditPlan {
         selection,
         mode,
         source,
-        focus: first.start,
+        focus,
         selected,
         removed,
         actions,
@@ -290,6 +317,24 @@ fn keep_removed(
         removed.extend(map_words(project, track, transcript, suffix)?);
     }
     Ok(removed)
+}
+
+/// Map a pre-edit timeline position through the removals in timeline order.
+/// A removal wholly before `at` shortens it; a range that contains it lands on
+/// that range's seam; later ranges cannot move it.
+fn focus_after_removals(at: Seconds, removed: &[MappedRange]) -> Seconds {
+    let mut at = at;
+    for range in removed {
+        if range.end <= at {
+            let len = range.end - range.start;
+            at = crate::time::checked_sub(&at, &len).unwrap_or(range.start);
+        } else if range.start < at {
+            at = range.start;
+        } else {
+            break;
+        }
+    }
+    at
 }
 
 fn merge_ranges(mut ranges: Vec<MappedRange>) -> Vec<MappedRange> {

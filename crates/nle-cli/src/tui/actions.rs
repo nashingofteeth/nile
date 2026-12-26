@@ -321,9 +321,9 @@ pub(crate) fn run_action(app: &mut App, player: &dyn Mpv, action: &Action) -> bo
 }
 
 /// Run several catalog actions as one undo step and land the playhead on an
-/// explicit mapped focus when the caller has one (text-based cuts keep the
-/// selection's timeline start even when the kept complement removes a range
-/// before it). Persistence and the preview refresh follow [`run_action`].
+/// explicit focus when the caller has one (the core transcript plan supplies
+/// the post-edit focus after its removals). Persistence and the preview
+/// refresh follow [`run_action`].
 pub(crate) fn run_actions(
     app: &mut App,
     player: &dyn Mpv,

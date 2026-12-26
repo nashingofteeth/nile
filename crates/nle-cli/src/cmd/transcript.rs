@@ -120,18 +120,10 @@ fn edit(project_path: &Path, args: &TranscriptEditArgs, mode: TranscriptEditMode
     Ok(())
 }
 
-/// Core errors carry 0-based model track indices; the CLI prints 1-based ones.
+/// Core errors keep 0-based indices; the CLI and TUI both print 1-based
+/// labels through the core's shared `user_message`.
 fn display_error(error: TranscriptEditError) -> anyhow::Error {
-    match error {
-        TranscriptEditError::TrackNotFound { track } => {
-            anyhow::anyhow!("no track #{}", track + 1)
-        }
-        TranscriptEditError::NoTimelineRange { track, asset } => anyhow::anyhow!(
-            "selected words map to no timeline range on track {} for asset #{asset}",
-            track + 1
-        ),
-        other => anyhow::Error::new(other),
-    }
+    anyhow::Error::msg(error.user_message())
 }
 
 fn parse_words(text: &str) -> Result<WordSelection> {
@@ -146,7 +138,9 @@ fn parse_words(text: &str) -> Result<WordSelection> {
         Ok(label - 1)
     };
     let selection = match text.split_once(':') {
-        Some((first, last)) => WordSelection::new(parse_one(first)?, parse_one(last)?)?,
+        Some((first, last)) => {
+            WordSelection::new(parse_one(first)?, parse_one(last)?).map_err(display_error)?
+        }
         None => WordSelection::word(parse_one(text)?),
     };
     Ok(selection)

@@ -83,11 +83,11 @@ nile annotation check --report final.mp4 --sequence 2 --id 3 --json
 nile analysis import --asset 1 take.json    # prints the t1-… transcript hash
 nile transcribe --asset 1 --audio mic.wav --diarize
 nile transcribe --asset 1 --audio-group 2 --ranges "0:600,900..1200"
+# 16 kHz proxy -> python/ml sidecars; words on asset 1's clock; --diarize turns JSONL
+# --audio-group concatenates on the group clock; --ranges is action time grammar (cache reused; --force)
 nile transcript show --transcript t1-… --track 1  # numbered words + mapped ranges
 nile transcript cut --transcript t1-… --words 2:4  # cut selected words' timeline ranges
 nile transcript keep --transcript t1-… --words 2:4 # keep them; cut unselected words
-# 16 kHz mono proxy -> python/ml sidecars; words use asset 1's clock and print
-# t1-…; --audio-group and --ranges use the group/timeline grammar (--force)
 nile analysis analyze --asset 1 --duration 1 --fps 5 --width 32 --height 24
 # samples the source window, runs the bundled mean-luma analyzer child, prints a1-…
 nile analysis detect --asset 1 --duration 2 --fps 5 --label red

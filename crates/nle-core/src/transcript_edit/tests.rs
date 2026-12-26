@@ -208,7 +208,11 @@ fn keep_cuts_the_unselected_prefix_and_suffix() {
         ]
     );
     assert_eq!(plan.actions.len(), 2);
-    assert_eq!(plan.focus, s(1), "playhead lands at the kept text");
+    assert_eq!(
+        plan.focus,
+        s(0),
+        "the removed 0..1 prefix compacts the kept start from 1 to 0"
+    );
 }
 
 #[test]
@@ -244,6 +248,54 @@ fn keep_ignores_unselected_words_outside_the_timeline() {
 }
 
 #[test]
+fn keep_last_word_lands_on_the_compacted_start() {
+    let p = project(vec![clip(1, s(0), s(4), s(1))]);
+    let t = transcript(vec![
+        word("one", s(0), s(1)),
+        word("two", s(1), s(2)),
+        word("three", s(2), s(3)),
+        word("four", s(3), s(4)),
+    ]);
+    let plan =
+        plan_transcript_edit(&p, 0, &t, WordSelection::word(3), TranscriptEditMode::Keep).unwrap();
+    assert_eq!(plan.selected[0].start, s(3));
+    assert_eq!(plan.removed[0].start, s(0));
+    assert_eq!(plan.removed[0].end, s(3));
+    assert_eq!(plan.focus, s(0), "removing the 3 s prefix lands at 0");
+}
+
+#[test]
+fn keep_focus_accounts_for_removed_prefix_on_a_repeated_placement() {
+    let p = project(vec![
+        clip(1, s(0), s(2), s(1)),
+        gap(s(1)),
+        clip(2, s(0), s(2), s(1)),
+    ]);
+    let t = transcript(vec![word("one", s(0), s(1)), word("two", s(1), s(2))]);
+    let plan =
+        plan_transcript_edit(&p, 0, &t, WordSelection::word(1), TranscriptEditMode::Keep).unwrap();
+    assert_eq!(
+        plan.selected
+            .iter()
+            .map(|range| (range.start, range.end))
+            .collect::<Vec<_>>(),
+        vec![(s(1), s(2)), (s(4), s(5))]
+    );
+    assert_eq!(
+        plan.removed
+            .iter()
+            .map(|range| (range.start, range.end))
+            .collect::<Vec<_>>(),
+        vec![(s(0), s(1)), (s(3), s(4))]
+    );
+    assert_eq!(
+        plan.focus,
+        s(0),
+        "only the removed 0..1 range before the selected first placement moves focus"
+    );
+}
+
+#[test]
 fn invalid_selections_and_tracks_are_typed_refusals() {
     let p = project(vec![clip(1, s(0), s(1), s(1))]);
     let t = transcript(vec![word("one", s(0), s(1))]);
@@ -268,6 +320,18 @@ fn invalid_selections_and_tracks_are_typed_refusals() {
     assert_eq!(
         map_transcript_selection(&p, 3, &t, WordSelection::word(0)).unwrap_err(),
         TranscriptEditError::TrackNotFound { track: 3 }
+    );
+    assert_eq!(
+        TranscriptEditError::NoTimelineRange { track: 0, asset: 1 }.user_message(),
+        "selected words map to no timeline range on track 1 for asset #1"
+    );
+    assert_eq!(
+        TranscriptEditError::WordOutOfRange { index: 4, count: 4 }.user_message(),
+        "word 5 is out of range for a transcript with 4 word(s)"
+    );
+    assert_eq!(
+        TranscriptEditError::ReversedSelection { first: 1, last: 0 }.user_message(),
+        "word selection starts at 2 after it ends at 1"
     );
 }
 

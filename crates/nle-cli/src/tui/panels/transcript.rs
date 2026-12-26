@@ -55,7 +55,7 @@ pub(crate) fn render_transcript(f: &mut Frame, area: Rect, app: &App) {
             Err(nle_core::transcript_edit::TranscriptEditError::NoTimelineRange { .. }) => {
                 "not on timeline".to_string()
             }
-            Err(error) => format!("map error: {error}"),
+            Err(error) => format!("map error: {}", error.user_message()),
         };
         let selected = (first_word..=last_word).contains(&index);
         let cursor = index == state.cursor;

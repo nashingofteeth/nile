@@ -28,7 +28,7 @@ nile transcript keep --transcript <t1-…> --words FROM:TO [--track N]
 - The edit runs one batch of `Action::ReplaceRange` catalog actions with no
   replacement segments, from the end of the timeline backwards, as one undo
   step. Other synced tracks ripple through the normal edit engine. The
-  playhead lands on the mapped start of the selected words.
+  playhead lands on the selected words' start in the resulting timeline.
 
 ## Mapping
 
@@ -58,8 +58,8 @@ with the target track in the title.
   anchor the cursor word is the selection. `v` again clears the anchor.
 - `d` cuts the selection and `K` keeps it (cuts the unselected prefix/suffix).
 - `Enter` seeks the playhead to the selection's mapped timeline start.
-- `q`/Esc closes the panel; timeline keys stay on the normal map while the panel
-  is open.
+- `q`/Esc closes the panel; other keys are ignored while the panel is open, so
+  close it to return to timeline transport and editing keys.
 
 Both CLI and TUI use `nle_core::transcript_edit::plan_transcript_edit`, so the
 mapped ranges, action order, focus and refusal messages cannot drift between

@@ -151,8 +151,39 @@ fn transcript_keep_cuts_the_unselected_words_and_lands_on_the_kept_range() {
     assert_eq!(segments[0]["Clip"]["asset_in"], "1/1");
     assert_eq!(segments[0]["Clip"]["asset_out"], "3/1");
     assert_eq!(
-        after["sequences"][0]["playhead"], "1/1",
-        "the playhead lands at the kept selection start"
+        after["sequences"][0]["playhead"], "0/1",
+        "the removed 0..1 prefix compacts the kept start to 0"
+    );
+}
+
+#[test]
+fn transcript_keep_last_word_sets_playhead_to_the_compacted_start() {
+    let s = Sandbox::new();
+    s.ok(&["init", "--force"]);
+    s.ok(&["import", "red.mp4"]);
+    s.ok(&["add", "red.mp4", "--in", "0", "--out", "4"]);
+    let hash = import_words(
+        &s,
+        1,
+        r#"{
+          "words": [
+            { "text": "one",   "start": "0/1", "end": "1/1" },
+            { "text": "two",   "start": "1/1", "end": "2/1" },
+            { "text": "three", "start": "2/1", "end": "3/1" },
+            { "text": "four",  "start": "3/1", "end": "4/1" }
+          ]
+        }"#,
+    );
+    let out = s.ok(&["transcript", "keep", "--transcript", &hash, "--words", "4"]);
+    assert!(out.contains("0..3"), "{out}");
+    let after = project(&s);
+    let segments = track_segments(&after);
+    assert_eq!(segments.len(), 1, "{segments:?}");
+    assert_eq!(segments[0]["Clip"]["asset_in"], "3/1");
+    assert_eq!(segments[0]["Clip"]["asset_out"], "4/1");
+    assert_eq!(
+        after["sequences"][0]["playhead"], "0/1",
+        "the kept last word now starts at timeline 0"
     );
 }
 
@@ -203,7 +234,15 @@ fn transcript_selection_refusals_name_the_problem() {
     let out = s.err(&["transcript", "cut", "--transcript", &hash, "--words", "0:1"]);
     assert!(out.contains("labels are 1-based"), "{out}");
     let out = s.err(&["transcript", "cut", "--transcript", &hash, "--words", "2:1"]);
-    assert!(out.contains("word selection starts at"), "{out}");
+    assert!(
+        out.contains("word selection starts at 2 after it ends at 1"),
+        "{out}"
+    );
+    let out = s.err(&["transcript", "cut", "--transcript", &hash, "--words", "5"]);
+    assert!(
+        out.contains("word 5 is out of range for a transcript with 2 word(s)"),
+        "{out}"
+    );
     let out = s.err(&[
         "transcript",
         "cut",
@@ -214,7 +253,7 @@ fn transcript_selection_refusals_name_the_problem() {
         "--track",
         "9",
     ]);
-    assert!(out.contains("no track"), "{out}");
+    assert!(out.contains("no track #9"), "{out}");
     let out = s.err(&[
         "transcript",
         "cut",

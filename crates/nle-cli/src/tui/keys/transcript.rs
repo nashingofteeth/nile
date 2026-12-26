@@ -60,6 +60,9 @@ fn cursor_len(app: &App) -> Option<(usize, usize)> {
 fn set_cursor(app: &mut App, cursor: usize) {
     let word = match &mut app.mode {
         Mode::Transcript(state) => {
+            if state.transcript.words.is_empty() {
+                return;
+            }
             let last = state.transcript.words.len().saturating_sub(1);
             state.cursor = cursor.min(last);
             let word = &state.transcript.words[state.cursor];
@@ -77,6 +80,10 @@ fn set_cursor(app: &mut App, cursor: usize) {
 fn toggle_anchor(app: &mut App) {
     let anchored = match &mut app.mode {
         Mode::Transcript(state) => {
+            if state.transcript.words.is_empty() {
+                app.set_message("transcript has no words");
+                return;
+            }
             if state.anchor.is_some() {
                 state.anchor = None;
                 None
@@ -100,7 +107,7 @@ fn edit_selection(app: &mut App, player: &dyn Mpv, mode: TranscriptEditMode) {
     let plan = match plan_transcript_edit(&app.project, track, &transcript, selection, mode) {
         Ok(plan) => plan,
         Err(error) => {
-            app.fail(&format!("transcript {hash}: {error}"));
+            app.fail(&format!("transcript {hash}: {}", error.user_message()));
             return;
         }
     };
@@ -133,7 +140,7 @@ fn seek_to_selection(app: &mut App, player: &dyn Mpv) {
     let ranges = match map_transcript_selection(&app.project, track, &transcript, selection) {
         Ok(ranges) => ranges,
         Err(error) => {
-            app.fail(&format!("transcript {hash}: {error}"));
+            app.fail(&format!("transcript {hash}: {}", error.user_message()));
             return;
         }
     };
