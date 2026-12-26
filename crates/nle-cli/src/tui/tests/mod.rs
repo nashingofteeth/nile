@@ -43,6 +43,7 @@ mod sync_persistence;
 mod transcript_panel;
 mod transition_form;
 mod visual;
+mod visual_drag;
 
 fn asset_project() -> Project {
     // [Clip #1 [0..3) src 1..4] [Gap 2 @3..5] [Clip #2 [5..7) src 0..2],

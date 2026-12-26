@@ -136,6 +136,24 @@ fn multi_track_timeline_width_matches_rendered_bar() {
 }
 
 #[test]
+fn time_at_col_inverts_the_shared_quantizer() {
+    let view = Viewport {
+        start: 2.5,
+        span: 7.5,
+    };
+    for width in [1u16, 12, 40, 78] {
+        for col in 0..width {
+            let t = view.time_at_col(col, width);
+            assert_eq!(
+                view.col(t, width),
+                col,
+                "column {col}/{width} must round-trip through col"
+            );
+        }
+    }
+}
+
+#[test]
 fn fit_viewport_is_the_same_scale_as_marker_col() {
     for t in [0.0, 1.5, 7.0, 10.0] {
         assert_eq!(

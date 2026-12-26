@@ -45,7 +45,19 @@ pub(super) mod transcript;
 /// rather than clipped — keys go before the tracks or the message.
 const KEYS_INNER_ROWS: u16 = 6;
 
-pub(crate) fn render(f: &mut Frame, app: &App) {
+/// The five vertical bands of the dashboard. `render` draws into them, and
+/// mouse hit-testing reads the same timeline rect so click columns and drawn
+/// rows cannot drift.
+pub(crate) struct FrameAreas {
+    pub(crate) status: Rect,
+    pub(crate) timeline: Rect,
+    pub(crate) info: Rect,
+    pub(crate) keys: Rect,
+    pub(crate) msg: Rect,
+    pub(crate) hints: Vec<&'static str>,
+}
+
+pub(crate) fn frame_areas(area: Rect, app: &App) -> FrameAreas {
     // Size the timeline to show every track, then give what's left to the
     // info panel and the bottom panels. The bottom panels are dropped before
     // the timeline is allowed to hide a track. While the pool is open the
@@ -89,8 +101,8 @@ pub(crate) fn render(f: &mut Frame, app: &App) {
         let fields_min = fields.saturating_add(2);
         let full_min = fields_min
             .saturating_add(1)
-            .saturating_add(wrapped_hint_rows(&hints, f.area().width));
-        let height = f.area().height;
+            .saturating_add(wrapped_hint_rows(&hints, area.width));
+        let height = area.height;
         if height > full_min.saturating_add(3) {
             full_min
         } else if height > fields_min {
@@ -103,63 +115,75 @@ pub(crate) fn render(f: &mut Frame, app: &App) {
     } else {
         3
     };
-    let (timeline_h, keys, msg_h) = panel_heights_with_info(
+    let (timeline_h, keys_h, msg_h) = panel_heights_with_info(
         track_count,
         film_rows,
         wave_rows,
-        f.area().width,
-        f.area().height,
+        area.width,
+        area.height,
         &hints,
         info_min,
     );
     // The add form carries its own key hints (rendered from `hints_for`) and
     // needs the rows for its fields; drop the bottom cheat-sheet while open.
-    let keys = if is_fx(app) && fx_state(app).is_some_and(|st| st.form.is_some()) {
+    let keys_h = if is_fx(app) && fx_state(app).is_some_and(|st| st.form.is_some()) {
         0
     } else {
-        keys
+        keys_h
     };
-    let [status, timeline, info, keys_area, msg_area] = Layout::vertical([
+    let [status, timeline, info, keys, msg] = Layout::vertical([
         Constraint::Length(1),
         Constraint::Length(timeline_h),
         Constraint::Min(0),
-        Constraint::Length(keys),
+        Constraint::Length(keys_h),
         Constraint::Length(msg_h),
     ])
-    .areas(f.area());
+    .areas(area);
+    FrameAreas {
+        status,
+        timeline,
+        info,
+        keys,
+        msg,
+        hints,
+    }
+}
 
-    render_status(f, status, app);
-    render_timeline(f, timeline, app);
+pub(crate) fn render(f: &mut Frame, app: &App) {
+    let areas = frame_areas(f.area(), app);
+
+    render_status(f, areas.status, app);
+    render_timeline(f, areas.timeline, app);
     if is_pool(app) {
-        render_pool(f, info, app);
+        render_pool(f, areas.info, app);
     } else if is_fx(app) {
-        render_fx(f, info, app);
+        render_fx(f, areas.info, app);
     } else if matches!(app.mode, Mode::Transition(_)) {
-        render_transition_form(f, info, app);
+        render_transition_form(f, areas.info, app);
     } else if is_jobs(app) {
-        render_jobs(f, info, app);
+        render_jobs(f, areas.info, app);
     } else if is_history(app) {
-        render_history(f, info, app);
+        render_history(f, areas.info, app);
     } else if is_intents(app) {
-        render_intents(f, info, app);
+        render_intents(f, areas.info, app);
     } else if is_sequences(app) {
-        render_sequences(f, info, app);
+        render_sequences(f, areas.info, app);
     } else if is_settings(app) {
-        render_settings(f, info, app);
+        render_settings(f, areas.info, app);
     } else if is_effect_keys(app) {
-        render_effect_keys(f, info, app);
+        render_effect_keys(f, areas.info, app);
     } else if is_markers(app) {
-        render_markers(f, info, app);
+        render_markers(f, areas.info, app);
     } else if is_transcript(app) {
-        render_transcript(f, info, app);
+        render_transcript(f, areas.info, app);
     } else {
-        render_info(f, info, app);
+        render_info(f, areas.info, app);
     }
-    if keys > 0 {
-        render_hints(f, keys_area, &hints);
+    if areas.keys.height > 0 {
+        render_hints(f, areas.keys, &areas.hints);
     }
-    if msg_h > 0 {
-        render_message(f, msg_area, app);
+    if areas.msg.height > 0 {
+        render_message(f, areas.msg, app);
     }
 }
 
@@ -357,7 +381,7 @@ pub(crate) fn hints_for(app: &App) -> Vec<&'static str> {
     }
     if matches!(app.mode, Mode::Visual(_)) {
         return vec![
-            "visual — whole segments; motions extend the selection",
+            "visual — whole segments; motions or mouse drag build the selection",
             "h/l ±1s · H/L ±5s · f/F frame · j/k cuts · w/b clips · gg/G/0/$ ends",
             "d extract · D lift · y yank · p paste · V one segment · v/esc cancel",
             "+=/- zoom · z min/max · Ctrl-b/f pan",

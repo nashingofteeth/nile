@@ -41,12 +41,14 @@ pub(crate) mod history;
 pub(crate) mod intent;
 pub(crate) mod jobs;
 pub(crate) mod markers;
+pub(crate) mod mouse;
 pub(crate) mod pool;
 pub(crate) mod sequences;
 pub(crate) mod settings;
 pub(crate) mod transcript;
 pub(crate) mod visual;
 use self::markers::markers_key;
+pub(crate) use self::mouse::handle_mouse;
 
 pub fn handle_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
     // Ctrl-C quits even in raw mode (no SIGINT is generated). One guard for

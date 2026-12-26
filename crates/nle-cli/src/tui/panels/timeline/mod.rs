@@ -21,6 +21,88 @@ use super::pool::render_pool_strip;
 /// Multi-track gutter width: three-char label (`v10`), sync marker, one pad.
 pub(crate) const TRACK_GUTTER_W: u16 = 5;
 
+/// A resolved timeline cell: which track row the pointer is on and the
+/// viewport-quantized bar column. Shared by render_timeline and the mouse
+/// handler so the hit test cannot drift from the drawn rows.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct TimelineHit {
+    pub(crate) track: usize,
+    pub(crate) column: u16,
+    pub(crate) width: u16,
+    pub(crate) view: Viewport,
+}
+
+fn track_row_heights(app: &App) -> Vec<usize> {
+    app.project
+        .timeline
+        .tracks
+        .iter()
+        .map(|track| {
+            1 + filmstrip_rows(app, track) + usize::from(track_has_audio(&app.project, track))
+        })
+        .collect()
+}
+
+/// Resolve a screen cell inside the timeline panel to its track and bar
+/// column, using the same gutter, track window, rows and `Viewport` as
+/// [`render_timeline`]. Border, gutter, marker row and the pool strip are
+/// not selectable.
+pub(crate) fn hit_test(area: Rect, app: &App, column: u16, row: u16) -> Option<TimelineHit> {
+    if pool_strip_active(app) {
+        return None;
+    }
+    let inner = Block::bordered().inner(area);
+    if inner.width < 6 || inner.height < 2 {
+        return None;
+    }
+    let tracks = &app.project.timeline.tracks;
+    let label_w: u16 = if tracks.len() > 1 { TRACK_GUTTER_W } else { 0 };
+    let bar_w = inner.width.saturating_sub(label_w);
+    if bar_w == 0 {
+        return None;
+    }
+    let bar_x = inner.x + label_w;
+    if column < bar_x || column >= bar_x.saturating_add(bar_w) {
+        return None;
+    }
+    let heights = track_row_heights(app);
+    let capacity = inner.height.saturating_sub(1) as usize;
+    let (start, count) = track_window_rows(&heights, app.active(), capacity.max(1));
+    let view = app.timeline_viewport(bar_w);
+    let marker_limit = inner.y + inner.height.saturating_sub(1);
+    let mut y = inner.y;
+    for (ti, track) in tracks.iter().enumerate().skip(start).take(count) {
+        if y >= marker_limit {
+            break;
+        }
+        let next_y = track_rows_end(app, track, y, marker_limit);
+        if row >= y && row < next_y {
+            return Some(TimelineHit {
+                track: ti,
+                column: column - bar_x,
+                width: bar_w,
+                view,
+            });
+        }
+        y = next_y;
+    }
+    None
+}
+
+/// The row just after `track`, mirroring `render_timeline`'s filmstrip and
+/// waveform row checks against the marker row.
+fn track_rows_end(app: &App, track: &Track, top: u16, marker_limit: u16) -> u16 {
+    let mut y = top + 1;
+    let film_rows = filmstrip_rows(app, track);
+    if film_rows > 0 && y + film_rows as u16 <= marker_limit {
+        y += film_rows as u16;
+    }
+    if track_has_audio(&app.project, track) && y < marker_limit {
+        y += 1;
+    }
+    y
+}
+
 pub(crate) fn render_timeline(f: &mut Frame, area: Rect, app: &App) {
     // While the pool is open the monitor is off the project, so the timeline
     // row is the selected asset's own strip — playing, paused or ended. The
@@ -67,12 +149,7 @@ pub(crate) fn render_timeline(f: &mut Frame, area: Rect, app: &App) {
     // Each visible track gets its own row; a video track can add two
     // filmstrip rows and an audio-bearing track adds a waveform row. The
     // marker row always takes one.
-    let heights: Vec<usize> = tracks
-        .iter()
-        .map(|track| {
-            1 + filmstrip_rows(app, track) + usize::from(track_has_audio(&app.project, track))
-        })
-        .collect();
+    let heights = track_row_heights(app);
     let capacity = inner.height.saturating_sub(1) as usize;
     let (start, count) = track_window_rows(&heights, app.active(), capacity.max(1));
     let view = app.timeline_viewport(bar_w);
