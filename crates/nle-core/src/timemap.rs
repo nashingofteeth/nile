@@ -144,6 +144,35 @@ impl TimeMap {
             .and_then(|span| span.inverse_endpoint(source))
     }
 
+    /// Source range → timeline ranges, one per span that reads part of it.
+    ///
+    /// The inverse of [`TimeMap::map_range`]: each span is clipped to the
+    /// source interval first, then both overlap endpoints are mapped back to
+    /// timeline time, so a selection crossing a gap or a repeated asset yields
+    /// every half-open timeline piece in timeline order. An empty or reversed
+    /// source range yields no pieces.
+    pub fn inverse_range(
+        &self,
+        start: &Seconds,
+        end: &Seconds,
+    ) -> Result<Vec<(Seconds, Seconds)>, TimeMapError> {
+        if start >= end {
+            return Ok(Vec::new());
+        }
+        let mut ranges = Vec::new();
+        for span in &self.spans {
+            let lo = span.source_start.max(*start);
+            let hi = span.source_end.min(*end);
+            if lo >= hi {
+                continue;
+            }
+            let timeline_lo = span.inverse_endpoint(&lo).ok_or(TimeMapError::Overflow)?;
+            let timeline_hi = span.inverse_endpoint(&hi).ok_or(TimeMapError::Overflow)?;
+            ranges.push((timeline_lo, timeline_hi));
+        }
+        Ok(ranges)
+    }
+
     /// Clip the map to a timeline range. Gaps stay gaps.
     pub fn trim(&self, start: &Seconds, end: &Seconds) -> Result<Self, TimeMapError> {
         if start > end {
@@ -437,6 +466,35 @@ mod tests {
         }
         assert_eq!(map.map_range(&s(2), &s(2)).unwrap(), Vec::new());
         assert_eq!(map.map_range(&s(10), &s(12)).unwrap(), Vec::new());
+    }
+
+    #[test]
+    fn inverse_range_maps_speed_offsets_and_repeated_assets() {
+        let map = TimeMap::new(vec![
+            span(1, 3, 10, 14), // 2x: timeline 2 s reads 4 s of source
+            span(5, 7, 20, 24),
+        ])
+        .unwrap();
+        assert_eq!(
+            map.inverse_range(&s(12), &s(13)).unwrap(),
+            vec![(s(2), half(5))],
+            "source 12..13 is timeline 2..2.5"
+        );
+        assert_eq!(
+            map.inverse_range(&s(9), &s(25)).unwrap(),
+            vec![(s(1), s(3)), (s(5), s(7))],
+            "overlaps are clipped per span, in timeline order"
+        );
+        assert_eq!(
+            map.inverse_range(&s(15), &s(19)).unwrap(),
+            Vec::new(),
+            "a hole between spans maps to nothing"
+        );
+        assert_eq!(
+            map.inverse_range(&s(13), &s(13)).unwrap(),
+            Vec::new(),
+            "an empty selection maps to nothing"
+        );
     }
 
     #[test]

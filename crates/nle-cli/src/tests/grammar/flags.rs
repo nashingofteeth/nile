@@ -56,6 +56,7 @@ fn every_action_verb_flag_is_pinned_on_its_own_verb() {
         ("analysis", "analysis products and ML sidecars"),
         ("intent", "expert proposal review"),
         ("transcribe", "Python ASR/diarization sidecars"),
+        ("transcript", "stored-transcript text editing"),
         ("frames", "ffmpeg stills"),
         ("sheet", "ffmpeg contact sheet"),
         ("still", "ffmpeg one composite frame image"),

@@ -40,6 +40,7 @@ mod settings_panel;
 mod status;
 mod sync;
 mod sync_persistence;
+mod transcript_panel;
 mod transition_form;
 mod visual;
 

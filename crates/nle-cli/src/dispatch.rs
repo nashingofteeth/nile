@@ -292,6 +292,10 @@ pub(super) fn dispatch_analysis_commands(cli: &Cli, project: &std::path::Path) -
             cmd::intent::cmd_intent(project, action)?;
             Ok(true)
         }
+        Cmd::Transcript { action } => {
+            cmd::transcript::cmd_transcript(project, action)?;
+            Ok(true)
+        }
         _ => Ok(false),
     }
 }

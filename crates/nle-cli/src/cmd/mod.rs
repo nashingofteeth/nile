@@ -28,6 +28,7 @@ pub(crate) mod schedule;
 pub(crate) mod sheet;
 pub(crate) mod still;
 pub(crate) mod transcribe;
+pub(crate) mod transcript;
 
 /// A private sibling temp directory and the image path inside it, keeping
 /// `out`'s extension so ffmpeg infers the right encoder. The directory is

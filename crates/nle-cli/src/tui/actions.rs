@@ -8,7 +8,7 @@ use nle_core::action::Action;
 use nle_core::timeline::Segment as TimelineSegment;
 #[cfg(test)]
 use nle_core::{Batch, EditError, edit};
-use nle_core::{Clip, Project, Seconds, Target, clip_span};
+use nle_core::{Clip, Project, Seconds, Target, clip_span, secs_f64};
 
 use crate::mpv::Mpv;
 
@@ -312,6 +312,80 @@ pub(crate) fn run_action(app: &mut App, player: &dyn Mpv, action: &Action) -> bo
                 app.checks.remove(&active_before);
             }
             saved_outcome == PersistOutcome::Saved
+        }
+        Err(e) => {
+            app.fail(&crate::edit_message(&e));
+            false
+        }
+    }
+}
+
+/// Run several catalog actions as one undo step and land the playhead on an
+/// explicit focus when the caller has one (the core transcript plan supplies
+/// the post-edit focus after its removals). Persistence and the preview
+/// refresh follow [`run_action`].
+pub(crate) fn run_actions(
+    app: &mut App,
+    player: &dyn Mpv,
+    actions: &[Action],
+    focus: Option<f64>,
+) -> bool {
+    if actions.is_empty() {
+        app.set_message("nothing to cut");
+        return false;
+    }
+    let stamp = timeline_stamp(&app.project);
+    let anchor = edit_anchor(&app.project, app.playhead, app.active());
+    let from = focus.unwrap_or(app.playhead);
+    let playhead_before = app.playhead;
+    let ui_before = app.snapshot_ui();
+    let active_before = app.project.active_id();
+    match app.project.apply_actions(actions, from) {
+        Ok(batch) => {
+            let outcome = batch.outcome;
+            let warnings = batch.warnings;
+            let target = match focus {
+                Some(at) => secs_f64(&grid_time(&app.project, at)),
+                None => crate::session::playhead::land_batch(
+                    &app.project,
+                    playhead_before,
+                    app.active(),
+                    anchor,
+                    actions,
+                    &outcome,
+                )
+                .unwrap_or(playhead_before),
+            };
+            app.playhead = target.clamp(0.0, secs_f64(&app.project.last_frame()));
+            if (app.playhead - playhead_before).abs() > 1e-9 {
+                app.follow_timeline();
+            }
+            if outcome.changed {
+                let removed = removed_material(&stamp, &timeline_stamp(&app.project));
+                if let Some(action) = actions.first()
+                    && let Some(act) = reaction_for(action, removed, None)
+                {
+                    app.croc.play(act);
+                }
+            }
+            let mut desc = outcome.desc.clone();
+            if !warnings.is_empty() {
+                desc = format!("{desc} — {}", warnings.join("; "));
+            }
+            app.set_message(&desc);
+            let saved = if outcome.changed {
+                let result = persist_and_refresh_outcome(app, player);
+                if result == PersistOutcome::Failed {
+                    app.restore_ui(ui_before);
+                }
+                result
+            } else {
+                PersistOutcome::Saved
+            };
+            if outcome.changed && saved != PersistOutcome::Failed {
+                app.checks.remove(&active_before);
+            }
+            saved == PersistOutcome::Saved
         }
         Err(e) => {
             app.fail(&crate::edit_message(&e));

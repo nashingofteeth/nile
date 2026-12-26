@@ -132,6 +132,11 @@ pub(crate) fn is_markers(app: &App) -> bool {
     matches!(app.mode, Mode::Markers(_))
 }
 
+/// Whether the transcript text-edit panel owns the info area.
+pub(crate) fn is_transcript(app: &App) -> bool {
+    matches!(app.mode, Mode::Transcript(_))
+}
+
 /// A copy of the panel state: the handlers mutate `app` (and call
 /// `run_action`), so a `&mut FxState` borrow would collide with the rest.
 pub(crate) fn fx_state(app: &App) -> Option<&FxState> {

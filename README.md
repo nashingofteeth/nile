@@ -164,6 +164,7 @@ Zoom is centred on the playhead; maximum zoom-in is one frame per column, and
 | `s` | Sequence switcher (also `:seq`; toggles) |
 | `S` | Settings panel for the active sequence |
 | `v` | Visual segment selection |
+| `:transcript` | Transcript panel: words map to timeline ranges; `d` cut, `K` keep, Enter seek |
 | `_` | Insert a gap (count = frames) |
 | `dd` / `D` | Delete (leave a gap) / delete and ripple |
 | `yy` | Yank clip or gap into the shared register |
@@ -191,6 +192,8 @@ extend the range, `d` extracts it (ripples followers left) as one undo step,
 register, and `p` pastes it at the playhead. `V` narrows to one segment. The
 CLI expresses the same as `delete --from-seg A --to-seg B` (add `--lift` for
 the gap), `yank --from-seg A --to-seg B`, and `paste --range`.
+
+**Transcript panel.** `:transcript [HASH]` opens the words of the clip under the playhead (or a named `t1-…`); `j`/`k` move, `v` anchors a range, `d` cuts it, `K` keeps only it, and `Enter` seeks to the mapped timeline start. The CLI is `nile transcript show|cut|keep`; details in [docs/text-edit.md](docs/text-edit.md).
 
 **Effects panel.** `x` opens on a media clip or adjustment layer under the playhead; both share one sequence id space, so effects, keyframes, nudges and the form address either target by id. `j`/`k` select, `Enter` or `1`–`9` edits, `d` drops, `D` clears. Add crop/scale/eq/offset with `c`/`s`/`e`/`o`; LUTs are `:effect lut --path FILE` only for now.
 A blank field keeps the applied value, one effect per kind (adding a kind again edits it), and every kind can carry keyframes. In an open effect or effect-key form, `←`/`→` nudge the focused numeric field and Shift/Ctrl uses the coarse step: eq 0.05/0.25 (temperature 100/1000 K), crop/scale/offset 1%/10%, key time 1 frame/1 s. Existing rows apply live through undo history (one entry per effective press; none at a bound) while the form stays open; new forms stage nudges until Enter. Values clamp cleanly to model bounds, scale's aspect lock mirrors the other axis, and paths or the lock toggle ignore Left/Right; Esc closes without reverting live changes.

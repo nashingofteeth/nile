@@ -191,6 +191,7 @@ PITFALLS.annotations.032
 PITFALLS.annotations.033
 PITFALLS.annotations.034
 PITFALLS.annotations.035
+PITFALLS.annotations.036
 PITFALLS.atem.001
 PITFALLS.atem.002
 PITFALLS.atem.003

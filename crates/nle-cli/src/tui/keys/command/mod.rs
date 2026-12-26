@@ -20,6 +20,7 @@ use self::import::{edl_import_command, otio_import_command};
 use self::io::{add_command, detect_command, export_command, seek_command};
 use self::media::{filmstrip_command, media_ls_command, show_command, track_ls_command};
 use self::sequence::sequence_command;
+use self::transcript::transcript_command;
 use super::super::actions::{clip_under, run_action};
 use super::super::history::open_history;
 use super::super::intent::open_intents;
@@ -35,6 +36,7 @@ mod import;
 mod io;
 mod media;
 mod sequence;
+mod transcript;
 
 #[cfg(test)]
 pub(crate) use self::flags::split_paths;
@@ -43,7 +45,7 @@ pub(crate) use self::import::import_command;
 /// The `:` commands, shown by `:help` and in the Command-mode cheat-sheet.
 /// The edit commands are the CLI's, flag for flag (`--at` defaults to the
 /// playhead here).
-pub(crate) const COMMAND_HELP: &str = "commands — :trim-in|out · :split · :split-all · :gap · :transition · :effect · :text · :adjustment · :delete · :yank · :paste · :replace-range · :extend · :speed · :undo · :redo · :seek · :track · :sequence · :seq · :media · :cache · :filmstrip · :import · :add · :show · :purge · :detect · :edl-import · :otio-import · :annotation · :note · :marker · :markers · :export · :jobs · :history · :intent · :reload · :w · :q";
+pub(crate) const COMMAND_HELP: &str = "commands — :trim-in|out · :split · :split-all · :gap · :transition · :effect · :text · :adjustment · :delete · :yank · :paste · :replace-range · :extend · :speed · :undo · :redo · :seek · :track · :sequence · :seq · :media · :cache · :filmstrip · :import · :add · :show · :purge · :detect · :edl-import · :otio-import · :annotation · :note · :marker · :markers · :transcript · :export · :jobs · :history · :intent · :reload · :w · :q";
 
 /// The front-end's own (non-edit) commands: queries, imports, and the two
 /// long renders. Everything the *model* can do is an [`Action`] above;
@@ -100,6 +102,7 @@ pub(crate) fn io_command(app: &mut App, player: &dyn Mpv, cmd: &str) -> Option<S
             open_markers(app);
             None
         }
+        "transcript" => transcript_command(app, player, &mut f),
         "seek" => seek_command(app, player, &mut f),
         "export" => export_command(app, &mut f),
         "detect" => detect_command(app, &mut f),
@@ -157,6 +160,7 @@ pub(crate) fn command_key(app: &mut App, player: &dyn Mpv, buf: String, key: Key
                         | Mode::Intents(_)
                         | Mode::Sequences(_)
                         | Mode::Markers(_)
+                        | Mode::Transcript(_)
                 )
             {
                 // A view toggle from the pool leaves the panel (and the asset

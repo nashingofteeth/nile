@@ -48,8 +48,8 @@ pub(crate) use run::{dump, lock_live_tui, run};
 pub(crate) use helpers::{
     adjustment_under, clamp_fx_sel, clip_ending_at, clip_location, fx_state, fx_state_mut,
     fx_target, fx_target_by_id, is_effect_keys, is_fx, is_history, is_intents, is_jobs, is_markers,
-    is_pool, is_sequences, is_settings, pool_pos, pool_resume, pool_sel, remember_pool,
-    set_fx_form, set_fx_sel, set_pool_pos, set_pool_sel,
+    is_pool, is_sequences, is_settings, is_transcript, pool_pos, pool_resume, pool_sel,
+    remember_pool, set_fx_form, set_fx_sel, set_pool_pos, set_pool_sel,
 };
 #[cfg(test)]
 pub(crate) use helpers::{clip_by_id, fx_clip};
@@ -62,7 +62,7 @@ pub(crate) use run::{dump_with_dir, enable_live_monitor};
 use state::{
     CheckMark, EffectKeysState, ExtendState, FieldKind, FxField, FxForm, FxState, HistoryState,
     IntentsState, JobsState, MarkersState, Nudge, Pending, PoolMarks, PoolState, SequencesState,
-    SettingsState, TransitionFocus, TransitionForm, VisualState,
+    SettingsState, TranscriptState, TransitionFocus, TransitionForm, VisualState,
 };
 
 use motion::{TimelineView, Viewport, fmt_timecode, gap_under, secs, snap_to_cut, snap_to_frame};
@@ -103,6 +103,7 @@ pub enum Mode {
     Markers(MarkersState),
     Settings(SettingsState),
     EffectKeys(EffectKeysState),
+    Transcript(TranscriptState),
 }
 
 /// A session file's identity as we last saw it: modification time, length,
