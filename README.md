@@ -186,7 +186,7 @@ Zoom is centred on the playhead; maximum zoom-in is one frame per column, and
 | `r` | Speed command prompt (100 = normal) |
 | `R` | Reload the project from disk |
 
-**Visual mode.** `v` selects whole segments on the active track; motions
+**Visual mode.** `v` selects whole segments on the active track; mouse dragging across a track row builds the same inclusive range (columns quantized through `Viewport::col`), motions
 extend the range, `d` extracts it (ripples followers left) as one undo step,
 `D` lifts it (leaves a gap of the same length), `y` copies it into the shared
 register, and `p` pastes it at the playhead. `V` narrows to one segment. The

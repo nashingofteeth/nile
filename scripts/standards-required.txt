@@ -400,6 +400,7 @@ PITFALLS.sequences.037
 PITFALLS.sequences.038
 PITFALLS.sequences.039
 PITFALLS.sequences.040
+PITFALLS.sequences.041
 PITFALLS.text.001
 PITFALLS.text.002
 PITFALLS.text.003
