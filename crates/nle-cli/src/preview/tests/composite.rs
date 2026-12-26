@@ -174,6 +174,7 @@ fn a_window_with_another_audible_track_is_a_composite() {
             asset_out: Seconds::from_integer(2),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         }),
         TimelineSegment::Gap(TimelineGap {
             duration: Seconds::from_integer(1),
@@ -474,6 +475,7 @@ fn composite_top_clip_wins_over_a_lower_clip() {
         asset_out: Seconds::from_integer(2),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     })];
     let segs = composite_segments(&p, Path::new("t.json")).unwrap();
     assert_eq!(
@@ -543,6 +545,7 @@ fn a_tracks_only_video_track_is_not_an_audible_mix() {
             asset_out: Seconds::from_integer(2),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         }),
         TimelineSegment::Gap(TimelineGap {
             duration: Seconds::from_integer(1),

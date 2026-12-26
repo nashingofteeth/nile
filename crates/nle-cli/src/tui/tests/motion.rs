@@ -29,6 +29,7 @@ fn clip_edges_align_with_cut_positions() {
                 asset_out: Seconds::from_integer(3),
                 speed: Seconds::from_integer(1),
                 effects: Vec::new(),
+                link: None,
             })
         })
         .collect();
@@ -88,6 +89,7 @@ fn multi_track_timeline_width_matches_rendered_bar() {
                 asset_out: Seconds::from_integer(3),
                 speed: Seconds::from_integer(1),
                 effects: Vec::new(),
+                link: None,
             })
         })
         .collect();

@@ -12,6 +12,7 @@ pub(crate) fn cmd_add(
     at: Option<&str>,
     in_point: Option<&str>,
     out_point: Option<&str>,
+    linked: bool,
 ) -> Result<()> {
     // Capture before the load: a save that lands during probing or staging
     // must win, not be overwritten by the pool/settings write below.
@@ -31,7 +32,57 @@ pub(crate) fn cmd_add(
         .track(ti)
         .map(|t| t.kind)
         .with_context(|| format!("no track #{track}"))?;
-    let (scratch, imported) = stage_clip(&mut doc, file, in_point, out_point, playhead, kind)?;
+    let (scratch, imported) = if linked {
+        if kind != TrackKind::Video {
+            bail!("--linked needs --track to name a video track");
+        }
+        let audio_track = doc
+            .timeline
+            .tracks
+            .iter()
+            .position(|t| t.kind == TrackKind::Audio)
+            .context("no audio track for --linked — add one with `nile track add audio`")?;
+        let (video, imported_v) = stage_clip(&mut doc, file, in_point, out_point, playhead, kind)?;
+        let (audio, imported_a) = stage_clip(
+            &mut doc,
+            file,
+            in_point,
+            out_point,
+            playhead,
+            TrackKind::Audio,
+        )?;
+        let append_at = match at {
+            Some(s) => parse_time(s).with_context(|| format!("invalid --at time: {s:?}"))?,
+            None => doc
+                .timeline
+                .track(ti)
+                .map(|t| t.end())
+                .unwrap_or_else(|| Seconds::from_integer(0)),
+        };
+        let action = Action::AddLinked {
+            track: ti,
+            audio_track,
+            at: secs_f64(&append_at),
+            video,
+            audio,
+        };
+        paste_would_apply(&doc, &action, secs_f64(&append_at))
+            .map_err(|e| anyhow::anyhow!("{e}"))?;
+        let imported = imported_v || imported_a;
+        if imported
+            && let Action::AddLinked { video, .. } = &action
+            && let Segment::Clip(c) = video
+        {
+            say!("· auto-imported as asset #{}", c.asset);
+        }
+        save_with_guard(&mut doc, project_path, &mut guard)?;
+        if imported {
+            save_history_with_guard(&doc, project_path, &guard)?;
+        }
+        return run_cli_action(project_path, &action);
+    } else {
+        stage_clip(&mut doc, file, in_point, out_point, playhead, kind)?
+    };
 
     // Ripple paste: inserts at --at (splits clips/gaps) or appends.
     let append_at = match at {
@@ -201,6 +252,7 @@ pub(crate) fn stage_clip(
         asset_out: out_t,
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     });
     Ok((scratch, imported))
 }

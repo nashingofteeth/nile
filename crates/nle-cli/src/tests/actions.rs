@@ -86,6 +86,21 @@ fn every_action_is_reachable_from_the_cli() {
             "--segments",
             "[{\"Gap\":{\"duration\":\"1/1\"}}]",
         ],
+        &[
+            "add-linked",
+            "--track",
+            "1",
+            "--audio-track",
+            "2",
+            "--at",
+            "1",
+            "--video",
+            r#"{"Clip":{"id":0,"asset":1,"asset_in":"0/1","asset_out":"2/1","speed":"1/1","effects":[]}}"#,
+            "--audio",
+            r#"{"Clip":{"id":0,"asset":1,"asset_in":"0/1","asset_out":"2/1","speed":"1/1","effects":[]}}"#,
+        ],
+        &["link", "1", "2"],
+        &["unlink", "--clip", "1"],
     ];
     let mut seen = vec![false; nle_core::action::SLOTS];
     for args in argvs {

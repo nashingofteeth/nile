@@ -382,6 +382,8 @@ pub fn reanchors(action: &Action) -> bool {
         | Action::SetText { .. }
         | Action::Yank { .. }
         | Action::YankRange { .. }
+        | Action::Link { .. }
+        | Action::Unlink { .. }
         | Action::Undo
         | Action::Redo => false,
         Action::TrimIn { .. }
@@ -396,6 +398,7 @@ pub fn reanchors(action: &Action) -> bool {
         | Action::ReplaceRange { .. }
         | Action::AddText { .. }
         | Action::AddAdjustment { .. }
+        | Action::AddLinked { .. }
         | Action::SetSpeed { .. }
         | Action::Extend { .. }
         | Action::Transition { .. }
@@ -490,6 +493,8 @@ mod tests {
                 text: "new".into(),
                 style: nle_core::timeline::TextStyle::default(),
             },
+            Action::Link { clips: vec![1, 2] },
+            Action::Unlink { clip: 1 },
             Action::Undo,
             Action::Redo,
         ];

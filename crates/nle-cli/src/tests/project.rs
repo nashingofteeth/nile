@@ -23,6 +23,7 @@ fn show_report_names_a_clips_effects() {
             nle_core::timeline::Effect::eq(0.0, 1.0, 1.0),
             nle_core::timeline::Effect::lut("/luts/warm.cube".into()),
         ],
+        link: None,
     })];
     let report = show_report(&p);
     assert!(report.contains("· fx: eq, lut"), "{report}");
@@ -58,7 +59,7 @@ fn track_numbers_are_one_based() {
 
     let err = cmd_edl(&path, Some(0), None).unwrap_err().to_string();
     assert!(err.contains("1-based"), "{err}");
-    let err = cmd_add(&path, Path::new("nope.mp4"), 0, None, None, None)
+    let err = cmd_add(&path, Path::new("nope.mp4"), 0, None, None, None, false)
         .unwrap_err()
         .to_string();
     assert!(err.contains("1-based"), "{err}");
@@ -211,6 +212,7 @@ fn show_report_shows_keyed_effect_counts_and_parameters() {
             eq,
             nle_core::timeline::Effect::lut("/luts/warm.cube".into()),
         ],
+        link: None,
     })];
     let report = show_report(&p);
     assert!(

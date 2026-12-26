@@ -23,12 +23,17 @@ pub(crate) fn add_command(
 ) -> Option<String> {
     let file = match f.positional() {
         Some(p) => PathBuf::from(p),
-        None => return Some("usage: :add FILE [--at T] [--in T --out T] [--track N]".to_string()),
+        None => {
+            return Some(
+                "usage: :add FILE [--at T] [--in T --out T] [--track N] [--linked]".to_string(),
+            );
+        }
     };
     let mut track = app.active();
     let mut at = app.playhead;
     let mut in_point = None;
     let mut out_point = None;
+    let mut linked = false;
     match (|| -> Result<(), String> {
         if let Some(n) = flag_usize(f, "track")? {
             track = crate::cmd::cli_index(n, "--track")?;
@@ -36,7 +41,8 @@ pub(crate) fn add_command(
         at = flag_time(f, "at")?.unwrap_or(at);
         in_point = f.take("in");
         out_point = f.take("out");
-        f.finish(":add FILE [--at T] [--in T --out T] [--track N]")
+        linked = f.take_bool("linked");
+        f.finish(":add FILE [--at T] [--in T --out T] [--track N] [--linked]")
             .map_err(|e| e.to_string())
     })() {
         Ok(()) => {}
@@ -62,21 +68,14 @@ pub(crate) fn add_command(
             .project
             .document_mut()
             .ok_or_else(|| "server owns this project — stop `nile serve` first".to_string())?;
-        let (scratch, imported) = crate::cmd::project::stage_clip(
+        let (action, imported) = stage_action(
             document,
             &file,
+            add_stage(track, at, playhead, kind),
             in_point.as_deref(),
             out_point.as_deref(),
-            playhead,
-            kind,
-        )
-        .map_err(|e| format!("add failed: {e}"))?;
-        let action = Action::Paste {
-            track,
-            at,
-            ripple: true,
-            segment: Some(scratch),
-        };
+            linked,
+        )?;
         // Preflight before saving: a paste the catalog refuses (a blend
         // boundary, say) must not persist the import.
         crate::cmd::project::paste_would_apply(document, &action, at)
@@ -121,6 +120,96 @@ pub(crate) fn add_command(
     }
     run_action(app, player, &action);
     None
+}
+
+struct AddStage {
+    track: usize,
+    audio_track: Option<usize>,
+    at: f64,
+    playhead: i64,
+    kind: nle_core::TrackKind,
+}
+
+fn add_stage(track: usize, at: f64, playhead: i64, kind: nle_core::TrackKind) -> AddStage {
+    AddStage {
+        track,
+        audio_track: None,
+        at,
+        playhead,
+        kind,
+    }
+}
+
+fn stage_action(
+    document: &mut nle_core::Document,
+    file: &std::path::Path,
+    stage: AddStage,
+    in_point: Option<&str>,
+    out_point: Option<&str>,
+    linked: bool,
+) -> Result<(Action, bool), String> {
+    let stage_clip = crate::cmd::project::stage_clip;
+    if !linked {
+        let (scratch, imported) = stage_clip(
+            document,
+            file,
+            in_point,
+            out_point,
+            stage.playhead,
+            stage.kind,
+        )
+        .map_err(|e| format!("add failed: {e}"))?;
+        return Ok((
+            Action::Paste {
+                track: stage.track,
+                at: stage.at,
+                ripple: true,
+                segment: Some(scratch),
+            },
+            imported,
+        ));
+    }
+    if stage.kind != nle_core::TrackKind::Video {
+        return Err(":add --linked needs a video track".to_string());
+    }
+    let audio_track = stage
+        .audio_track
+        .or_else(|| {
+            document
+                .timeline
+                .tracks
+                .iter()
+                .position(|t| t.kind == nle_core::TrackKind::Audio)
+        })
+        .ok_or_else(|| "no audio track for --linked — add one with :track add audio".to_string())?;
+    let (video, imported_v) = stage_clip(
+        document,
+        file,
+        in_point,
+        out_point,
+        stage.playhead,
+        stage.kind,
+    )
+    .map_err(|e| format!("add failed: {e}"))?;
+    let (audio, imported_a) = stage_clip(
+        document,
+        file,
+        in_point,
+        out_point,
+        stage.playhead,
+        nle_core::TrackKind::Audio,
+    )
+    .map_err(|e| format!("add failed: {e}"))?;
+    Ok((
+        Action::AddLinked {
+            track: stage.track,
+            audio_track,
+            at: stage.at,
+            video,
+            audio,
+        },
+        imported_v || imported_a,
+    ))
 }
 
 /// `:seek T` — move the playhead (and the monitor) to T. The stored

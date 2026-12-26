@@ -127,6 +127,46 @@ pub(crate) enum Cmd {
         /// Source out-point (default: end of file)
         #[arg(long = "out", value_name = "TIME", allow_negative_numbers = true)]
         out_point: Option<String>,
+        /// Also place the file's audio on the first audio track in the same link group
+        #[arg(long)]
+        linked: bool,
+    },
+    /// Group clips on distinct tracks into one link group (A/V sync or multi-cam)
+    Link {
+        /// Clip ids to link (two or more; commas accepted)
+        #[arg(value_name = "CLIP", num_args = 0.., value_delimiter = ',')]
+        clips: Vec<u32>,
+        /// Clip id to link (repeatable; commas accepted)
+        #[arg(long = "clip", value_name = "N", value_delimiter = ',')]
+        clip: Vec<u32>,
+        /// Comma-separated clip ids to link
+        #[arg(long = "clips", value_name = "IDS")]
+        clips_list: Option<String>,
+    },
+    /// Detach a clip from its link group
+    Unlink {
+        /// Clip id to unlink
+        #[arg(long, value_name = "N", required = true)]
+        clip: u32,
+    },
+    /// Internal: pure-model AddLinked spelling (parity tests / wire probes)
+    #[command(hide = true)]
+    AddLinked {
+        /// Video track number (1-based)
+        #[arg(long)]
+        track: usize,
+        /// Audio track number (1-based)
+        #[arg(long)]
+        audio_track: usize,
+        /// Timeline position
+        #[arg(long, allow_negative_numbers = true)]
+        at: String,
+        /// Video clip JSON
+        #[arg(long)]
+        video: String,
+        /// Audio clip JSON
+        #[arg(long)]
+        audio: String,
     },
     /// Remove a clip by id (see `nile show`); `--ripple` closes the gap
     Remove {

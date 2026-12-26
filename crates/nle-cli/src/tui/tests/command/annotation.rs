@@ -490,6 +490,7 @@ fn note_follows_the_active_video_track() {
         asset_out: Seconds::from_integer(5),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     })];
     p.save(&path).unwrap();
     let mut app = App::new(p, path.clone());

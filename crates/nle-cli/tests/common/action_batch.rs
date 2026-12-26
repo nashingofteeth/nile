@@ -26,6 +26,7 @@ pub fn clip_segment(id: u32, asset: u32, from: i64, to: i64, effects: Vec<Effect
         asset_out: seconds(to),
         speed: seconds(1),
         effects,
+        link: None,
     })
 }
 
@@ -285,6 +286,7 @@ pub fn keyed_actions() -> Vec<Action> {
                 asset_out: Seconds::new(5, 2),
                 speed: seconds(1),
                 effects: vec![keyed_crop(2)],
+                link: None,
             })],
         },
         Action::ReplaceRange {
@@ -298,6 +300,7 @@ pub fn keyed_actions() -> Vec<Action> {
                 asset_out: seconds(4),
                 speed: seconds(1),
                 effects: vec![keyed_crop(1)],
+                link: None,
             })],
         },
     ]

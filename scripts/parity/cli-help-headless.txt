@@ -9,6 +9,8 @@ Commands:
   init           Create an empty project
   import         Probe files and add them to the media pool
   add            Place a clip on the video track
+  link           Group clips on distinct tracks into one link group (A/V sync or multi-cam)
+  unlink         Detach a clip from its link group
   remove         Remove a clip by id (see `nile show`); `--ripple` closes the gap
   speed          Change a clip's playback speed (the track ripples to fit)
   trim-in        Move a segment's in-edge to a position (TUI `i`; `--ripple` = `I`)
@@ -126,6 +128,7 @@ Options:
       --at <TIME>       Timeline position (default: end of track)
       --in <TIME>       Source in-point (default: 0)
       --out <TIME>      Source out-point (default: end of file)
+      --linked          Also place the file's audio on the first audio track in the same link group
   -h, --help            Print help
 ########## nile adjustment ##########
 Adjustment layers: transparent effect layers over the lower composite
@@ -1017,6 +1020,19 @@ Arguments:
 Options:
   -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
   -h, --help            Print help
+########## nile link ##########
+Group clips on distinct tracks into one link group (A/V sync or multi-cam)
+
+Usage: nile link [OPTIONS] [CLIP]...
+
+Arguments:
+  [CLIP]...  Clip ids to link (two or more; commas accepted)
+
+Options:
+      --clip <N>        Clip id to link (repeatable; commas accepted)
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+      --clips <IDS>     Comma-separated clip ids to link
+  -h, --help            Print help
 ########## nile mcp ##########
 Expose the project to an agent over Model Context Protocol on stdio
 
@@ -1087,14 +1103,14 @@ Project-file maintenance (migrate old anchors/history)
 Usage: nile project [OPTIONS] <COMMAND>
 
 Commands:
-  migrate  Convert a v25/v26/v28/v29/v30/v31/v32 project to v33 (anchors, sync default, effect keys/colours, fade owners, adjustment layers)
+  migrate  Convert a v25/v26/v28/v29/v30/v31/v32/v33 project to v34 (anchors, sync default, effect keys/colours, fade owners, adjustment layers, link ids)
   help     Print this message or the help of the given subcommand(s)
 
 Options:
   -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
   -h, --help            Print help
 ########## nile project migrate ##########
-Convert a v25/v26/v28/v29/v30/v31/v32 project to v33 (anchors, sync default, effect keys/colours, fade owners, adjustment layers)
+Convert a v25/v26/v28/v29/v30/v31/v32/v33 project to v34 (anchors, sync default, effect keys/colours, fade owners, adjustment layers, link ids)
 
 Usage: nile project migrate [OPTIONS]
 
@@ -1735,6 +1751,15 @@ Undo the last edit (TUI `u`; works on TUI-made edits too)
 Usage: nile undo [OPTIONS]
 
 Options:
+  -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
+  -h, --help            Print help
+########## nile unlink ##########
+Detach a clip from its link group
+
+Usage: nile unlink [OPTIONS] --clip <N>
+
+Options:
+      --clip <N>        Clip id to unlink
   -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
   -h, --help            Print help
 ########## nile yank ##########

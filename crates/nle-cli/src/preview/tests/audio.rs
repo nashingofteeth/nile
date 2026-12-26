@@ -52,6 +52,7 @@ fn a_continuous_audio_master_is_cached() {
             asset_out: Seconds::from_integer(1),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         }),
         TimelineSegment::Gap(TimelineGap {
             duration: Seconds::new(1, 2),
@@ -217,6 +218,7 @@ fn audio_hash_tracks_settings_and_ignores_clip_ids_and_splits() {
         asset_out: secs(2),
         speed: secs(1),
         effects: Vec::new(),
+        link: None,
     })];
     let whole = audio_hash(&p);
     let mut split = p.clone();
@@ -228,6 +230,7 @@ fn audio_hash_tracks_settings_and_ignores_clip_ids_and_splits() {
             asset_out: secs(1),
             speed: secs(1),
             effects: Vec::new(),
+            link: None,
         }),
         TimelineSegment::Clip(TimelineClip {
             id: 8,
@@ -236,6 +239,7 @@ fn audio_hash_tracks_settings_and_ignores_clip_ids_and_splits() {
             asset_out: secs(2),
             speed: secs(1),
             effects: Vec::new(),
+            link: None,
         }),
     ];
     assert_eq!(
