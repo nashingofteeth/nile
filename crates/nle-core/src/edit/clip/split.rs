@@ -37,6 +37,7 @@ pub fn split_on(project: &Project, track: usize, playhead: f64) -> Result<Batch,
             let left = c.split_left_at(left_len);
             let mut right = c.split_right_at(left_len);
             right.id = project.next_clip_id()?;
+            right.link = None;
             let before = Segment::Clip(c.clone());
             Ok(Batch {
                 ops: replace_with_many(

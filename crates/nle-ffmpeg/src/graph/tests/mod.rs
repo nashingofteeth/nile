@@ -59,6 +59,7 @@ fn project_with_two_clips() -> Project {
             asset_out: Seconds::from_integer(10),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         }),
         Segment::Gap(Gap {
             duration: Seconds::from_integer(2),
@@ -70,6 +71,7 @@ fn project_with_two_clips() -> Project {
             asset_out: Seconds::from_integer(5),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         }),
     ];
     p
@@ -91,6 +93,7 @@ fn project_with_two_video_tracks() -> Project {
             asset_out: Seconds::from_integer(2),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         }),
     ];
     p

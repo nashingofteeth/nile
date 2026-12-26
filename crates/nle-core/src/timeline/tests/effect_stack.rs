@@ -148,6 +148,7 @@ fn clip_with(effects: Vec<Effect>) -> Clip {
         asset_out: Seconds::from_integer(5),
         speed: Seconds::from_integer(1),
         effects,
+        link: None,
     }
 }
 

@@ -284,6 +284,7 @@ fn rebuild_clamps_and_drops_the_old_stack() {
         asset_out: Seconds::from_integer(9),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     })];
     let (doc, notes) = Document::rebuild(p);
     assert_eq!(doc.depth(), 0);
@@ -387,6 +388,7 @@ fn one_second_clip(asset: u32) -> Segment {
         asset_out: Seconds::from_integer(1),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     })
 }
 

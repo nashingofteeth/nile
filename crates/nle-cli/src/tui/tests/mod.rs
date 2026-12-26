@@ -66,6 +66,7 @@ fn asset_project() -> Project {
                     asset_out: Seconds::from_integer(4),
                     speed: Seconds::from_integer(1),
                     effects: Vec::new(),
+                    link: None,
                 }),
                 TimelineSegment::Gap(TimelineGap {
                     duration: Seconds::from_integer(2),
@@ -77,6 +78,7 @@ fn asset_project() -> Project {
                     asset_out: Seconds::from_integer(2),
                     speed: Seconds::from_integer(1),
                     effects: Vec::new(),
+                    link: None,
                 }),
             ],
         }],
@@ -97,6 +99,7 @@ fn blend_pair() -> Project {
             asset_out: Seconds::from_integer(out),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         })
     };
     p.timeline.tracks[0].segments = vec![clip(1, 3), clip(2, 3)];
@@ -168,6 +171,7 @@ fn seg_clip(id: u32, dur: i64) -> TimelineSegment {
         asset_out: Seconds::from_integer(dur),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     })
 }
 

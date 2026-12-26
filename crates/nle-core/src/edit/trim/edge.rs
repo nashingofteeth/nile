@@ -74,12 +74,8 @@ pub(super) fn trim_in_at_on(
         }
         let (asset_in, _) = checked_source_edge(c, delta, &c.asset_in, true)?;
         let mut after = Clip {
-            id: c.id,
-            asset: c.asset,
             asset_in,
-            asset_out: c.asset_out,
-            speed: c.speed,
-            effects: c.effects.clone(),
+            ..c.clone()
         };
         after.rebase_crop_keys(delta);
         let duration = after
@@ -283,12 +279,8 @@ pub(super) fn trim_out_at_on(
         }
         let (asset_out, _) = checked_source_edge(c, new_len, &c.asset_in, true)?;
         let after = Clip {
-            id: c.id,
-            asset: c.asset,
-            asset_in: c.asset_in,
             asset_out,
-            speed: c.speed,
-            effects: c.effects.clone(),
+            ..c.clone()
         };
         let duration = after
             .checked_duration()

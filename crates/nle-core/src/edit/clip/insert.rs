@@ -25,6 +25,20 @@ pub fn ripple_other_tracks(
     dur: Seconds,
     next: &mut Option<u32>,
 ) -> Result<Vec<EditOp>, EditError> {
+    ripple_other_tracks_skipping(project, except, at, dur, next, &HashSet::new())
+}
+
+/// [`ripple_other_tracks`] with tracks a linked edit already moved excluded:
+/// a link member is shifted once by its own group edit, never again by the
+/// base-track sync ripple.
+pub fn ripple_other_tracks_skipping(
+    project: &Project,
+    except: usize,
+    at: f64,
+    dur: Seconds,
+    next: &mut Option<u32>,
+    skip: &HashSet<usize>,
+) -> Result<Vec<EditOp>, EditError> {
     if dur <= Seconds::from_integer(0) {
         return Ok(Vec::new());
     }
@@ -32,7 +46,12 @@ pub fn ripple_other_tracks(
     let gap = Segment::Gap(Gap { duration: dur });
     let mut ops = Vec::new();
     for (ti, tr) in project.timeline.tracks.iter().enumerate() {
-        if ti == except || !tr.sync || tr.segments.is_empty() || tr.end() <= at {
+        if ti == except
+            || skip.contains(&ti)
+            || !tr.sync
+            || tr.segments.is_empty()
+            || tr.end() <= at
+        {
             continue;
         }
         let insert_at = match tr.index_at(at) {
@@ -200,6 +219,7 @@ fn split_segment_at(
             let left = c.split_left_at(offset);
             let mut right = c.split_right_at(offset);
             right.id = take_id_avoiding(next_id, reserved)?;
+            right.link = None;
             Ok((Segment::Clip(left), Segment::Clip(right)))
         }
         Segment::Gap(g) => {
@@ -441,6 +461,7 @@ fn insert_inside_segment(
             let left = Segment::Clip(c.split_left_at(offset));
             let mut right = c.split_right_at(offset);
             right.id = take_id(next)?;
+            right.link = None;
             let right = Segment::Clip(right);
             let mut pieces = vec![left];
             pieces.extend(payload);

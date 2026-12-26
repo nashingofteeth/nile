@@ -527,6 +527,7 @@ pub(crate) fn insert_from_pool(app: &mut App, player: &dyn Mpv) {
         asset_out: src_out,
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     });
     let inserted = run_action(
         app,

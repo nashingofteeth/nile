@@ -200,6 +200,7 @@ fn paste_carries_an_explicit_segment() {
         asset_out: Seconds::from_integer(3),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     });
     let value = round_trip(Action::Paste {
         track: 0,

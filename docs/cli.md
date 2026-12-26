@@ -26,7 +26,7 @@ nile import-otio extra.otio --append --track 2  # target another video track
 nile import-edl audio.edl --media . --size 1280x720  # canvas for audio-only
 # explicit parts join one recording (argument order; repeatable flag)
 nile import "clip one.mp4" 'b roll.mov'   # quoted paths (the shell eats these)
-nile add intro.mp4 --in 2.5 --out 7       # auto-imports a new file
+nile add intro.mp4 --in 2.5 --out 7       # auto-imports; --linked adds video+audio pair
 nile add b-roll.mov --at 10 --track 2     # tracks are 1-based
 nile add card.png --out 8                 # a still image (default 5 s)
 nile track add video                      # overlay track
@@ -59,7 +59,6 @@ nile -p other.json show                   # one-command override
 nile show                                 # or --json (the persisted project)
 nile show --json --maps                   # add derived time and group maps
 nile show --sequence 1                    # report another timeline
-
 # Annotations: source notes are edit-proof; timeline notes follow clips
 nile annotation add "check the cut" --asset 1 --time 1.5
 nile annotation add "mic check" --group 2 --time 3  # group-clock time
@@ -71,7 +70,7 @@ nile annotation add --marker "Act 2" --timeline --at 30 --to 45 # clip-relative 
 nile annotation retitle 3 "New title"   # blank "" clears a marker title
 nile annotation retarget 23 --anchor '{"on":"sequence","time":"2/1"}'
 # repair a timeline clip/source/sequence anchor after destructive edits
-nile project migrate                      # v25/v26/v28/v29/v30/v31/v32 project -> v33; reset pre-v36 history
+nile project migrate                      # v25/v26/v28/v29/v30/v31/v32/v33 project -> v34; reset pre-v37 history
 # CHECK = cam|crop-stable|work-in-frame|subject-in-frame|words-complete|absent|no-sliver
 nile annotation add --expect cam --asset 1 --timeline --at 2 --to 5
 nile annotation add --expect crop-stable --max-move 10 --timeline --at 2 --track 2
@@ -130,7 +129,6 @@ nile media rm 3                           # only unused assets
 nile cache prune [--days N] [--dry-run]   # this project's disposable cache
 nile seek 12.5                            # shared playhead
 ```
-
 ## Timeline edits
 
 ```sh
@@ -147,6 +145,8 @@ nile paste --at 5 --ripple
 nile delete --from-seg 0 --to-seg 1
 nile yank --from-seg 0 --to-seg 1
 nile paste --range --at 5
+nile link 1 2                             # group clips on distinct tracks (A/V or multi-cam)
+nile unlink --clip 2                      # detach one member (a two-member group clears both)
 nile extend --clip 3 --edge out --to 8
 nile speed 3 50                           # clip #3 at 50%
 nile transition --at 3 --frames 20       # new: dissolve/fade/dip [--color C]; existing: omit kind/len to keep

@@ -94,6 +94,7 @@ fn a_zero_speed_paste_does_not_latch_the_socket_server_read_only() {
                 asset_out: nle_core::Seconds::from_integer(4),
                 speed: nle_core::Seconds::from_integer(0),
                 effects: Vec::new(),
+                link: None,
             },
         )),
     };

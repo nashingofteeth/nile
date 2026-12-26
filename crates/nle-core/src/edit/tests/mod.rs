@@ -90,6 +90,7 @@ fn two_track_fixture() -> Project {
         asset_out: Seconds::from_integer(3),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     })];
     let ai = p.timeline.add_track(TrackKind::Audio);
     p.timeline.tracks[ai].segments = vec![Segment::Clip(Clip {
@@ -99,6 +100,7 @@ fn two_track_fixture() -> Project {
         asset_out: Seconds::from_integer(4),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     })];
     p
 }
@@ -150,6 +152,7 @@ fn clip_pair() -> Project {
             asset_out: Seconds::from_integer(out),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         })
     };
     p.timeline.video_track_mut().unwrap().segments = vec![clip(1, 0, 3), clip(2, 0, 3)];

@@ -5,7 +5,7 @@
 //! alongside their model because a hand-edited file and a stale CLI argument
 //! must fail the same way.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use super::id::id_has_room;
 use super::{Asset, Project, ProjectError, SequenceOrigin, check_sequence_fps};
@@ -15,6 +15,31 @@ use crate::time::{Seconds, format_seconds};
 use crate::timeline::{
     AdjustmentSegment, Segment, TextSegment, TimelineError, TrackKind, Transition, TransitionSource,
 };
+
+fn validate_link_groups(
+    sequence_id: u32,
+    links: BTreeMap<u32, Vec<usize>>,
+) -> Result<(), ProjectError> {
+    for (link, tracks) in links {
+        if tracks.len() < 2 {
+            return Err(ProjectError::LinkGroup(
+                sequence_id,
+                link,
+                "dangling link id — a link group needs at least two clips on distinct tracks"
+                    .to_string(),
+            ));
+        }
+        let mut seen = HashSet::new();
+        if tracks.iter().any(|ti| !seen.insert(*ti)) {
+            return Err(ProjectError::LinkGroup(
+                sequence_id,
+                link,
+                "two linked clips sit on the same track".to_string(),
+            ));
+        }
+    }
+    Ok(())
+}
 
 impl Project {
     /// Structural sanity of the whole project.
@@ -98,7 +123,8 @@ impl Project {
             // id-addressed action ambiguous. One inserting pass keeps
             // validation O(segments) on load, save and every history apply.
             let mut segment_ids = HashSet::new();
-            for track in &sequence.timeline.tracks {
+            let mut link_tracks: BTreeMap<u32, Vec<usize>> = BTreeMap::new();
+            for (ti, track) in sequence.timeline.tracks.iter().enumerate() {
                 for (si, seg) in track.segments.iter().enumerate() {
                     match seg {
                         Segment::Gap(_) => {}
@@ -114,6 +140,10 @@ impl Project {
                             // asset on an audio track exported silence).
                             if let Some(reason) = asset.wrong_kind(track.kind) {
                                 return Err(ProjectError::Asset(clip.asset, reason));
+                            }
+                            if let Some(link) = clip.link {
+                                id_has_room("link", link.get())?;
+                                link_tracks.entry(link.get()).or_default().push(ti);
                             }
                         }
                         Segment::Text(text) => {
@@ -141,6 +171,7 @@ impl Project {
                     }
                 }
             }
+            validate_link_groups(sequence.id, link_tracks)?;
         }
         if annotations {
             self.validate_annotations()?;

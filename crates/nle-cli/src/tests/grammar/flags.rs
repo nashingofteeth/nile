@@ -39,6 +39,9 @@ fn every_action_verb_flag_is_pinned_on_its_own_verb() {
         "text",
         "adjustment",
         "replace-range",
+        "link",
+        "unlink",
+        "add-linked",
     ];
 
     // Everything else: no catalog Action, so there is no `:cmd` spelling for

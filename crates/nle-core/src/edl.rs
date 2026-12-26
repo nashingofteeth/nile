@@ -389,14 +389,14 @@ pub fn build(
                             return Err(BuildError::BadSpan { event: ev.num });
                         }
                         let speed = Seconds::new(src_out - src_in, rec_out - rec_in);
-                        segs.push(Segment::Clip(Clip {
-                            id: next_id,
+                        let mut clip = Clip::new(
+                            next_id,
                             asset,
-                            asset_in: span(src_in, ev.num)?,
-                            asset_out: span(src_out, ev.num)?,
-                            speed,
-                            effects: Vec::new(),
-                        }));
+                            span(src_in, ev.num)?,
+                            span(src_out, ev.num)?,
+                        );
+                        clip.speed = speed;
+                        segs.push(Segment::Clip(clip));
                         next_id += 1;
                     }
                     // A black event (`BL`) is empty space, not a clip — the

@@ -22,6 +22,7 @@ fn the_active_audio_track_shows_a_waveform_row() {
         asset_out: Seconds::from_integer(3),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     })];
     let mut app = App::new(p, temp_project_path("wave-render"));
     app.active_track = ti;

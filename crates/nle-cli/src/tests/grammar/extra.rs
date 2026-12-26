@@ -44,3 +44,26 @@ fn job_cancel_requires_an_id_or_batch_at_clap_parse_time() {
         "id and --batch conflict"
     );
 }
+
+/// A `:cmd` line for an argv: JSON-valued flags need shell-style single
+/// quotes so the tokenizer keeps their double quotes intact.
+pub(super) fn colon_spec(argv: &[&str]) -> String {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < argv.len() {
+        let tok = argv[i];
+        if matches!(tok, "--video" | "--audio") && i + 1 < argv.len() {
+            out.push(format!("{tok} '{}'", argv[i + 1]));
+            i += 2;
+        } else if let Some((flag, value)) = tok.split_once('=')
+            && matches!(flag, "--video" | "--audio")
+        {
+            out.push(format!("{flag}='{value}'"));
+            i += 1;
+        } else {
+            out.push(tok.to_string());
+            i += 1;
+        }
+    }
+    out.join(" ")
+}

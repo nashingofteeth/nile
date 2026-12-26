@@ -204,6 +204,7 @@ fn o_on_gap_extends_next_clip_head() {
         asset_out: Seconds::from_integer(3),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     });
     let mut h = History::default();
     let batch = trim_out(&p, 2.5).unwrap();
@@ -262,6 +263,7 @@ fn i_on_leading_gap_shortens_from_the_front() {
             asset_out: Seconds::from_integer(2),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         }),
     ];
     let mut h = History::default();
@@ -395,6 +397,7 @@ fn edge_trims_at_a_shared_cut_still_address_the_two_neighbours() {
                 asset_out: Seconds::from_integer(2),
                 speed: Seconds::from_integer(1),
                 effects: Vec::new(),
+                link: None,
             }),
             Segment::Gap(Gap {
                 duration: Seconds::from_integer(1),
@@ -406,6 +409,7 @@ fn edge_trims_at_a_shared_cut_still_address_the_two_neighbours() {
                 asset_out: Seconds::from_integer(2),
                 speed: Seconds::from_integer(1),
                 effects: Vec::new(),
+                link: None,
             }),
         ];
         p
@@ -655,6 +659,7 @@ fn a_speed_retimed_clip_keeps_one_frame_of_source() {
         asset_out: Seconds::from_integer(4),
         speed: Seconds::from_integer(2),
         effects: Vec::new(),
+        link: None,
     })];
     let mut h = History::default();
     let batch = trim_at_on(&p, 0, 0.0, true, false).unwrap();
@@ -692,6 +697,7 @@ fn adjacent_gaps_trim_as_one_region() {
                 asset_out: Seconds::from_integer(2),
                 speed: Seconds::from_integer(1),
                 effects: Vec::new(),
+                link: None,
             }),
             Segment::Clip(Clip {
                 id: 9,
@@ -700,6 +706,7 @@ fn adjacent_gaps_trim_as_one_region() {
                 asset_out: Seconds::from_integer(2),
                 speed: Seconds::from_integer(1),
                 effects: Vec::new(),
+                link: None,
             }),
         ];
         p
@@ -788,6 +795,7 @@ fn a_one_frame_clip_cannot_be_trimmed_at_its_opposite_edge() {
         asset_out: Seconds::new(1, 30),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     })];
     for (out, at) in [(true, 0.0), (false, 1.0 / 30.0)] {
         assert!(

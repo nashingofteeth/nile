@@ -16,6 +16,7 @@ fn set_transition_kind_on_preserves_sides_rates_effects_and_owner() {
         asset_out: Seconds::from_integer(4),
         speed: Seconds::from_integer(2),
         effects: vec![Effect::eq(0.2, 1.0, 1.0)],
+        link: None,
     })];
     let mut h = History::default();
     let batch = add_transition(

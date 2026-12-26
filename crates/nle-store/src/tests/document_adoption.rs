@@ -37,6 +37,7 @@ fn a_dropped_paste_on_a_rate_less_sequence_restores_the_adopted_format() {
         asset_out: Seconds::from_integer(1),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     });
     let out = doc
         .edit(
@@ -83,6 +84,7 @@ fn a_pasted_clip_undoes_after_save_with_an_existing_off_grid_clip() {
         asset_out: Seconds::from_integer(1),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     })];
     let mut doc = Document::new(p);
     let mut register = None;
@@ -98,6 +100,7 @@ fn a_pasted_clip_undoes_after_save_with_an_existing_off_grid_clip() {
                 asset_out: Seconds::from_integer(1),
                 speed: Seconds::from_integer(1),
                 effects: Vec::new(),
+                link: None,
             })),
         },
         0.0,
@@ -143,6 +146,7 @@ fn set_sequence_adoption_keeps_prior_history_undoable_after_save() {
                 asset_out: Seconds::from_integer(1),
                 speed: Seconds::from_integer(1),
                 effects: Vec::new(),
+                link: None,
             })),
         },
         0.0,
@@ -195,6 +199,7 @@ fn adoption_rescales_recorded_playhead_frames() {
                 asset_out: Seconds::from_integer(1),
                 speed: Seconds::from_integer(1),
                 effects: Vec::new(),
+                link: None,
             })),
         },
         2.0,
@@ -227,6 +232,7 @@ fn format_adoption_reanchors_or_drops_timeline_annotations() {
         asset_out: Seconds::from_integer(1),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     })];
     let mut doc = Document::new(p);
     let id = doc
@@ -267,6 +273,7 @@ fn prior_history_annotation_survives_adoption_undo_after_save() {
         asset_out: Seconds::from_integer(1),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     })];
     let mut doc = Document::new(p);
     let id = doc
@@ -309,6 +316,7 @@ fn two_track_document_without_canvas() -> (Document, u32) {
         asset_out: Seconds::from_integer(4),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     })];
     let second = p.timeline.add_track(nle_core::timeline::TrackKind::Video);
     p.timeline.tracks[second].segments = vec![Segment::Clip(Clip {
@@ -318,6 +326,7 @@ fn two_track_document_without_canvas() -> (Document, u32) {
         asset_out: Seconds::from_integer(2),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     })];
     (Document::new(p), asset)
 }
@@ -334,6 +343,7 @@ fn rate_less_two_track_document() -> (Document, u32) {
         asset_out: Seconds::from_integer(4),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     })];
     let second = p.timeline.add_track(nle_core::timeline::TrackKind::Video);
     p.timeline.tracks[second].segments = vec![Segment::Clip(Clip {
@@ -343,6 +353,7 @@ fn rate_less_two_track_document() -> (Document, u32) {
         asset_out: Seconds::from_integer(2),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     })];
     (Document::new(p), asset)
 }
@@ -383,6 +394,7 @@ fn adoption_keeps_cross_track_annotation_undo() {
                 asset_out: Seconds::from_integer(1),
                 speed: Seconds::from_integer(1),
                 effects: Vec::new(),
+                link: None,
             })),
         },
         0.0,
@@ -433,6 +445,7 @@ fn annotation_change_survives_later_split_across_adoption() {
                 asset_out: Seconds::from_integer(1),
                 speed: Seconds::from_integer(1),
                 effects: Vec::new(),
+                link: None,
             })),
         },
         0.0,
@@ -483,6 +496,7 @@ fn batch_adoption_after_recorded_action_groups() {
                         asset_out: Seconds::from_integer(1),
                         speed: Seconds::from_integer(1),
                         effects: Vec::new(),
+                        link: None,
                     })),
                 },
             ],
@@ -508,6 +522,7 @@ fn cross_track_annotation_history_survives_later_split_across_adoption() {
         asset_out: Seconds::from_integer(4),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     })];
     let second = p.timeline.add_track(nle_core::timeline::TrackKind::Video);
     p.timeline.tracks[second].segments = vec![Segment::Clip(Clip {
@@ -517,6 +532,7 @@ fn cross_track_annotation_history_survives_later_split_across_adoption() {
         asset_out: Seconds::from_integer(4),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     })];
     let mut doc = Document::new(p);
     let note = doc
@@ -554,6 +570,7 @@ fn cross_track_annotation_history_survives_later_split_across_adoption() {
                 asset_out: Seconds::from_integer(1),
                 speed: Seconds::from_integer(1),
                 effects: Vec::new(),
+                link: None,
             })),
         },
         0.0,
@@ -602,6 +619,7 @@ fn mid_batch_adoption_rebaseline_does_not_orphan_earlier_action() {
                         asset_out: Seconds::from_integer(2),
                         speed: Seconds::from_integer(1),
                         effects: Vec::new(),
+                        link: None,
                     })),
                 },
             ],
@@ -632,6 +650,7 @@ fn adoption_clamp_keeps_history_annotations_in_their_own_state() {
         asset_out: Seconds::from_integer(10),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     })];
     let mut doc = Document::new(p);
     let note = doc
@@ -674,6 +693,7 @@ fn adoption_clamp_keeps_history_annotations_in_their_own_state() {
                 asset_out: Seconds::from_integer(1),
                 speed: Seconds::from_integer(1),
                 effects: Vec::new(),
+                link: None,
             })),
         },
         0.0,

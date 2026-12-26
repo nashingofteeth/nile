@@ -252,6 +252,7 @@ fn x_at_a_clip_adjustment_cut_opens_the_adjustment() {
             asset_out: Seconds::from_integer(2),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         }),
         TimelineSegment::Adjustment(AdjustmentSegment {
             id: 2,

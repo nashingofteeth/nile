@@ -53,6 +53,7 @@ fn sample_project() -> Project {
             asset_out: Seconds::from_integer(2),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         }),
         0.0,
     )
@@ -67,6 +68,7 @@ fn sample_project() -> Project {
             asset_out: Seconds::from_integer(5),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         }),
         2.0,
     )
@@ -90,6 +92,7 @@ fn audio_track_clip(id: u32) -> Track {
             asset_out: Seconds::from_integer(2),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         })],
     }
 }

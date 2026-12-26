@@ -294,6 +294,43 @@
         "frames": 30
       },
       "track": 0
+    },
+    {
+      "action": "add_linked",
+      "at": 1.0,
+      "audio": {
+        "Clip": {
+          "asset": 1,
+          "asset_in": "0/1",
+          "asset_out": "2/1",
+          "effects": [],
+          "id": 0,
+          "speed": "1/1"
+        }
+      },
+      "audio_track": 1,
+      "track": 0,
+      "video": {
+        "Clip": {
+          "asset": 1,
+          "asset_in": "0/1",
+          "asset_out": "2/1",
+          "effects": [],
+          "id": 0,
+          "speed": "1/1"
+        }
+      }
+    },
+    {
+      "action": "link",
+      "clips": [
+        1,
+        2
+      ]
+    },
+    {
+      "action": "unlink",
+      "clip": 1
     }
   ]
 }

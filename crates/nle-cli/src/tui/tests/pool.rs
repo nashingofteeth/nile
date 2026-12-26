@@ -30,6 +30,7 @@ fn media_pool_guarded_removal() {
         asset_out: Seconds::from_integer(5),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     });
     let batch = edit::paste_ripple(&p, &snapshot, 0.0).unwrap();
     p.timeline = {
@@ -67,6 +68,7 @@ fn media_pool_insert_is_undoable() {
         asset_out: app.project.media[0].duration().unwrap(),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     });
     let batch = edit::paste_ripple(&app.project, &snapshot, app.playhead).unwrap();
     let frame = frame_of(app.project.fps.as_ref(), 0.0);
@@ -258,6 +260,7 @@ fn pool_insert_uses_whole_frames() {
         asset_out: whole,
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     });
     let batch = edit::paste_ripple(&app.project, &snapshot, 0.0).unwrap();
     app.project.apply(batch, 0).unwrap();
@@ -733,6 +736,7 @@ fn inserting_at_the_start_ripples_an_audio_track() {
         asset_out: Seconds::from_integer(2),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     })];
     let (spare, _) = p
         .add_asset("/media/spare.mp4".into(), p.asset(1).unwrap().probe.clone())

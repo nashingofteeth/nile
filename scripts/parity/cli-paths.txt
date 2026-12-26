@@ -59,6 +59,7 @@ nile job rm
 nile job show
 nile job submit
 nile job watch
+nile link
 nile mcp
 nile media
 nile media ls
@@ -111,4 +112,5 @@ nile trim
 nile trim-in
 nile trim-out
 nile undo
+nile unlink
 nile yank

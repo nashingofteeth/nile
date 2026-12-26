@@ -22,6 +22,7 @@ fn seg_clip(id: u32, ain: i64, aout: i64) -> TimelineSegment {
         asset_out: Seconds::from_integer(aout),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     })
 }
 fn probe_report(duration: &str) -> nle_core::RawProbe {
@@ -63,6 +64,7 @@ fn composite_project() -> Project {
         asset_out: Seconds::from_integer(4),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     })];
     let ti = p.timeline.add_track(nle_core::timeline::TrackKind::Video);
     p.timeline.tracks[ti].segments = vec![
@@ -76,6 +78,7 @@ fn composite_project() -> Project {
             asset_out: Seconds::from_integer(1),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         }),
         TimelineSegment::Gap(TimelineGap {
             duration: Seconds::from_integer(2),

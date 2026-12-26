@@ -44,6 +44,7 @@ fn p_replaces_underneath() {
         asset_out: Seconds::from_integer(3),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     };
     let batch = paste(&p, &Segment::Clip(three.clone()), 2.0).unwrap();
     assert!(batch.desc.contains("replaced clip #2"), "{}", batch.desc);
@@ -66,6 +67,7 @@ fn p_replaces_underneath() {
         asset_out: Seconds::new(1, 2),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     };
     let batch = paste(&p, &Segment::Clip(half.clone()), 1.0).unwrap();
     h.apply(&mut p, batch, 0).unwrap();
@@ -110,6 +112,7 @@ fn p_ripple_inserts_and_grows() {
         asset_out: Seconds::new(1, 2), // 0.5s
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     };
 
     // mid-clip: split + insert between
@@ -298,6 +301,7 @@ fn a_ripple_paste_in_an_off_grid_gap_leaves_no_slivers() {
             asset_out: out,
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         })
     };
     // A clip ending half a frame early, then a 1 s gap: the playhead at
@@ -501,6 +505,7 @@ fn overwrite_paste_inside_a_blend_extends_the_left_handle() {
             asset_out: Seconds::from_integer(2),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         }),
         Segment::Clip(Clip {
             id: 2,
@@ -509,6 +514,7 @@ fn overwrite_paste_inside_a_blend_extends_the_left_handle() {
             asset_out: Seconds::from_integer(4),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         }),
     ];
     let mut h = History::default();
@@ -569,6 +575,7 @@ fn overwrite_paste_ending_inside_a_blend_extends_the_right_handle() {
             asset_out: Seconds::from_integer(2),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         }),
         Segment::Clip(Clip {
             id: 2,
@@ -577,6 +584,7 @@ fn overwrite_paste_ending_inside_a_blend_extends_the_right_handle() {
             asset_out: Seconds::from_integer(4),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         }),
     ];
     let mut h = History::default();
@@ -599,6 +607,7 @@ fn overwrite_paste_ending_inside_a_blend_extends_the_right_handle() {
         asset_out: Seconds::from_integer(1),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     });
     let batch = paste(&p, &one, 0.5).unwrap();
     h.apply(&mut p, batch, 0).unwrap();
@@ -684,6 +693,7 @@ fn overwrite_paste_ending_at_a_blend_start_keeps_the_blend() {
             asset_out: Seconds::from_integer(2),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         }),
         Segment::Clip(Clip {
             id: 2,
@@ -692,6 +702,7 @@ fn overwrite_paste_ending_at_a_blend_start_keeps_the_blend() {
             asset_out: Seconds::from_integer(4),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         }),
     ];
     let mut h = History::default();
@@ -714,6 +725,7 @@ fn overwrite_paste_ending_at_a_blend_start_keeps_the_blend() {
         asset_out: Seconds::new(1, 2),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     });
     let batch = paste(&p, &half, 0.5).unwrap();
     h.apply(&mut p, batch, 0).unwrap();
@@ -755,6 +767,7 @@ fn overwrite_paste_starting_at_a_blend_far_edge_reanchors_the_b() {
             asset_out: Seconds::from_integer(2),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         }),
         Segment::Clip(Clip {
             id: 2,
@@ -763,6 +776,7 @@ fn overwrite_paste_starting_at_a_blend_far_edge_reanchors_the_b() {
             asset_out: Seconds::from_integer(4),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         }),
     ];
     let mut h = History::default();
@@ -785,6 +799,7 @@ fn overwrite_paste_starting_at_a_blend_far_edge_reanchors_the_b() {
         asset_out: Seconds::from_integer(2),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     });
     let batch = paste(&p, &one, 2.0).unwrap();
     h.apply(&mut p, batch, 0).unwrap();
@@ -821,6 +836,7 @@ fn overwrite_gap_ending_at_a_blend_start_refuses() {
             asset_out: Seconds::from_integer(out),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         })
     };
     p.timeline.video_track_mut().unwrap().segments = vec![clip(1, 0, 2), clip(2, 2, 4)];
@@ -857,6 +873,7 @@ fn ripple_paste_at_a_blend_far_edge_reanchors_the_b() {
             asset_out: Seconds::from_integer(out),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         })
     };
     p.timeline.video_track_mut().unwrap().segments = vec![clip(1, 0, 2), clip(2, 2, 4)];

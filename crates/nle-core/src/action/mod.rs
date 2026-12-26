@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use crate::annotation::{Anchor, AnnotationKind};
 use crate::time::Seconds;
 use crate::timeline::{
-    Ease, Effect, Gap, ResolvedEffect, Segment, TextStyle, TrackKind, TransitionKind,
+    Clip, Ease, Effect, Gap, ResolvedEffect, Segment, TextStyle, TrackKind, TransitionKind,
 };
 
 /// Default crossfade length, in project frames.
@@ -596,6 +596,32 @@ pub enum Action {
         /// How long the layer runs.
         len: AdjustmentLen,
     },
+    /// Insert a video and an audio clip as one linked pair in a single undo
+    /// entry. The model allocates the link id; both clips share one id and
+    /// start at `at` on their tracks.
+    AddLinked {
+        /// 0-based video track index.
+        track: usize,
+        /// 0-based audio track index.
+        audio_track: usize,
+        /// Timeline position to insert at, in seconds.
+        at: f64,
+        /// The video clip template (asset and source span).
+        video: Segment,
+        /// The audio clip template (asset and source span).
+        audio: Segment,
+    },
+    /// Link two or more existing clips on distinct tracks into one group.
+    Link {
+        /// Clip ids to group (at least two, one per track).
+        clips: Vec<u32>,
+    },
+    /// Remove a clip from its link group (a two-member group clears both;
+    /// a larger group keeps the rest linked).
+    Unlink {
+        /// Clip id to detach.
+        clip: u32,
+    },
     /// Step back one history entry (`u`, `:undo`).
     Undo,
     /// Re-apply the newest undone entry (`:redo`).
@@ -806,6 +832,25 @@ action_table! {
         at: 1.0,
         len: AdjustmentLen::Frames(30),
     },
+    37 => Action::AddLinked { .. } => Action::AddLinked {
+        track: 0,
+        audio_track: 1,
+        at: 1.0,
+        video: Segment::Clip(Clip::new(
+            0,
+            1,
+            Seconds::from_integer(0),
+            Seconds::from_integer(2),
+        )),
+        audio: Segment::Clip(Clip::new(
+            0,
+            1,
+            Seconds::from_integer(0),
+            Seconds::from_integer(2),
+        )),
+    },
+    38 => Action::Link { .. } => Action::Link { clips: vec![1, 2] },
+    39 => Action::Unlink { .. } => Action::Unlink { clip: 1 },
 }
 
 /// What running an action produced. `changed` tells the caller whether

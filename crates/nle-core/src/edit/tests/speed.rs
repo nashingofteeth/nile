@@ -49,6 +49,7 @@ fn split_maps_timeline_to_source_at_speed() {
         asset_out: Seconds::from_integer(4),
         speed: Seconds::from_integer(2),
         effects: Vec::new(),
+        link: None,
     })];
     let mut h = History::default();
     let batch = split(&p, 1.0).unwrap();
@@ -80,6 +81,7 @@ fn trim_scales_timeline_delta_into_source() {
         asset_out: Seconds::from_integer(4),
         speed: Seconds::new(1, 2),
         effects: Vec::new(),
+        link: None,
     })];
     let mut h = History::default();
     // trim the head to timeline 2.0: 2s of timeline = 1s of source
@@ -141,6 +143,7 @@ fn set_speed_refuses_hostile_transition_bounds_instead_of_panicking() {
             asset_out: Seconds::new(big - 1, big),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         }),
     ];
 
@@ -183,6 +186,7 @@ fn set_speed_refuses_hostile_fps_with_a_blend_instead_of_panicking() {
             asset_out: Seconds::from_integer(1),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         }),
     ];
 
@@ -221,6 +225,7 @@ fn set_speed_refuses_a_sub_frame_span() {
         asset_out: Seconds::new(2, 30),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     })];
     assert!(matches!(
         set_speed(&p, 1, Seconds::from_integer(6)),
@@ -248,6 +253,7 @@ fn set_speed_refuses_a_sub_frame_span() {
         asset_out: Seconds::from_integer(3),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     })];
     assert!(matches!(
         set_speed(&p, 1, Seconds::from_integer(100)),
@@ -301,6 +307,7 @@ fn set_speed_lands_the_duration_on_the_frame_grid() {
         asset_out: Seconds::from_integer(3), // exactly the media
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     })];
     let mut h = History::default();
     let batch = set_speed(&p, 1, Seconds::new(7, 10)).unwrap();
@@ -342,6 +349,7 @@ fn a_speed_change_keeps_crop_keys_on_their_source_frames() {
             )],
             origin: Seconds::from_integer(0),
         }],
+        link: None,
     })];
     let mut h = History::default();
 

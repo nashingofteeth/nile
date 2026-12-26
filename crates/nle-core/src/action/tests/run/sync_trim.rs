@@ -177,6 +177,7 @@ fn a_gap_edge_consume_removes_the_region_from_every_track() {
             asset_out: Seconds::from_integer(aout),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         })
     };
     p.timeline.video_track_mut().unwrap().segments = vec![
@@ -233,6 +234,7 @@ fn a_trim_through_a_blend_edge_keeps_synced_tracks_aligned() {
             asset_out: Seconds::from_integer(aout),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         })
     };
     p.timeline.video_track_mut().unwrap().segments = vec![clip(1, 0, 3)];
@@ -289,6 +291,7 @@ fn a_ripple_trim_on_a_leading_gap_removes_the_head_from_every_track() {
             asset_out: Seconds::from_integer(2),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         }),
     ];
     let mut h = History::default();
@@ -345,6 +348,7 @@ fn a_gap_edge_trim_beside_a_stale_blend_syncs_the_removed_span() {
             asset_out: aout,
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         })
     };
     let fade = Transition {
@@ -419,6 +423,7 @@ fn a_ripple_trim_beside_a_blend_syncs_the_trimmed_span() {
             asset_out: Seconds::from_integer(aout),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         })
     };
     p.timeline.video_track_mut().unwrap().segments = vec![clip(1, 0, 3), clip(2, 0, 3)];
@@ -482,6 +487,7 @@ fn an_extend_gap_head_inward_trim_removes_the_head_from_every_track() {
             asset_out: Seconds::from_integer(aout),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         })
     };
     p.timeline.video_track_mut().unwrap().segments = vec![

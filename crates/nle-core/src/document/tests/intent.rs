@@ -599,6 +599,7 @@ fn adoption_rebaseline_preserves_batch_deferral_and_grouping() {
         asset_out: Seconds::new(1, 120),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     })];
     let mut doc = Document::new(p);
     doc.edit_tracks(0, |p| {
@@ -617,6 +618,7 @@ fn adoption_rebaseline_preserves_batch_deferral_and_grouping() {
         asset_out: Seconds::from_integer(1),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     });
     let batch = doc
         .apply_intent(

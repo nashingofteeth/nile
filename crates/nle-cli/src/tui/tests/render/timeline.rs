@@ -476,6 +476,7 @@ fn shorter_track_pads_with_a_trailing_gap() {
         asset_out: Seconds::from_integer(2),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     })];
     // The 2 s track is padded to the 7 s timeline with a 5 s gap.
     let parts = track_parts(&p, &p.timeline.tracks[ti], 7.0);

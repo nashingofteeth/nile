@@ -75,7 +75,7 @@ fn last_frame_stays_strictly_before_end_when_the_inset_is_unrepresentable() {
 
 #[test]
 fn a_new_project_has_one_root_sequence() {
-    assert_eq!(PROJECT_VERSION, 33);
+    assert_eq!(PROJECT_VERSION, 34);
     let p = Project::new();
     assert_eq!(p.revision, 0);
     assert_eq!(p.sequences.len(), 1);

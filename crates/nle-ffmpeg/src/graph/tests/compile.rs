@@ -133,6 +133,7 @@ fn speed_clip_retimes_the_graph() {
         asset_out: Seconds::from_integer(5),
         speed: Seconds::new(1001, 1250), // 24 / (30000/1001) = 0.8008x
         effects: Vec::new(),
+        link: None,
     })];
     let plan = compile_export(&p).unwrap();
     let g = &plan.graph;
@@ -157,6 +158,7 @@ fn a_sub_microsecond_span_is_formatted_nonzero_in_the_graph() {
         asset_out: Seconds::new(1, 8_000_000_000),
         speed: Seconds::new(1, 1_000_000_000_000),
         effects: Vec::new(),
+        link: None,
     })];
     let plan = compile_export(&p).unwrap();
     let g = &plan.graph;
@@ -181,6 +183,7 @@ fn extreme_slowdown_chains_atempo() {
         asset_out: Seconds::from_integer(4),
         speed: Seconds::new(1001, 2500), // 24 / (60000/1001) = 0.4004x
         effects: Vec::new(),
+        link: None,
     })];
     let plan = compile_export(&p).unwrap();
     // atempo can't do 0.4x in one step; it splits into 0.5 x 0.8008
@@ -202,6 +205,7 @@ fn extreme_speedup_chains_atempo() {
         asset_out: Seconds::from_integer(5),
         speed: Seconds::from_integer(5),
         effects: Vec::new(),
+        link: None,
     })];
     let plan = compile_export(&p).unwrap();
     assert!(
@@ -316,6 +320,7 @@ fn separate_audio_track_mixes_with_amix() {
         asset_out: Seconds::from_integer(5),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     })];
     let plan = compile_export(&p).unwrap();
     let g = &plan.graph;
@@ -360,6 +365,7 @@ fn muted_tracks_are_skipped() {
         asset_out: Seconds::from_integer(5),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     })];
     p.timeline.tracks[ti].muted = true;
     let g = compile_export(&p).unwrap().graph;
@@ -381,6 +387,7 @@ fn an_audio_track_exports_over_a_muted_video_timeline() {
         asset_out: Seconds::from_integer(5),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     })];
     p.timeline.tracks[0].muted = true;
 
@@ -411,6 +418,7 @@ fn transition_composes_with_xfade_and_acrossfade() {
             asset_out: Seconds::from_integer(out),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         })
     };
     p.timeline.video_track_mut().unwrap().segments = vec![
@@ -480,6 +488,7 @@ fn fit_modes_map_layers_to_the_canvas() {
         asset_out: Seconds::from_integer(2),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     })];
     let g = compile_export(&p).unwrap().graph;
     assert!(
@@ -500,6 +509,7 @@ fn a_tracks_only_transition_does_not_read_camera_audio() {
             asset_out: Seconds::from_integer(2),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         }),
         Segment::Transition(Transition {
             id: 3,
@@ -527,6 +537,7 @@ fn a_tracks_only_transition_does_not_read_camera_audio() {
             asset_out: Seconds::from_integer(3),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         }),
     ];
     p.audio_source = nle_core::AudioSource::Tracks;

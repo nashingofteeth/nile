@@ -87,6 +87,7 @@ fn a_zero_speed_pasted_clip_is_refused_before_any_model_call() {
         asset_out: Seconds::from_integer(4),
         speed: Seconds::from_integer(0),
         effects: Vec::new(),
+        link: None,
     });
     let mut h = History::default();
     let mut reg = None;
@@ -150,6 +151,7 @@ fn a_clip_addressed_action_finds_its_own_track() {
         asset_out: Seconds::from_integer(2),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     });
     let mut h = History::default();
     let mut reg = None;
@@ -210,6 +212,7 @@ fn pool_clip(asset: u32) -> Segment {
         asset_out: Seconds::from_integer(1),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     })
 }
 
@@ -596,6 +599,7 @@ fn a_clamp_dropped_range_paste_reports_no_playhead() {
         asset_out: Seconds::new(1, 100),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     });
     let mut reg = Some(Register::of(&p, subframe));
     let before = p.timeline.video_track().unwrap().segments.clone();
@@ -655,6 +659,7 @@ fn a_lift_leaves_other_tracks_in_place() {
             asset_out: Seconds::from_integer(8),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         })];
         (p, ai)
     };
@@ -795,6 +800,7 @@ fn a_dropped_paste_on_a_rate_less_sequence_restores_format() {
         asset_out: Seconds::from_integer(1),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     });
     let mut register = None;
     let out = doc
@@ -828,6 +834,7 @@ fn adoption_clamp_warnings_survive_a_successful_paste() {
         asset_out: Seconds::from_integer(1),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     })];
     let mut doc = crate::document::Document::new(p);
     let batch = doc

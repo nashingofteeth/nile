@@ -30,7 +30,7 @@ mod transitions;
 mod trim;
 mod util;
 
-pub(crate) use util::{raw_index_at, snap as snap_time};
+pub(crate) use util::{exact_time, raw_index_at, snap as snap_time};
 
 pub use crate::provenance::{Actor, Provenance};
 pub use adjustment::add_adjustment_on;
@@ -42,8 +42,8 @@ pub use clip::{
     delete_range_on, delete_ripple, delete_ripple_on, delete_segment, delete_segment_on,
     delete_under, delete_under_on, insert_gap, insert_gap_on, insert_segments_on,
     insert_segments_on_explicit, paste, paste_on, paste_on_explicit, paste_ripple, paste_ripple_on,
-    paste_ripple_on_explicit, remove_span_on, remove_span_on_reserving, ripple_other_tracks, split,
-    split_all, split_on,
+    paste_ripple_on_explicit, remove_span_on, remove_span_on_reserving, ripple_other_tracks,
+    ripple_other_tracks_skipping, split, split_all, split_on,
 };
 pub use effects::{
     add_effect, add_effect_on, clear_effects_on, remove_effect_on, replace_effect_on,
@@ -92,8 +92,9 @@ pub const MAX_HISTORY: usize = 100;
 /// generalizes effect keyframes (`Atom` carries keyed effects of every kind);
 /// v33 carries the dip transition's color on `Atom::Transition`; v34 carries
 /// `eq` temperature/tint/highlights/shadows; v35 carries a full-fade
-/// transition side's consumed clip owner; v36 adds `Atom::Adjustment`.
-pub const HISTORY_VERSION: u32 = 36;
+/// transition side's consumed clip owner; v36 adds `Atom::Adjustment`; v37
+/// carries `Atom::Clip.link` (explicit link groups survive undo/redo).
+pub const HISTORY_VERSION: u32 = 37;
 
 /// Why an edit could not be applied.
 #[derive(Debug, Error)]
@@ -337,6 +338,24 @@ pub enum EditError {
     /// Adjustment layers have no source material to extend.
     #[error("an adjustment layer can't be extended — trim it instead")]
     AdjustmentExtend,
+    /// A link group needs at least two clips on distinct tracks.
+    #[error("linking needs at least two clips on distinct tracks")]
+    LinkNeedsTwo,
+    /// A clip id appeared twice in one link request.
+    #[error("clip #{0} is listed twice in the link group")]
+    LinkDuplicateClip(u32),
+    /// Two linked clips would sit on the same track.
+    #[error("clips #{0} and #{1} are on the same track — linked clips need distinct tracks")]
+    LinkSameTrack(u32, u32),
+    /// A clip named in a link group is already linked.
+    #[error("clip #{0} is already linked — unlink it first")]
+    LinkAlreadyLinked(u32),
+    /// The clip named by unlink is not in a link group.
+    #[error("clip #{0} is not linked")]
+    ClipNotLinked(u32),
+    /// A link group in the model is structurally invalid.
+    #[error("link #{0} is invalid: {1}")]
+    LinkGroup(u32, String),
     /// The timeline model rejected the change.
     #[error(transparent)]
     Timeline(#[from] TimelineError),
@@ -739,6 +758,25 @@ pub(crate) fn planned_removal(
         plan.start = start;
     }
     Ok(batch)
+}
+
+/// Plan a combined multi-track batch's sync from `track`'s before/after
+/// state, so a linked edit's base-track delta is computed once.
+pub(crate) fn plan_ops(
+    project: &Project,
+    track: usize,
+    ops: Vec<EditOp>,
+    desc: String,
+) -> Result<Batch, EditError> {
+    planned(
+        project,
+        track,
+        Batch {
+            ops,
+            desc,
+            ..Batch::default()
+        },
+    )
 }
 
 /// A half-open timeline interval `[start, end)` observed on the edited track.

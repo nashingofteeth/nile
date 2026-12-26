@@ -25,6 +25,7 @@ fn add_effect_finds_the_clips_own_track() {
         asset_out: Seconds::from_integer(1),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     })];
     let mut reg = None;
     let out = run(
@@ -277,6 +278,7 @@ fn a_crop_key_beside_a_blend_names_the_blend_before_asking_for_a_crop() {
             asset_out: Seconds::from_integer(2),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         })
     };
     p.timeline.video_track_mut().unwrap().segments = vec![clip(1), clip(2)];

@@ -262,6 +262,9 @@ pub fn insert_gap_on(
                 };
                 let mut tail = c.split_right_at(off);
                 tail.id = id;
+                if head_ok {
+                    tail.link = None;
+                }
                 pieces.push(Segment::Clip(tail));
             }
             let batch = Batch {

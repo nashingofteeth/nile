@@ -80,12 +80,8 @@ fn the_playhead_clamps_to_the_last_frame_after_a_trim() {
     let mut p = asset_project();
     let a = p.media[0].id;
     p.timeline.tracks[0].segments = vec![TimelineSegment::Clip(nle_core::Clip {
-        id: 1,
-        asset: a,
-        asset_in: Seconds::from_integer(1),
-        asset_out: Seconds::from_integer(5),
-        speed: Seconds::from_integer(1),
-        effects: Vec::new(),
+        link: None,
+        ..nle_core::Clip::new(1, a, Seconds::from_integer(1), Seconds::from_integer(5))
     })];
     let mut app = App::new(p, temp_project_path("clamp"));
     app.loaded = true;
@@ -106,12 +102,8 @@ fn a_track_removal_leaves_the_playhead_put() {
     p.timeline.add_track(TrackKind::Video);
     let a = p.media[0].id;
     p.timeline.tracks[1].segments = vec![TimelineSegment::Clip(nle_core::Clip {
-        id: 9,
-        asset: a,
-        asset_in: Seconds::from_integer(0),
-        asset_out: Seconds::from_integer(4),
-        speed: Seconds::from_integer(1),
-        effects: Vec::new(),
+        link: None,
+        ..nle_core::Clip::new(9, a, Seconds::from_integer(0), Seconds::from_integer(4))
     })];
     let mut app = App::new(p, temp_project_path("track-rm"));
     app.loaded = true;
@@ -216,12 +208,8 @@ fn yank_follows_the_active_track() {
     let a = p.media[0].id;
     let ti = p.timeline.add_track(TrackKind::Video);
     p.timeline.tracks[ti].segments = vec![TimelineSegment::Clip(nle_core::Clip {
-        id: 42,
-        asset: a,
-        asset_in: Seconds::from_integer(0),
-        asset_out: Seconds::from_integer(2),
-        speed: Seconds::from_integer(1),
-        effects: Vec::new(),
+        link: None,
+        ..nle_core::Clip::new(42, a, Seconds::from_integer(0), Seconds::from_integer(2))
     })];
     let mut app = App::new(p, temp_project_path("t"));
     app.active_track = ti;
@@ -322,28 +310,16 @@ fn playhead_reanchors_to_the_media_frame() {
     let mut p = asset_project();
     p.timeline.video_track_mut().unwrap().segments = vec![
         TimelineSegment::Clip(nle_core::Clip {
-            id: 1,
-            asset: 1,
-            asset_in: Seconds::from_integer(0),
-            asset_out: Seconds::from_integer(2),
-            speed: Seconds::from_integer(1),
-            effects: Vec::new(),
+            link: None,
+            ..nle_core::Clip::new(1, 1, Seconds::from_integer(0), Seconds::from_integer(2))
         }),
         TimelineSegment::Clip(nle_core::Clip {
-            id: 2,
-            asset: 1,
-            asset_in: Seconds::from_integer(4),
-            asset_out: Seconds::from_integer(6),
-            speed: Seconds::from_integer(1),
-            effects: Vec::new(),
+            link: None,
+            ..nle_core::Clip::new(2, 1, Seconds::from_integer(4), Seconds::from_integer(6))
         }),
         TimelineSegment::Clip(nle_core::Clip {
-            id: 3,
-            asset: 1,
-            asset_in: Seconds::from_integer(8),
-            asset_out: Seconds::from_integer(10),
-            speed: Seconds::from_integer(1),
-            effects: Vec::new(),
+            link: None,
+            ..nle_core::Clip::new(3, 1, Seconds::from_integer(8), Seconds::from_integer(10))
         }),
     ];
     let mut app = App::new(p, temp_project_path("t"));
@@ -394,20 +370,12 @@ fn playhead_lands_on_the_seam_a_deleted_transition_leaves() {
     let mut p = asset_project();
     p.timeline.video_track_mut().unwrap().segments = vec![
         TimelineSegment::Clip(nle_core::Clip {
-            id: 1,
-            asset: 1,
-            asset_in: Seconds::from_integer(1),
-            asset_out: Seconds::from_integer(4),
-            speed: Seconds::from_integer(1),
-            effects: Vec::new(),
+            link: None,
+            ..nle_core::Clip::new(1, 1, Seconds::from_integer(1), Seconds::from_integer(4))
         }),
         TimelineSegment::Clip(nle_core::Clip {
-            id: 2,
-            asset: 1,
-            asset_in: Seconds::from_integer(0),
-            asset_out: Seconds::from_integer(2),
-            speed: Seconds::from_integer(1),
-            effects: Vec::new(),
+            link: None,
+            ..nle_core::Clip::new(2, 1, Seconds::from_integer(0), Seconds::from_integer(2))
         }),
     ];
     let mut app = App::new(p, temp_project_path("t"));
@@ -512,6 +480,7 @@ fn deleting_a_gap_lands_on_the_seam_with_another_equal_gap() {
             asset_out: Seconds::from_integer(2),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         }),
         TimelineSegment::Gap(TimelineGap {
             duration: Seconds::from_integer(2),
@@ -594,12 +563,9 @@ fn playhead_reanchors_on_speed_clips() {
     // playhead at 1.0 shows source frame 2.
     let mut p = asset_project();
     p.timeline.video_track_mut().unwrap().segments = vec![TimelineSegment::Clip(nle_core::Clip {
-        id: 1,
-        asset: 1,
-        asset_in: Seconds::from_integer(0),
-        asset_out: Seconds::from_integer(4),
+        link: None,
         speed: Seconds::from_integer(2),
-        effects: Vec::new(),
+        ..nle_core::Clip::new(1, 1, Seconds::from_integer(0), Seconds::from_integer(4))
     })];
     let mut app = App::new(p, temp_project_path("t"));
     app.playhead = 1.0;
@@ -628,20 +594,13 @@ fn playhead_reanchors_on_speed_clips() {
     let mut p = asset_project();
     p.timeline.video_track_mut().unwrap().segments = vec![
         TimelineSegment::Clip(nle_core::Clip {
-            id: 1,
-            asset: 1,
-            asset_in: Seconds::from_integer(0),
-            asset_out: Seconds::from_integer(1),
-            speed: Seconds::from_integer(1),
-            effects: Vec::new(),
+            link: None,
+            ..nle_core::Clip::new(1, 1, Seconds::from_integer(0), Seconds::from_integer(1))
         }),
         TimelineSegment::Clip(nle_core::Clip {
-            id: 2,
-            asset: 1,
-            asset_in: Seconds::from_integer(0),
-            asset_out: Seconds::from_integer(2),
+            link: None,
             speed: Seconds::new(1, 2),
-            effects: Vec::new(),
+            ..nle_core::Clip::new(2, 1, Seconds::from_integer(0), Seconds::from_integer(2))
         }),
     ];
     let mut app = App::new(p, temp_project_path("t"));

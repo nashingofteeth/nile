@@ -423,6 +423,7 @@ pub fn purge_stumps(track: &Track, fps: Seconds) -> (Vec<Segment>, usize) {
                 asset_out: source_time(c.asset_in, c.speed, dur),
                 speed: c.speed,
                 effects: c.effects.clone(),
+                link: c.link,
             }),
             Segment::Gap(_) => Segment::Gap(Gap { duration: dur }),
             Segment::Transition(t) => {

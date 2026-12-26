@@ -17,6 +17,7 @@ fn sync_plan_refuses_an_unrepresentable_track_end() {
             asset_out,
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         })
     };
     let old = Track {
@@ -76,6 +77,7 @@ fn a_ripple_insert_shifts_every_track() {
         asset_out: Seconds::from_integer(2),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     })];
     let pasted = Segment::Clip(Clip {
         id: 0,
@@ -84,6 +86,7 @@ fn a_ripple_insert_shifts_every_track() {
         asset_out: Seconds::from_integer(1),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     });
     let mut h = History::default();
     let mut reg = None;
@@ -135,6 +138,7 @@ pub(super) fn sync_pair() -> (Project, usize) {
             asset_out: Seconds::from_integer(aout),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         })
     };
     // Base: [0..2][2..4]; audio: one 4 s clip.
@@ -165,6 +169,7 @@ fn last_id_sync_project(audio: bool) -> Project {
             asset_out: Seconds::from_integer(aout),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         })
     };
     p.timeline.video_track_mut().unwrap().segments =
@@ -383,6 +388,7 @@ fn extend_out_shifts_at_the_old_end() {
             asset_out: Seconds::from_integer(6),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         }));
     let mut h = History::default();
     let mut reg = None;
@@ -521,6 +527,7 @@ fn a_synced_ripple_paste_keeps_clip_ids_unique() {
         asset_out: Seconds::from_integer(1),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     });
     run_action(
         &mut p,
@@ -615,6 +622,7 @@ fn a_ripple_insert_on_an_overlay_stays_local() {
         asset_out: Seconds::from_integer(1),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     });
     let mut h = History::default();
     let mut reg = None;
@@ -653,6 +661,7 @@ fn an_overwrite_paste_leaves_other_tracks_alone() {
         asset_out: Seconds::from_integer(2),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     })];
     p.timeline.track_mut(ai).unwrap().segments = audio_before.clone();
     let pasted = Segment::Clip(Clip {
@@ -662,6 +671,7 @@ fn an_overwrite_paste_leaves_other_tracks_alone() {
         asset_out: Seconds::from_integer(1),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     });
     let mut h = History::default();
     let mut reg = None;
@@ -691,6 +701,7 @@ fn a_length_change_on_an_overlay_stays_local() {
         asset_out: Seconds::from_integer(2),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     })];
     let base_before = p.timeline.track(0).unwrap().segments.clone();
     let audio_before = p.timeline.track(ai).unwrap().segments.clone();
@@ -729,6 +740,7 @@ fn a_transition_boundary_skips_sync_with_a_notice() {
             asset_out: Seconds::from_integer(aout),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         })
     };
     // The base clip ends one frame inside the overlay's 1 s dissolve.
@@ -763,6 +775,7 @@ fn a_transition_boundary_skips_sync_with_a_notice() {
         asset_out: base_end,
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     })];
 
     let mut h = History::default();
@@ -804,6 +817,7 @@ fn a_sync_off_track_keeps_its_own_time() {
         asset_out: Seconds::from_integer(2),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     })];
     p.timeline.track_mut(ai).unwrap().sync = false;
     let before = p.timeline.track(ai).unwrap().segments.clone();
@@ -814,6 +828,7 @@ fn a_sync_off_track_keeps_its_own_time() {
         asset_out: Seconds::from_integer(1),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     });
     let mut h = History::default();
     let mut reg = None;

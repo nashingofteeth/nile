@@ -1,5 +1,6 @@
 use super::*;
 mod extra;
+use extra::colon_spec;
 mod json_cases;
 mod text_cases;
 
@@ -68,6 +69,21 @@ const PARITY_CASES: &[&[&str]] = &[
         "text", "add", "Hello", "--at", "1", "--dur", "2", "--color", "#ff0000",
     ],
     &["text", "set", "New", "--clip", "1", "--background", "none"],
+    &[
+        "add-linked",
+        "--track",
+        "1",
+        "--audio-track",
+        "2",
+        "--at",
+        "1",
+        "--video",
+        r#"{"Clip":{"id":0,"asset":1,"asset_in":"0/1","asset_out":"2/1","speed":"1/1","effects":[]}}"#,
+        "--audio",
+        r#"{"Clip":{"id":0,"asset":1,"asset_in":"0/1","asset_out":"2/1","speed":"1/1","effects":[]}}"#,
+    ],
+    &["link", "1", "2"],
+    &["unlink", "--clip", "1"],
 ];
 
 /// Valid argvs for flags the one-per-slot sweep does not name: alternative
@@ -119,6 +135,10 @@ const EXTRA_CASES: &[&[&str]] = &[
     &["gap", "--at", "1", "--dur", "2.5"],
     // `--seg` is a segment index; the canonical sweep uses `--clip`.
     &["delete", "--seg", "3"],
+    &["link", "--clip", "1", "--clip", "2"],
+    &["link", "--clips", "1,2"],
+    &["link", "--clip", "1,2"],
+    &["link", "--clips", "1,2", "--clip", "3"],
     &["yank", "--seg", "1"],
     // A trim's stable target is additive to `--at`, on either verb.
     &["trim-in", "--at", "2", "--clip", "1"],
@@ -401,7 +421,7 @@ fn same_flags_parse_identically_in_cli_and_catalog() {
         seen[slot] = true;
     };
     for argv in PARITY_CASES.iter().chain(JSON_CASES) {
-        check(argv, &argv.join(" "));
+        check(argv, &colon_spec(argv));
     }
     // `speed` is the one slot whose CLI takes the clip id positionally
     // and the percentage as a second positional; `:cmd` spells the id
@@ -478,7 +498,7 @@ fn alternative_flag_spellings_parse_identically_in_cli_and_catalog() {
         .chain(JSON_EXTRA_CASES)
     {
         let cli = clap_action(argv);
-        let catalog = nle_core::action::parse(&argv.join(" "), &defaults)
+        let catalog = nle_core::action::parse(&colon_spec(argv), &defaults)
             .unwrap_or_else(|e| panic!("{argv:?}: {e}"));
         assert_eq!(cli, catalog, "{argv:?} and its `:cmd` line disagree");
     }
@@ -558,7 +578,7 @@ fn value_flags_accept_inline_equals_spelling_in_both_front_ends() {
             inline.remove(i + 1);
             let refs: Vec<&str> = inline.iter().map(String::as_str).collect();
             let cli = clap_action(&refs);
-            let catalog = nle_core::action::parse(&refs.join(" "), &defaults)
+            let catalog = nle_core::action::parse(&colon_spec(&refs), &defaults)
                 .unwrap_or_else(|e| panic!("{refs:?}: {e}"));
             assert_eq!(
                 cli, catalog,
@@ -892,7 +912,7 @@ fn leading_dash_path_flag_values_match_or_refuse_in_both_front_ends() {
         &["effect", "lut", "--clip", "1", "--path", "-x.cube"][..],
     ] {
         let cli = clap_action(argv);
-        let catalog = nle_core::action::parse(&argv.join(" "), &defaults)
+        let catalog = nle_core::action::parse(&colon_spec(argv), &defaults)
             .unwrap_or_else(|e| panic!("{argv:?}: {e}"));
         assert_eq!(cli, catalog, "{argv:?} and its `:cmd` line disagree");
     }

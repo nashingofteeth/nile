@@ -5,6 +5,8 @@
 //! synced tracks; it never re-infers the change point from a post-edit diff or
 //! accepts caller-side span hints.
 
+use std::collections::HashSet;
+
 use crate::edit::{self, Batch, EditError, History, TimelineShift};
 use crate::project::{Project, ProjectError};
 use crate::time::{Seconds, secs_f64};
@@ -38,6 +40,7 @@ fn sync_error(error: EditError, skip: impl FnOnce(&EditError) -> String) -> Sync
 
 /// Shift every other track by the base edit's delta. Growth inserts a gap at
 /// `start`; shrink removes `[start, end)`.
+#[allow(clippy::too_many_arguments)]
 fn shift_other_tracks(
     project: &Project,
     except: usize,
@@ -46,14 +49,27 @@ fn shift_other_tracks(
     growth: bool,
     delta: Seconds,
     next_id: &mut Option<u32>,
+    skip: &HashSet<usize>,
 ) -> Result<Vec<edit::EditOp>, SyncError> {
     if growth {
-        return edit::ripple_other_tracks(project, except, secs_f64(&start), delta, next_id)
-            .map_err(|e| sync_error(e, |e| e.to_string()));
+        return edit::ripple_other_tracks_skipping(
+            project,
+            except,
+            secs_f64(&start),
+            delta,
+            next_id,
+            skip,
+        )
+        .map_err(|e| sync_error(e, |e| e.to_string()));
     }
     let mut ops = Vec::new();
     for (ti, tr) in project.timeline.tracks.iter().enumerate() {
-        if ti == except || !tr.sync || tr.segments.is_empty() || tr.end() <= start {
+        if ti == except
+            || skip.contains(&ti)
+            || !tr.sync
+            || tr.segments.is_empty()
+            || tr.end() <= start
+        {
             continue;
         }
         let batch = edit::remove_span_on(project, ti, start, end, next_id).map_err(|e| {
@@ -114,7 +130,12 @@ impl SyncBatch {
 
 /// Expand the base batch's planned structural shift onto every synced track.
 /// A plan is `None` exactly when the edit preserves track length.
-fn sync_ops(project: &Project, track: usize, batch: &Batch) -> Result<SyncBatch, EditError> {
+fn sync_ops(
+    project: &Project,
+    track: usize,
+    batch: &Batch,
+    skip: &HashSet<usize>,
+) -> Result<SyncBatch, EditError> {
     let Some(plan) = batch.sync else {
         return Ok(SyncBatch::none());
     };
@@ -123,7 +144,9 @@ fn sync_ops(project: &Project, track: usize, batch: &Batch) -> Result<SyncBatch,
     let zero = Seconds::from_integer(0);
     if plan.delta > zero {
         let start = plan.start;
-        match shift_other_tracks(project, track, start, start, true, plan.delta, &mut next) {
+        match shift_other_tracks(
+            project, track, start, start, true, plan.delta, &mut next, skip,
+        ) {
             Ok(ops) => Ok(SyncBatch::from_ops(ops, shift)),
             Err(SyncError::Skip(reason)) => Ok(SyncBatch::skipped(Some(shift), reason)),
             Err(SyncError::Fatal(e)) => Err(e),
@@ -132,7 +155,9 @@ fn sync_ops(project: &Project, track: usize, batch: &Batch) -> Result<SyncBatch,
         let TimelineShift::Remove { start, end } = shift else {
             unreachable!("a negative delta plans a removal")
         };
-        match shift_other_tracks(project, track, start, end, false, plan.delta, &mut next) {
+        match shift_other_tracks(
+            project, track, start, end, false, plan.delta, &mut next, skip,
+        ) {
             Ok(ops) => Ok(SyncBatch::from_ops(ops, shift)),
             Err(SyncError::Skip(reason)) => Ok(SyncBatch::skipped(Some(shift), reason)),
             Err(SyncError::Fatal(e)) => Err(e),
@@ -148,10 +173,20 @@ pub(super) fn plan_sync(
     track: usize,
     batch: &Batch,
 ) -> Result<SyncBatch, EditError> {
+    plan_sync_skipping(project, track, batch, &HashSet::new())
+}
+
+/// [`plan_sync`] excluding tracks a link group already edited directly.
+pub(super) fn plan_sync_skipping(
+    project: &Project,
+    track: usize,
+    batch: &Batch,
+    skip: &HashSet<usize>,
+) -> Result<SyncBatch, EditError> {
     if !is_base_video_track(project, track) {
         return Ok(SyncBatch::none());
     }
-    sync_ops(project, track, batch)
+    sync_ops(project, track, batch, skip)
 }
 
 /// Apply a batch, extending it with the other-track shift when the target is
@@ -167,7 +202,7 @@ pub(super) fn apply_synced(
 ) -> Result<Outcome, EditError> {
     let mut shift = None;
     if is_base_video_track(project, track) {
-        let plan = sync_ops(project, track, &batch)?;
+        let plan = sync_ops(project, track, &batch, &HashSet::new())?;
         batch.ops.extend(plan.ops);
         shift = plan.shift;
         if let Some(reason) = plan.skipped {

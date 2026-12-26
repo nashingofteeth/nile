@@ -66,6 +66,7 @@ fn extend_head_reaches_earlier_material() {
         asset_out: Seconds::from_integer(3),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     });
     let mut h = History::default();
     let batch = extend_edge(&p, 2, true, 2.5).unwrap();
@@ -182,6 +183,7 @@ fn extend_gap_over_or_into_another_gap_merges() {
             asset_out: Seconds::from_integer(1),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         })
     };
     let gap = |n: i64| {
@@ -344,6 +346,7 @@ fn absorb_over_two_gaps_and_a_clip() {
             asset_out: Seconds::from_integer(2),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         }));
     }
     let mut h = History::default();
@@ -373,6 +376,7 @@ fn absorb_head_mirrors_tail() {
         asset_out: Seconds::from_integer(4),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     });
     let mut h = History::default();
     let batch = absorb_outward(&p, 2, true, 1.0).unwrap();
@@ -399,6 +403,7 @@ fn absorb_sub_frame_remainder_removes_whole() {
         asset_out: Seconds::new(99, 50),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     }); // C2 [3..4.98)
     let mut h = History::default();
     // 4.97 snaps to frame 149 (4.9667), leaving a 0.013s stump:

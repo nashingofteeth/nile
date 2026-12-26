@@ -154,6 +154,7 @@ fn slice_tracks_trims_edges_and_pads() {
         asset_out: secs(8),
         speed: Seconds::from_integer(2),
         effects: Vec::new(),
+        link: None,
     })];
     // v2: a clip at [1,3), and nothing after it.
     let vi = p.timeline.add_track(nle_core::timeline::TrackKind::Video);

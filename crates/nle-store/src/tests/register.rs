@@ -50,6 +50,7 @@ fn a_range_round_trips_and_pastes_every_entry() {
                 asset_out: Seconds::from_integer(2),
                 speed: Seconds::from_integer(1),
                 effects: Vec::new(),
+                link: None,
             }),
             Segment::Gap(Gap {
                 duration: Seconds::from_integer(1),

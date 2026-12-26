@@ -579,6 +579,7 @@ fn extend_to_material_end_lands_on_grid() {
             asset_out: Seconds::from_integer(3),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         }),
         TimelineSegment::Clip(nle_core::Clip {
             id: 2,
@@ -587,6 +588,7 @@ fn extend_to_material_end_lands_on_grid() {
             asset_out: Seconds::new(7, 2),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         }),
     ];
     let (armed, edge) = resolve_armed(&p, 6.0, 0).unwrap();

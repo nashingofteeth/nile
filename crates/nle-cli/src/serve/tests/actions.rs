@@ -72,6 +72,7 @@ fn a_batch_playhead_at_an_extreme_rate_lands_on_a_representable_bound() {
             asset_out: out,
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         })
     };
     project.timeline.tracks[0].segments = vec![
@@ -173,6 +174,7 @@ fn serve_applies_media_anchor_to_a_sole_extend() {
             asset_out: Seconds::from_integer(aout),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         })
     };
     // [C1 0..3][gap 3..5][C2 5..7], cursor at 5.5 (source 0.5 in C2).

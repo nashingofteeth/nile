@@ -26,6 +26,7 @@ fn a_stale_handle_leave_gap_delete_ripples_the_follower() {
             asset_out: Seconds::from_integer(aout),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         })
     };
     p.timeline.video_track_mut().unwrap().segments =
@@ -107,6 +108,7 @@ fn a_stale_left_restored_right_leave_gap_delete_removes_the_stale_transition_spa
             asset_out: Seconds::from_integer(aout),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         })
     };
     p.timeline.video_track_mut().unwrap().segments =

@@ -218,6 +218,7 @@ fn commit_head_to_gap_near_edge_absorbs() {
             asset_out: Seconds::from_integer(3),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         });
     }
     let (head2, edge) = resolve_armed(&p, 4.0, 0).unwrap();
@@ -296,6 +297,7 @@ fn brackets_arm_the_documented_side() {
             asset_out: Seconds::from_integer(out),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         })
     };
     p.timeline.tracks[0].segments = vec![
@@ -388,6 +390,7 @@ fn plan_bounds_beside_a_2x_blend_scale_the_source_room() {
             asset_out: Seconds::from_integer(4),
             speed: Seconds::from_integer(2),
             effects: Vec::new(),
+            link: None,
         })
     };
     p.timeline.tracks[0].segments = vec![clip(1), clip(2)];
@@ -620,6 +623,7 @@ fn commit_at_opposite_end_deletes_armed_clip() {
             asset_out: Seconds::from_integer(2),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         }));
     let mut app = App::new(p, temp_project_path("t"));
     let head2 = Armed::Clip { id: 2, head: true };

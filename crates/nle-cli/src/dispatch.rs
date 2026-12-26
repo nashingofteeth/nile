@@ -159,6 +159,7 @@ pub(super) fn dispatch_project_data_commands(cli: &Cli, project: &std::path::Pat
             at,
             in_point,
             out_point,
+            linked,
         } => {
             cmd_add(
                 project,
@@ -167,6 +168,7 @@ pub(super) fn dispatch_project_data_commands(cli: &Cli, project: &std::path::Pat
                 at.as_deref(),
                 in_point.as_deref(),
                 out_point.as_deref(),
+                *linked,
             )?;
             Ok(true)
         }

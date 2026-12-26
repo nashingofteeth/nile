@@ -165,6 +165,7 @@ pub(crate) fn reaction_for(
         | Action::AddAdjustment { .. }
         | Action::Paste { .. }
         | Action::PasteRange { .. }
+        | Action::AddLinked { .. }
         | Action::Extend { .. }
         | Action::TrackAdd { .. } => Some(CrocAct::Gulp),
         Action::SetSpeed { rate, .. } => {
@@ -200,7 +201,9 @@ pub(crate) fn reaction_for(
         | Action::AnnotationRetitle { .. }
         | Action::AnnotationRetarget { .. }
         | Action::AnnotationRemove { .. }
-        | Action::AnnotationResolve { .. } => None,
+        | Action::AnnotationResolve { .. }
+        | Action::Link { .. }
+        | Action::Unlink { .. } => None,
         Action::Undo | Action::Redo => unreachable!("handled above"),
     }
 }

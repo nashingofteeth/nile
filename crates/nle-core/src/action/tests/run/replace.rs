@@ -150,6 +150,7 @@ fn replace_range_syncs_only_opted_in_tracks_and_clamps_source_tails() {
         asset_out: Seconds::from_integer(12),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     });
     let mut doc = Document::new(fixture());
     let batch = doc
@@ -242,6 +243,7 @@ fn explicit_insertion_ids_chain_inside_one_batch_and_refuse_duplicates() {
         asset_out: Seconds::from_integer(5),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     });
     let effect = Effect::eq(-0.2, 1.0, 1.0);
     let batch = doc
@@ -355,6 +357,7 @@ fn replace_range_clamped_shrink_keeps_a_synced_follower_aligned() {
         asset_out: Seconds::from_integer(8),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     });
     p.timeline.tracks[synced].segments = vec![follower];
     set_track_sync(&mut p, synced, true);
@@ -367,6 +370,7 @@ fn replace_range_clamped_shrink_keeps_a_synced_follower_aligned() {
         asset_out: Seconds::from_integer(11),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     });
     run_action(
         &mut p,
@@ -490,6 +494,7 @@ fn replace_range_explicit_id_is_not_stolen_by_a_split_piece() {
         asset_out: Seconds::from_integer(1),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     });
     let mut h = History::default();
     let out = run_action(

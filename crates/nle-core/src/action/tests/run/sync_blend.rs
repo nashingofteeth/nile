@@ -23,6 +23,7 @@ fn transition_delete_project(with_transition: bool) -> (Project, usize, usize) {
             asset_out: Seconds::from_integer(aout),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         })
     };
     p.timeline.video_track_mut().unwrap().segments = vec![
@@ -133,6 +134,7 @@ fn an_edge_fade_ripple_delete_removes_its_span_from_every_track() {
                 asset_out: Seconds::from_integer(aout),
                 speed: Seconds::from_integer(1),
                 effects: Vec::new(),
+                link: None,
             })
         };
         p.timeline.video_track_mut().unwrap().segments = vec![clip(1, 0, 6)];
@@ -200,6 +202,7 @@ fn a_clamped_base_paste_ripples_its_effective_length() {
             asset_out: aout,
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         })
     };
     p.timeline.video_track_mut().unwrap().segments =
@@ -261,6 +264,7 @@ fn a_sub_frame_base_paste_leaves_every_track_untouched() {
             asset_out: aout,
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         })
     };
     p.timeline.video_track_mut().unwrap().segments =
@@ -318,6 +322,7 @@ fn a_far_edge_insert_after_a_gap_before_the_blend_grows_at_the_gap_end() {
             asset_out: Seconds::from_integer(aout),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         })
     };
     // Base: [A 0..4][gap 4..6][fade 6..6.4][B 6.4..10]. The gap ends at the
@@ -387,6 +392,7 @@ fn a_range_extract_beside_a_blend_syncs_by_the_range_span() {
             asset_out: Seconds::from_integer(aout),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         })
     };
     p.timeline.video_track_mut().unwrap().segments = vec![clip(1, a, 0, 2), clip(2, b, 0, 2)];
@@ -456,6 +462,7 @@ fn a_range_extract_with_unrestored_left_blend_syncs_the_removed_span() {
             asset_out: Seconds::from_integer(aout),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         })
     };
     // A head fade has no left neighbour to restore, so [Transition, clip]
@@ -516,6 +523,7 @@ fn a_synced_insert_at_a_blend_far_edge_moves_the_blend_with_its_clip() {
             asset_out: Seconds::from_integer(6),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         })
     };
     p.timeline.video_track_mut().unwrap().segments = vec![clip(1), clip(2)];
@@ -586,6 +594,7 @@ fn a_gap_side_fade_delete_removes_only_the_clip_span() {
             asset_out: Seconds::from_integer(aout),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         })
     };
     p.timeline.video_track_mut().unwrap().segments = vec![
@@ -645,6 +654,7 @@ fn a_gap_side_fade_delete_removes_only_the_clip_span() {
             asset_out: Seconds::from_integer(aout),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         })
     };
     p.timeline.video_track_mut().unwrap().segments = vec![
@@ -709,6 +719,7 @@ fn a_far_edge_insert_without_a_preceding_gap_grows_at_the_blend_start() {
             asset_out: Seconds::from_integer(5),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         })
     };
     p.timeline.video_track_mut().unwrap().segments = vec![clip(1), clip(2)];
@@ -770,6 +781,7 @@ fn an_edge_fade_delete_plans_the_whole_clip_span() {
         asset_out: Seconds::from_integer(6),
         speed: Seconds::from_integer(1),
         effects: Vec::new(),
+        link: None,
     });
     p.timeline.video_track_mut().unwrap().segments = vec![clip];
     let fade = edit::add_transition(&p, 0, 0.0, TransitionKind::FadeBlack, Seconds::new(12, 30))
@@ -806,6 +818,7 @@ fn a_gap_before_a_blend_absorbs_a_far_edge_insert_at_its_end() {
             asset_out: Seconds::from_integer(4),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         })
     };
     p.timeline.video_track_mut().unwrap().segments = vec![

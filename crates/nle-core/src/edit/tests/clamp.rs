@@ -32,6 +32,7 @@ fn purge_stumps_snaps_the_grid_and_drops_sub_frame_segments() {
             asset_out: Seconds::new(604, 300),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         }),
         // a 0.3-frame stump -> dropped
         Segment::Clip(Clip {
@@ -41,6 +42,7 @@ fn purge_stumps_snaps_the_grid_and_drops_sub_frame_segments() {
             asset_out: Seconds::new(501, 100),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         }),
         // 30.6 frames of gap -> snaps to 31
         Segment::Gap(Gap {
@@ -78,6 +80,7 @@ fn purge_stumps_rescales_the_out_point_by_speed() {
             asset_out: Seconds::from_integer(6),
             speed: Seconds::from_integer(2),
             effects: Vec::new(),
+            link: None,
         })],
     };
     let (cleaned, dropped) = purge_stumps(&t, fps);
@@ -175,6 +178,7 @@ fn clamp_to_media_clamps_a_negative_in_point() {
             asset_out: Seconds::from_integer(2),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         })],
     };
     let notes = clamp_to_media(&mut t, &|_| Some(Seconds::from_integer(3)), fps);
@@ -201,6 +205,7 @@ fn clamp_to_media_scales_by_speed() {
             asset_out: Seconds::from_integer(4),
             speed: Seconds::from_integer(2),
             effects: Vec::new(),
+            link: None,
         })],
     };
     clamp_to_media(&mut t, &|_| Some(Seconds::new(344, 100)), fps);
@@ -228,6 +233,7 @@ fn clamp_to_media_ignores_nonpositive_speed() {
             asset_out: Seconds::from_integer(3),
             speed: Seconds::from_integer(0),
             effects: Vec::new(),
+            link: None,
         })],
     };
     // No panic, no change — `validate()` is the authority on bad speed.

@@ -18,6 +18,7 @@ fn a_register_from_another_project_resolves_or_refuses() {
             asset_out: Seconds::from_integer(2),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         }),
     );
     assert_eq!(
@@ -43,6 +44,7 @@ fn a_register_from_another_project_resolves_or_refuses() {
             asset_out: Seconds::from_integer(2),
             speed: Seconds::from_integer(1),
             effects: Vec::new(),
+            link: None,
         }),
         path: Some(PathBuf::from("/media/other/red.mp4")),
     };

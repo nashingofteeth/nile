@@ -218,7 +218,8 @@ pub(super) fn merge_pair(left: &Segment, right: &Segment) -> Option<Segment> {
             if a.asset == b.asset
                 && a.asset_out == b.asset_in
                 && a.speed == b.speed
-                && a.effects == b.effects =>
+                && a.effects == b.effects
+                && a.link == b.link =>
         {
             Some(Segment::Clip(Clip {
                 id: a.id,
@@ -227,6 +228,7 @@ pub(super) fn merge_pair(left: &Segment, right: &Segment) -> Option<Segment> {
                 asset_out: b.asset_out,
                 speed: a.speed,
                 effects: a.effects.clone(),
+                link: a.link,
             }))
         }
         _ => None,

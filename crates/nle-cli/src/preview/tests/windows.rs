@@ -34,6 +34,7 @@ fn effect_clip(id: u32, asset: u32, asset_in: Seconds, asset_out: Seconds) -> Ti
         asset_out,
         speed: secs(1),
         effects: vec![eq_effect()],
+        link: None,
     })
 }
 
@@ -45,6 +46,7 @@ fn clip(id: u32, asset: u32, asset_in: Seconds, asset_out: Seconds) -> TimelineS
         asset_out,
         speed: secs(1),
         effects: Vec::new(),
+        link: None,
     })
 }
 
