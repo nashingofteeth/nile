@@ -32,6 +32,7 @@ pub mod testing;
 pub mod time;
 pub mod timeline;
 mod timemap;
+pub mod transcript_edit;
 
 pub use crate::{
     otio::OtioItem,
@@ -39,6 +40,7 @@ pub use crate::{
         LossyFeature, LossyKind, MediaOrigins, OtioExport, OtioExportError, OtioExportOptions,
         export as export_otio, export_with_origins as export_otio_with_origins,
     },
+    timemap::{TimeMap, TimeMapError, TimeSpan},
 };
 pub use action::{
     Action, DEFAULT_TRANSITION_FRAMES, Edge, GapLen, Outcome, ParseDefaults, ParseError, Register,
@@ -91,7 +93,6 @@ pub use time::{
 pub use timeline::{
     Clip, Timeline, Track, TrackKind, Transition, TransitionKind, TransitionSource,
 };
-pub use timemap::{TimeMap, TimeMapError, TimeSpan};
 pub use {
     extend::{Armed, CommitKind, clip_span, commit_batch, gap_span, plan_commit, resolve_armed},
     group::{MediaGroup, MediaPart},
