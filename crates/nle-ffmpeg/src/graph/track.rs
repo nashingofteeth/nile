@@ -338,18 +338,16 @@ pub(super) fn compile_multi_track(
 
     let (included, base_video) = included_tracks(project);
     let adjustment_mode = super::has_adjustment(project);
+    let matte = super::has_matte(project);
     let mut video_labels: Vec<String> = Vec::new();
     let mut audio_labels: Vec<String> = Vec::new();
     let mut adjustment_composite =
         adjustment_mode.then(|| seed_adjustment_canvas(&mut graph, (w, h), &fps_s, total));
 
     // A fully muted picture is still a black canvas; inject one so the audio
-    // tracks have a layer to sit under (the proxy graph does the same).
-    if !adjustment_mode
-        && included
-            .iter()
-            .all(|&ti| project.timeline.tracks[ti].kind != TrackKind::Video)
-    {
+    // tracks have a layer to sit under (the proxy graph does the same). A matte
+    // also needs an opaque black canvas beneath its alpha.
+    if !adjustment_mode && (matte || base_video.is_none()) {
         push_black_canvas(&mut graph, &mut video_labels, (w, h), &fps_s, total);
     }
 
@@ -472,12 +470,15 @@ pub(super) fn compile_multi_track(
     }
 
     // Video: overlay bottom→top (all layers are yuva420p), then drop alpha.
-    let vcomp = composite_video_output(
+    let mut vcomp = composite_video_output(
         &mut graph,
         adjustment_mode,
         adjustment_composite,
         &video_labels,
     )?;
+    if adjustment_mode && matte {
+        vcomp = flatten_matte(&mut graph, &mut video_labels, vcomp, (w, h), &fps_s, total);
+    }
     graph.push_str(&format!("{vcomp}format=yuv420p[vout];\n"));
 
     finish_audio(&mut graph, &audio_labels, &audio_post);
@@ -495,6 +496,24 @@ pub(super) fn compile_multi_track(
         duration: total,
         texts,
     })
+}
+
+/// Flatten an adjustment matte's alpha composite over black before the
+/// final channel drop.
+fn flatten_matte(
+    graph: &mut String,
+    video_labels: &mut Vec<String>,
+    composite: String,
+    size: (u32, u32),
+    fps_s: &str,
+    total: Seconds,
+) -> String {
+    let (w, h) = size;
+    push_black_canvas(graph, video_labels, (w, h), fps_s, total);
+    let base = video_labels.pop().expect("black canvas label");
+    let out = "ov_matte";
+    graph.push_str(&format!("{base}{composite}overlay=format=auto[{out}];\n"));
+    format!("[{out}]")
 }
 
 /// The videos and lowest video track that contribute layers.

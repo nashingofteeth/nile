@@ -509,6 +509,7 @@ fn effect_lossy(effect: &Effect) -> LossyKind {
         Effect::Crop { keys, .. } => ("crop", !keys.is_empty()),
         Effect::Scale { keys, .. } => ("scale", !keys.is_empty()),
         Effect::Offset { keys, .. } => ("offset", !keys.is_empty()),
+        Effect::Matte { keys, .. } => ("matte", !keys.is_empty()),
         Effect::Eq { keys, .. } => ("eq", !keys.is_empty()),
         Effect::Lut { keys, .. } => ("lut", !keys.is_empty()),
     };

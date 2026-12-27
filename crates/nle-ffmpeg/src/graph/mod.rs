@@ -119,6 +119,24 @@ pub enum CompileError {
     AdjustmentNeedsMultiTrack,
 }
 
+/// Does any segment carry an alpha matte effect? A matte must composite over
+/// black (or the track below), so such a project uses the multi-track graph.
+pub(crate) fn has_matte(project: &Project) -> bool {
+    project.timeline.tracks.iter().any(|track| {
+        track.segments.iter().any(|segment| match segment {
+            Segment::Clip(c) => effects::effects_have_matte(&c.effects),
+            Segment::Adjustment(a) => effects::effects_have_matte(&a.effects),
+            Segment::Transition(t) => [&t.a, &t.b].into_iter().any(|side| match side {
+                nle_core::timeline::TransitionSource::Clip { effects, .. } => {
+                    effects::effects_have_matte(effects)
+                }
+                nle_core::timeline::TransitionSource::Black => false,
+            }),
+            Segment::Gap(_) | Segment::Text(_) => false,
+        })
+    })
+}
+
 /// Does any track hold an adjustment layer? Such a project must use the
 /// multi-track graph so the stack can apply to the accumulated composite.
 pub(crate) fn has_adjustment(project: &Project) -> bool {
@@ -231,14 +249,15 @@ pub fn compile_export_with_quality(
     // The classic path is byte-identical only for the simple case — and it
     // can't express a transition or a text (drawtext needs the overlay graph),
     // so those fall through.
-    let has_graph_only = project.timeline.tracks.iter().any(|t| {
-        t.segments.iter().any(|s| {
-            matches!(
-                s,
-                Segment::Transition(_) | Segment::Text(_) | Segment::Adjustment(_)
-            )
-        })
-    });
+    let has_graph_only = has_matte(project)
+        || project.timeline.tracks.iter().any(|t| {
+            t.segments.iter().any(|s| {
+                matches!(
+                    s,
+                    Segment::Transition(_) | Segment::Text(_) | Segment::Adjustment(_)
+                )
+            })
+        });
     if video_count <= 1
         && audio_count == 0
         && !has_graph_only
@@ -265,14 +284,15 @@ pub fn compile_audio_only(
     }
     let video_count = project.timeline.video_tracks().count();
     let audio_count = project.timeline.audio_tracks().count();
-    let has_graph_only = project.timeline.tracks.iter().any(|t| {
-        t.segments.iter().any(|s| {
-            matches!(
-                s,
-                Segment::Transition(_) | Segment::Text(_) | Segment::Adjustment(_)
-            )
-        })
-    });
+    let has_graph_only = has_matte(project)
+        || project.timeline.tracks.iter().any(|t| {
+            t.segments.iter().any(|s| {
+                matches!(
+                    s,
+                    Segment::Transition(_) | Segment::Text(_) | Segment::Adjustment(_)
+                )
+            })
+        });
     if video_count <= 1
         && audio_count == 0
         && !has_graph_only

@@ -25,13 +25,23 @@ pub(super) fn clip_effects(
     effect_chain(&c.effects, asset, fallback)
 }
 
+/// Does any effect in the chain carry an alpha matte?
+pub(super) fn effects_have_matte(effects: &[Effect]) -> bool {
+    effects
+        .iter()
+        .any(|effect| matches!(effect, Effect::Matte { .. }))
+}
+
 /// Does the chain include a geometry effect (`crop`, `scale`, `offset`) whose
 /// percentages need the source picture size?
 pub(super) fn effects_need_geometry(effects: &[Effect]) -> bool {
     effects.iter().any(|e| {
         matches!(
             e,
-            Effect::Crop { .. } | Effect::Scale { .. } | Effect::Offset { .. }
+            Effect::Crop { .. }
+                | Effect::Scale { .. }
+                | Effect::Offset { .. }
+                | Effect::Matte { .. }
         )
     })
 }

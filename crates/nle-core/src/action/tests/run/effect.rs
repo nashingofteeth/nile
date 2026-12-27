@@ -369,7 +369,7 @@ fn add_effect_refuses_invalid_crop_keys_before_they_land() {
 }
 
 #[test]
-fn effect_key_adds_keys_to_eq_offset_scale_and_lut_via_the_colon_grammar() {
+fn effect_key_adds_keys_to_eq_offset_scale_lut_and_matte_via_the_colon_grammar() {
     let mut p = fixture();
     if let Segment::Clip(c) = &mut p.timeline.video_track_mut().unwrap().segments[1] {
         c.effects = vec![
@@ -377,6 +377,7 @@ fn effect_key_adds_keys_to_eq_offset_scale_and_lut_via_the_colon_grammar() {
             Effect::offset(0.0, 0.0),
             Effect::scale(100.0, 100.0),
             Effect::lut("/luts/a.cube".into()),
+            Effect::matte(0.0, 0.0, 100.0, 100.0, 10.0),
         ];
     }
     let specs = [
@@ -384,6 +385,7 @@ fn effect_key_adds_keys_to_eq_offset_scale_and_lut_via_the_colon_grammar() {
         "effect offset --clip 1 --at 2 --x 10 --y -5",
         "effect scale --clip 1 --at 2 --w 50 --h 75",
         "effect lut --clip 1 --at 2 --path /luts/b.cube",
+        "effect matte --clip 1 --at 2 --x 10 --y 15 --w 60 --h 50 --feather 25",
     ];
     let d = ParseDefaults::default();
     let mut h = History::default();
@@ -431,6 +433,13 @@ fn effect_key_adds_keys_to_eq_offset_scale_and_lut_via_the_colon_grammar() {
         panic!("lut")
     };
     assert_eq!(keys[0].path, "/luts/b.cube");
+    let Effect::Matte { keys, .. } = &c.effects[4] else {
+        panic!("matte")
+    };
+    assert_eq!(
+        (keys[0].x, keys[0].y, keys[0].w, keys[0].h, keys[0].feather),
+        (10.0, 15.0, 60.0, 50.0, 25.0)
+    );
 
     // A second key at the same time replaces the first, not duplicates it.
     let action = parse("effect eq --clip 1 --at 2 --brightness -0.25", &d).unwrap();

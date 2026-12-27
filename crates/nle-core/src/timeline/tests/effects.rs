@@ -483,3 +483,115 @@ fn validation_rejects_an_empty_lut_path() {
         None
     );
 }
+
+#[test]
+fn a_matte_is_clamped_serialized_and_emits_a_soft_alpha_mask() {
+    let effect = Effect::Matte {
+        x: 10.0,
+        y: 20.0,
+        w: 50.0,
+        h: 60.0,
+        feather: 25.0,
+        keys: vec![MatteKey::new(
+            Seconds::from_integer(1),
+            Ease::Linear,
+            MatteParams {
+                x: 5.0,
+                y: 10.0,
+                w: 80.0,
+                h: 70.0,
+                feather: 0.0,
+            },
+        )],
+        origin: Seconds::new(1, 2),
+    };
+    assert_eq!(effect.validation_error(), None);
+    assert!(effect.is_keyed());
+    assert!(effect.details().contains("50×60 @ 10,20"));
+    assert!(effect.details().contains("feather 25%"));
+
+    let json = serde_json::to_string(&effect).unwrap();
+    assert!(json.contains("\"Matte\""), "{json}");
+    assert_eq!(serde_json::from_str::<Effect>(&json).unwrap(), effect);
+
+    let chain = Effect::chain(&[Effect::matte(10.0, 20.0, 50.0, 60.0, 25.0)], (200, 100));
+    assert!(chain.starts_with("format=yuva420p,geq="), "{chain}");
+    assert!(chain.contains("alpha(X,Y)*clip((1-"), "{chain}");
+    assert!(Effect::masks(&[effect], (200, 100)));
+
+    let hard = Effect::chain(&[Effect::matte(0.0, 0.0, 100.0, 100.0, 0.0)], (200, 100));
+    assert!(hard.contains("if(lte("), "{hard}");
+    assert!(hard.contains("alpha(X,Y)"), "{hard}");
+
+    for bad in [
+        Effect::matte(-1.0, 0.0, 50.0, 50.0, 0.0),
+        Effect::matte(60.0, 0.0, 50.0, 50.0, 0.0),
+        Effect::matte(0.0, 0.0, 0.0, 50.0, 0.0),
+        Effect::matte(0.0, 0.0, 50.0, 50.0, -1.0),
+        Effect::matte(0.0, 0.0, 50.0, 50.0, 101.0),
+        Effect::Matte {
+            x: 0.0,
+            y: 0.0,
+            w: 50.0,
+            h: 50.0,
+            feather: 10.0,
+            keys: vec![MatteKey::new(
+                Seconds::from_integer(1),
+                Ease::Linear,
+                MatteParams {
+                    x: 0.0,
+                    y: 0.0,
+                    w: 50.0,
+                    h: 50.0,
+                    feather: 120.0,
+                },
+            )],
+            origin: Seconds::from_integer(0),
+        },
+    ] {
+        assert!(bad.validation_error().is_some(), "{bad:?}");
+    }
+}
+
+#[test]
+fn a_keyed_matte_interpolates_window_and_feather() {
+    let effect = Effect::Matte {
+        x: 0.0,
+        y: 0.0,
+        w: 100.0,
+        h: 100.0,
+        feather: 10.0,
+        keys: vec![
+            MatteKey::new(
+                Seconds::from_integer(1),
+                Ease::Linear,
+                MatteParams {
+                    x: 20.0,
+                    y: 10.0,
+                    w: 60.0,
+                    h: 80.0,
+                    feather: 0.0,
+                },
+            ),
+            MatteKey::new(
+                Seconds::from_integer(2),
+                Ease::Linear,
+                MatteParams {
+                    x: 40.0,
+                    y: 20.0,
+                    w: 40.0,
+                    h: 50.0,
+                    feather: 80.0,
+                },
+            ),
+        ],
+        origin: Seconds::from_integer(0),
+    };
+    let ResolvedEffect::Matte(mid) = effect.at(Seconds::new(3, 2)) else {
+        panic!("matte")
+    };
+    assert_eq!(
+        (mid.x, mid.y, mid.w, mid.h, mid.feather),
+        (30.0, 15.0, 50.0, 65.0, 40.0)
+    );
+}

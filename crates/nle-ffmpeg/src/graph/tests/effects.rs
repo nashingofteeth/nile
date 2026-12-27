@@ -328,3 +328,19 @@ fn odd_crop_window_uses_exact_size_to_match_the_geometry_tracker() {
     assert!(static_chain.contains("crop=161:121:0:0,"), "{static_chain}");
     assert!(!static_chain.contains("exact=1"), "{static_chain}");
 }
+
+#[test]
+fn a_matte_forces_the_multitrack_graph_over_a_black_base() {
+    let mut p = project_with_two_clips();
+    if let Segment::Clip(c) = &mut p.timeline.video_track_mut().unwrap().segments[0] {
+        c.effects = vec![Effect::matte(25.0, 25.0, 50.0, 50.0, 10.0)];
+    }
+    let graph = compile_export(&p).unwrap().graph;
+    assert!(graph.contains("format=yuva420p,geq="), "{graph}");
+    assert!(graph.contains("color=c=black:s=1920x1080"), "{graph}");
+    assert!(graph.contains("overlay=format=auto"), "{graph}");
+    assert!(
+        graph.contains("vbase"),
+        "the black base sits beneath the matte: {graph}"
+    );
+}

@@ -10,8 +10,8 @@ use crate::edit::{self, EditError, History};
 use crate::project::Project;
 use crate::time::{Seconds, grid_time};
 use crate::timeline::{
-    CropKey, CropWindow, Ease, Effect, EqParams, Keyframe, LutParams, OffsetParams, ScaleParams,
-    Segment,
+    CropKey, CropWindow, Ease, Effect, EqParams, Keyframe, LutParams, MatteParams, OffsetParams,
+    ScaleParams, Segment,
 };
 
 use super::super::{EffectKeyParams, Outcome, Target};
@@ -140,6 +140,31 @@ fn insert_key(
         }
         (Effect::Offset { keys, .. }, EffectKeyParams::Offset { x, y }) => {
             upsert(keys, Keyframe::new(at, ease, OffsetParams { x: *x, y: *y }));
+        }
+        (
+            Effect::Matte { keys, .. },
+            EffectKeyParams::Matte {
+                x,
+                y,
+                w,
+                h,
+                feather,
+            },
+        ) => {
+            upsert(
+                keys,
+                Keyframe::new(
+                    at,
+                    ease,
+                    MatteParams {
+                        x: *x,
+                        y: *y,
+                        w: *w,
+                        h: *h,
+                        feather: *feather,
+                    },
+                ),
+            );
         }
         (
             Effect::Eq { keys, .. },

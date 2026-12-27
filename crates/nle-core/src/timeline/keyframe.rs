@@ -100,6 +100,44 @@ pub struct OffsetParams {
     pub y: f64,
 }
 
+/// Default soft-edge width for a matte, as a percentage of its radius.
+pub const MATTE_FEATHER_DEFAULT: f64 = 10.0;
+
+/// Soft elliptical matte parameters: percentages of the picture at this
+/// point in the chain, like `crop`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct MatteParams {
+    /// Ellipse window x, as a percentage of the picture width.
+    pub x: f64,
+    /// Ellipse window y, as a percentage of the picture height.
+    pub y: f64,
+    /// Ellipse window width, as a percentage of the picture width.
+    pub w: f64,
+    /// Ellipse window height, as a percentage of the picture height.
+    pub h: f64,
+    /// Soft edge width, as a percentage of the ellipse radius (0 = hard).
+    pub feather: f64,
+}
+
+impl MatteParams {
+    /// Bounds error for this matte snapshot, or `None` when valid.
+    pub fn validation_error(&self) -> Option<&'static str> {
+        let window_bad = self.x < 0.0
+            || self.y < 0.0
+            || self.w <= 0.0
+            || self.h <= 0.0
+            || self.x + self.w > 100.0
+            || self.y + self.h > 100.0;
+        if window_bad {
+            Some("matte x/y/w/h must fit 0..=100 with a positive window")
+        } else if !(0.0..=100.0).contains(&self.feather) {
+            Some("matte feather must be 0..=100")
+        } else {
+            None
+        }
+    }
+}
+
 /// Lower bound for the `eq` temperature control, in Kelvin.
 pub const EQ_TEMPERATURE_MIN: f64 = 1000.0;
 /// Neutral `eq` temperature, in Kelvin.
@@ -210,6 +248,8 @@ pub type CropKey = Keyframe<CropWindow>;
 pub type ScaleKey = Keyframe<ScaleParams>;
 /// The offset keyframe alias (`P = OffsetParams`).
 pub type OffsetKey = Keyframe<OffsetParams>;
+/// The matte keyframe alias (`P = MatteParams`).
+pub type MatteKey = Keyframe<MatteParams>;
 /// The `eq` keyframe alias (`P = EqParams`).
 pub type EqKey = Keyframe<EqParams>;
 /// The LUT keyframe alias (`P = LutParams`).
@@ -226,6 +266,8 @@ pub enum ResolvedEffect {
     Scale(ScaleParams),
     /// Resolved offset percentages.
     Offset(OffsetParams),
+    /// Resolved matte window and feather.
+    Matte(MatteParams),
     /// Resolved `eq` values.
     Eq(EqParams),
     /// Resolved LUT path.
@@ -239,6 +281,7 @@ impl ResolvedEffect {
             ResolvedEffect::Crop(_) => "crop",
             ResolvedEffect::Scale(_) => "scale",
             ResolvedEffect::Offset(_) => "offset",
+            ResolvedEffect::Matte(_) => "matte",
             ResolvedEffect::Eq(_) => "eq",
             ResolvedEffect::Lut(_) => "lut",
         }
@@ -253,6 +296,7 @@ impl ResolvedEffect {
             ResolvedEffect::Crop(w) => Effect::crop(w.x, w.y, w.w, w.h),
             ResolvedEffect::Scale(s) => Effect::scale(s.w, s.h),
             ResolvedEffect::Offset(o) => Effect::offset(o.x, o.y),
+            ResolvedEffect::Matte(m) => Effect::matte(m.x, m.y, m.w, m.h, m.feather),
             ResolvedEffect::Eq(e) => Effect::Eq {
                 brightness: e.brightness,
                 contrast: e.contrast,

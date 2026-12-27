@@ -7,12 +7,14 @@ use crate::time::{Seconds, rational_ser};
 
 use super::MAX_TIMELINE_SECONDS;
 use super::crop::{interpolate_eased, linear_fraction};
-use super::geometry::{EffectGeometry, Picture, crop_content, offset_content, scale_content};
 use super::keyframe::{
     CropKey, CropWindow, EQ_TEMPERATURE_NEUTRAL, EqKey, EqParams, Keyframe, LutKey, LutParams,
-    OffsetKey, OffsetParams, ResolvedEffect, ScaleKey, ScaleParams,
+    MatteKey, MatteParams, OffsetKey, OffsetParams, ResolvedEffect, ScaleKey, ScaleParams,
 };
 
+mod apply;
+mod matte;
+use matte::{resolve_matte, validate_matte};
 /// How a key's move is shaped between the previous key (or the static base)
 /// and this key.
 ///
@@ -137,6 +139,32 @@ fn default_eq_temperature() -> f64 {
         )]
         origin: Seconds,
     },
+    /// A soft elliptical alpha matte, as percentages of the picture at this
+    /// point in the chain. Pixels outside the ellipse become transparent, so a
+    /// lower track shows through (black when nothing is below); `feather` is
+    /// the soft edge width as a percentage of the ellipse radius (0 = hard).
+    Matte {
+        /// Ellipse window x, as a percentage of the picture width.
+        x: f64,
+        /// Ellipse window y, as a percentage of the picture height.
+        y: f64,
+        /// Ellipse window width, as a percentage of the picture width.
+        w: f64,
+        /// Ellipse window height, as a percentage of the picture height.
+        h: f64,
+        /// Soft edge width, as a percentage of the ellipse radius (0 = hard).
+        feather: f64,
+        /// Keyframes at authored clip-relative timeline seconds.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        keys: Vec<MatteKey>,
+        /// Authored-line origin relative to the clip's visible head.
+        #[serde(
+            default = "zero_seconds",
+            skip_serializing_if = "is_zero_seconds",
+            with = "rational_ser::signed"
+        )]
+        origin: Seconds,
+    },
     /// `eq` plus optional colour temperature, tint and tonal grading.
     Eq {
         /// Brightness as an ffmpeg `eq` fraction: −1..1, neutral 0.
@@ -218,6 +246,19 @@ impl Effect {
         }
     }
 
+    /// A static soft elliptical matte (no keys, zero origin).
+    pub fn matte(x: f64, y: f64, w: f64, h: f64, feather: f64) -> Self {
+        Effect::Matte {
+            x,
+            y,
+            w,
+            h,
+            feather,
+            keys: Vec::new(),
+            origin: zero_seconds(),
+        }
+    }
+
     /// A static `eq` effect with neutral colour controls (no keys, zero origin).
     pub fn eq(brightness: f64, contrast: f64, saturation: f64) -> Self {
         Effect::Eq {
@@ -248,6 +289,7 @@ impl Effect {
             Effect::Crop { .. } => "crop",
             Effect::Scale { .. } => "scale",
             Effect::Offset { .. } => "offset",
+            Effect::Matte { .. } => "matte",
             Effect::Eq { .. } => "eq",
             Effect::Lut { .. } => "lut",
         }
@@ -272,6 +314,7 @@ impl Effect {
             Effect::Crop { keys, .. } => keys.len(),
             Effect::Scale { keys, .. } => keys.len(),
             Effect::Offset { keys, .. } => keys.len(),
+            Effect::Matte { keys, .. } => keys.len(),
             Effect::Eq { keys, .. } => keys.len(),
             Effect::Lut { keys, .. } => keys.len(),
         }
@@ -283,6 +326,7 @@ impl Effect {
             Effect::Crop { origin, .. }
             | Effect::Scale { origin, .. }
             | Effect::Offset { origin, .. }
+            | Effect::Matte { origin, .. }
             | Effect::Eq { origin, .. }
             | Effect::Lut { origin, .. } => *origin,
         }
@@ -307,6 +351,9 @@ impl Effect {
                 keys_ok(*origin) && spans_ok(&keys.iter().map(|k| k.at).collect::<Vec<_>>())
             }
             Effect::Offset { keys, origin, .. } => {
+                keys_ok(*origin) && spans_ok(&keys.iter().map(|k| k.at).collect::<Vec<_>>())
+            }
+            Effect::Matte { keys, origin, .. } => {
                 keys_ok(*origin) && spans_ok(&keys.iter().map(|k| k.at).collect::<Vec<_>>())
             }
             Effect::Eq { keys, origin, .. } => {
@@ -362,6 +409,26 @@ impl Effect {
                 |p| [p.x, p.y],
                 |[x, y]| OffsetParams { x, y },
             )),
+            Effect::Matte {
+                x,
+                y,
+                w,
+                h,
+                feather,
+                keys,
+                origin,
+            } => resolve_matte(
+                MatteParams {
+                    x: *x,
+                    y: *y,
+                    w: *w,
+                    h: *h,
+                    feather: *feather,
+                },
+                keys,
+                *origin,
+                local,
+            ),
             Effect::Eq {
                 brightness,
                 contrast,
@@ -483,6 +550,25 @@ impl Effect {
                     None
                 }
             }
+            Effect::Matte {
+                x,
+                y,
+                w,
+                h,
+                feather,
+                keys,
+                origin,
+            } => validate_matte(
+                MatteParams {
+                    x: *x,
+                    y: *y,
+                    w: *w,
+                    h: *h,
+                    feather: *feather,
+                },
+                keys,
+                *origin,
+            ),
             Effect::Eq {
                 brightness,
                 contrast,
@@ -562,6 +648,28 @@ impl Effect {
                         .iter()
                         .all(|key| key.params.x.is_finite() && key.params.y.is_finite())
             }
+            Effect::Matte {
+                x,
+                y,
+                w,
+                h,
+                feather,
+                keys,
+                ..
+            } => {
+                [x, y, w, h, feather].iter().all(|v| v.is_finite())
+                    && keys.iter().all(|key| {
+                        [
+                            key.params.x,
+                            key.params.y,
+                            key.params.w,
+                            key.params.h,
+                            key.params.feather,
+                        ]
+                        .iter()
+                        .all(|v| v.is_finite())
+                    })
+            }
             Effect::Eq {
                 brightness,
                 contrast,
@@ -608,6 +716,14 @@ impl Effect {
             Effect::Crop { x, y, w, h, .. } => format!("{w}×{h} @ {x},{y}"),
             Effect::Scale { w, h, .. } => format!("{w}% × {h}%"),
             Effect::Offset { x, y, .. } => format!("x {x}% · y {y}%"),
+            Effect::Matte {
+                x,
+                y,
+                w,
+                h,
+                feather,
+                ..
+            } => format!("{w}×{h} @ {x},{y} · feather {feather}%"),
             Effect::Eq {
                 brightness,
                 contrast,
@@ -648,60 +764,6 @@ impl Effect {
         }
     }
 
-    /// The ffmpeg filters for a whole chain, comma-joined (empty when nothing
-    /// renders). The picture box is threaded through: `scale` resizes the
-    /// current box about its centre, `crop` selects a window inside it, and colour
-    /// effects leave it alone. Anything outside the box is transparent, so a
-    /// lower track shows through (black when none does — the classic
-    /// single-track graph drops alpha at the end).
-    pub fn chain(effects: &[Effect], canvas: (u32, u32)) -> String {
-        chain_impl(effects, canvas, false)
-    }
-
-    /// Like [`Effect::chain`], but marks every `crop` filter `exact=1` so an
-    /// odd-sized window renders at the pixel size `Effect::geometry` tracks
-    /// (ffmpeg otherwise floors odd crop sizes to the chroma subsampling).
-    /// Used by the keyed stack passes; the static chain stays byte-identical.
-    pub fn chain_exact(effects: &[Effect], canvas: (u32, u32)) -> String {
-        chain_impl(effects, canvas, true)
-    }
-
-    /// The picture geometry a whole chain leaves on `canvas`: the visible box
-    /// and the projection from the source frame's normalized `[0, 1]`
-    /// coordinates. This is the same tracker [`Effect::chain`] builds its
-    /// filters from, so a check can never drift from the rendered picture.
-    ///
-    /// Static-chain view: callers that see keyframes resolve [`Effect::at`]
-    /// (or [`Effect::resolved_stack`]) at the sampled time first.
-    pub fn geometry(effects: &[Effect], canvas: (u32, u32)) -> EffectGeometry {
-        let mut picture = Picture::full(canvas);
-        for effect in effects {
-            picture = effect.apply(canvas, picture, false).1;
-        }
-        EffectGeometry { picture }
-    }
-
-    /// Does the chain leave any transparent canvas? The monitor composites the
-    /// layer below when it does; the export's overlay handles it directly.
-    pub fn masks(effects: &[Effect], canvas: (u32, u32)) -> bool {
-        // A keyed geometry effect may mask the canvas at some key even when
-        // its static base is full-frame; composite conservatively then.
-        if effects.iter().any(|effect| {
-            effect.is_keyed()
-                && matches!(
-                    effect,
-                    Effect::Crop { .. } | Effect::Scale { .. } | Effect::Offset { .. }
-                )
-        }) {
-            return true;
-        }
-        let mut picture = Picture::full(canvas);
-        for effect in effects {
-            picture = effect.apply(canvas, picture, false).1;
-        }
-        !picture.content.is_full(canvas)
-    }
-
     /// Shift a keyed effect's authored origin when `removed` timeline seconds
     /// disappear from the clip's head (negative grows it). Static effects
     /// stay static: their origin stays zero.
@@ -710,6 +772,7 @@ impl Effect {
             Effect::Crop { keys, origin, .. } if !keys.is_empty() => *origin += removed,
             Effect::Scale { keys, origin, .. } if !keys.is_empty() => *origin += removed,
             Effect::Offset { keys, origin, .. } if !keys.is_empty() => *origin += removed,
+            Effect::Matte { keys, origin, .. } if !keys.is_empty() => *origin += removed,
             Effect::Eq { keys, origin, .. } if !keys.is_empty() => *origin += removed,
             Effect::Lut { keys, origin, .. } if !keys.is_empty() => *origin += removed,
             _ => {}
@@ -734,6 +797,9 @@ impl Effect {
             Effect::Offset { keys, origin, .. } => {
                 retime_list(keys, origin, old_in, old_speed, new_in, new_speed)
             }
+            Effect::Matte { keys, origin, .. } => {
+                retime_list(keys, origin, old_in, old_speed, new_in, new_speed)
+            }
             Effect::Eq { keys, origin, .. } => {
                 retime_list(keys, origin, old_in, old_speed, new_in, new_speed)
             }
@@ -752,117 +818,11 @@ impl Effect {
             Effect::Crop { keys, origin, .. } => scale_list(keys, origin, ratio),
             Effect::Scale { keys, origin, .. } => scale_list(keys, origin, ratio),
             Effect::Offset { keys, origin, .. } => scale_list(keys, origin, ratio),
+            Effect::Matte { keys, origin, .. } => scale_list(keys, origin, ratio),
             Effect::Eq { keys, origin, .. } => scale_list(keys, origin, ratio),
             Effect::Lut { keys, origin, .. } => scale_list(keys, origin, ratio),
         }
     }
-
-    /// One effect: its filter and the picture box it leaves behind. Computing
-    /// both together keeps the emitted geometry and the tracked box from
-    /// drifting apart.
-    pub(super) fn apply(
-        &self,
-        canvas: (u32, u32),
-        picture: Picture,
-        exact: bool,
-    ) -> (String, Picture) {
-        match self {
-            Effect::Crop { x, y, w, h, .. } => {
-                if picture.content.is_empty() {
-                    return (String::new(), picture); // already invisible
-                }
-                let next = crop_content(*x, *y, *w, *h, picture.content);
-                if next == picture.content {
-                    return (String::new(), picture); // no inset: nothing to mask
-                }
-                let (fw, fh) = canvas;
-                let (x, y) = (next.x, next.y);
-                (
-                    format!(
-                        "format=yuva420p,crop={}:{}:{x}:{y}{exact},\
-                         pad={fw}:{fh}:{x}:{y}:color=black@0",
-                        next.w,
-                        next.h,
-                        exact = if exact { ":exact=1" } else { "" },
-                    ),
-                    Picture {
-                        content: next,
-                        changed: true,
-                        ..picture
-                    },
-                )
-            }
-            Effect::Scale { w, h, .. } => {
-                if picture.content.is_empty() {
-                    (String::new(), picture) // already invisible
-                } else {
-                    scale_content(*w, *h, canvas, picture, exact)
-                }
-            }
-            Effect::Offset { x, y, .. } => offset_content(*x, *y, canvas, picture, exact),
-            Effect::Eq {
-                brightness,
-                contrast,
-                saturation,
-                temperature,
-                tint,
-                highlights,
-                shadows,
-                ..
-            } => {
-                let mut filters: Vec<String> = Vec::new();
-                if *temperature != EQ_TEMPERATURE_NEUTRAL {
-                    filters.push(format!("colortemperature=temperature={temperature}"));
-                }
-                filters.push(format!(
-                    "eq=brightness={brightness}:contrast={contrast}:saturation={saturation}"
-                ));
-                if *tint != 0.0 {
-                    let green = -*tint;
-                    filters.push(format!(
-                        "colorbalance=gs={green}:gm={green}:gh={green}:pl=1"
-                    ));
-                }
-                if *highlights != 0.0 || *shadows != 0.0 {
-                    filters.push(format!(
-                        "colorbalance=rs={shadows}:gs={shadows}:bs={shadows}:\
-                         rh={highlights}:gh={highlights}:bh={highlights}"
-                    ));
-                }
-                (filters.join(","), picture)
-            }
-            // The path crosses two parsers, so it takes two escapes in this
-            // order: the option parser reads `\` as an escape (so `\`, `:` and
-            // `'` each need one), then the graph parser needs the whole value
-            // quoted, where a literal `'` is `'\''`. Escaping the graph level
-            // first would let it eat the option-level backslashes.
-            Effect::Lut { path, .. } => {
-                let mut option = String::with_capacity(path.len() + 4);
-                for ch in path.chars() {
-                    if matches!(ch, '\\' | ':' | '\'') {
-                        option.push('\\');
-                    }
-                    option.push(ch);
-                }
-                let quoted = option.replace('\'', r"'\''");
-                (format!("lut3d=file='{quoted}'"), picture)
-            }
-        }
-    }
-}
-
-/// Shared chain builder: `exact` adds `:exact=1` to every crop filter.
-fn chain_impl(effects: &[Effect], canvas: (u32, u32), exact: bool) -> String {
-    let mut picture = Picture::full(canvas);
-    let mut parts: Vec<String> = Vec::new();
-    for effect in effects {
-        let (filter, next) = effect.apply(canvas, picture, exact);
-        if !filter.is_empty() {
-            parts.push(filter);
-        }
-        picture = next;
-    }
-    parts.join(",")
 }
 
 /// Are the key times valid: non-negative, strictly increasing, and an origin

@@ -6,8 +6,8 @@ use crate::testing::probe_report;
 use crate::time::Seconds;
 use crate::timeline::{
     AdjustmentSegment, Clip, CropKey, Ease, Effect, EqKey, EqParams, Gap, Keyframe, LutKey,
-    LutParams, OffsetKey, OffsetParams, ScaleKey, ScaleParams, Segment, TextSegment, TextStyle,
-    TrackKind, Transition, TransitionKind, TransitionSource,
+    LutParams, MatteKey, MatteParams, OffsetKey, OffsetParams, ScaleKey, ScaleParams, Segment,
+    TextSegment, TextStyle, TrackKind, Transition, TransitionKind, TransitionSource,
 };
 use serde_json::Value;
 
@@ -447,6 +447,25 @@ fn every_effect_kind_reports_its_lossy_label() {
         )],
         origin: seconds(0),
     };
+    let keyed_matte = Effect::Matte {
+        x: 10.0,
+        y: 10.0,
+        w: 80.0,
+        h: 80.0,
+        feather: 10.0,
+        keys: vec![Keyframe::new(
+            at,
+            Ease::Linear,
+            MatteParams {
+                x: 20.0,
+                y: 20.0,
+                w: 60.0,
+                h: 60.0,
+                feather: 5.0,
+            },
+        )],
+        origin: seconds(0),
+    };
     let cases = [
         (Effect::crop(0.0, 0.0, 50.0, 50.0), "crop", false),
         (keyed_crop, "crop", true),
@@ -458,12 +477,15 @@ fn every_effect_kind_reports_its_lossy_label() {
         (keyed_eq, "eq", true),
         (Effect::lut("a.cube".into()), "lut", false),
         (keyed_lut, "lut", true),
+        (Effect::matte(10.0, 10.0, 80.0, 80.0, 10.0), "matte", false),
+        (keyed_matte, "matte", true),
     ];
     // Silence unused alias warnings when keyframe aliases are imported for docs.
     let _: Option<ScaleKey> = None;
     let _: Option<OffsetKey> = None;
     let _: Option<EqKey> = None;
     let _: Option<LutKey> = None;
+    let _: Option<MatteKey> = None;
     for (effect, kind, keyed) in cases {
         assert_eq!(
             effect_lossy(&effect),

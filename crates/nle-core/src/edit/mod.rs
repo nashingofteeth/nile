@@ -93,8 +93,9 @@ pub const MAX_HISTORY: usize = 100;
 /// v33 carries the dip transition's color on `Atom::Transition`; v34 carries
 /// `eq` temperature/tint/highlights/shadows; v35 carries a full-fade
 /// transition side's consumed clip owner; v36 adds `Atom::Adjustment`; v37
-/// carries `Atom::Clip.link` (explicit link groups survive undo/redo).
-pub const HISTORY_VERSION: u32 = 37;
+/// carries `Atom::Clip.link` (explicit link groups survive undo/redo); v38
+/// carries `Effect::Matte` (soft elliptical alpha masks survive undo/redo).
+pub const HISTORY_VERSION: u32 = 38;
 
 /// Why an edit could not be applied.
 #[derive(Debug, Error)]

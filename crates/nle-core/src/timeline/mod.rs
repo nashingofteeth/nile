@@ -50,8 +50,8 @@ pub use effects::{Ease, Effect};
 pub use geometry::EffectGeometry;
 pub use keyframe::{
     CROP_RUNGS, CropKey, CropWindow, EQ_TEMPERATURE_MAX, EQ_TEMPERATURE_MIN,
-    EQ_TEMPERATURE_NEUTRAL, EqKey, EqParams, Keyframe, LutKey, LutParams, OffsetKey, OffsetParams,
-    ResolvedEffect, ScaleKey, ScaleParams,
+    EQ_TEMPERATURE_NEUTRAL, EqKey, EqParams, Keyframe, LutKey, LutParams, MATTE_FEATHER_DEFAULT,
+    MatteKey, MatteParams, OffsetKey, OffsetParams, ResolvedEffect, ScaleKey, ScaleParams,
 };
 pub use model::{
     Clip, Gap, Segment, Transition, TransitionKind, TransitionSource, checked_offset_of_source,

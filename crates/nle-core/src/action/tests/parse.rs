@@ -923,5 +923,3 @@ fn annotation_expectations_reject_stray_flags() {
         .is_err()
     );
 }
-
-// ------------------------------------------------------------ run
