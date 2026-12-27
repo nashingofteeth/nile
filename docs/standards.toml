@@ -220,7 +220,7 @@ enforced_by = ["test:crates/nle-core/src/expect/tests/subject.rs"]
 
 [[rule]]
 id = "AGENTS.32"
-statement = "Blends are unverifiable: never sample a composite; keyed crop/scale/offset/matte resolve via Effect::geometry and cover via report canvas."
+statement = "Blends are unverifiable: never sample a composite; keyed crop/scale/offset resolve via Effect::geometry and cover via report canvas."
 kind = "enforced"
 doc = "AGENTS.md#cv-checks"
 enforced_by = ["test:crates/nle-core/src/expect/tests/subject.rs", "test:crates/nle-core/src/expect/tests/crop.rs", "test:crates/nle-core/src/timeline/tests/effects.rs", "test:crates/nle-core/src/expect/tests/work_in_frame_rounding.rs", "test:crates/nle-core/src/expect/tests/matte.rs", "test:crates/nle-core/src/timeline/tests/matte_geometry.rs"]
