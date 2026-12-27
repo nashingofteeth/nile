@@ -1,5 +1,5 @@
 kind: ticket
-status: active
+status: done
 area: transitions
 branch: feat/linked-transitions
 parent:
@@ -60,3 +60,44 @@ member. Linked range/delete also mishandle blends on peer tracks.
   batch be validated before one `History` entry, and link ids map clips by
   identity rather than positional indices; `Option<LinkId>` keeps unlinked
   transitions/effects local.
+
+## Outcome
+- Branch `feat/linked-transitions`, commits `a870c997` (linked transition
+  add/edit, audio gap compensation, effect fanout, blend-aware range/delete,
+  tests/docs/standards) and `b4e9527d` (nile-review fixes F01.1-F01.5:
+  audio-member range spans, transition-only range propagation, full-span
+  extract gap cleanup, unlinked clip beside a linked transition, shared audio
+  gap restoration) plus this close.
+- `action/run/linked/transitions.rs` resolves seam link groups by clip id and
+  preflights video seams plus audio gap layouts on a clone; adds/edits one
+  blend per linked video member and rewrites non-video members with matching
+  side trims and a gap holding the blend span (retimes adjust both by the
+  duration delta). Full-clip fades refuse linked clips; mismatched/missing
+  layouts refuse before any op. `action/run/linked/blend_audio.rs` owns the
+  audio compensation and semantic-transition-key restoration.
+- `action/run/effect.rs` fans add/replace/key/remove/clear out across every
+  linked video member in one undo entry while preserving transition-side
+  copies; audio members are skipped and keyed-beside-blend guards stay.
+- `action/run/linked/range.rs` splits clips at cut boundaries, selects
+  adjacent/in-span transitions and gaps between selected pieces, and runs
+  `delete_range_on` on a temp track so blend restoration matches single-track
+  semantics; `action/run/linked/delete.rs` post-diffs linked/unlinked deletes
+  beside blends, removes peer transitions and restores surviving handles and
+  shared audio compensation gaps once. Linked trims beside blends keep audio
+  gaps aligned.
+- Rust concept: a decide/apply split over a cloned project validates every
+  member before one `History` entry, and link ids map members by identity
+  rather than positional replay; semantic transition keys prevent double
+  subtracting a shared audio compensation gap.
+- Tests: core `action/tests/run/linked_transition.rs` (9 tests: add/retime/kind,
+  edge fades, full consume refusal, effects fanout, trim/delete/range around
+  blends, mismatch refusal) and CLI `behaviour_linked_transitions.rs` (8 tests,
+  including all five review reproductions). Docs (`sequences`, `transitions`),
+  rule `PITFALLS.sequences.043`, `scripts/standards-required.txt`, PLAN and
+  ticket updated.
+- Review: clean after F01.1-F01.5 fixes verified in `b4e9527d`.
+- Full gate: 4,846 passed, 0 failed, 0 ignored (3,864 default + 982 headless),
+  release build and demo pass; docs gate passes after this close.
+- Residual: linked speed changes beside a transition's audio compensation gap
+  are not specially migrated (no schema change this slice); unlinked legacy
+  clips linked to a consumed fade owner remain ordinary paths.
