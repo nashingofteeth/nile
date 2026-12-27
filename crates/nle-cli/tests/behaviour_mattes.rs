@@ -311,3 +311,122 @@ fn soft_feather_renders_an_intermediate_edge() {
     );
     assert!(corner[0] < 20, "outside the ellipse is black: {corner:?}");
 }
+
+#[test]
+fn transition_side_carries_the_neighbours_matte() {
+    let s = Sandbox::new();
+    s.ok(&["init", "--force"]);
+    s.ok(&["import", "red.mp4", "green.mp4", "blue.mp4"]);
+    s.ok(&["add", "red.mp4", "--in", "0", "--out", "2"]);
+    s.ok(&["track", "add", "video"]);
+    s.ok(&[
+        "add",
+        "green.mp4",
+        "--track",
+        "2",
+        "--in",
+        "0",
+        "--out",
+        "1",
+    ]);
+    s.ok(&[
+        "add", "blue.mp4", "--track", "2", "--at", "1", "--in", "0", "--out", "1",
+    ]);
+    s.ok(&[
+        "effect",
+        "matte",
+        "--clip",
+        "2",
+        "--x",
+        "25",
+        "--y",
+        "25",
+        "--w",
+        "50",
+        "--h",
+        "50",
+        "--feather",
+        "0",
+    ]);
+    s.ok(&[
+        "transition",
+        "dissolve",
+        "--track",
+        "2",
+        "--at",
+        "1",
+        "--frames",
+        "15",
+    ]);
+    s.export("transition-matte.mp4");
+
+    // Before the blend the top clip's matte reveals the red base outside the
+    // ellipse. Early in the blend the transition side still carries that
+    // matte, so the corner remains red rather than turning opaque top colour.
+    s.assert_px_at(
+        "transition-matte.mp4",
+        0.2,
+        160,
+        120,
+        GREEN,
+        "top matte centre",
+    );
+    s.assert_px_at(
+        "transition-matte.mp4",
+        0.2,
+        10,
+        10,
+        RED,
+        "top matte reveals the base",
+    );
+    let centre = s.px_at("transition-matte.mp4", 0.55, 160, 120);
+    let corner = s.px_at("transition-matte.mp4", 0.55, 10, 10);
+    assert!(
+        centre[1] > 80 && centre[2] > 10,
+        "the blend is active (blue is mixing into the green centre): {centre:?}"
+    );
+    assert!(
+        corner[0] > 150 && corner[0] < 245 && corner[2] < 80,
+        "the transition side's matte reveals the red base at the corner while the blend mixes: {corner:?}"
+    );
+}
+
+#[test]
+fn matte_preserves_textured_colour() {
+    let s = Sandbox::new();
+    testsrc_ramp(&s, "ramp.mp4", 30);
+    s.ok(&["init", "--force"]);
+    s.ok(&["import", "ramp.mp4"]);
+    s.ok(&["add", "ramp.mp4", "--in", "0", "--out", "1"]);
+    s.export("plain.mp4");
+    s.ok(&[
+        "effect",
+        "matte",
+        "--clip",
+        "1",
+        "--x",
+        "0",
+        "--y",
+        "0",
+        "--w",
+        "100",
+        "--h",
+        "100",
+        "--feather",
+        "0",
+    ]);
+    s.export("matte-ramp.mp4");
+    for (x, y) in [(160, 120), (110, 120), (210, 120), (160, 90), (160, 150)] {
+        let plain = s.px_at("plain.mp4", 0.5, x, y);
+        let matte = s.px_at("matte-ramp.mp4", 0.5, x, y);
+        assert!(
+            plain.iter().zip(matte).all(|(a, b)| a.abs_diff(b) <= 6),
+            "matte must preserve textured YUV colour at ({x},{y}): {matte:?} vs {plain:?}"
+        );
+    }
+    let corner = s.px_at("matte-ramp.mp4", 0.5, 4, 4);
+    assert!(
+        corner.iter().all(|c| *c < 30),
+        "outside the ellipse is black: {corner:?}"
+    );
+}
