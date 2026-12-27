@@ -10,18 +10,19 @@ blocked-by:
 ## Context
 The matte slice landed a soft elliptical alpha mask rendered with ffmpeg
 `geq`, but left two renderer follow-ups: no dedicated behavior test proving a
-transition side carries the neighbor's matte, and the `geq` chain evaluates
-all four planes with `pow(...)` so large frames are slower than necessary.
+transition side carries the neighbor's matte, and the `geq` chain looked up
+`r/g/b/a` with `pow(...)` in alpha, which also perturbed non-flat YUV planes
+and made large frames slower than necessary.
 
 ## Acceptance
-- [ ] A behavior test renders a transition side whose neighbor carries a matte
+- [x] A behavior test renders a transition side whose neighbor carries a matte
       and proves the matte alpha reaches the exported pixels (including the
       black/lower-track reveal), not just the static clip chain.
-- [ ] The matte filter preserves YUV planes via `geq=lum/cb/cr/a` and avoids
+- [x] The matte filter preserves YUV planes via `geq=lum/cb/cr/a` and avoids
       `pow(...)`; hard-feather compares squared distance without a square root,
       soft-feather keeps the linear edge formula. Core and graph tests pin the
-      emitted filter and a behavior test checks sharp/soft pixels.
-- [ ] Full gate passes and docs/standards remain current.
+      emitted filter and a behavior test checks sharp/soft/textured pixels.
+- [x] Full gate passes and docs/standards remain current.
 
 ## Plan
 - Update `Effect::apply`'s matte arm in `crates/nle-core/src/timeline/effects/apply.rs`
@@ -38,14 +39,16 @@ all four planes with `pow(...)` so large frames are slower than necessary.
 
 ## Outcome
 - Branch `feat/matte-render-followups`, commits `25620861` (matte filter
-  fast path, transition/graph tests, docs) plus this close.
+  fast path, transition/graph tests, docs), `2b78e816` (review fixes: active
+  blend assertion and textured colour test), plus this close.
 - Elliptical matte now emits `geq=lum/cb/cr/a`, preserving YUV planes and
-  computing only alpha; mixed pixel math replaces `pow()` and hard feather
+  computing only alpha; multiplication replaces `pow()` and hard feather
   compares squared distance without `sqrt` (soft feather keeps the linear
-  radius edge). Core chain assertions pin the emitted filter; graph test
+  radius edge). Raw YUV planes are now byte-exact identity-preserved, guarded
+  by a textured testsrc2 pixel comparison. Core chain assertions pin the emitted filter; graph test
   counts the matte chain on a clip and its transition side.
 - `behaviour_mattes` adds a transition-side render test: a dissolve side
   carrying the neighbor's matte still reveals the lower base at the corner
   while keeping the top clip at the centre.
-- Full gate: 4,788 passed, 0 failed, 0 ignored (3,822 default + 966
+- Full gate: 4,790 passed, 0 failed, 0 ignored (3,823 default + 967
   headless), release build and demo pass.
