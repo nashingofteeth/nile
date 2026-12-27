@@ -44,8 +44,8 @@ pub(super) fn check_work_in_frame(
         };
         let at = clip.timeline_offset_of(source);
         // Resolve the time-varying stack at this frame. Crop/scale/offset
-        // compose through the export's own tracker; colour effects leave the
-        // geometry alone.
+        // and matte windows compose through the export's own tracker; colour
+        // effects leave the geometry alone.
         let Some(chain) = geometry_chain_at(&clip.effects, at) else {
             continue; // no geometry: the whole picture fills the frame
         };
@@ -68,12 +68,36 @@ pub(super) fn check_work_in_frame(
                 format!("frame {frame}: clip #{id} has no picture left on the canvas"),
             );
         }
-        // A no-op scale or a full-window crop leaves the frame untouched and
-        // is not a crop to judge.
-        if !geometry.changes_picture() {
+        if geometry.has_unmodeled_mask() {
+            out.detail = Some(format!(
+                "frame {frame}: clip #{id} has an unmodeled matte (image matte or multiple ellipses) whose alpha coverage is unverifiable"
+            ));
+            return out;
+        }
+        // A no-op scale or a full-window crop without a matte leaves the frame
+        // untouched and is not a crop to judge.
+        if !geometry.changes_picture() && !geometry.has_mask() {
             continue;
         }
-        let (x, y, w, h) = geometry.visible_scaled(scale);
+        let (mut x, mut y, mut w, mut h) = geometry.visible_scaled(scale);
+        // A matte clips the visible support to its ellipse bounding box (the
+        // ellipse's extremes are visible even with a soft edge).
+        if let Some((cx, cy, rx, ry)) = geometry.ellipse_scaled(scale) {
+            let left = x.max(cx - rx);
+            let top = y.max(cy - ry);
+            let right = (x + w).min(cx + rx);
+            let bottom = (y + h).min(cy + ry);
+            if right <= left || bottom <= top {
+                return failed(
+                    out,
+                    format!("frame {frame}: clip #{id} has no picture left on the canvas"),
+                );
+            }
+            x = left;
+            y = top;
+            w = right - left;
+            h = bottom - top;
+        }
         // The geometry tracker works in source pixels; `canvas_box` maps that
         // box through the render's fit, so contain adds the letterbox pad.
         let Some(projected) = canvas_box(fit, ctx.report.canvas.as_ref(), source_size, x, y, w, h)

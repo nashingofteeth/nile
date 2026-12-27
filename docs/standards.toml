@@ -220,10 +220,10 @@ enforced_by = ["test:crates/nle-core/src/expect/tests/subject.rs"]
 
 [[rule]]
 id = "AGENTS.32"
-statement = "Blends are unverifiable: never sample a composite; keyed crop/scale/offset resolve via Effect::geometry and cover via report canvas."
+statement = "Blends are unverifiable: never sample a composite; keyed crop/scale/offset/matte resolve via Effect::geometry and cover via report canvas."
 kind = "enforced"
 doc = "AGENTS.md#cv-checks"
-enforced_by = ["test:crates/nle-core/src/expect/tests/subject.rs", "test:crates/nle-core/src/expect/tests/crop.rs", "test:crates/nle-core/src/timeline/tests/effects.rs", "test:crates/nle-core/src/expect/tests/work_in_frame_rounding.rs"]
+enforced_by = ["test:crates/nle-core/src/expect/tests/subject.rs", "test:crates/nle-core/src/expect/tests/crop.rs", "test:crates/nle-core/src/timeline/tests/effects.rs", "test:crates/nle-core/src/expect/tests/work_in_frame_rounding.rs", "test:crates/nle-core/src/expect/tests/matte.rs", "test:crates/nle-core/src/timeline/tests/matte_geometry.rs"]
 
 [[rule]]
 id = "AGENTS.33"
@@ -971,17 +971,17 @@ enforced_by = ["test:crates/nle-cli/src/analysis/tests/tasks.rs", "test:crates/n
 
 [[rule]]
 id = "PITFALLS.analysis.076"
-statement = "SubjectInFrame evaluation covers margin, crop window, geometry projection and keyed crop on synthetic products."
+statement = "SubjectInFrame evaluation covers margin, crop window, geometry projection, keyed crop and matte ellipse/unverifiable image matte coverage."
 kind = "enforced"
 doc = "docs/pitfalls/analysis.md#test-plan"
-enforced_by = ["test:crates/nle-core/src/expect/tests/subject.rs", "test:crates/nle-core/src/expect/tests/crop.rs", "test:crates/nle-core/src/expect/tests/words.rs", "test:crates/nle-core/src/expect/tests/cam.rs", "test:crates/nle-core/src/expect/tests/frames.rs", "test:crates/nle-core/src/expect/tests/validation.rs", "test:crates/nle-core/src/expect/tests/sliver.rs", "test:crates/nle-cli/tests/behaviour_annotation.rs"]
+enforced_by = ["test:crates/nle-core/src/expect/tests/subject.rs", "test:crates/nle-core/src/expect/tests/crop.rs", "test:crates/nle-core/src/expect/tests/words.rs", "test:crates/nle-core/src/expect/tests/cam.rs", "test:crates/nle-core/src/expect/tests/frames.rs", "test:crates/nle-core/src/expect/tests/validation.rs", "test:crates/nle-core/src/expect/tests/sliver.rs", "test:crates/nle-core/src/expect/tests/matte.rs", "test:crates/nle-cli/tests/behaviour_annotation.rs"]
 
 [[rule]]
 id = "PITFALLS.analysis.077"
-statement = "EffectGeometry is the export tracker so final geometry, visible and projected boxes agree."
+statement = "EffectGeometry is the export tracker so final geometry, visible/projected boxes and tracked matte ellipse masks agree."
 kind = "enforced"
 doc = "docs/pitfalls/analysis.md#test-plan"
-enforced_by = ["test:crates/nle-core/src/timeline/tests/effects.rs", "test:crates/nle-ffmpeg/src/graph/tests/effects.rs"]
+enforced_by = ["test:crates/nle-core/src/timeline/tests/effects.rs", "test:crates/nle-core/src/timeline/tests/matte_geometry.rs", "test:crates/nle-core/src/expect/tests/matte.rs", "test:crates/nle-ffmpeg/src/graph/tests/effects.rs"]
 
 [[rule]]
 id = "PITFALLS.analysis.078"
@@ -1485,7 +1485,7 @@ id = "PITFALLS.crop-keyframes.008"
 statement = "Checks resolve the stack at each sampled frame."
 kind = "enforced"
 doc = "docs/pitfalls/crop-keyframes.md#effect-keyframes"
-enforced_by = ["test:crates/nle-core/src/expect/tests/crop.rs", "test:crates/nle-core/src/expect/tests/subject.rs"]
+enforced_by = ["test:crates/nle-core/src/expect/tests/crop.rs", "test:crates/nle-core/src/expect/tests/subject.rs", "test:crates/nle-core/src/expect/tests/matte.rs"]
 
 [[rule]]
 id = "PITFALLS.crop-keyframes.009"

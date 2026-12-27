@@ -639,14 +639,22 @@ fn matte_params_validation_rejects_non_finite_snapshots() {
 }
 
 #[test]
-fn matte_alpha_is_not_folded_into_cv_geometry() {
-    // CV checks judge the opaque picture box; a matte only changes alpha, so
-    // the geometry tracker and geometry_chain_at deliberately leave it full.
+fn matte_mask_is_tracked_separately_from_opaque_geometry() {
+    // A matte leaves the opaque box alone but tracks its analytic ellipse for
+    // CV checks; an image matte cannot be read by the pure model.
     let effects = vec![Effect::matte(0.0, 0.0, 50.0, 50.0, 0.0)];
     let geometry = Effect::geometry(&effects, (320, 240));
     assert_eq!(geometry.visible(), (0, 0, 320, 240));
     assert!(!geometry.changes_picture());
+    assert!(geometry.has_mask());
+    assert!(!geometry.has_unmodeled_mask());
+    assert_eq!(geometry.ellipse_scaled(1), Some((80.0, 60.0, 80.0, 60.0)));
     assert!(Effect::masks(&effects, (320, 240)));
+
+    let image = Effect::geometry(&[Effect::image_matte("m.png".into())], (320, 240));
+    assert!(image.has_mask());
+    assert!(image.has_unmodeled_mask());
+    assert_eq!(image.ellipse_scaled(1), None);
 }
 
 #[test]

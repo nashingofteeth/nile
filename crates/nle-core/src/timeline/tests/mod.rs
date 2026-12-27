@@ -5,6 +5,7 @@ mod crop;
 mod effect_stack;
 mod effects;
 mod keyed_effect;
+mod matte_geometry;
 mod model;
 mod text;
 

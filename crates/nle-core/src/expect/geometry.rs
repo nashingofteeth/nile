@@ -2,11 +2,11 @@
 //! sampled clip-local time and lower it to the static chain the export's own
 //! `Effect::geometry` tracker models.
 //!
-//! Every geometry effect resolves through the same static tracker: the
+//! Every geometry/matte effect resolves through the same static tracker: the
 //! per-frame stack is lowered with [`Effect::resolved_stack`] and fed to
-//! [`Effect::geometry`], so keyed crop/scale/offset compose in list order.
-//! `Effect::Matte` is alpha-only: CV checks judge the opaque picture box, so a
-//! matte is deliberately not folded into `geometry_chain_at`/visible bounds.
+//! [`Effect::geometry`], so keyed crop/scale/offset and matte windows compose
+//! in list order. The opaque box stays separate from the tracked matte mask;
+//! image mattes mark the geometry unmodeled so checks answer unverifiable.
 
 use crate::time::Seconds;
 use crate::timeline::Effect;
@@ -28,7 +28,11 @@ pub(super) fn geometry_chain_at(effects: &[Effect], local: Seconds) -> Option<Ve
     let has_geometry = effects.iter().any(|effect| {
         matches!(
             effect,
-            Effect::Crop { .. } | Effect::Scale { .. } | Effect::Offset { .. }
+            Effect::Crop { .. }
+                | Effect::Scale { .. }
+                | Effect::Offset { .. }
+                | Effect::Matte { .. }
+                | Effect::ImageMatte { .. }
         )
     });
     if !has_geometry {
