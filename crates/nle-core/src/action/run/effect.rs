@@ -6,16 +6,96 @@
 //! elsewhere). Effect keys are validated here, at the catalog boundary, so an
 //! invalid key never reaches the project file.
 
-use crate::edit::{self, EditError, History};
+use std::collections::HashSet;
+
+use crate::edit::{self, Batch, EditError, History};
 use crate::project::Project;
 use crate::time::{Seconds, grid_time};
 use crate::timeline::{
     CropKey, CropWindow, Ease, Effect, EqParams, ImageMatteParams, Keyframe, LutParams,
-    MatteParams, OffsetParams, ScaleParams, Segment,
+    MatteParams, OffsetParams, ScaleParams, Segment, TrackKind,
 };
 
 use super::super::{EffectKeyParams, Outcome, Target};
 use super::{apply, resolve_track};
+
+/// Video members of the clip's link group, when more than one video member
+/// exists. A video+audio pair has one video member, so its effect stays local
+/// (audio cannot carry effects); multi-cam video groups edit together.
+fn linked_video_members(
+    project: &Project,
+    track: usize,
+    clip: u32,
+) -> Result<Option<Vec<(usize, u32)>>, EditError> {
+    let Some(tr) = project.timeline.track(track) else {
+        return Ok(None);
+    };
+    if tr.kind != TrackKind::Video {
+        return Ok(None);
+    }
+    let Some(index) = tr.clip_index(clip) else {
+        return Ok(None);
+    };
+    let Segment::Clip(c) = &tr.segments[index] else {
+        return Ok(None);
+    };
+    let Some(link) = c.link else {
+        return Ok(None);
+    };
+    let members = super::linked::members_of(project, link)?;
+    let video: Vec<(usize, u32)> = members
+        .into_iter()
+        .filter(|m| {
+            project
+                .timeline
+                .track(m.track)
+                .is_some_and(|tr| tr.kind == TrackKind::Video)
+        })
+        .map(|m| (m.track, m.clip.id))
+        .collect();
+    Ok((video.len() >= 2).then_some(video))
+}
+
+/// Plan the same effect edit on every video member, on a clone, then apply
+/// once as a single undo entry.
+fn fanout_effect(
+    project: &mut Project,
+    history: &mut History,
+    members: &[(usize, u32)],
+    from: f64,
+    mut plan: impl FnMut(&Project, usize, u32) -> Result<Batch, EditError>,
+) -> Result<Outcome, EditError> {
+    let mut working = project.clone();
+    let mut ops = Vec::new();
+    let mut touched = HashSet::new();
+    let mut desc = String::new();
+    for &(track, clip) in members {
+        let batch = plan(&working, track, clip)?;
+        if desc.is_empty() {
+            desc = batch.desc.clone();
+        }
+        for op in &batch.ops {
+            op.apply(&mut working)?;
+        }
+        ops.extend(batch.ops);
+        touched.insert(track);
+    }
+    desc = format!("{} (linked {} clips)", desc, members.len());
+    if ops.is_empty() {
+        return Ok(Outcome {
+            desc,
+            changed: false,
+            playhead: None,
+        });
+    }
+    let linked_plan = super::linked::LinkedPlan {
+        ops,
+        skip_sync: touched.clone(),
+        touched,
+        desc,
+    };
+    super::linked::apply_plan(project, history, linked_plan, from)
+}
 
 /// Append an effect to a clip, or replace the one at `index`.
 pub(super) fn add(
@@ -31,6 +111,19 @@ pub(super) fn add(
     // track (as delete/yank/speed already do) — the `--track` default
     // must not hide a clip that lives elsewhere.
     let ti = resolve_track(project, track, Target::Clip(clip))?;
+    if let Some(members) = linked_video_members(project, ti, clip)? {
+        let effect = effect.clone();
+        return fanout_effect(
+            project,
+            history,
+            &members,
+            from,
+            move |p, t, c| match index {
+                Some(i) => edit::replace_effect_on(p, t, c, i, effect.clone()),
+                None => edit::add_effect_on(p, t, c, effect.clone()),
+            },
+        );
+    }
     let batch = match index {
         Some(i) => edit::replace_effect_on(project, ti, clip, i, effect.clone())?,
         None => edit::add_effect_on(project, ti, clip, effect.clone())?,
@@ -52,6 +145,23 @@ pub(super) fn effect_key(
     from: f64,
 ) -> Result<Outcome, EditError> {
     let ti = resolve_track(project, track, Target::Clip(clip))?;
+    if let Some(members) = linked_video_members(project, ti, clip)? {
+        return fanout_effect(project, history, &members, from, |p, t, c| {
+            plan_key(p, t, c, at, params, ease)
+        });
+    }
+    let batch = plan_key(project, ti, clip, at, params, ease)?;
+    apply(project, history, batch, from)
+}
+
+fn plan_key(
+    project: &Project,
+    ti: usize,
+    clip: u32,
+    at: f64,
+    params: &EffectKeyParams,
+    ease: Ease,
+) -> Result<Batch, EditError> {
     let tr = project
         .timeline
         .track(ti)
@@ -103,8 +213,7 @@ pub(super) fn effect_key(
         authored = at - start;
     }
     insert_key(&mut effect, authored, params, ease)?;
-    let batch = edit::add_effect_on(project, ti, clip, effect)?;
-    apply(project, history, batch, from)
+    edit::add_effect_on(project, ti, clip, effect)
 }
 
 /// Insert or replace a key by authored time in an ascending key list.
@@ -234,6 +343,11 @@ pub(super) fn remove(
     from: f64,
 ) -> Result<Outcome, EditError> {
     let ti = resolve_track(project, track, Target::Clip(clip))?;
+    if let Some(members) = linked_video_members(project, ti, clip)? {
+        return fanout_effect(project, history, &members, from, |p, t, c| {
+            edit::remove_effect_on(p, t, c, index)
+        });
+    }
     let batch = edit::remove_effect_on(project, ti, clip, index)?;
     apply(project, history, batch, from)
 }
@@ -247,6 +361,11 @@ pub(super) fn clear(
     from: f64,
 ) -> Result<Outcome, EditError> {
     let ti = resolve_track(project, track, Target::Clip(clip))?;
+    if let Some(members) = linked_video_members(project, ti, clip)? {
+        return fanout_effect(project, history, &members, from, |p, t, c| {
+            edit::clear_effects_on(p, t, c)
+        });
+    }
     let batch = edit::clear_effects_on(project, ti, clip)?;
     apply(project, history, batch, from)
 }

@@ -2818,6 +2818,13 @@ doc = "docs/pitfalls/sequences.md#where-the-sound-comes-from"
 enforced_by = ["test:crates/nle-cli/tests/behaviour_linked_av.rs", "test:crates/nle-cli/tests/behaviour_linked_video.rs", "test:crates/nle-cli/tests/hostile_linked.rs"]
 
 [[rule]]
+id = "PITFALLS.sequences.043"
+statement = "Linked add/edit maps blends across video members and gap-compensates audio; effects fan out to video members; delete/range restores blended handles/gaps and full-clip fades refuse."
+kind = "enforced"
+doc = "docs/pitfalls/sequences.md#where-the-sound-comes-from"
+enforced_by = ["test:crates/nle-core/src/action/tests/run/linked_transition.rs", "test:crates/nle-cli/tests/behaviour_linked_transitions.rs"]
+
+[[rule]]
 id = "PITFALLS.text.001"
 statement = "A title is a segment, not an annotation."
 kind = "enforced"
