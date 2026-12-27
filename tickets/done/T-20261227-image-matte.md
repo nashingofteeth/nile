@@ -60,7 +60,9 @@ project/history schema.
 ## Outcome
 - Branch `feat/image-matte`, commits `bba76a52` (core model/version,
   renderer subgraph and tests), `47404e77` (CLI/TUI/migration/proxy/front-end
-  behavior tests and parity), `724fe55d` (docs/version prose) plus this close.
+  behavior tests and parity), `724fe55d` (docs/version prose), `5e55e7ec`
+  (nile-review fixes: keyed mask mtimes, unique-tag guards, prose/newline)
+  plus this close.
 - `Effect::ImageMatte` is a keyed discrete luma mask path with the shared
   keyframe/origin/retime/rebase shape, non-empty path validation, CLI
   `:effect image-matte --path`, TUI listing/CLI-only edit and key-row path
@@ -72,7 +74,7 @@ project/history schema.
 - Project v36 / history v39; `nile project migrate` rewrites v25/v26/v28/
   v29/v30/v31/v32/v33/v34/v35→v36 and resets pre-v39 histories; old files
   refuse.
-- Full gate: 4,810 passed, 0 failed, 0 ignored (3,837 default + 973
+- Full gate: 4,814 passed, 0 failed, 0 ignored (3,840 default + 974
   headless), release build and demo pass; docs gate passes after this close.
 - Residual: luma masks only (no alpha-channel/invert option yet); matte CV
   coverage remains its own residual slice.
