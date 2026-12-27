@@ -134,6 +134,19 @@ fn param_fields(params: &EffectKeyParams) -> Vec<FxField> {
             fields.push(float("x %", *x, 'x', pct(-100.0, 100.0)));
             fields.push(float("y %", *y, 'y', pct(-100.0, 100.0)));
         }
+        EffectKeyParams::Matte {
+            x,
+            y,
+            w,
+            h,
+            feather,
+        } => {
+            fields.push(float("x %", *x, 'x', pct(0.0, 100.0)));
+            fields.push(float("y %", *y, 'y', pct(0.0, 100.0)));
+            fields.push(float("width %", *w, 'w', pct(1.0, 100.0)));
+            fields.push(float("height %", *h, 'h', pct(1.0, 100.0)));
+            fields.push(float("feather %", *feather, 'f', pct(0.0, 100.0)));
+        }
         EffectKeyParams::Eq {
             brightness,
             contrast,
@@ -168,6 +181,7 @@ fn key_form_kind(kind: &str) -> &'static str {
         "crop" => "crop key",
         "scale" => "scale key",
         "offset" => "offset key",
+        "matte" => "matte key",
         "eq" => "eq key",
         "lut" => "lut key",
         _ => "effect key",
@@ -205,6 +219,14 @@ fn parse_key_fields(
         "offset" => EffectArgs {
             x: Some(parse(1, "offset x")?),
             y: Some(parse(2, "offset y")?),
+            ..Default::default()
+        },
+        "matte" => EffectArgs {
+            x: Some(parse(1, "matte x")?),
+            y: Some(parse(2, "matte y")?),
+            w: Some(parse(3, "matte width")?),
+            h: Some(parse(4, "matte height")?),
+            feather: Some(parse(5, "matte feather")?),
             ..Default::default()
         },
         "eq" => EffectArgs {

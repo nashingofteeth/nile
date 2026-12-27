@@ -390,7 +390,7 @@ pub(crate) enum Cmd {
     },
     /// Add, remove, or clear a visual effect on a clip (TUI `x`)
     Effect {
-        /// Which effect: crop | scale | offset | eq | lut | rm | clear
+        /// Which effect: crop | scale | offset | matte | eq | lut | rm | clear
         #[arg(value_name = "KIND")]
         kind: String,
         /// The clip to attach it to
@@ -445,6 +445,9 @@ pub(crate) enum Cmd {
         /// lut3d file
         #[arg(long, value_name = "PATH", allow_hyphen_values = true)]
         path: Option<String>,
+        /// matte: soft edge width as a percentage of the ellipse radius (0 = hard; default 10)
+        #[arg(long, value_name = "P", allow_negative_numbers = true)]
+        feather: Option<f64>,
     },
     /// Undo the last edit (TUI `u`; works on TUI-made edits too)
     Undo {},

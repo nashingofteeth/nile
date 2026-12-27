@@ -87,6 +87,13 @@ fn key_params_details(params: &EffectKeyParams) -> String {
         }
         EffectKeyParams::Scale { w, h } => format!("w {w:.2}% h {h:.2}%"),
         EffectKeyParams::Offset { x, y } => format!("x {x:.2}% y {y:.2}%"),
+        EffectKeyParams::Matte {
+            x,
+            y,
+            w,
+            h,
+            feather,
+        } => format!("x {x:.2} y {y:.2} w {w:.2} h {h:.2} feather {feather:.2}%"),
         EffectKeyParams::Eq {
             brightness,
             contrast,

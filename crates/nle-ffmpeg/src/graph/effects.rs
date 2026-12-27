@@ -1,8 +1,8 @@
-//! Per-clip effect chains: crop/scale/offset/eq/lut in the order the user
-//! stacked them.
+//! Per-clip effect chains: crop/scale/offset/matte/eq/lut in the order the
+//! user stacked them.
 //!
 //! The chain runs before the normalize scale, so an effect that measures the
-//! frame (crop, scale, the distance an offset moves) resolves against the
+//! frame (crop, scale, matte, the distance an offset moves) resolves against
 //! asset's own picture. \`Effect::chain\` in nle-core threads the picture box
 //! through the stack; this module only supplies the box and the keyed-crop
 //! guards.
@@ -15,8 +15,8 @@ use super::CompileError;
 /// The per-clip effect filters, joined for the chain — empty when there
 /// are none, otherwise `f1,f2,` (the trailing comma is the separator before
 /// the normalize `scale`). The chain runs before the normalize `scale`, so
-/// any effect that measures the frame — crop, scale, and the distance an
-/// offset moves — resolves against the asset's own frame, not the output.
+/// any effect that measures the frame — crop, scale, matte, and the distance
+/// an offset moves — resolves against the asset's own frame, not the output.
 pub(super) fn clip_effects(
     c: &Clip,
     asset: &Asset,
@@ -25,13 +25,23 @@ pub(super) fn clip_effects(
     effect_chain(&c.effects, asset, fallback)
 }
 
+/// Does any effect in the chain carry an alpha matte?
+pub(super) fn effects_have_matte(effects: &[Effect]) -> bool {
+    effects
+        .iter()
+        .any(|effect| matches!(effect, Effect::Matte { .. }))
+}
+
 /// Does the chain include a geometry effect (`crop`, `scale`, `offset`) whose
 /// percentages need the source picture size?
 pub(super) fn effects_need_geometry(effects: &[Effect]) -> bool {
     effects.iter().any(|e| {
         matches!(
             e,
-            Effect::Crop { .. } | Effect::Scale { .. } | Effect::Offset { .. }
+            Effect::Crop { .. }
+                | Effect::Scale { .. }
+                | Effect::Offset { .. }
+                | Effect::Matte { .. }
         )
     })
 }

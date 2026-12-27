@@ -7,8 +7,8 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use nle_core::action::EffectKeyParams;
 use nle_core::time::{Seconds, format_seconds, grid_time, secs_f64};
 use nle_core::timeline::{
-    CropKey, CropWindow, Ease, Effect, EqKey, EqParams, LutKey, LutParams, OffsetKey, OffsetParams,
-    ScaleKey, ScaleParams,
+    CropKey, CropWindow, Ease, Effect, EqKey, EqParams, LutKey, LutParams, MatteKey, MatteParams,
+    OffsetKey, OffsetParams, ScaleKey, ScaleParams,
 };
 use nle_core::{Action, Project};
 
@@ -60,6 +60,20 @@ pub(crate) fn effect_key_rows(effect: &Effect) -> Vec<EffectKeyRow> {
                 at: k.at,
                 ease: k.ease,
                 params: EffectKeyParams::Offset { x: k.x, y: k.y },
+            })
+            .collect(),
+        Effect::Matte { keys, .. } => keys
+            .iter()
+            .map(|k| EffectKeyRow {
+                at: k.at,
+                ease: k.ease,
+                params: EffectKeyParams::Matte {
+                    x: k.x,
+                    y: k.y,
+                    w: k.w,
+                    h: k.h,
+                    feather: k.feather,
+                },
             })
             .collect(),
         Effect::Eq { keys, .. } => keys
@@ -144,6 +158,7 @@ pub(crate) fn set_key_rows(effect: &mut Effect, rows: &[EffectKeyRow]) -> Result
             }
             *keys = out;
         }
+        Effect::Matte { keys, .. } => set_matte_rows(keys, rows)?,
         Effect::Eq { keys, .. } => {
             let mut out = Vec::with_capacity(rows.len());
             for row in rows {
@@ -190,6 +205,35 @@ pub(crate) fn set_key_rows(effect: &mut Effect, rows: &[EffectKeyRow]) -> Result
             *keys = out;
         }
     }
+    Ok(())
+}
+
+fn set_matte_rows(keys: &mut Vec<MatteKey>, rows: &[EffectKeyRow]) -> Result<(), String> {
+    let mut out = Vec::with_capacity(rows.len());
+    for row in rows {
+        let EffectKeyParams::Matte {
+            x,
+            y,
+            w,
+            h,
+            feather,
+        } = &row.params
+        else {
+            return Err("matte key params do not match the effect".to_string());
+        };
+        out.push(MatteKey::new(
+            row.at,
+            row.ease,
+            MatteParams {
+                x: *x,
+                y: *y,
+                w: *w,
+                h: *h,
+                feather: *feather,
+            },
+        ));
+    }
+    *keys = out;
     Ok(())
 }
 

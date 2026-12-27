@@ -17,6 +17,7 @@ mod parse_dip;
 mod parse_ease;
 mod parse_flags;
 mod parse_lift;
+mod parse_matte;
 mod parse_speed;
 mod parse_track;
 mod parse_trim;

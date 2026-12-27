@@ -83,7 +83,7 @@ pub enum CompileError {
     /// A transition was placed on an audio track.
     #[error("a transition is on an audio track — transitions are video-only")]
     TransitionOnAudioTrack,
-    /// A percentage crop/scale/offset needs the asset's picture size, which is unknown.
+    /// A percentage crop/scale/offset/matte needs the asset's picture size, which is unknown.
     #[error("asset #{0} has no picture size — cannot resolve a percentage crop")]
     MissingGeometry(u32),
     /// A keyframed effect sits inside a transition boundary.
@@ -117,6 +117,24 @@ pub enum CompileError {
     /// to the composite.
     #[error("an adjustment layer must render through the multi-track graph")]
     AdjustmentNeedsMultiTrack,
+}
+
+/// Does any segment carry an alpha matte effect? A matte must composite over
+/// black (or the track below), so such a project uses the multi-track graph.
+pub(crate) fn has_matte(project: &Project) -> bool {
+    project.timeline.tracks.iter().any(|track| {
+        track.segments.iter().any(|segment| match segment {
+            Segment::Clip(c) => effects::effects_have_matte(&c.effects),
+            Segment::Adjustment(a) => effects::effects_have_matte(&a.effects),
+            Segment::Transition(t) => [&t.a, &t.b].into_iter().any(|side| match side {
+                nle_core::timeline::TransitionSource::Clip { effects, .. } => {
+                    effects::effects_have_matte(effects)
+                }
+                nle_core::timeline::TransitionSource::Black => false,
+            }),
+            Segment::Gap(_) | Segment::Text(_) => false,
+        })
+    })
 }
 
 /// Does any track hold an adjustment layer? Such a project must use the
@@ -231,14 +249,15 @@ pub fn compile_export_with_quality(
     // The classic path is byte-identical only for the simple case — and it
     // can't express a transition or a text (drawtext needs the overlay graph),
     // so those fall through.
-    let has_graph_only = project.timeline.tracks.iter().any(|t| {
-        t.segments.iter().any(|s| {
-            matches!(
-                s,
-                Segment::Transition(_) | Segment::Text(_) | Segment::Adjustment(_)
-            )
-        })
-    });
+    let has_graph_only = has_matte(project)
+        || project.timeline.tracks.iter().any(|t| {
+            t.segments.iter().any(|s| {
+                matches!(
+                    s,
+                    Segment::Transition(_) | Segment::Text(_) | Segment::Adjustment(_)
+                )
+            })
+        });
     if video_count <= 1
         && audio_count == 0
         && !has_graph_only
@@ -265,14 +284,15 @@ pub fn compile_audio_only(
     }
     let video_count = project.timeline.video_tracks().count();
     let audio_count = project.timeline.audio_tracks().count();
-    let has_graph_only = project.timeline.tracks.iter().any(|t| {
-        t.segments.iter().any(|s| {
-            matches!(
-                s,
-                Segment::Transition(_) | Segment::Text(_) | Segment::Adjustment(_)
-            )
-        })
-    });
+    let has_graph_only = has_matte(project)
+        || project.timeline.tracks.iter().any(|t| {
+            t.segments.iter().any(|s| {
+                matches!(
+                    s,
+                    Segment::Transition(_) | Segment::Text(_) | Segment::Adjustment(_)
+                )
+            })
+        });
     if video_count <= 1
         && audio_count == 0
         && !has_graph_only

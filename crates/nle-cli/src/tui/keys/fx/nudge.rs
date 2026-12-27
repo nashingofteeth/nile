@@ -42,8 +42,8 @@ pub(crate) fn clamped(base: f64, delta: f64, min: f64, max: f64) -> (f64, String
 }
 
 /// One pure nudge request. `current` is the parameter snapshot before the edit
-/// (`[x,y,w,h]` for crop, `[w,h]` for scale, `[x,y]` for offset, the seven eq
-/// values for eq).
+/// (`[x,y,w,h]` for crop, `[w,h]` for scale, `[x,y]` for offset,
+/// `[x,y,w,h,feather]` for matte, the seven eq values for eq).
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct NudgeRequest<'a> {
     pub(crate) kind: &'a str,
@@ -129,6 +129,21 @@ pub(crate) fn nudge_param(req: NudgeRequest<'_>) -> Vec<ParamUpdate> {
                 let (value, text) = clamped(base, delta, min, max);
                 one(rel, value, text)
             }
+        }
+        "matte" => {
+            if current.len() < 5 || rel > 4 {
+                return Vec::new();
+            }
+            let (min, max) = match rel {
+                0 => (0.0, (100.0 - current[2]).max(0.0)),
+                1 => (0.0, (100.0 - current[3]).max(0.0)),
+                2 => (1.0, (100.0 - current[0]).max(1.0)),
+                3 => (1.0, (100.0 - current[1]).max(1.0)),
+                4 => (0.0, 100.0),
+                _ => return Vec::new(),
+            };
+            let (value, text) = clamped(base, delta, min, max);
+            one(rel, value, text)
         }
         "offset" | "eq" => {
             let Some((min, max)) = spec.bounds() else {

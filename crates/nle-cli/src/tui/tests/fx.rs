@@ -750,6 +750,7 @@ fn effect_forms_hint_their_expected_input() {
         ("crop", "top-left"),
         ("scale", "100 keeps the size"),
         ("offset", "0 keeps the position"),
+        ("matte", "soft elliptical alpha window"),
         ("eq", "contrast 1"),
     ] {
         let text = render(kind);

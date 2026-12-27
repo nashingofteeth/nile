@@ -152,6 +152,19 @@ pub enum EffectKeyParams {
         /// Vertical move, as a percentage of the distance to the edge.
         y: f64,
     },
+    /// Soft elliptical matte window and feather percentages.
+    Matte {
+        /// Ellipse window x, as a percentage of the picture width.
+        x: f64,
+        /// Ellipse window y, as a percentage of the picture height.
+        y: f64,
+        /// Ellipse window width, as a percentage of the picture width.
+        w: f64,
+        /// Ellipse window height, as a percentage of the picture height.
+        h: f64,
+        /// Soft edge width, as a percentage of the ellipse radius.
+        feather: f64,
+    },
     /// `eq` values: ffmpeg units plus colour controls (neutral 0/1/1, 6500 K, 0).
     Eq {
         /// Brightness fraction, −1..1.
@@ -181,12 +194,13 @@ pub enum EffectKeyParams {
 }
 
 impl EffectKeyParams {
-    /// The short effect kind name (`crop`, `scale`, `offset`, `eq`, `lut`).
+    /// The short effect kind name (`crop`, `scale`, `offset`, `matte`, `eq`, `lut`).
     pub fn kind(&self) -> &'static str {
         match self {
             EffectKeyParams::Crop { .. } => "crop",
             EffectKeyParams::Scale { .. } => "scale",
             EffectKeyParams::Offset { .. } => "offset",
+            EffectKeyParams::Matte { .. } => "matte",
             EffectKeyParams::Eq { .. } => "eq",
             EffectKeyParams::Lut { .. } => "lut",
         }
@@ -204,6 +218,20 @@ impl EffectKeyParams {
             },
             Effect::Scale { w, h, .. } => EffectKeyParams::Scale { w: *w, h: *h },
             Effect::Offset { x, y, .. } => EffectKeyParams::Offset { x: *x, y: *y },
+            Effect::Matte {
+                x,
+                y,
+                w,
+                h,
+                feather,
+                ..
+            } => EffectKeyParams::Matte {
+                x: *x,
+                y: *y,
+                w: *w,
+                h: *h,
+                feather: *feather,
+            },
             Effect::Eq {
                 brightness,
                 contrast,
@@ -237,6 +265,13 @@ impl EffectKeyParams {
             },
             ResolvedEffect::Scale(s) => EffectKeyParams::Scale { w: s.w, h: s.h },
             ResolvedEffect::Offset(o) => EffectKeyParams::Offset { x: o.x, y: o.y },
+            ResolvedEffect::Matte(m) => EffectKeyParams::Matte {
+                x: m.x,
+                y: m.y,
+                w: m.w,
+                h: m.h,
+                feather: m.feather,
+            },
             ResolvedEffect::Eq(e) => EffectKeyParams::Eq {
                 brightness: e.brightness,
                 contrast: e.contrast,

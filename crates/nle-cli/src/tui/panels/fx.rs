@@ -77,6 +77,12 @@ pub(crate) fn form_hint(kind: &str) -> &'static [&'static str] {
             "x/y/w/h percentages; typed height snaps to rungs, nudged height stays",
         ];
     }
+    if kind == "matte key" {
+        return &[
+            "matte key: ellipse window and feather percentages; time in clip seconds",
+            "x/y/w/h and feather validate like the matte form",
+        ];
+    }
     if kind == "lut key" {
         return &[
             "lut key: clip-relative time in seconds and a non-empty LUT path",
@@ -101,6 +107,10 @@ pub(crate) fn form_hint(kind: &str) -> &'static [&'static str] {
         "offset" => &[
             "percent of the distance to the edge; 0 keeps the position",
             "±100 is fully off-screen",
+        ],
+        "matte" => &[
+            "soft elliptical alpha window: x/y/w/h percent, feather % of radius",
+            "outside the feather is transparent (shows the track below, else black)",
         ],
         "eq" => &[
             "neutral: brightness 0 · contrast 1 · saturation 1",

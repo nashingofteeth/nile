@@ -196,12 +196,12 @@ fn old_project_and_history_formats_refuse_v33_and_v36() {
     let s = Sandbox::new();
     s.ok(&["init"]);
     let mut v: Value = serde_json::from_str(&s.read(common::P)).unwrap();
-    assert_eq!(v["version"], 34);
+    assert_eq!(v["version"], 35);
     v["version"] = serde_json::json!(33);
     s.write(common::P, &serde_json::to_string_pretty(&v).unwrap());
     let old = s.err(&["show"]);
     assert!(
-        old.contains("project version 33 is not supported") && old.contains("v34"),
+        old.contains("project version 33 is not supported") && old.contains("v35"),
         "{old}"
     );
     s.ok(&["init", "--force"]);
@@ -210,7 +210,7 @@ fn old_project_and_history_formats_refuse_v33_and_v36() {
     std::fs::write(&history, r#"{"version":36,"stacks":{}}"#).unwrap();
     let old_hist = s.err(&["history"]);
     assert!(
-        old_hist.contains("history version 36 unsupported") && old_hist.contains("v37"),
+        old_hist.contains("history version 36 unsupported") && old_hist.contains("v38"),
         "{old_hist}"
     );
 }

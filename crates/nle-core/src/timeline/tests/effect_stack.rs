@@ -3,8 +3,8 @@
 
 use super::*;
 use crate::timeline::{
-    CropWindow, Ease, Effect, EqKey, EqParams, Keyframe, LutKey, LutParams, OffsetKey,
-    OffsetParams, ResolvedEffect, ScaleParams,
+    CropWindow, Ease, Effect, EqKey, EqParams, Keyframe, LutKey, LutParams, MatteKey, MatteParams,
+    OffsetKey, OffsetParams, ResolvedEffect, ScaleParams,
 };
 
 fn key<P>(at: i64, ease: Ease, params: P) -> Keyframe<P> {
@@ -72,6 +72,38 @@ fn all_kinds_keyed(origin: Seconds) -> Vec<Effect> {
                     Seconds::from_integer(2),
                     Ease::Smoothstep,
                     OffsetParams { x: 20.0, y: 0.0 },
+                ),
+            ],
+            origin,
+        },
+        Effect::Matte {
+            x: 0.0,
+            y: 0.0,
+            w: 100.0,
+            h: 100.0,
+            feather: 10.0,
+            keys: vec![
+                MatteKey::new(
+                    Seconds::from_integer(1),
+                    Ease::Linear,
+                    MatteParams {
+                        x: 10.0,
+                        y: 10.0,
+                        w: 80.0,
+                        h: 80.0,
+                        feather: 20.0,
+                    },
+                ),
+                MatteKey::new(
+                    Seconds::from_integer(2),
+                    Ease::Smoothstep,
+                    MatteParams {
+                        x: 20.0,
+                        y: 20.0,
+                        w: 60.0,
+                        h: 60.0,
+                        feather: 0.0,
+                    },
                 ),
             ],
             origin,
@@ -157,6 +189,7 @@ fn key_times(effect: &Effect) -> Vec<Seconds> {
         Effect::Crop { keys, .. } => keys.iter().map(|k| k.at).collect(),
         Effect::Scale { keys, .. } => keys.iter().map(|k| k.at).collect(),
         Effect::Offset { keys, .. } => keys.iter().map(|k| k.at).collect(),
+        Effect::Matte { keys, .. } => keys.iter().map(|k| k.at).collect(),
         Effect::Eq { keys, .. } => keys.iter().map(|k| k.at).collect(),
         Effect::Lut { keys, .. } => keys.iter().map(|k| k.at).collect(),
     }

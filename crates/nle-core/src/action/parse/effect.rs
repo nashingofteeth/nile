@@ -2,7 +2,7 @@
 //! effect kind when `--at` names one).
 
 use crate::time::Seconds;
-use crate::timeline::{EQ_TEMPERATURE_NEUTRAL, Ease, Effect};
+use crate::timeline::{EQ_TEMPERATURE_NEUTRAL, Ease, Effect, MATTE_FEATHER_DEFAULT};
 
 use super::super::{Action, EffectKeyParams};
 use super::values::{
@@ -17,6 +17,7 @@ pub const EFFECT_USAGE: &str = ":effect [--clip N] [--track N] [--index N] \
      crop --x P --y P --w P --h P (% window: x/y top-left, w/h size) | \
      scale --w P --h P (%: 100 = unchanged) | \
      offset --x P --y P (% of the way to the edge; ±100 = off-screen) | \
+     matte --x P --y P --w P --h P --feather P (% ellipse window; soft alpha edge) | \
      eq [--brightness --contrast --saturation --temperature --tint --highlights --shadows] | lut --path P | \
      rm [--index N] | clear (one per kind: adding a kind again replaces it; \
      --index N replaces that row instead of appending; --at T adds/replaces \
@@ -65,6 +66,8 @@ pub struct EffectArgs {
     pub shadows: Option<f64>,
     /// `lut` file path.
     pub path: Option<String>,
+    /// `matte` soft edge width, as a percentage of the ellipse radius.
+    pub feather: Option<f64>,
 }
 
 /// The effect parameters that were set on this call, by long flag name.
@@ -106,6 +109,9 @@ fn effect_flags_set(a: &EffectArgs) -> Vec<&'static str> {
     if a.path.is_some() {
         set.push("path");
     }
+    if a.feather.is_some() {
+        set.push("feather");
+    }
     set
 }
 
@@ -118,6 +124,7 @@ pub fn effect_from_args(kind: &str, a: EffectArgs) -> Result<Effect, ParseError>
         "crop" => &["x", "y", "w", "h"],
         "scale" => &["w", "h"],
         "offset" => &["x", "y"],
+        "matte" => &["x", "y", "w", "h", "feather"],
         "eq" => &[
             "brightness",
             "contrast",
@@ -187,6 +194,7 @@ pub fn effect_from_args(kind: &str, a: EffectArgs) -> Result<Effect, ParseError>
             pct(a.x, "offset x", 0.0, -100.0, 100.0)?,
             pct(a.y, "offset y", 0.0, -100.0, 100.0)?,
         )),
+        "matte" => matte_from_args(a),
         // ffmpeg's `eq` is neutral at brightness 0 / contrast 1 /
         // saturation 1: 0 contrast and saturation mean flat and grey.
         // The values ride straight into the project JSON, so they must be
@@ -227,6 +235,47 @@ pub fn effect_from_args(kind: &str, a: EffectArgs) -> Result<Effect, ParseError>
         )),
         _ => Err(ParseError::Invalid(EFFECT_USAGE.to_string())),
     }
+}
+
+fn matte_from_args(a: EffectArgs) -> Result<Effect, ParseError> {
+    let pct = |v: Option<f64>, n: &str, default: f64| -> Result<f64, ParseError> {
+        let v = v.unwrap_or(default);
+        if !(0.0..=100.0).contains(&v) {
+            return Err(ParseError::Invalid(format!("{n} must be 0–100 (%)")));
+        }
+        Ok(v)
+    };
+    let x = pct(a.x, "matte x", 0.0)?;
+    let y = pct(a.y, "matte y", 0.0)?;
+    if 100.0 - x < 1.0 {
+        return Err(ParseError::Invalid(
+            "matte x leaves less than 1% width".to_string(),
+        ));
+    }
+    if 100.0 - y < 1.0 {
+        return Err(ParseError::Invalid(
+            "matte y leaves less than 1% height".to_string(),
+        ));
+    }
+    let w = pct(a.w, "matte width", 100.0 - x)?;
+    let h = pct(a.h, "matte height", 100.0 - y)?;
+    if w < 1.0 || h < 1.0 {
+        return Err(ParseError::Invalid(
+            "matte width/height must be 1–100 (%)".to_string(),
+        ));
+    }
+    if x + w > 100.0 {
+        return Err(ParseError::Invalid(
+            "matte x + width must be at most 100%".to_string(),
+        ));
+    }
+    if y + h > 100.0 {
+        return Err(ParseError::Invalid(
+            "matte y + height must be at most 100%".to_string(),
+        ));
+    }
+    let feather = pct(a.feather, "matte feather", MATTE_FEATHER_DEFAULT)?;
+    Ok(Effect::matte(x, y, w, h, feather))
 }
 
 /// Parse `:effect …` into an [`Action`].
@@ -285,6 +334,7 @@ pub(super) fn parse(f: &mut Flags, d: &ParseDefaults) -> Result<Action, ParseErr
                 highlights: opt_f64(f, "highlights")?,
                 shadows: opt_f64(f, "shadows")?,
                 path: f.take("path"),
+                feather: opt_f64(f, "feather")?,
             };
             let effect = effect_from_args(&kind, args)?;
             f.finish(EFFECT_USAGE)?;

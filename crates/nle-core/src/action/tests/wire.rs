@@ -371,6 +371,22 @@ fn effects_round_trip_through_the_catalog() {
     assert_eq!(offset["effect"]["Offset"]["x"], 5.0);
     assert_eq!(offset["effect"]["Offset"]["y"], -10.0);
 
+    let matte = round_trip(Action::AddEffect {
+        track: 0,
+        clip: 1,
+        effect: Effect::Matte {
+            x: 10.0,
+            y: 15.0,
+            w: 60.0,
+            h: 50.0,
+            feather: 25.0,
+            keys: Vec::new(),
+            origin: Seconds::from_integer(0),
+        },
+        index: None,
+    });
+    assert_eq!(matte["effect"]["Matte"]["feather"], 25.0);
+
     let lut = round_trip(Action::AddEffect {
         track: 0,
         clip: 1,

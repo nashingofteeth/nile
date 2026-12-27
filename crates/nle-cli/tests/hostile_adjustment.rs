@@ -19,16 +19,16 @@ fn video_track(project: &mut serde_json::Value) -> &mut Vec<serde_json::Value> {
 }
 
 #[test]
-fn old_project_and_history_versions_are_refused_for_v34_v37() {
+fn old_project_and_history_versions_are_refused_for_v35_v38() {
     let s = Sandbox::new();
     s.base();
     let mut v: serde_json::Value = serde_json::from_str(&s.read(P)).expect("json");
-    assert_eq!(v["version"], 34);
+    assert_eq!(v["version"], 35);
     v["version"] = json!(33);
     s.write(P, &serde_json::to_string_pretty(&v).unwrap());
     let old = s.err(&["show"]);
     assert!(
-        old.contains("project version 33 is not supported") && old.contains("v34"),
+        old.contains("project version 33 is not supported") && old.contains("v35"),
         "{old}"
     );
     assert!(old.contains("nile project migrate"), "{old}");
@@ -42,15 +42,15 @@ fn old_project_and_history_versions_are_refused_for_v34_v37() {
     std::fs::write(&history, r#"{"version":36,"stacks":{}}"#).unwrap();
     let old_hist = s.err(&["history"]);
     assert!(
-        old_hist.contains("history version 36 unsupported") && old_hist.contains("v37"),
+        old_hist.contains("history version 36 unsupported") && old_hist.contains("v38"),
         "{old_hist}"
     );
     let out = s.err(&["split", "--at", "1"]);
     assert!(out.contains("history version 36 unsupported"), "{out}");
-    // Migrate explicitly resets the old sidecar (backed up) and leaves v34
+    // Migrate explicitly resets the old sidecar (backed up) and leaves v35
     // current.
     let migrated = s.ok(&["project", "migrate"]);
-    assert!(migrated.contains("already v34"), "{migrated}");
+    assert!(migrated.contains("already v35"), "{migrated}");
     assert!(!history.exists());
     assert!(history.with_extension("json.v36.bak").exists());
     assert_eq!(s.ok(&["history"]), "no history for sequence #1\n");
