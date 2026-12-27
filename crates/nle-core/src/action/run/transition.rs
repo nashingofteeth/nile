@@ -48,6 +48,13 @@ pub(super) fn run(
         // `add_transition` ids the blend with the next segment id;
         // keep it so the playhead can land in the new blend below.
         let blend_id = project.next_clip_id()?;
+        if let Some(plan) =
+            super::linked::add_transition_plan(project, track, at, kind, dur, blend_id)?
+        {
+            let mut out = super::linked::apply_plan(project, history, plan, from)?;
+            land_on_blend(project, track, blend_id, &mut out);
+            return Ok(out);
+        }
         let batch = edit::add_transition(project, track, at, kind, dur)?;
         let mut out = apply_synced(project, history, track, batch, from)?;
         land_on_blend(project, track, blend_id, &mut out);
@@ -75,6 +82,13 @@ pub(super) fn run(
     };
     let blend_id = transition.id;
     let retimed = dur.is_some_and(|dur| dur != transition.dur);
+    if let Some(plan) = super::linked::edit_transition_plan(project, track, at, kind, dur)? {
+        let mut out = super::linked::apply_plan(project, history, plan, from)?;
+        if retimed {
+            land_on_blend(project, track, blend_id, &mut out);
+        }
+        return Ok(out);
+    }
     let Some(batch) = edit::edit_transition_on(project, track, at, kind, dur)? else {
         return Ok(Outcome {
             desc: "transition unchanged".to_string(),

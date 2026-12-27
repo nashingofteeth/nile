@@ -3,12 +3,17 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use crate::edit::{self, EditError, EditOp};
+use crate::edit::{self, EditError};
 use crate::project::{LinkId, Project};
 use crate::time::Seconds;
-use crate::timeline::{Gap, Segment};
+use crate::timeline::{Clip, Segment};
 
-use super::{LinkedPlan, members_of, segment_link};
+use super::{
+    LinkedPlan, members_of, peer_transitions, replace_track_ops, segment_link,
+    transition_touches_link,
+};
+
+type TrackCuts = BTreeMap<usize, Vec<(Seconds, Seconds, LinkId)>>;
 
 // -------------------------------------------------------------------- range
 
@@ -51,7 +56,13 @@ pub(crate) fn delete_range_plan(
             triggered.insert(link);
         }
     }
-    if triggered.is_empty() {
+    let mut peer_ids = BTreeSet::new();
+    for (i, seg) in tr.segments.iter().enumerate().take(last + 1).skip(first) {
+        if matches!(seg, Segment::Transition(_)) && transition_touches_link(project, track, i) {
+            peer_ids.extend(peer_transitions(project, track, i)?);
+        }
+    }
+    if triggered.is_empty() && peer_ids.is_empty() {
         return Ok(None);
     }
     let span_start = tr.start_of(first);
@@ -67,40 +78,34 @@ pub(crate) fn delete_range_plan(
     for link in &triggered {
         right_links.insert(*link, Project::take_link_id(&mut next_link)?);
     }
-    let mut cuts_by_track: BTreeMap<usize, Vec<(Seconds, Seconds, LinkId)>> = BTreeMap::new();
-    for link in &triggered {
-        for m in members_of(project, *link)? {
-            if m.track == track {
-                continue;
-            }
-            let mtr = project
-                .timeline
-                .track(m.track)
-                .ok_or(EditError::TrackNotFound(m.track))?;
-            let idx = mtr
-                .clip_index(m.clip.id)
-                .ok_or(EditError::ClipNotFound(m.clip.id))?;
-            let a = mtr.start_of(idx);
-            let b = a + mtr.segments[idx].duration();
-            let lo = if a > span_start { a } else { span_start };
-            let hi = if b < span_end { b } else { span_end };
-            if lo < hi {
-                cuts_by_track
-                    .entry(m.track)
-                    .or_default()
-                    .push((lo, hi, *link));
-            }
-        }
-    }
+    let cuts_by_track: TrackCuts = overlap_cuts(project, &triggered, track, span_start, span_end)?;
     for (ti, cuts) in &cuts_by_track {
         let before = &project.timeline.tracks[*ti].segments;
-        let after = transform_track(before, cuts, ripple, &right_links, &mut next_id, project)?;
+        let after = transform_track(TransformArgs {
+            project,
+            track: *ti,
+            cuts,
+            ripple,
+            right_links: &right_links,
+            next_id: &mut next_id,
+        })?;
         if after != *before
             && let Some(target) = post.timeline.track_mut(*ti)
         {
             target.segments = after;
         }
     }
+    let mut peer_tracks = HashSet::new();
+    for (pt, id) in peer_ids {
+        if let Some(idx) = find_transition_index(&post, pt, id) {
+            let batch = edit::delete_range_on(&post, pt, idx, idx, ripple)?;
+            for op in &batch.ops {
+                op.apply(&mut post)?;
+            }
+            peer_tracks.insert(pt);
+        }
+    }
+    let restored = super::blend_audio::restore_removed_transitions(project, &mut post)?;
     // Clear links left with no distinct-track partner after splits/removals.
     for link in triggered {
         normalize_link(&mut post, link);
@@ -125,12 +130,53 @@ pub(crate) fn delete_range_plan(
     );
     let mut skip_sync: HashSet<usize> = cuts_by_track.keys().copied().collect();
     skip_sync.insert(track);
+    skip_sync.extend(restored);
+    skip_sync.extend(peer_tracks);
     Ok(Some(LinkedPlan {
         ops,
         touched,
         skip_sync,
         desc,
     }))
+}
+
+fn find_transition_index(project: &Project, track: usize, id: u32) -> Option<usize> {
+    let tr = project.timeline.track(track)?;
+    tr.segments
+        .iter()
+        .position(|seg| matches!(seg, Segment::Transition(t) if t.id == id))
+}
+
+fn overlap_cuts(
+    project: &Project,
+    triggered: &BTreeSet<LinkId>,
+    skip_track: usize,
+    span_start: Seconds,
+    span_end: Seconds,
+) -> Result<TrackCuts, EditError> {
+    let mut cuts: TrackCuts = BTreeMap::new();
+    for link in triggered {
+        for m in members_of(project, *link)? {
+            if m.track == skip_track {
+                continue;
+            }
+            let tr = project
+                .timeline
+                .track(m.track)
+                .ok_or(EditError::TrackNotFound(m.track))?;
+            let idx = tr
+                .clip_index(m.clip.id)
+                .ok_or(EditError::ClipNotFound(m.clip.id))?;
+            let a = tr.start_of(idx);
+            let b = a + tr.segments[idx].duration();
+            if a < span_end && b > span_start {
+                cuts.entry(m.track)
+                    .or_default()
+                    .push((a.max(span_start), b.min(span_end), *link));
+            }
+        }
+    }
+    Ok(cuts)
 }
 
 fn triggered_count(project: &Project, start: usize, end: usize, track: usize) -> usize {
@@ -147,101 +193,137 @@ fn triggered_count(project: &Project, start: usize, end: usize, track: usize) ->
         .unwrap_or(0)
 }
 
-fn transform_track(
-    before: &[Segment],
-    cuts: &[(Seconds, Seconds, LinkId)],
-    ripple: bool,
+fn slice_clip(c: &Clip, from: Seconds, to: Seconds, id: u32) -> Clip {
+    let mut piece = c.split_right_at(from);
+    piece.asset_out = c.split_left_at(to).asset_out;
+    piece.id = id;
+    piece
+}
+
+fn split_clip_pieces(
+    clip: &Clip,
+    dur: Seconds,
+    overlaps: &[(Seconds, Seconds, LinkId)],
     right_links: &BTreeMap<LinkId, LinkId>,
     next_id: &mut Option<u32>,
-    _project: &Project,
-) -> Result<Vec<Segment>, EditError> {
-    let mut after = Vec::with_capacity(before.len());
+) -> Result<Vec<(Segment, bool)>, EditError> {
+    let mut pieces = Vec::new();
+    let mut pos = Seconds::from_integer(0);
+    let mut last_link = None;
+    for &(lo, hi, link) in overlaps {
+        if lo > pos {
+            let keep = pieces.is_empty();
+            let id = if keep {
+                clip.id
+            } else {
+                Project::take_clip_id(next_id)?
+            };
+            pieces.push((Segment::Clip(slice_clip(clip, pos, lo, id)), false));
+        }
+        let id = Project::take_clip_id(next_id)?;
+        pieces.push((Segment::Clip(slice_clip(clip, lo, hi, id)), true));
+        pos = hi;
+        last_link = Some(link);
+    }
+    if pos < dur {
+        let id = Project::take_clip_id(next_id)?;
+        let mut right = slice_clip(clip, pos, dur, id);
+        if let Some(link) = last_link {
+            right.link = right_links.get(&link).copied();
+        }
+        pieces.push((Segment::Clip(right), false));
+    }
+    Ok(pieces)
+}
+
+struct TransformArgs<'a> {
+    project: &'a Project,
+    track: usize,
+    cuts: &'a [(Seconds, Seconds, LinkId)],
+    ripple: bool,
+    right_links: &'a BTreeMap<LinkId, LinkId>,
+    next_id: &'a mut Option<u32>,
+}
+
+fn transform_track(args: TransformArgs<'_>) -> Result<Vec<Segment>, EditError> {
+    let TransformArgs {
+        project,
+        track: ti,
+        cuts,
+        ripple,
+        right_links,
+        next_id,
+    } = args;
+    let before = &project.timeline.tracks[ti].segments;
+    let mut split = Vec::new();
+    let mut selected = Vec::new();
     let mut cursor = Seconds::from_integer(0);
     for seg in before {
         let dur = seg.duration();
         let seg_end = cursor + dur;
-        let overlaps: Vec<(Seconds, Seconds, LinkId)> = cuts
-            .iter()
-            .filter(|(lo, hi, _)| *lo < seg_end && *hi > cursor)
-            .map(|(lo, hi, link)| {
-                let lo = if *lo > cursor { *lo } else { cursor };
-                let hi = if *hi < seg_end { *hi } else { seg_end };
-                (lo - cursor, hi - cursor, *link)
-            })
-            .collect();
-        if overlaps.is_empty() {
-            after.push(seg.clone());
-            cursor = seg_end;
-            continue;
-        }
-        match seg {
-            Segment::Clip(c) => {
-                let mut at = Seconds::from_integer(0);
-                for (lo, hi, link) in overlaps {
-                    if lo > at {
-                        let left = c.split_left_at(lo);
-                        after.push(Segment::Clip(left));
-                    }
-                    if !ripple {
-                        let gap = hi - lo;
-                        if gap > Seconds::from_integer(0) {
-                            push_gap(&mut after, gap);
-                        }
-                    }
-                    if hi < dur {
-                        let mut right = c.split_right_at(hi);
-                        right.id = Project::take_clip_id(next_id)?;
-                        right.link = right_links.get(&link).copied();
-                        after.push(Segment::Clip(right));
-                    }
-                    at = hi;
+        if let Segment::Clip(c) = seg {
+            let mut overlaps: Vec<(Seconds, Seconds, LinkId)> = cuts
+                .iter()
+                .filter(|(lo, hi, _)| *lo < seg_end && *hi > cursor)
+                .map(|(lo, hi, link)| {
+                    let lo = if *lo > cursor { *lo } else { cursor };
+                    let hi = if *hi < seg_end { *hi } else { seg_end };
+                    (lo - cursor, hi - cursor, *link)
+                })
+                .collect();
+            overlaps.sort_by_key(|o| o.0);
+            if !overlaps.is_empty() {
+                for (piece, in_range) in split_clip_pieces(c, dur, &overlaps, right_links, next_id)?
+                {
+                    split.push(piece);
+                    selected.push(in_range);
                 }
-                if at < dur && at == Seconds::from_integer(0) {
-                    after.push(seg.clone());
-                }
-            }
-            _ => {
-                after.push(seg.clone());
+                cursor = seg_end;
+                continue;
             }
         }
+        split.push(seg.clone());
+        selected.push(false);
         cursor = seg_end;
     }
-    let mut merged: Vec<Segment> = Vec::with_capacity(after.len());
-    for seg in after {
-        if let (Some(Segment::Gap(prev)), Segment::Gap(next)) = (merged.last_mut(), &seg) {
-            prev.duration += next.duration;
-        } else {
-            merged.push(seg);
+    for i in 0..split.len() {
+        if !matches!(split[i], Segment::Transition(_)) {
+            continue;
+        }
+        let next_to = (i > 0 && selected[i - 1]) || (i + 1 < split.len() && selected[i + 1]);
+        if next_to {
+            selected[i] = true;
         }
     }
-    Ok(merged)
-}
-
-fn push_gap(after: &mut Vec<Segment>, gap: Seconds) {
-    if let Some(Segment::Gap(prev)) = after.last_mut() {
-        prev.duration += gap;
-    } else {
-        after.push(Segment::Gap(Gap { duration: gap }));
+    for i in 1..split.len().saturating_sub(1) {
+        if matches!(split[i], Segment::Gap(_)) && selected[i - 1] && selected[i + 1] {
+            selected[i] = true;
+        }
     }
-}
-
-fn replace_track_ops(track: usize, before: &[Segment], after: &[Segment]) -> Vec<EditOp> {
-    let mut ops = Vec::with_capacity(before.len() + after.len());
-    for index in (0..before.len()).rev() {
-        ops.push(EditOp::Remove {
-            track,
-            index,
-            segment: before[index].clone(),
-        });
+    let mut groups = Vec::new();
+    let mut i = 0;
+    while i < split.len() {
+        if selected[i] {
+            let start = i;
+            while i + 1 < split.len() && selected[i + 1] {
+                i += 1;
+            }
+            groups.push((start, i));
+        }
+        i += 1;
     }
-    for (index, segment) in after.iter().enumerate() {
-        ops.push(EditOp::Insert {
-            track,
-            index,
-            segment: segment.clone(),
-        });
+    if groups.is_empty() {
+        return Ok(before.clone());
     }
-    ops
+    let mut temp = project.clone();
+    temp.timeline.tracks[ti].segments = split;
+    for (start, end) in groups.into_iter().rev() {
+        let batch = edit::delete_range_on(&temp, ti, start, end, ripple)?;
+        for op in &batch.ops {
+            op.apply(&mut temp)?;
+        }
+    }
+    Ok(temp.timeline.tracks[ti].segments.clone())
 }
 
 fn normalize_link(project: &mut Project, link: LinkId) {

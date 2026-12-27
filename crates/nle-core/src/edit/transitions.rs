@@ -209,6 +209,15 @@ fn plan_transition_side(
         .checked_duration()
         .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
     let rem = checked_sub(&cdur, &dur).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+    if rem == Seconds::from_integer(0)
+        && can_consume
+        && let Some(link) = c.link
+    {
+        return Err(EditError::LinkGroup(
+            link.get(),
+            format!("a transition can't consume linked clip #{} whole", c.id),
+        ));
+    }
     let full = rem == Seconds::from_integer(0) && can_consume;
     if !full {
         at_least_a_frame(project, &rem)?;

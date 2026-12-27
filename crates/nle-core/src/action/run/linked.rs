@@ -54,7 +54,7 @@ fn find_clip(project: &Project, id: u32) -> Result<Member, EditError> {
     Err(EditError::ClipNotFound(id))
 }
 
-fn members_of(project: &Project, link: LinkId) -> Result<Vec<Member>, EditError> {
+pub(super) fn members_of(project: &Project, link: LinkId) -> Result<Vec<Member>, EditError> {
     let mut members = Vec::new();
     for (track, tr) in project.timeline.tracks.iter().enumerate() {
         for (index, segment) in tr.segments.iter().enumerate() {
@@ -85,11 +85,36 @@ fn members_of(project: &Project, link: LinkId) -> Result<Vec<Member>, EditError>
     Ok(members)
 }
 
-fn segment_link(segment: &Segment) -> Option<LinkId> {
+pub(super) fn segment_link(segment: &Segment) -> Option<LinkId> {
     match segment {
         Segment::Clip(c) => c.link,
         _ => None,
     }
+}
+
+/// Replace a whole track's segment list with one remove/insert batch (used
+/// when a linked transform rewrites several segments at once).
+pub(super) fn replace_track_ops(
+    track: usize,
+    before: &[Segment],
+    after: &[Segment],
+) -> Vec<EditOp> {
+    let mut ops = Vec::with_capacity(before.len() + after.len());
+    for index in (0..before.len()).rev() {
+        ops.push(EditOp::Remove {
+            track,
+            index,
+            segment: before[index].clone(),
+        });
+    }
+    for (index, segment) in after.iter().enumerate() {
+        ops.push(EditOp::Insert {
+            track,
+            index,
+            segment: segment.clone(),
+        });
+    }
+    ops
 }
 
 /// Apply a linked plan as one history entry, running base-track sync once on
@@ -142,9 +167,16 @@ pub(super) fn apply_plan(
     apply_shifted(project, history, batch, from, shift)
 }
 
+mod blend_audio;
+mod delete;
 mod range;
+mod transitions;
 
+pub(super) use delete::delete_plan;
 pub(super) use range::delete_range_plan;
+pub(super) use transitions::{
+    add_transition_plan, edit_transition_plan, peer_transitions, transition_touches_link,
+};
 
 // ------------------------------------------------------------- add/link/unlink
 
@@ -527,61 +559,6 @@ fn gap_neighbour_link(
     Ok(neighbour
         .and_then(|i| tr.segments.get(i))
         .and_then(segment_link))
-}
-
-// ------------------------------------------------------------------- deletes
-
-/// Plan `Delete` when the addressed segment is a linked clip.
-pub(super) fn delete_plan(
-    project: &Project,
-    track: usize,
-    target: Target,
-    ripple: bool,
-) -> Result<Option<LinkedPlan>, EditError> {
-    let member = match target {
-        Target::Clip(id) => match find_clip(project, id) {
-            Ok(member) => member,
-            Err(EditError::ClipNotFound(_)) => return Ok(None),
-            Err(e) => return Err(e),
-        },
-        Target::At(_) | Target::Segment(_) => {
-            let (index, seg) = segment_index_at(project, track, target)?;
-            match seg {
-                Segment::Clip(c) => Member {
-                    track,
-                    index,
-                    clip: c.clone(),
-                },
-                _ => return Ok(None),
-            }
-        }
-    };
-    let Some(link) = member.clip.link else {
-        return Ok(None);
-    };
-    let members = members_of(project, link)?;
-    let mut ops = Vec::new();
-    let mut touched = HashSet::new();
-    let mut desc = String::new();
-    for (i, m) in members.iter().enumerate() {
-        let batch = if ripple {
-            edit::delete_clip_ripple_by_id_on(project, m.track, m.clip.id)?
-        } else {
-            edit::delete_clip_by_id_on(project, m.track, m.clip.id)?
-        };
-        if i == 0 {
-            desc = batch.desc;
-        }
-        ops.extend(batch.ops);
-        touched.insert(m.track);
-    }
-    desc = format!("{} (linked {} clips)", desc, members.len());
-    Ok(Some(LinkedPlan {
-        ops,
-        skip_sync: touched.clone(),
-        touched,
-        desc,
-    }))
 }
 
 // -------------------------------------------------------------------- speed
