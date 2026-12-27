@@ -715,13 +715,29 @@ fn nudge_staged(app: &mut App, form: &FxForm, focus: usize, delta: f64, spec: Nu
     let Some(rel) = focus.checked_sub(offset) else {
         return false;
     };
-    let current = match staged_values(form, kind, offset) {
+    let mut current = match staged_values(form, kind, offset) {
         Ok(values) => values,
         Err(msg) => {
             app.fail(&msg);
             return false;
         }
     };
+    // A fresh matte form leaves w/h blank, meaning 100 - x/y; moving x/y
+    // keeps that implied size while shrinking it, so bound x/y by the 1%
+    // minimum size rather than by the current implied width.
+    if kind == "matte" && current.len() >= 5 {
+        let blank = |i: usize| {
+            form.fields
+                .get(offset + i)
+                .is_some_and(|f| f.effective().trim().is_empty())
+        };
+        if rel == 0 && blank(2) {
+            current[2] = 1.0;
+        }
+        if rel == 1 && blank(3) {
+            current[3] = 1.0;
+        }
+    }
     let Some(base) = current.get(rel).copied() else {
         return false;
     };

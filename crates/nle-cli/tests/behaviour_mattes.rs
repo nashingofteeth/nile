@@ -277,3 +277,37 @@ fn a_keyed_matte_animates_its_window_in_export_and_proxy() {
         "proxy follows the late key",
     );
 }
+
+#[test]
+fn soft_feather_renders_an_intermediate_edge() {
+    let s = Sandbox::new();
+    s.ok(&["init", "--force"]);
+    s.ok(&["import", "red.mp4"]);
+    s.ok(&["add", "red.mp4", "--in", "0", "--out", "1"]);
+    s.ok(&[
+        "effect",
+        "matte",
+        "--clip",
+        "1",
+        "--x",
+        "0",
+        "--y",
+        "0",
+        "--w",
+        "100",
+        "--h",
+        "100",
+        "--feather",
+        "50",
+    ]);
+    s.export("soft-matte.mp4");
+    let centre = s.px_at("soft-matte.mp4", 0.5, 160, 120);
+    let edge = s.px_at("soft-matte.mp4", 0.5, 20, 120);
+    let corner = s.px_at("soft-matte.mp4", 0.5, 4, 4);
+    assert!(centre[0] > 200, "centre is opaque red: {centre:?}");
+    assert!(
+        (25..=160).contains(&edge[0]),
+        "soft feather is intermediate at d=0.875: {edge:?}"
+    );
+    assert!(corner[0] < 20, "outside the ellipse is black: {corner:?}");
+}

@@ -595,3 +595,48 @@ fn a_keyed_matte_interpolates_window_and_feather() {
         (30.0, 15.0, 50.0, 65.0, 40.0)
     );
 }
+
+#[test]
+fn matte_params_validation_rejects_non_finite_snapshots() {
+    let ok = MatteParams {
+        x: 10.0,
+        y: 10.0,
+        w: 50.0,
+        h: 50.0,
+        feather: 10.0,
+    };
+    assert_eq!(ok.validation_error(), None);
+    for bad in [
+        MatteParams { x: f64::NAN, ..ok },
+        MatteParams {
+            y: f64::INFINITY,
+            ..ok
+        },
+        MatteParams { w: f64::NAN, ..ok },
+        MatteParams {
+            h: f64::NEG_INFINITY,
+            ..ok
+        },
+        MatteParams {
+            feather: f64::NAN,
+            ..ok
+        },
+    ] {
+        assert_eq!(
+            bad.validation_error(),
+            Some("effect parameter is non-finite"),
+            "{bad:?}"
+        );
+    }
+}
+
+#[test]
+fn matte_alpha_is_not_folded_into_cv_geometry() {
+    // CV checks judge the opaque picture box; a matte only changes alpha, so
+    // the geometry tracker and geometry_chain_at deliberately leave it full.
+    let effects = vec![Effect::matte(0.0, 0.0, 50.0, 50.0, 0.0)];
+    let geometry = Effect::geometry(&effects, (320, 240));
+    assert_eq!(geometry.visible(), (0, 0, 320, 240));
+    assert!(!geometry.changes_picture());
+    assert!(Effect::masks(&effects, (320, 240)));
+}

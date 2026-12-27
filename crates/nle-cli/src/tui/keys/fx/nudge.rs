@@ -42,8 +42,8 @@ pub(crate) fn clamped(base: f64, delta: f64, min: f64, max: f64) -> (f64, String
 }
 
 /// One pure nudge request. `current` is the parameter snapshot before the edit
-/// (`[x,y,w,h]` for crop, `[w,h]` for scale, `[x,y]` for offset, the seven eq
-/// values for eq).
+/// (`[x,y,w,h]` for crop, `[w,h]` for scale, `[x,y]` for offset,
+/// `[x,y,w,h,feather]` for matte, the seven eq values for eq).
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct NudgeRequest<'a> {
     pub(crate) kind: &'a str,

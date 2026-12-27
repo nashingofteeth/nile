@@ -147,10 +147,7 @@ impl Effect {
                 };
                 (
                     format!("format=yuva420p,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='{alpha}'"),
-                    Picture {
-                        changed: true,
-                        ..picture
-                    },
+                    picture,
                 )
             }
             Effect::Eq {

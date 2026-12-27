@@ -122,6 +122,12 @@ pub struct MatteParams {
 impl MatteParams {
     /// Bounds error for this matte snapshot, or `None` when valid.
     pub fn validation_error(&self) -> Option<&'static str> {
+        if ![self.x, self.y, self.w, self.h, self.feather]
+            .iter()
+            .all(|v| v.is_finite())
+        {
+            return Some("effect parameter is non-finite");
+        }
         let window_bad = self.x < 0.0
             || self.y < 0.0
             || self.w <= 0.0
@@ -275,7 +281,7 @@ pub enum ResolvedEffect {
 }
 
 impl ResolvedEffect {
-    /// The short kind name (`crop`, `scale`, `offset`, `eq`, `lut`).
+    /// The short kind name (`crop`, `scale`, `offset`, `matte`, `eq`, `lut`).
     pub fn kind(&self) -> &'static str {
         match self {
             ResolvedEffect::Crop(_) => "crop",

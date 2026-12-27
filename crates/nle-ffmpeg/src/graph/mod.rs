@@ -83,7 +83,7 @@ pub enum CompileError {
     /// A transition was placed on an audio track.
     #[error("a transition is on an audio track — transitions are video-only")]
     TransitionOnAudioTrack,
-    /// A percentage crop/scale/offset needs the asset's picture size, which is unknown.
+    /// A percentage crop/scale/offset/matte needs the asset's picture size, which is unknown.
     #[error("asset #{0} has no picture size — cannot resolve a percentage crop")]
     MissingGeometry(u32),
     /// A keyframed effect sits inside a transition boundary.

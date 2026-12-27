@@ -2,9 +2,11 @@
 //! sampled clip-local time and lower it to the static chain the export's own
 //! `Effect::geometry` tracker models.
 //!
-//! Every effect kind resolves through the same static tracker: the per-frame
-//! stack is lowered with [`Effect::resolved_stack`] and fed to
+//! Every geometry effect resolves through the same static tracker: the
+//! per-frame stack is lowered with [`Effect::resolved_stack`] and fed to
 //! [`Effect::geometry`], so keyed crop/scale/offset compose in list order.
+//! `Effect::Matte` is alpha-only: CV checks judge the opaque picture box, so a
+//! matte is deliberately not folded into `geometry_chain_at`/visible bounds.
 
 use crate::time::Seconds;
 use crate::timeline::Effect;

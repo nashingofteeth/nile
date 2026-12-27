@@ -54,7 +54,7 @@ pub struct LossyFeature {
 pub enum LossyKind {
     /// A clip effect; `keyed` distinguishes static effects from keyframed ones.
     Effect {
-        /// Effect kind (`crop`, `scale`, `offset`, `eq`, `lut`).
+        /// Effect kind (`crop`, `scale`, `offset`, `matte`, `eq`, `lut`).
         kind: &'static str,
         /// Whether the effect carries keyframes.
         keyed: bool,

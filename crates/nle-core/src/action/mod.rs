@@ -194,7 +194,7 @@ pub enum EffectKeyParams {
 }
 
 impl EffectKeyParams {
-    /// The short effect kind name (`crop`, `scale`, `offset`, `eq`, `lut`).
+    /// The short effect kind name (`crop`, `scale`, `offset`, `matte`, `eq`, `lut`).
     pub fn kind(&self) -> &'static str {
         match self {
             EffectKeyParams::Crop { .. } => "crop",
