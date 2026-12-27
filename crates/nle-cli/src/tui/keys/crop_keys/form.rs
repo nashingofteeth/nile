@@ -169,6 +169,9 @@ fn param_fields(params: &EffectKeyParams) -> Vec<FxField> {
             fields.push(float("highlights", *highlights, 'h', eq_unit(-1.0, 1.0)));
             fields.push(float("shadows", *shadows, 'd', eq_unit(-1.0, 1.0)));
         }
+        EffectKeyParams::ImageMatte { path } => {
+            fields.push(field("path", path.clone(), FieldKind::Path, None, None));
+        }
         EffectKeyParams::Lut { path } => {
             fields.push(field("path", path.clone(), FieldKind::Path, None, None));
         }
@@ -183,6 +186,7 @@ fn key_form_kind(kind: &str) -> &'static str {
         "offset" => "offset key",
         "matte" => "matte key",
         "eq" => "eq key",
+        "image-matte" => "image-matte key",
         "lut" => "lut key",
         _ => "effect key",
     }
@@ -237,6 +241,10 @@ fn parse_key_fields(
             tint: Some(parse(5, "eq tint")?),
             highlights: Some(parse(6, "eq highlights")?),
             shadows: Some(parse(7, "eq shadows")?),
+            ..Default::default()
+        },
+        "image-matte" => EffectArgs {
+            path: Some(value(1).to_string()),
             ..Default::default()
         },
         "lut" => EffectArgs {

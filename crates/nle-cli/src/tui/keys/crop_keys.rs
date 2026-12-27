@@ -7,8 +7,8 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use nle_core::action::EffectKeyParams;
 use nle_core::time::{Seconds, format_seconds, grid_time, secs_f64};
 use nle_core::timeline::{
-    CropKey, CropWindow, Ease, Effect, EqKey, EqParams, LutKey, LutParams, MatteKey, MatteParams,
-    OffsetKey, OffsetParams, ScaleKey, ScaleParams,
+    CropKey, CropWindow, Ease, Effect, EqKey, EqParams, ImageMatteKey, ImageMatteParams, LutKey,
+    LutParams, MatteKey, MatteParams, OffsetKey, OffsetParams, ScaleKey, ScaleParams,
 };
 use nle_core::{Action, Project};
 
@@ -89,6 +89,16 @@ pub(crate) fn effect_key_rows(effect: &Effect) -> Vec<EffectKeyRow> {
                     tint: k.tint,
                     highlights: k.highlights,
                     shadows: k.shadows,
+                },
+            })
+            .collect(),
+        Effect::ImageMatte { keys, .. } => keys
+            .iter()
+            .map(|k| EffectKeyRow {
+                at: k.at,
+                ease: k.ease,
+                params: EffectKeyParams::ImageMatte {
+                    path: k.path.clone(),
                 },
             })
             .collect(),
@@ -186,6 +196,20 @@ pub(crate) fn set_key_rows(effect: &mut Effect, rows: &[EffectKeyRow]) -> Result
                         highlights: *highlights,
                         shadows: *shadows,
                     },
+                ));
+            }
+            *keys = out;
+        }
+        Effect::ImageMatte { keys, .. } => {
+            let mut out = Vec::with_capacity(rows.len());
+            for row in rows {
+                let EffectKeyParams::ImageMatte { path } = &row.params else {
+                    return Err(mismatch());
+                };
+                out.push(ImageMatteKey::new(
+                    row.at,
+                    row.ease,
+                    ImageMatteParams { path: path.clone() },
                 ));
             }
             *keys = out;

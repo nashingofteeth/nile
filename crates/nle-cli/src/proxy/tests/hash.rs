@@ -201,3 +201,27 @@ fn proxy_hash_tracks_eq_colour_controls() {
         );
     }
 }
+
+#[test]
+fn proxy_hash_tracks_image_matte_path_and_mtime() {
+    let dir = tempfile::tempdir().unwrap();
+    let mask = dir.path().join("mask.png");
+    std::fs::write(&mask, b"a").unwrap();
+    let p = Project::new();
+    let mut seg = clip();
+    if let Segment::Clip(c) = &mut seg {
+        c.effects = vec![Effect::image_matte(mask.to_string_lossy().into_owned())];
+    }
+    let base = proxy_hash(&p, &seg, 320, 240);
+    std::fs::File::options()
+        .write(true)
+        .open(&mask)
+        .unwrap()
+        .set_modified(SystemTime::now() + Duration::from_secs(5))
+        .unwrap();
+    assert_ne!(
+        proxy_hash(&p, &seg, 320, 240),
+        base,
+        "editing an image mask in place invalidates the proxy"
+    );
+}
