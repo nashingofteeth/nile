@@ -148,6 +148,7 @@ mod cam;
 mod catalog;
 mod crop;
 mod frames;
+mod matte;
 mod sliver;
 mod subject;
 mod validation;

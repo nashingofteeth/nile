@@ -1,6 +1,53 @@
 //! The effect chain's geometry tracker: the visible box and source projection
 //! shared by the static chain, checks and the monitor.
 
+/// One elliptical alpha matte in the tracker's canvas pixels.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct EllipseMask {
+    pub(super) cx: f64,
+    pub(super) cy: f64,
+    pub(super) rx: f64,
+    pub(super) ry: f64,
+}
+
+/// Alpha coverage tracked alongside the opaque picture box. A second ellipse
+/// or an image matte cannot be represented by one analytic ellipse and marks
+/// the geometry unmodeled so CV checks answer unverifiable instead of guessing.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub(super) struct MaskState {
+    pub(super) ellipse: Option<EllipseMask>,
+    pub(super) unmodeled: bool,
+}
+
+impl MaskState {
+    pub(super) fn add_ellipse(&mut self, mask: EllipseMask) {
+        if self.ellipse.is_none() {
+            self.ellipse = Some(mask);
+        } else {
+            self.unmodeled = true;
+        }
+    }
+
+    fn scaled(self, content: Content, sx: i64, sy: i64, kx: f64, ky: f64) -> Self {
+        let ellipse = self.ellipse.map(|e| EllipseMask {
+            cx: sx as f64 + (e.cx - content.x as f64) * kx,
+            cy: sy as f64 + (e.cy - content.y as f64) * ky,
+            rx: e.rx * kx,
+            ry: e.ry * ky,
+        });
+        Self { ellipse, ..self }
+    }
+
+    fn offset(self, dx: i64, dy: i64) -> Self {
+        let ellipse = self.ellipse.map(|e| EllipseMask {
+            cx: e.cx + dx as f64,
+            cy: e.cy + dy as f64,
+            ..e
+        });
+        Self { ellipse, ..self }
+    }
+}
+
 /// The visible picture and its source projection after an effect chain; see
 /// `Effect::geometry`. Rectangle positions are canvas pixels, and projection
 /// inputs are fractions of the source frame (`0.0..=1.0`). The source frame is
@@ -43,6 +90,26 @@ impl EffectGeometry {
     /// full-window crop leaves the frame untouched, exactly like no effect.
     pub fn changes_picture(&self) -> bool {
         self.picture.changed
+    }
+
+    /// Does the stack carry an alpha matte (or an unmodeled image matte)?
+    pub(crate) fn has_mask(&self) -> bool {
+        self.picture.mask.ellipse.is_some() || self.picture.mask.unmodeled
+    }
+
+    /// Does the stack carry alpha coverage the analytic tracker cannot express
+    /// (image matte or multiple ellipses)?
+    pub(crate) fn has_unmodeled_mask(&self) -> bool {
+        self.picture.mask.unmodeled
+    }
+
+    /// The tracked elliptical matte in source pixels (canvas / supersample
+    /// `scale`), as `(cx, cy, rx, ry)`.
+    pub(crate) fn ellipse_scaled(&self, scale: u32) -> Option<(f64, f64, f64, f64)> {
+        self.picture.mask.ellipse.map(|e| {
+            let s = f64::from(scale.max(1));
+            (e.cx / s, e.cy / s, e.rx / s, e.ry / s)
+        })
     }
 
     /// Map a source-frame rectangle (fractions, `0.0..=1.0`) to canvas pixels:
@@ -111,6 +178,7 @@ pub(super) struct Picture {
     pub(super) content: Content,
     pub(super) map: Map,
     pub(super) changed: bool,
+    pub(super) mask: MaskState,
 }
 
 impl Picture {
@@ -119,6 +187,7 @@ impl Picture {
             content: Content::full(canvas),
             map: Map::full(canvas),
             changed: false,
+            mask: MaskState::default(),
         }
     }
 }
@@ -283,6 +352,7 @@ pub(super) fn scale_content(
         chain,
         Picture {
             content: next,
+            mask: picture.mask.scaled(content, sx, sy, kx, ky),
             map,
             changed: true,
         },
@@ -374,6 +444,7 @@ pub(super) fn offset_content(
         chain,
         Picture {
             content: next,
+            mask: picture.mask.offset(dx, dy),
             map,
             changed: true,
         },

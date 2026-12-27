@@ -24,7 +24,7 @@ The compiled hidden child and external allowlisted executables share the same pr
 
 ## Subject-in-frame evaluation
 
-`SubjectInFrame` checks map each output frame through the render report to `(clip, source)`, index the product's `SampleGrid` at the source, resolve the clip's effect stack (`Effect::resolved_stack`/`Effect::geometry`) and project boxes through geometry. Never sample the composite or index by output frame. Products cover inside/outside, margin, crop windows, keyed crop offsets/easing, `contain`/`cover` canvas mapping, off-grid/frame-grid cases and malformed/hole results. Guard: `crates/nle-core/src/expect/tests/subject.rs`, `behaviour_analysis.rs`.
+`SubjectInFrame` checks map each output frame through the render report to `(clip, source)`, index the product's `SampleGrid` at the source, resolve the clip's effect stack (`Effect::resolved_stack`/`Effect::geometry`), project boxes through geometry and require each box corner inside any tracked matte ellipse with the margin inset. Never sample the composite or index by output frame. Products cover inside/outside, margin, crop windows, matte ellipses/unverifiable image mattes, keyed crop/matte movement, `contain`/`cover` canvas mapping, off-grid/frame-grid cases and malformed/hole results. Guard: `crates/nle-core/src/expect/tests/subject.rs`, `expect/tests/matte.rs`, `behaviour_analysis.rs`.
 
 ## Media probes (`verify`/`audit`)
 

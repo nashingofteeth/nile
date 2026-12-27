@@ -122,6 +122,33 @@ fn check_subject_boxes(
                 ),
             ));
         }
+        if let Some(geometry) = static_geometry
+            && let Some((cx, cy, rx, ry)) = geometry.ellipse_scaled(supersample)
+        {
+            let (sx, sy, sw, sh) =
+                geometry.project_scaled(rect.0, rect.1, rect.2, rect.3, supersample);
+            let inset = (1.0 - 2.0 * margin / 100.0).max(0.0);
+            let corners = [(sx, sy), (sx + sw, sy), (sx + sw, sy + sh), (sx, sy + sh)];
+            let outside = corners.iter().any(|(px, py)| {
+                if inset <= 0.0 {
+                    (*px - cx).abs() > 1e-9 || (*py - cy).abs() > 1e-9
+                } else {
+                    let u = (px - cx) / (rx * inset);
+                    let v = (py - cy) / (ry * inset);
+                    u * u + v * v > 1.0 + 1e-9
+                }
+            });
+            if outside {
+                return Err((
+                    true,
+                    format!(
+                        "frame {frame} (source {}): {} box leaves the {margin}% matte ellipse",
+                        format_seconds(source),
+                        detected.subject.label
+                    ),
+                ));
+            }
+        }
     }
     if selected == 0 {
         let suffix = subject_id.map(|id| format!(" #{id}")).unwrap_or_default();
@@ -282,6 +309,15 @@ fn frame_geometry(
             true,
             format!(
                 "frame {frame}: clip #{} leaves no picture on the canvas",
+                clip.id
+            ),
+        ));
+    }
+    if geometry.has_unmodeled_mask() {
+        return Err((
+            false,
+            format!(
+                "frame {frame}: clip #{} has an unmodeled matte (image matte or multiple ellipses) whose alpha coverage is unverifiable",
                 clip.id
             ),
         ));

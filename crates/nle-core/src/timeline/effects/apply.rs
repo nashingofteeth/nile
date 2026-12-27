@@ -11,7 +11,7 @@
 //! none does — the classic single-track graph drops alpha at the end).
 
 use super::super::geometry::{
-    EffectGeometry, Picture, crop_content, offset_content, scale_content,
+    EffectGeometry, EllipseMask, Picture, crop_content, offset_content, scale_content,
 };
 use super::super::keyframe::EQ_TEMPERATURE_NEUTRAL;
 use super::Effect;
@@ -149,9 +149,12 @@ impl Effect {
                 let window = crop_content(*x, *y, *w, *h, content);
                 let cx = window.x as f64 + window.w as f64 / 2.0;
                 let cy = window.y as f64 + window.h as f64 / 2.0;
-                let rx2 = (window.w as f64 / 2.0).max(0.5).powi(2);
-                let ry2 = (window.h as f64 / 2.0).max(0.5).powi(2);
+                let rx = (window.w as f64 / 2.0).max(0.5);
+                let ry = (window.h as f64 / 2.0).max(0.5);
+                let (rx2, ry2) = (rx * rx, ry * ry);
                 let feather = feather.clamp(0.0, 100.0);
+                let mut next = picture;
+                next.mask.add_ellipse(EllipseMask { cx, cy, rx, ry });
                 let dx = format!("((X-{cx:.6})*(X-{cx:.6}))");
                 let dy = format!("((Y-{cy:.6})*(Y-{cy:.6}))");
                 let d2 = format!("({dx}/{rx2:.6}+{dy}/{ry2:.6})");
@@ -165,10 +168,14 @@ impl Effect {
                     format!(
                         "format=yuva420p,geq=lum='lum(X,Y)':cb='cb(X,Y)':cr='cr(X,Y)':a='{alpha}'"
                     ),
-                    picture,
+                    next,
                 )
             }
-            Effect::ImageMatte { .. } => (String::new(), picture),
+            Effect::ImageMatte { .. } => {
+                let mut next = picture;
+                next.mask.unmodeled = true;
+                (String::new(), next)
+            }
             Effect::Eq {
                 brightness,
                 contrast,
