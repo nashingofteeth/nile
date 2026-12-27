@@ -382,11 +382,51 @@ fn transition_side_carries_the_neighbours_matte() {
     let centre = s.px_at("transition-matte.mp4", 0.55, 160, 120);
     let corner = s.px_at("transition-matte.mp4", 0.55, 10, 10);
     assert!(
-        centre[1] > 80,
-        "the transition side keeps the green centre: {centre:?}"
+        centre[1] > 80 && centre[2] > 10,
+        "the blend is active (blue is mixing into the green centre): {centre:?}"
     );
     assert!(
-        corner[0] > 150 && corner[2] < 80,
-        "the transition side's matte reveals the red base at the corner: {corner:?}"
+        corner[0] > 150 && corner[0] < 245 && corner[2] < 80,
+        "the transition side's matte reveals the red base at the corner while the blend mixes: {corner:?}"
+    );
+}
+
+#[test]
+fn matte_preserves_textured_colour() {
+    let s = Sandbox::new();
+    testsrc_ramp(&s, "ramp.mp4", 30);
+    s.ok(&["init", "--force"]);
+    s.ok(&["import", "ramp.mp4"]);
+    s.ok(&["add", "ramp.mp4", "--in", "0", "--out", "1"]);
+    s.export("plain.mp4");
+    s.ok(&[
+        "effect",
+        "matte",
+        "--clip",
+        "1",
+        "--x",
+        "0",
+        "--y",
+        "0",
+        "--w",
+        "100",
+        "--h",
+        "100",
+        "--feather",
+        "0",
+    ]);
+    s.export("matte-ramp.mp4");
+    for (x, y) in [(160, 120), (110, 120), (210, 120), (160, 90), (160, 150)] {
+        let plain = s.px_at("plain.mp4", 0.5, x, y);
+        let matte = s.px_at("matte-ramp.mp4", 0.5, x, y);
+        assert!(
+            plain.iter().zip(matte).all(|(a, b)| a.abs_diff(b) <= 6),
+            "matte must preserve textured YUV colour at ({x},{y}): {matte:?} vs {plain:?}"
+        );
+    }
+    let corner = s.px_at("matte-ramp.mp4", 0.5, 4, 4);
+    assert!(
+        corner.iter().all(|c| *c < 30),
+        "outside the ellipse is black: {corner:?}"
     );
 }
