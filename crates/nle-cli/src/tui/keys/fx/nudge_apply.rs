@@ -67,6 +67,24 @@ fn staged_values(form: &FxForm, kind: &str, offset: usize) -> Result<Vec<f64>, S
         }
         "scale" => Ok(vec![at(offset)?, at(offset + 1)?]),
         "offset" => Ok(vec![at(offset)?, at(offset + 1)?]),
+        "matte" => {
+            let x = at(offset)?;
+            let y = at(offset + 1)?;
+            let width = form.fields.get(offset + 2);
+            let height = form.fields.get(offset + 3);
+            let blank = |f: Option<&FxField>| f.is_some_and(|f| f.effective().trim().is_empty());
+            let w = if blank(width) {
+                100.0 - x
+            } else {
+                at(offset + 2)?
+            };
+            let h = if blank(height) {
+                100.0 - y
+            } else {
+                at(offset + 3)?
+            };
+            Ok(vec![x, y, w, h, at(offset + 4)?])
+        }
         "eq" => (offset..offset + 7).map(at).collect(),
         _ => Ok(Vec::new()),
     }
@@ -77,6 +95,14 @@ fn effect_params(effect: &Effect) -> Option<(&'static str, Vec<f64>)> {
         Effect::Crop { x, y, w, h, .. } => Some(("crop", vec![*x, *y, *w, *h])),
         Effect::Scale { w, h, .. } => Some(("scale", vec![*w, *h])),
         Effect::Offset { x, y, .. } => Some(("offset", vec![*x, *y])),
+        Effect::Matte {
+            x,
+            y,
+            w,
+            h,
+            feather,
+            ..
+        } => Some(("matte", vec![*x, *y, *w, *h, *feather])),
         Effect::Eq {
             brightness,
             contrast,
@@ -107,6 +133,13 @@ fn params_values(params: &EffectKeyParams) -> Option<(&'static str, Vec<f64>)> {
         EffectKeyParams::Crop { x, y, w, h } => Some(("crop", vec![*x, *y, *w, *h])),
         EffectKeyParams::Scale { w, h } => Some(("scale", vec![*w, *h])),
         EffectKeyParams::Offset { x, y } => Some(("offset", vec![*x, *y])),
+        EffectKeyParams::Matte {
+            x,
+            y,
+            w,
+            h,
+            feather,
+        } => Some(("matte", vec![*x, *y, *w, *h, *feather])),
         EffectKeyParams::Eq {
             brightness,
             contrast,
@@ -159,6 +192,22 @@ fn apply_effect_updates(effect: &mut Effect, updates: &[ParamUpdate]) -> bool {
             Effect::Offset { x, y, .. } => [
                 set(x, update.rel, 0, update.value),
                 set(y, update.rel, 1, update.value),
+            ]
+            .into_iter()
+            .any(|hit| hit),
+            Effect::Matte {
+                x,
+                y,
+                w,
+                h,
+                feather,
+                ..
+            } => [
+                set(x, update.rel, 0, update.value),
+                set(y, update.rel, 1, update.value),
+                set(w, update.rel, 2, update.value),
+                set(h, update.rel, 3, update.value),
+                set(feather, update.rel, 4, update.value),
             ]
             .into_iter()
             .any(|hit| hit),
@@ -219,6 +268,21 @@ fn apply_key_param_updates(params: &mut EffectKeyParams, updates: &[ParamUpdate]
             EffectKeyParams::Offset { x, y } => [
                 set(x, update.rel, 0, update.value),
                 set(y, update.rel, 1, update.value),
+            ]
+            .into_iter()
+            .any(|hit| hit),
+            EffectKeyParams::Matte {
+                x,
+                y,
+                w,
+                h,
+                feather,
+            } => [
+                set(x, update.rel, 0, update.value),
+                set(y, update.rel, 1, update.value),
+                set(w, update.rel, 2, update.value),
+                set(h, update.rel, 3, update.value),
+                set(feather, update.rel, 4, update.value),
             ]
             .into_iter()
             .any(|hit| hit),

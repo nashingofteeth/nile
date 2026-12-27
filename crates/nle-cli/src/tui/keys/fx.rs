@@ -155,6 +155,47 @@ fn offset_fields() -> Vec<FxField> {
     ]
 }
 
+fn matte_fields() -> Vec<FxField> {
+    let pct = |min, max| Some(Nudge::percent(min, max));
+    vec![
+        fx_field(
+            "x %",
+            Some("0"),
+            FieldKind::Float,
+            Some('x'),
+            pct(0.0, 100.0),
+        ),
+        fx_field(
+            "y %",
+            Some("0"),
+            FieldKind::Float,
+            Some('y'),
+            pct(0.0, 100.0),
+        ),
+        fx_field(
+            "width %",
+            None,
+            FieldKind::Float,
+            Some('w'),
+            pct(1.0, 100.0),
+        ),
+        fx_field(
+            "height %",
+            None,
+            FieldKind::Float,
+            Some('h'),
+            pct(1.0, 100.0),
+        ),
+        fx_field(
+            "feather %",
+            Some("10"),
+            FieldKind::Float,
+            Some('f'),
+            pct(0.0, 100.0),
+        ),
+    ]
+}
+
 fn eq_fields() -> Vec<FxField> {
     let unit = |min, max| Some(Nudge::fixed(0.05, 0.25, min, max));
     vec![
@@ -218,6 +259,7 @@ pub(crate) fn form_for(kind: &'static str) -> FxForm {
         "crop" => crop_fields(),
         "scale" => scale_fields(),
         "offset" => offset_fields(),
+        "matte" => matte_fields(),
         "eq" => eq_fields(),
         _ => Vec::new(),
     };
@@ -250,6 +292,20 @@ pub(crate) fn form_for_effect(effect: &Effect, index: usize) -> FxForm {
         }
         Effect::Scale { w, h, .. } => vec![w.to_string(), h.to_string()],
         Effect::Offset { x, y, .. } => vec![x.to_string(), y.to_string()],
+        Effect::Matte {
+            x,
+            y,
+            w,
+            h,
+            feather,
+            ..
+        } => vec![
+            x.to_string(),
+            y.to_string(),
+            w.to_string(),
+            h.to_string(),
+            feather.to_string(),
+        ],
         Effect::Eq {
             brightness,
             contrast,
@@ -532,6 +588,37 @@ pub(crate) fn form_effect(form: &FxForm) -> Result<Effect, String> {
             y: opt_float(1, "y")?,
             ..Default::default()
         },
+        "matte" => {
+            let blank = |i: usize| {
+                form.fields
+                    .get(i)
+                    .is_some_and(|field| field.value.trim().is_empty())
+            };
+            let x = opt_float(0, "x")?;
+            let y = opt_float(1, "y")?;
+            let mut w = opt_float(2, "width")?;
+            let mut h = opt_float(3, "height")?;
+            if blank(2)
+                && let (Some(x), Some(size)) = (x, w)
+                && x + size > 100.0
+            {
+                w = Some(100.0 - x);
+            }
+            if blank(3)
+                && let (Some(y), Some(size)) = (y, h)
+                && y + size > 100.0
+            {
+                h = Some(100.0 - y);
+            }
+            EffectArgs {
+                x,
+                y,
+                w,
+                h,
+                feather: opt_float(4, "feather")?,
+                ..Default::default()
+            }
+        }
         "eq" => EffectArgs {
             brightness: opt_float(0, "brightness")?,
             contrast: opt_float(1, "contrast")?,
@@ -647,6 +734,7 @@ pub(crate) fn fx_key(app: &mut App, player: &dyn Mpv, key: KeyEvent) {
         KeyCode::Char('s') => open_effect_form(app, "scale"),
         KeyCode::Char('e') => open_effect_form(app, "eq"),
         KeyCode::Char('o') => open_effect_form(app, "offset"),
+        KeyCode::Char('m') => open_effect_form(app, "matte"),
         // `xx`: the first `x` opened the panel; the second applies the
         // transition and exits the panel (a failure keeps it open to retry).
         KeyCode::Char('x') => {

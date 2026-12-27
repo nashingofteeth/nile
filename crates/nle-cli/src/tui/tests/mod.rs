@@ -20,6 +20,7 @@ mod extend_sides;
 mod filmstrip;
 mod fx;
 mod fx_colour;
+mod fx_matte;
 mod fx_nudge;
 mod fx_nudge_keys;
 mod history_panel;

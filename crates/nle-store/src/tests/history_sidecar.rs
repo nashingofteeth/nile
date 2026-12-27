@@ -408,6 +408,16 @@ fn a_dip_color_round_trips_through_the_sidecar_and_undo() {
 }
 
 #[test]
+fn a_v37_sidecar_is_refused_after_the_v38_bump() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v37.json");
+    std::fs::write(&path, r#"{"version":37,"stacks":{}}"#).unwrap();
+    let err = Histories::load(&path).unwrap_err().to_string();
+    assert!(err.contains("history version 37"), "{err}");
+    assert!(!err.contains("missing field"), "{err}");
+}
+
+#[test]
 fn a_v34_sidecar_is_refused_after_the_v35_bump() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("v34.json");

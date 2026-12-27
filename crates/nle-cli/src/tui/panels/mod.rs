@@ -425,7 +425,7 @@ pub(crate) fn hints_for(app: &App) -> Vec<&'static str> {
         return vec![
             "effects — rows apply in order at export; the monitor re-renders",
             "j/k select · 1-9 edit · d drop · D clear all · u undo · Ctrl-r redo",
-            "c/s/e/o add/edit crop/scale/eq/offset · K keyframes · x transition · q close",
+            "c/s/e/o/m add/edit crop/scale/eq/offset/matte · K keys · x blend · q close",
         ];
     }
     if is_jobs(app) {
@@ -468,7 +468,7 @@ pub(crate) fn hints_for(app: &App) -> Vec<&'static str> {
         "motion     j/k cuts · w/b clips · n/N gaps · ]/[ markers · Ctrl-b/f pan",
         "edit       i/o trim · c split · C all · s seq · _ gap · dd/D del · yy/p/P",
         "           r speed · X transition · e/E extend · {} side · M pool · v visual",
-        "effects    x panel · c/s/e/o form · d/D drop · u undo · Ctrl-r redo · q quit",
+        "effects    x panel · c/s/e/o/m · d/D drop · u undo · Ctrl-r redo · q quit",
         "tracks     t/T cycle · <N>t jump · a sync · Ctrl-t strips · R reload · : cmd",
     ]
 }
