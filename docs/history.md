@@ -3,7 +3,6 @@
 Milestone-by-milestone record, moved out of `PLAN.md` on 2026-12-09. The forward roadmap is `PLAN.md`; this file keeps the measurements and the acceptance notes that should not be lost.
 
 ## Releases
-
 Release tags start at `v0.2.0` (2026-12-14), cut from the audit-remediation and close-out merge with project v27/history v30/protocol v6. Tags live on `main` and are immutable. SemVer `0.x`: minor for schema/protocol/CLI breaks, patch for fixes; `nile --version` prints product plus independent schema versions. Release v0.3.0 (2026-12-21) ships project v32/history v35/protocol v6, render 15 and evidence 2.
 
 ## Full-fade clip identity (2026-12-20)
@@ -1081,7 +1080,8 @@ renders in `fixtures/`.
   on their source frames (new/old, not old/new).
 
 ## Adjustment layers (2026-12-22)
-
 `T-20261222-adjustment-layer` adds `Segment::Adjustment` (project v33 / history v36): a transparent, asset-free video segment whose shared `Effect` stack grades the composite of unmuted video tracks below its own track over its span (geometry resolved on the output canvas; base black, upper tracks/own segments unaffected). `:adjustment add`/`nile adjustment add` creates an empty stack by frames or duration; `--clip`/TUI `x`, keyframes and nudges share the clip/adjustment id space; splits keep keyed effects time-aligned with a fresh right-half id, while speed/extend/same-track transitions refuse typed. Any adjustment forces the multi-track graph (static/keyed passes on the composite with a transparent stand-in); the monitor forces composite spans/proxies; report mapping skips it and OTIO export warns as a lossy gap. `nile project migrate` rewrites v25/v26/v28/v29/v30/v31/v32→v33 and resets pre-v36 history; no-adjustment projects render byte-identically.
 ## Linked A/V and multi-cam pairs (2026-12-26)
 `T-20261213-linked-av-pairs` adds optional `Clip.link` ids (project v34 / history v37): `AddLinked`, `Link` and `Unlink` catalog actions; linked trims, ripple deletes, speed changes, splits and range ops map by timeline position across distinct tracks as one undo entry, base sync skips link members, and unlinked exports stay byte-identical; `nile project migrate` rewrites v25/v26/v28/v29/v30/v31/v32/v33→v34 and resets pre-v37 history.
+## Mattes (2026-12-27)
+`T-20261210-mattes` adds `Effect::Matte` (project v35 / history v38): a keyed soft elliptical alpha window (x/y/w/h/feather percentages of the current picture; feather is % of the radius) rendered with ffmpeg `geq` preserving prior alpha; any matte forces the multi-track export/proxy graph with a black base so unmasked areas reveal lower tracks or black, `:effect matte`/CLI/TUI `m` share the catalog, invalid bounds refuse, and OTIO export records it as a lossy effect; `nile project migrate` rewrites v25/v26/v28/v29/v30/v31/v32/v33/v34→v35 and resets pre-v38 history.
