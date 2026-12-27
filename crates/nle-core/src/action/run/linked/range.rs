@@ -8,7 +8,10 @@ use crate::project::{LinkId, Project};
 use crate::time::Seconds;
 use crate::timeline::{Clip, Segment};
 
-use super::{LinkedPlan, members_of, replace_track_ops, segment_link};
+use super::{
+    LinkedPlan, members_of, peer_transitions, replace_track_ops, segment_link,
+    transition_touches_link,
+};
 
 type TrackCuts = BTreeMap<usize, Vec<(Seconds, Seconds, LinkId)>>;
 
@@ -53,7 +56,13 @@ pub(crate) fn delete_range_plan(
             triggered.insert(link);
         }
     }
-    if triggered.is_empty() {
+    let mut peer_ids = BTreeSet::new();
+    for (i, seg) in tr.segments.iter().enumerate().take(last + 1).skip(first) {
+        if matches!(seg, Segment::Transition(_)) && transition_touches_link(project, track, i) {
+            peer_ids.extend(peer_transitions(project, track, i)?);
+        }
+    }
+    if triggered.is_empty() && peer_ids.is_empty() {
         return Ok(None);
     }
     let span_start = tr.start_of(first);
@@ -76,8 +85,6 @@ pub(crate) fn delete_range_plan(
             project,
             track: *ti,
             cuts,
-            span_start,
-            span_end,
             ripple,
             right_links: &right_links,
             next_id: &mut next_id,
@@ -86,6 +93,16 @@ pub(crate) fn delete_range_plan(
             && let Some(target) = post.timeline.track_mut(*ti)
         {
             target.segments = after;
+        }
+    }
+    let mut peer_tracks = HashSet::new();
+    for (pt, id) in peer_ids {
+        if let Some(idx) = find_transition_index(&post, pt, id) {
+            let batch = edit::delete_range_on(&post, pt, idx, idx, ripple)?;
+            for op in &batch.ops {
+                op.apply(&mut post)?;
+            }
+            peer_tracks.insert(pt);
         }
     }
     let restored = super::blend_audio::restore_removed_transitions(project, &mut post)?;
@@ -114,12 +131,20 @@ pub(crate) fn delete_range_plan(
     let mut skip_sync: HashSet<usize> = cuts_by_track.keys().copied().collect();
     skip_sync.insert(track);
     skip_sync.extend(restored);
+    skip_sync.extend(peer_tracks);
     Ok(Some(LinkedPlan {
         ops,
         touched,
         skip_sync,
         desc,
     }))
+}
+
+fn find_transition_index(project: &Project, track: usize, id: u32) -> Option<usize> {
+    let tr = project.timeline.track(track)?;
+    tr.segments
+        .iter()
+        .position(|seg| matches!(seg, Segment::Transition(t) if t.id == id))
 }
 
 fn overlap_cuts(
@@ -215,8 +240,6 @@ struct TransformArgs<'a> {
     project: &'a Project,
     track: usize,
     cuts: &'a [(Seconds, Seconds, LinkId)],
-    span_start: Seconds,
-    span_end: Seconds,
     ripple: bool,
     right_links: &'a BTreeMap<LinkId, LinkId>,
     next_id: &'a mut Option<u32>,
@@ -227,8 +250,6 @@ fn transform_track(args: TransformArgs<'_>) -> Result<Vec<Segment>, EditError> {
         project,
         track: ti,
         cuts,
-        span_start,
-        span_end,
         ripple,
         right_links,
         next_id,
@@ -265,30 +286,19 @@ fn transform_track(args: TransformArgs<'_>) -> Result<Vec<Segment>, EditError> {
         selected.push(false);
         cursor = seg_end;
     }
-    let mut spans = Vec::with_capacity(split.len());
-    let mut at = Seconds::from_integer(0);
-    for seg in &split {
-        let d = seg.duration();
-        spans.push((at, at + d));
-        at += d;
-    }
     for i in 0..split.len() {
         if !matches!(split[i], Segment::Transition(_)) {
             continue;
         }
         let next_to = (i > 0 && selected[i - 1]) || (i + 1 < split.len() && selected[i + 1]);
-        if !next_to {
-            continue;
+        if next_to {
+            selected[i] = true;
         }
-        let (s, e) = spans[i];
-        if s < span_start || e > span_end {
-            let link = cuts[0].2;
-            return Err(EditError::LinkGroup(
-                link.get(),
-                "linked range crosses a blend that is outside the selected span".to_string(),
-            ));
+    }
+    for i in 1..split.len().saturating_sub(1) {
+        if matches!(split[i], Segment::Gap(_)) && selected[i - 1] && selected[i + 1] {
+            selected[i] = true;
         }
-        selected[i] = true;
     }
     let mut groups = Vec::new();
     let mut i = 0;

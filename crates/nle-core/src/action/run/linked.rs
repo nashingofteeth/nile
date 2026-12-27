@@ -168,11 +168,15 @@ pub(super) fn apply_plan(
 }
 
 mod blend_audio;
+mod delete;
 mod range;
 mod transitions;
 
+pub(super) use delete::delete_plan;
 pub(super) use range::delete_range_plan;
-pub(super) use transitions::{add_transition_plan, edit_transition_plan};
+pub(super) use transitions::{
+    add_transition_plan, edit_transition_plan, peer_transitions, transition_touches_link,
+};
 
 // ------------------------------------------------------------- add/link/unlink
 
@@ -555,75 +559,6 @@ fn gap_neighbour_link(
     Ok(neighbour
         .and_then(|i| tr.segments.get(i))
         .and_then(segment_link))
-}
-
-// ------------------------------------------------------------------- deletes
-
-/// Plan `Delete` when the addressed segment is a linked clip.
-pub(super) fn delete_plan(
-    project: &Project,
-    track: usize,
-    target: Target,
-    ripple: bool,
-) -> Result<Option<LinkedPlan>, EditError> {
-    let member = match target {
-        Target::Clip(id) => match find_clip(project, id) {
-            Ok(member) => member,
-            Err(EditError::ClipNotFound(_)) => return Ok(None),
-            Err(e) => return Err(e),
-        },
-        Target::At(_) | Target::Segment(_) => {
-            let (index, seg) = segment_index_at(project, track, target)?;
-            match seg {
-                Segment::Clip(c) => Member {
-                    track,
-                    index,
-                    clip: c.clone(),
-                },
-                _ => return Ok(None),
-            }
-        }
-    };
-    let Some(link) = member.clip.link else {
-        return Ok(None);
-    };
-    let members = members_of(project, link)?;
-    let mut post = project.clone();
-    let mut desc = String::new();
-    for (i, m) in members.iter().enumerate() {
-        let batch = if ripple {
-            edit::delete_clip_ripple_by_id_on(&post, m.track, m.clip.id)?
-        } else {
-            edit::delete_clip_by_id_on(&post, m.track, m.clip.id)?
-        };
-        if i == 0 {
-            desc = batch.desc;
-        }
-        for op in &batch.ops {
-            op.apply(&mut post)?;
-        }
-    }
-    let restored = blend_audio::restore_removed_transitions(project, &mut post)?;
-    let mut ops = Vec::new();
-    let mut touched = HashSet::new();
-    for ti in 0..project.timeline.tracks.len() {
-        let before = &project.timeline.tracks[ti].segments;
-        let after = &post.timeline.tracks[ti].segments;
-        if before != after {
-            ops.extend(replace_track_ops(ti, before, after));
-            touched.insert(ti);
-        }
-    }
-    let mut skip_sync: HashSet<usize> = members.iter().map(|m| m.track).collect();
-    skip_sync.extend(touched.iter().copied());
-    skip_sync.extend(restored);
-    desc = format!("{} (linked {} clips)", desc, members.len());
-    Ok(Some(LinkedPlan {
-        ops,
-        touched,
-        skip_sync,
-        desc,
-    }))
 }
 
 // -------------------------------------------------------------------- speed

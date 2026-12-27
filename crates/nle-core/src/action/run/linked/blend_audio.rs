@@ -3,7 +3,7 @@
 //! those trims/gaps when a linked delete/range removes a blend and restores a
 //! surviving neighbour's borrowed handle.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use crate::edit::EditError;
 use crate::project::{LinkId, Project};
@@ -320,118 +320,48 @@ fn find_clip_on_track(track: &crate::timeline::Track, id: u32) -> Option<Clip> {
     }
 }
 
+fn clip_index_in(segments: &[Segment], id: u32) -> Option<usize> {
+    segments
+        .iter()
+        .position(|seg| matches!(seg, Segment::Clip(c) if c.id == id))
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 enum RestoreSide {
     LeftTail,
     RightHead,
 }
 
-fn restore_audio_side(
-    project: &mut Project,
-    track: usize,
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct TransitionKey {
+    left: Option<u32>,
+    right: Option<u32>,
+    num: i64,
+    den: i64,
+}
+
+struct SemanticRestore {
+    key: TransitionKey,
+    left: Option<(LinkId, RestoreSide)>,
+    right: Option<(LinkId, RestoreSide)>,
+    dur: Seconds,
+}
+
+struct RestoreRequest {
     clip_id: u32,
     side: RestoreSide,
     dur: Seconds,
+    key: TransitionKey,
     link: LinkId,
-) -> Result<(), EditError> {
-    let tr = project
-        .timeline
-        .tracks
-        .get(track)
-        .ok_or(EditError::TrackNotFound(track))?;
-    let clip = find_clip_on_track(tr, clip_id).ok_or_else(|| {
-        layout(
-            link,
-            format!("linked audio clip #{clip_id} is missing its blend restoration"),
-        )
-    })?;
-    let index = clip_index(tr, &clip, link)?;
-    let src_delta = checked_mul(&dur, &clip.speed)
-        .ok_or(EditError::TooLong(crate::timeline::MAX_TIMELINE_SECONDS))?;
-    let restored = match side {
-        RestoreSide::LeftTail => {
-            let asset_out = checked_add(&clip.asset_out, &src_delta)
-                .ok_or(EditError::TooLong(crate::timeline::MAX_TIMELINE_SECONDS))?;
-            if let Some(asset) = project.asset(clip.asset)
-                && let Some(duration) = asset.duration()
-                && asset_out > duration
-            {
-                return Err(layout(
-                    link,
-                    format!("linked clip #{} cannot restore its blend tail", clip.id),
-                ));
-            }
-            Clip {
-                asset_out,
-                ..clip.clone()
-            }
-        }
-        RestoreSide::RightHead => {
-            let asset_in = checked_sub(&clip.asset_in, &src_delta)
-                .ok_or(EditError::TooLong(crate::timeline::MAX_TIMELINE_SECONDS))?;
-            if asset_in < Seconds::from_integer(0) || asset_in >= clip.asset_out {
-                return Err(layout(
-                    link,
-                    format!("linked clip #{} cannot restore its blend head", clip.id),
-                ));
-            }
-            Clip {
-                asset_in,
-                ..clip.clone()
-            }
-        }
-    };
-    let gap_index = match side {
-        RestoreSide::LeftTail => index + 1,
-        RestoreSide::RightHead => index
-            .checked_sub(1)
-            .ok_or_else(|| layout(link, "linked audio blend gap is missing its neighbour"))?,
-    };
-    let Some(Segment::Gap(gap)) = tr.segments.get(gap_index) else {
-        return Err(layout(link, "linked audio blend gap is missing"));
-    };
-    let remaining = checked_sub(&gap.duration, &dur)
-        .ok_or(EditError::TooLong(crate::timeline::MAX_TIMELINE_SECONDS))?;
-    if remaining < Seconds::from_integer(0) {
-        return Err(layout(
-            link,
-            "linked audio blend gap is shorter than the blend",
-        ));
-    }
-    let gap_removed = remaining == Seconds::from_integer(0);
-    let tr = project
-        .timeline
-        .tracks
-        .get_mut(track)
-        .ok_or(EditError::TrackNotFound(track))?;
-    if gap_removed {
-        tr.segments.remove(gap_index);
-        let shifted = if gap_index < index { index - 1 } else { index };
-        tr.segments[shifted] = Segment::Clip(restored);
-    } else {
-        tr.segments[index] = Segment::Clip(restored);
-        if let Some(Segment::Gap(gap)) = tr.segments.get_mut(gap_index) {
-            gap.duration = remaining;
-        }
-    }
-    Ok(())
 }
 
-/// Undo gap compensation on linked audio survivors when a transition is
-/// removed and a linked neighbour got its borrowed handle back (delete/range).
-/// Compares the pre-edit project's transitions with the post-edit clone: a
-/// clip edge exactly restored to the transition's outer source edge triggers
-/// one restoration per linked group/side.
 struct OriginalTransition {
     trans: Transition,
     left: Option<Clip>,
     right: Option<Clip>,
 }
 
-fn collect_restorations(
-    project: &Project,
-    post: &Project,
-) -> HashSet<(u32, RestoreSide, i64, i64)> {
+fn original_transitions(project: &Project) -> Vec<OriginalTransition> {
     let mut originals = Vec::new();
     for tr in &project.timeline.tracks {
         for (i, seg) in tr.segments.iter().enumerate() {
@@ -451,8 +381,65 @@ fn collect_restorations(
             });
         }
     }
+    originals
+}
+
+fn restored_left(orig: &OriginalTransition, post: &Project) -> Option<LinkId> {
+    let left = orig.left.as_ref()?;
+    let TransitionSource::Clip {
+        asset,
+        src_in,
+        src_out,
+        ..
+    } = &orig.trans.a
+    else {
+        return None;
+    };
+    if *asset != left.asset || left.asset_out != *src_in {
+        return None;
+    }
+    let link = left.link?;
+    let found = post
+        .timeline
+        .tracks
+        .iter()
+        .find_map(|tr| find_clip_on_track(tr, left.id).map(|c| (tr.kind, c)))?;
+    (found.0 == TrackKind::Video
+        && found.1.asset_out == *src_out
+        && found.1.asset_out != left.asset_out)
+        .then_some(link)
+}
+
+fn restored_right(orig: &OriginalTransition, post: &Project) -> Option<LinkId> {
+    let right = orig.right.as_ref()?;
+    let TransitionSource::Clip {
+        asset,
+        src_in,
+        src_out,
+        ..
+    } = &orig.trans.b
+    else {
+        return None;
+    };
+    if *asset != right.asset || right.asset_in != *src_out {
+        return None;
+    }
+    let link = right.link?;
+    let found = post
+        .timeline
+        .tracks
+        .iter()
+        .find_map(|tr| find_clip_on_track(tr, right.id).map(|c| (tr.kind, c)))?;
+    (found.0 == TrackKind::Video
+        && found.1.asset_in == *src_in
+        && found.1.asset_in != right.asset_in)
+        .then_some(link)
+}
+
+fn collect_restorations(project: &Project, post: &Project) -> Vec<SemanticRestore> {
+    let originals = original_transitions(project);
     if originals.is_empty() {
-        return HashSet::new();
+        return Vec::new();
     }
     let live: HashSet<u32> = post
         .timeline
@@ -464,99 +451,190 @@ fn collect_restorations(
             _ => None,
         })
         .collect();
-    let find = |id: u32| {
-        post.timeline
-            .tracks
-            .iter()
-            .find_map(|tr| find_clip_on_track(tr, id).map(|c| (tr.kind, c)))
-    };
-    let mut restorations = HashSet::new();
+    let mut merged: std::collections::BTreeMap<TransitionKey, SemanticRestore> =
+        std::collections::BTreeMap::new();
     for orig in &originals {
         if live.contains(&orig.trans.id) {
             continue;
         }
-        let t = &orig.trans;
-        if let Some(left) = &orig.left
-            && let TransitionSource::Clip {
-                asset,
-                src_in,
-                src_out,
-                ..
-            } = &t.a
-            && *asset == left.asset
-            && left.asset_out == *src_in
-            && let Some(link) = left.link
-            && let Some((TrackKind::Video, now)) = find(left.id)
-            && now.asset_out == *src_out
-            && now.asset_out != left.asset_out
-        {
-            restorations.insert((
-                link.get(),
-                RestoreSide::LeftTail,
-                *t.dur.numer(),
-                *t.dur.denom(),
-            ));
+        let left = restored_left(orig, post).map(|l| (l, RestoreSide::LeftTail));
+        let right = restored_right(orig, post).map(|l| (l, RestoreSide::RightHead));
+        if left.is_none() && right.is_none() {
+            continue;
         }
-        if let Some(right) = &orig.right
-            && let TransitionSource::Clip {
-                asset,
-                src_in,
-                src_out,
-                ..
-            } = &t.b
-            && *asset == right.asset
-            && right.asset_in == *src_out
-            && let Some(link) = right.link
-            && let Some((TrackKind::Video, now)) = find(right.id)
-            && now.asset_in == *src_in
-            && now.asset_in != right.asset_in
-        {
-            restorations.insert((
-                link.get(),
-                RestoreSide::RightHead,
-                *t.dur.numer(),
-                *t.dur.denom(),
-            ));
-        }
+        let dur = orig.trans.dur;
+        let key = TransitionKey {
+            left: left.map(|(l, _)| l.get()),
+            right: right.map(|(l, _)| l.get()),
+            num: *dur.numer(),
+            den: *dur.denom(),
+        };
+        merged.entry(key.clone()).or_insert(SemanticRestore {
+            key,
+            left,
+            right,
+            dur,
+        });
     }
-    restorations
+    merged.into_values().collect()
 }
 
+fn restore_edge_clip(
+    project: &Project,
+    link: LinkId,
+    clip: &Clip,
+    side: RestoreSide,
+    dur: Seconds,
+) -> Result<Clip, EditError> {
+    let src_delta = checked_mul(&dur, &clip.speed)
+        .ok_or(EditError::TooLong(crate::timeline::MAX_TIMELINE_SECONDS))?;
+    match side {
+        RestoreSide::LeftTail => {
+            let asset_out = checked_add(&clip.asset_out, &src_delta)
+                .ok_or(EditError::TooLong(crate::timeline::MAX_TIMELINE_SECONDS))?;
+            if let Some(asset) = project.asset(clip.asset)
+                && let Some(duration) = asset.duration()
+                && asset_out > duration
+            {
+                return Err(layout(
+                    link,
+                    format!("linked clip #{} cannot restore its blend tail", clip.id),
+                ));
+            }
+            Ok(Clip {
+                asset_out,
+                ..clip.clone()
+            })
+        }
+        RestoreSide::RightHead => {
+            let asset_in = checked_sub(&clip.asset_in, &src_delta)
+                .ok_or(EditError::TooLong(crate::timeline::MAX_TIMELINE_SECONDS))?;
+            if asset_in < Seconds::from_integer(0) || asset_in >= clip.asset_out {
+                return Err(layout(
+                    link,
+                    format!("linked clip #{} cannot restore its blend head", clip.id),
+                ));
+            }
+            Ok(Clip {
+                asset_in,
+                ..clip.clone()
+            })
+        }
+    }
+}
+
+fn apply_track_restores(
+    project: &mut Project,
+    track: usize,
+    requests: Vec<RestoreRequest>,
+) -> Result<(), EditError> {
+    let before = project
+        .timeline
+        .track(track)
+        .ok_or(EditError::TrackNotFound(track))?
+        .segments
+        .clone();
+    let mut segments = before.clone();
+    let mut gap_keys: BTreeMap<usize, BTreeMap<TransitionKey, Seconds>> = BTreeMap::new();
+    for req in &requests {
+        let idx = clip_index_in(&before, req.clip_id).ok_or_else(|| {
+            layout(
+                req.link,
+                format!("linked audio clip #{} is missing", req.clip_id),
+            )
+        })?;
+        let gap_index = match req.side {
+            RestoreSide::LeftTail => idx + 1,
+            RestoreSide::RightHead => idx.checked_sub(1).ok_or_else(|| {
+                layout(req.link, "linked audio blend gap is missing its neighbour")
+            })?,
+        };
+        if !matches!(before.get(gap_index), Some(Segment::Gap(_))) {
+            return Err(layout(req.link, "linked audio blend gap is missing"));
+        }
+        gap_keys
+            .entry(gap_index)
+            .or_default()
+            .entry(req.key.clone())
+            .or_insert(req.dur);
+        let current_idx = clip_index_in(&segments, req.clip_id)
+            .ok_or_else(|| layout(req.link, "linked audio clip vanished during restoration"))?;
+        let Segment::Clip(clip) = &segments[current_idx] else {
+            return Err(layout(req.link, "linked audio clip vanished"));
+        };
+        let restored = restore_edge_clip(project, req.link, clip, req.side, req.dur)?;
+        segments[current_idx] = Segment::Clip(restored);
+    }
+    let mut reductions: BTreeMap<usize, Seconds> = BTreeMap::new();
+    for (gap_index, keys) in gap_keys {
+        let mut total = Seconds::from_integer(0);
+        for dur in keys.values() {
+            total = checked_add(&total, dur)
+                .ok_or(EditError::TooLong(crate::timeline::MAX_TIMELINE_SECONDS))?;
+        }
+        reductions.insert(gap_index, total);
+    }
+    for (gap_index, reduction) in reductions.into_iter().rev() {
+        let Some(Segment::Gap(gap)) = segments.get(gap_index) else {
+            return Err(EditError::InvalidSegment(
+                "linked audio blend gap vanished".to_string(),
+            ));
+        };
+        let remaining = checked_sub(&gap.duration, &reduction)
+            .ok_or(EditError::TooLong(crate::timeline::MAX_TIMELINE_SECONDS))?;
+        if remaining < Seconds::from_integer(0) {
+            return Err(EditError::InvalidSegment(
+                "linked audio blend gap is shorter than the blend".to_string(),
+            ));
+        }
+        if remaining == Seconds::from_integer(0) {
+            segments.remove(gap_index);
+        } else if let Some(Segment::Gap(gap)) = segments.get_mut(gap_index) {
+            gap.duration = remaining;
+        }
+    }
+    if let Some(tr) = project.timeline.track_mut(track) {
+        tr.segments = segments;
+    }
+    Ok(())
+}
+
+/// Undo gap compensation on linked audio survivors when a transition is
+/// removed and a linked neighbour got its borrowed handle back (delete/range).
+/// A shared compensation gap is reduced once per removed transition even when
+/// both its clip sides survive and are restored.
 pub(super) fn restore_removed_transitions(
     project: &Project,
     post: &mut Project,
 ) -> Result<HashSet<usize>, EditError> {
-    let mut ordered: Vec<_> = collect_restorations(project, post).into_iter().collect();
-    ordered.sort();
-    let mut touched = HashSet::new();
-    for (link_id, side, num, den) in ordered {
-        let link = LinkId::new(link_id).ok_or_else(|| {
-            EditError::InvalidSegment(format!("invalid link id {link_id} in restoration"))
-        })?;
-        let dur = Seconds::new(num, den);
-        for member in members_of(project, link)? {
-            let is_audio = project
-                .timeline
-                .track(member.track)
-                .is_some_and(|tr| tr.kind == TrackKind::Audio);
-            if !is_audio {
-                continue;
+    let mut requests: BTreeMap<usize, Vec<RestoreRequest>> = BTreeMap::new();
+    for record in collect_restorations(project, post) {
+        for (link, side) in [record.left, record.right].into_iter().flatten() {
+            for member in members_of(project, link)? {
+                let is_audio = project
+                    .timeline
+                    .track(member.track)
+                    .is_some_and(|tr| tr.kind == TrackKind::Audio);
+                if !is_audio {
+                    continue;
+                }
+                requests
+                    .entry(member.track)
+                    .or_default()
+                    .push(RestoreRequest {
+                        clip_id: member.clip.id,
+                        side,
+                        dur: record.dur,
+                        key: record.key.clone(),
+                        link,
+                    });
             }
-            let present = post
-                .timeline
-                .tracks
-                .get(member.track)
-                .and_then(|tr| find_clip_on_track(tr, member.clip.id))
-                .is_some();
-            if !present {
-                return Err(layout(
-                    link,
-                    format!("linked audio clip #{} is missing", member.clip.id),
-                ));
-            }
-            restore_audio_side(post, member.track, member.clip.id, side, dur, link)?;
-            touched.insert(member.track);
         }
+    }
+    let mut touched = HashSet::new();
+    for (track, track_requests) in requests {
+        apply_track_restores(post, track, track_requests)?;
+        touched.insert(track);
     }
     Ok(touched)
 }

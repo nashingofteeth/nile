@@ -561,3 +561,63 @@ pub(crate) fn edit_transition_plan(
         desc,
     }))
 }
+
+/// Does transition `si` on `track` touch a linked clip on either side?
+pub(crate) fn transition_touches_link(project: &Project, track: usize, si: usize) -> bool {
+    let Some(tr) = project.timeline.track(track) else {
+        return false;
+    };
+    let side_link = |index: Option<usize>| {
+        index
+            .and_then(|i| tr.segments.get(i))
+            .is_some_and(|seg| matches!(seg, Segment::Clip(c) if c.link.is_some()))
+    };
+    side_link(si.checked_sub(1)) || side_link(Some(si + 1))
+}
+
+/// The matching transition ids on the other linked video-member tracks for
+/// transition `si` on `track` (addressed track excluded).
+pub(crate) fn peer_transitions(
+    project: &Project,
+    track: usize,
+    si: usize,
+) -> Result<Vec<(usize, u32)>, EditError> {
+    let Some(tr) = project.timeline.track(track) else {
+        return Ok(Vec::new());
+    };
+    let Some(Segment::Transition(trans)) = tr.segments.get(si) else {
+        return Ok(Vec::new());
+    };
+    let left_link = si.checked_sub(1).and_then(|i| match &tr.segments[i] {
+        Segment::Clip(c) => c.link,
+        _ => None,
+    });
+    let right_link = tr.segments.get(si + 1).and_then(|seg| match seg {
+        Segment::Clip(c) => c.link,
+        _ => None,
+    });
+    let Some(link) = left_link.or(right_link) else {
+        return Ok(Vec::new());
+    };
+    let left_side = split_members(project, left_link)?;
+    let right_side = split_members(project, right_link)?;
+    let targets = matched_transitions(project, track, si, trans, &left_side, &right_side, link)?;
+    let mut out = Vec::new();
+    for (tt, ti) in targets {
+        if tt == track {
+            continue;
+        }
+        let id = project
+            .timeline
+            .track(tt)
+            .and_then(|t| t.segments.get(ti))
+            .and_then(|seg| match seg {
+                Segment::Transition(t) => Some(t.id),
+                _ => None,
+            });
+        if let Some(id) = id {
+            out.push((tt, id));
+        }
+    }
+    Ok(out)
+}

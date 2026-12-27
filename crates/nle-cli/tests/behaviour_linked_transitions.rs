@@ -195,3 +195,132 @@ fn linked_effects_fan_out_and_blend_edits_stay_valid() {
         assert_eq!(segs[0]["Clip"]["asset_out"], "4/1", "track {track}");
     }
 }
+
+fn assert_full_pair(s: &Sandbox, label: &str) {
+    let p = project(s);
+    for track in 0..3 {
+        let segs = segments(&p, track);
+        let clips: Vec<&Value> = segs.iter().filter_map(|seg| seg.get("Clip")).collect();
+        assert_eq!(clips.len(), 2, "{label} track {track}: {segs:?}");
+        assert_eq!(clips[0]["asset_in"], "0/1", "{label} A in track {track}");
+        assert_eq!(clips[0]["asset_out"], "4/1", "{label} A out track {track}");
+        assert_eq!(clips[1]["asset_in"], "0/1", "{label} B in track {track}");
+        assert_eq!(clips[1]["asset_out"], "4/1", "{label} B out track {track}");
+        assert!(
+            segs.iter()
+                .all(|seg| seg.get("Gap").is_none() && seg.get("Transition").is_none()),
+            "{label} track {track}: {segs:?}"
+        );
+    }
+}
+
+#[test]
+fn linked_range_from_audio_member_around_blend_matches_video() {
+    let (s, _, _) = linked_trio();
+    s.ok(&["transition", "--track", "1", "--at", "4", "--frames", "30"]);
+    s.ok(&["delete", "--from-seg", "0", "--to-seg", "0", "--track", "3"]);
+    let p = project(&s);
+    for track in 0..3 {
+        let segs = segments(&p, track);
+        assert_eq!(segs.len(), 1, "track {track}: {segs:?}");
+        assert_eq!(segs[0]["Clip"]["asset_in"], "0/1", "track {track}");
+        assert_eq!(segs[0]["Clip"]["asset_out"], "4/1", "track {track}");
+    }
+}
+
+#[test]
+fn linked_transition_delete_maps_blends_and_audio_gap() {
+    let (s, _, _) = linked_trio();
+    s.ok(&["transition", "--track", "1", "--at", "4", "--frames", "30"]);
+    s.ok(&["delete", "--from-seg", "1", "--to-seg", "1", "--track", "1"]);
+    assert_full_pair(&s, "extract transition");
+
+    s.ok(&["undo"]);
+    s.ok(&[
+        "delete",
+        "--from-seg",
+        "1",
+        "--to-seg",
+        "1",
+        "--track",
+        "1",
+        "--lift",
+    ]);
+    let p = project(&s);
+    for track in 0..3 {
+        let segs = segments(&p, track);
+        assert_eq!(segs.len(), 3, "track {track}: {segs:?}");
+        assert_eq!(segs[0]["Clip"]["asset_out"], "3/1", "track {track}");
+        assert_eq!(segs[1]["Gap"]["duration"], "1/1", "track {track}");
+        assert_eq!(segs[2]["Clip"]["asset_in"], "1/1", "track {track}");
+    }
+}
+
+#[test]
+fn linked_transition_delete_restores_shared_audio_gap_once() {
+    let (s, _, _) = linked_trio();
+    s.ok(&["transition", "--track", "1", "--at", "4", "--frames", "30"]);
+    s.ok(&["delete", "--from-seg", "1", "--to-seg", "1", "--track", "1"]);
+    assert_full_pair(&s, "shared gap restored once");
+}
+
+#[test]
+fn linked_range_extract_spanning_both_blend_sides_removes_audio_gap() {
+    let (s, _, _) = linked_trio();
+    s.ok(&["transition", "--track", "1", "--at", "4", "--frames", "30"]);
+    s.ok(&["delete", "--from-seg", "0", "--to-seg", "2", "--track", "1"]);
+    let p = project(&s);
+    for track in 0..3 {
+        assert!(
+            segments(&p, track).is_empty(),
+            "track {track}: {:?}",
+            segments(&p, track)
+        );
+    }
+}
+
+#[test]
+fn delete_unlinked_clip_beside_linked_transition_restores_peer_blends_and_audio() {
+    let s = Sandbox::new();
+    s.ok(&["init"]);
+    s.ok(&["track", "add", "video"]);
+    s.ok(&["track", "add", "audio"]);
+    for track in 1..=3 {
+        s.ok(&[
+            "add",
+            "red.mp4",
+            "--track",
+            &track.to_string(),
+            "--at",
+            "0",
+            "--in",
+            "0",
+            "--out",
+            "4",
+        ]);
+    }
+    let a: Vec<String> = (0..3).map(|track| clip_ids(&s, track)[0].clone()).collect();
+    s.ok(&["link", &a[0], &a[1], &a[2]]);
+    s.ok(&[
+        "add",
+        "green.mp4",
+        "--track",
+        "1",
+        "--at",
+        "4",
+        "--in",
+        "0",
+        "--out",
+        "4",
+    ]);
+    let green_id = clip_ids(&s, 0)[1].clone();
+    s.ok(&["transition", "--track", "1", "--at", "4", "--frames", "30"]);
+    s.ok(&["delete", "--clip", &green_id, "--ripple"]);
+    let p = project(&s);
+    for track in 0..3 {
+        let segs = segments(&p, track);
+        assert_eq!(segs.len(), 1, "track {track}: {segs:?}");
+        assert_eq!(segs[0]["Clip"]["asset_in"], "0/1", "track {track}");
+        assert_eq!(segs[0]["Clip"]["asset_out"], "4/1", "track {track}");
+    }
+}
