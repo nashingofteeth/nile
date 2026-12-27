@@ -135,18 +135,22 @@ impl Effect {
                 let window = crop_content(*x, *y, *w, *h, content);
                 let cx = window.x as f64 + window.w as f64 / 2.0;
                 let cy = window.y as f64 + window.h as f64 / 2.0;
-                let rx = (window.w as f64 / 2.0).max(0.5);
-                let ry = (window.h as f64 / 2.0).max(0.5);
+                let rx2 = (window.w as f64 / 2.0).max(0.5).powi(2);
+                let ry2 = (window.h as f64 / 2.0).max(0.5).powi(2);
                 let feather = feather.clamp(0.0, 100.0);
-                let d = format!("sqrt(pow((X-{cx:.6})/{rx:.6},2)+pow((Y-{cy:.6})/{ry:.6},2))");
+                let dx = format!("((X-{cx:.6})*(X-{cx:.6}))");
+                let dy = format!("((Y-{cy:.6})*(Y-{cy:.6}))");
+                let d2 = format!("({dx}/{rx2:.6}+{dy}/{ry2:.6})");
                 let alpha = if feather <= 0.0 {
-                    format!("if(lte({d},1),alpha(X,Y),0)")
+                    format!("if(lte({d2},1),alpha(X,Y),0)")
                 } else {
                     let span = feather / 100.0;
-                    format!("alpha(X,Y)*clip((1-{d})/{span:.6},0,1)")
+                    format!("alpha(X,Y)*clip((1-sqrt({d2}))/{span:.6},0,1)")
                 };
                 (
-                    format!("format=yuva420p,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='{alpha}'"),
+                    format!(
+                        "format=yuva420p,geq=lum='lum(X,Y)':cb='cb(X,Y)':cr='cr(X,Y)':a='{alpha}'"
+                    ),
                     picture,
                 )
             }

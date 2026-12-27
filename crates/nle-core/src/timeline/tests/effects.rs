@@ -515,13 +515,21 @@ fn a_matte_is_clamped_serialized_and_emits_a_soft_alpha_mask() {
     assert_eq!(serde_json::from_str::<Effect>(&json).unwrap(), effect);
 
     let chain = Effect::chain(&[Effect::matte(10.0, 20.0, 50.0, 60.0, 25.0)], (200, 100));
-    assert!(chain.starts_with("format=yuva420p,geq="), "{chain}");
-    assert!(chain.contains("alpha(X,Y)*clip((1-"), "{chain}");
+    assert!(
+        chain.starts_with("format=yuva420p,geq=lum='lum(X,Y)':cb='cb(X,Y)':cr='cr(X,Y)':a="),
+        "the matte preserves YUV planes and sets alpha only: {chain}"
+    );
+    assert!(chain.contains("alpha(X,Y)*clip((1-sqrt("), "{chain}");
+    assert!(!chain.contains("pow("), "avoid slow pow(): {chain}");
     assert!(Effect::masks(&[effect], (200, 100)));
 
     let hard = Effect::chain(&[Effect::matte(0.0, 0.0, 100.0, 100.0, 0.0)], (200, 100));
     assert!(hard.contains("if(lte("), "{hard}");
     assert!(hard.contains("alpha(X,Y)"), "{hard}");
+    assert!(
+        !hard.contains("sqrt("),
+        "hard feather compares squared distance: {hard}"
+    );
 
     for bad in [
         Effect::matte(-1.0, 0.0, 50.0, 50.0, 0.0),

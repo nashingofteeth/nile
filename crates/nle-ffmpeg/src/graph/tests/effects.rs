@@ -344,3 +344,28 @@ fn a_matte_forces_the_multitrack_graph_over_a_black_base() {
         "the black base sits beneath the matte: {graph}"
     );
 }
+
+#[test]
+fn a_transition_side_applies_a_matte_chain() {
+    let mut p = project_with_two_clips(); // C1 0..10 · gap · C2
+    if let Segment::Clip(c) = &mut p.timeline.video_track_mut().unwrap().segments[0] {
+        c.effects = vec![Effect::matte(25.0, 25.0, 50.0, 50.0, 0.0)];
+    }
+    let mut h = nle_core::edit::History::default();
+    let batch = nle_core::edit::add_transition(
+        &p,
+        0,
+        10.0,
+        TransitionKind::Dissolve,
+        Seconds::from_integer(1),
+    )
+    .unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    let g = compile_export(&p).unwrap().graph;
+    assert_eq!(
+        g.matches("geq=lum='lum(X,Y)':cb='cb(X,Y)':cr='cr(X,Y)':a=")
+            .count(),
+        2,
+        "once on the clip, once on the transition side:\n{g}"
+    );
+}
