@@ -69,7 +69,7 @@ If `nile` is not found after installing, `cargo install` put it in
 a binary can be matched to a project file without opening it:
 
 ```text
-nile 0.3.0 (project v35, history v38, protocol v6, render 16, evidence 2)
+nile 0.3.0 (project v36, history v39, protocol v6, render 16, evidence 2)
 ```
 
 Releases are git tags `vX.Y.Z` on `main`. The product follows SemVer `0.x`:
@@ -196,7 +196,7 @@ gap), `yank --from-seg A --to-seg B`, and `paste --range`.
 
 **Transcript panel.** `:transcript [HASH]` opens the words of the clip under the playhead (or a named `t1-…`); `j`/`k` move, `v` anchors a range, `d` cuts it, `K` keeps only it, and `Enter` seeks to the mapped timeline start. The CLI is `nile transcript show|cut|keep`; details in [docs/text-edit.md](docs/text-edit.md).
 
-**Effects panel.** `x` opens on a media clip or adjustment layer under the playhead; both share one sequence id space, so effects, keyframes, nudges and the form address either target by id. `j`/`k` select, `Enter` or `1`–`9` edits, `d` drops, `D` clears. Add crop/scale/eq/offset/matte with `c`/`s`/`e`/`o`/`m`; LUTs are `:effect lut --path FILE` only for now.
+**Effects panel.** `x` opens on a media clip or adjustment layer under the playhead; both share one sequence id space, so effects, keyframes, nudges and the form address either target by id. `j`/`k` select, `Enter` or `1`–`9` edits, `d` drops, `D` clears. Add crop/scale/eq/offset/matte with `c`/`s`/`e`/`o`/`m`; LUTs and image mattes (`:effect image-matte --path FILE`) are CLI-only for now.
 A blank field keeps the applied value, one effect per kind (adding a kind again edits it), and every kind can carry keyframes. In an open effect or effect-key form, `←`/`→` nudge the focused numeric field and Shift/Ctrl uses the coarse step: eq 0.05/0.25 (temperature 100/1000 K), crop/scale/offset/matte 1%/10%, key time 1 frame/1 s. Existing rows apply live through undo history (one entry per effective press; none at a bound) while the form stays open; new forms stage nudges until Enter. Values clamp cleanly to model bounds, scale's aspect lock mirrors the other axis, and paths or the lock toggle ignore Left/Right; Esc closes without reverting live changes.
 On a keyed effect, `K` opens the **effect-key editor** (Enter on a keyed effect does too): its keyframes appear on the marker row as magenta diamonds (same quantizer as the playhead) while open, and all Normal motions keep working; `↑`/`↓` select a key (jumping the playhead), `←`/`→` move it ±1 frame (digits count: `3→` = 3 frames), Shift/Ctrl+`←`/`→` move ±1 s, `m` snaps it to the playhead, `Enter` edits clip-relative time and that effect's parameters, `a` adds a linear key, `e` toggles linear/smoothstep ease, `x` deletes (keeping at least one key) and Esc/q returns to the effects panel. Collisions and leaving the clip refuse.
 
@@ -295,9 +295,9 @@ Most verbs are `nile <verb>`; these are not: `:detect` (`nile detect-edits`),
   handle is restored.
 - Crop is a window (`x`/`y` top-left, `w`/`h` size), scale a percentage of the
   same box, offset a percentage of the way to the edge (100 = fully off-screen),
-  and matte a soft elliptical alpha window (`--feather` % of radius); effects
-  compose in the order added and every kind can carry keyframes (a transition
-  beside an animated effect is refused for now) — [docs/pitfalls/crop-keyframes.md](docs/pitfalls/crop-keyframes.md).
+  matte a soft ellipse (`--feather` % radius), image-matte a luma mask (`--path`);
+  effects compose in add order and every kind can keyframe (a transition beside
+  an animated effect is refused for now) — [docs/pitfalls/crop-keyframes.md](docs/pitfalls/crop-keyframes.md).
 - The first video track is the master: a length-changing edit there shifts the
   same span on every other synced track; a non-base track opts out with
   `nile track sync N off` / `:track sync N off` or TUI Normal-mode `a` (gutter
