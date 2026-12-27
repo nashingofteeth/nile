@@ -225,3 +225,40 @@ fn proxy_hash_tracks_image_matte_path_and_mtime() {
         "editing an image mask in place invalidates the proxy"
     );
 }
+
+#[test]
+fn proxy_hash_tracks_keyed_image_matte_mask_mtime() {
+    use nle_core::timeline::{Ease, ImageMatteKey, ImageMatteParams};
+    let dir = tempfile::tempdir().unwrap();
+    let base_mask = dir.path().join("left.png");
+    let key_mask = dir.path().join("right.png");
+    std::fs::write(&base_mask, b"a").unwrap();
+    std::fs::write(&key_mask, b"b").unwrap();
+    let p = Project::new();
+    let mut seg = clip();
+    if let Segment::Clip(c) = &mut seg {
+        c.effects = vec![Effect::ImageMatte {
+            path: base_mask.to_string_lossy().into_owned(),
+            keys: vec![ImageMatteKey::new(
+                Seconds::from_integer(1),
+                Ease::Linear,
+                ImageMatteParams {
+                    path: key_mask.to_string_lossy().into_owned(),
+                },
+            )],
+            origin: Seconds::from_integer(0),
+        }];
+    }
+    let base = proxy_hash(&p, &seg, 320, 240);
+    std::fs::File::options()
+        .write(true)
+        .open(&key_mask)
+        .unwrap()
+        .set_modified(SystemTime::now() + Duration::from_secs(5))
+        .unwrap();
+    assert_ne!(
+        proxy_hash(&p, &seg, 320, 240),
+        base,
+        "editing a keyed image mask invalidates the proxy"
+    );
+}

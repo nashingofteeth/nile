@@ -99,7 +99,16 @@ pub(super) fn hash_lut_files(seg: &Segment, hasher: &mut DefaultHasher) {
         Segment::Gap(_) | Segment::Text(_) => return,
     }
     for e in effects {
-        if let Effect::Lut { path, .. } | Effect::ImageMatte { path, .. } = e {
+        let paths: Vec<&str> = match e {
+            Effect::Lut { path, keys, .. } => std::iter::once(path.as_str())
+                .chain(keys.iter().map(|key| key.path.as_str()))
+                .collect(),
+            Effect::ImageMatte { path, keys, .. } => std::iter::once(path.as_str())
+                .chain(keys.iter().map(|key| key.path.as_str()))
+                .collect(),
+            _ => continue,
+        };
+        for path in paths {
             path.hash(hasher);
             if let Ok(m) = std::fs::metadata(path)
                 && let Ok(t) = m.modified()

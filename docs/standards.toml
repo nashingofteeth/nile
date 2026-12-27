@@ -1762,7 +1762,7 @@ enforced_by = ["test:crates/nle-cli/src/proxy/tests/mod.rs", "test:crates/nle-cl
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.011"
-statement = "Proxy hash includes asset path/mtime and each LUT file read by an effect so replacements re-render."
+statement = "Proxy hash includes asset path/mtime and each LUT or image-matte mask file (base and key paths) so replacements re-render."
 kind = "enforced"
 doc = "docs/pitfalls/mpv-ffmpeg.md#preview-proxy-cache"
 enforced_by = ["test:crates/nle-cli/src/proxy/tests/mod.rs", "test:crates/nle-cli/src/proxy/tests/probe.rs"]
@@ -1867,7 +1867,7 @@ enforced_by = ["test:crates/nle-ffmpeg/src/graph/tests/export.rs", "test:crates/
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.026"
-statement = "Proxy hash includes RENDER_VERSION, segment/track JSON, asset path/mtime/probe and LUTs so all bytes are keyed."
+statement = "Proxy hash includes RENDER_VERSION, segment/track JSON, asset path/mtime/probe and LUT/image-matte files so all bytes are keyed."
 kind = "enforced"
 doc = "docs/pitfalls/mpv-ffmpeg.md#preview-proxy-cache"
 enforced_by = ["test:crates/nle-cli/src/proxy/tests/mod.rs", "test:crates/nle-cli/src/proxy/tests/probe.rs", "test:crates/nle-cli/src/preview/tests/windows.rs"]
@@ -2098,7 +2098,7 @@ enforced_by = ["test:crates/nle-ffmpeg/src/graph/tests/compile.rs", "test:crates
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.059"
-statement = "A LUT path needs two escapes in this order: option-level (\\, :, ' each take a backslash), then the graph quote, where ' is '\\''."
+statement = "A LUT or image-matte mask path needs two escapes in this order: option-level (\\, :, ' each take a backslash), then the graph quote, where ' is '\\''."
 kind = "enforced"
 doc = "docs/pitfalls/mpv-ffmpeg.md#filter-graph-gotchas"
 enforced_by = ["test:crates/nle-core/src/timeline/tests/effects.rs", "test:crates/nle-cli/tests/behaviour_project.rs"]

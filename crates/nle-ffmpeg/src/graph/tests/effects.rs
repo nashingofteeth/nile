@@ -398,3 +398,36 @@ fn an_image_matte_compiles_a_tagged_subgraph_over_a_black_base() {
         "the black base sits beneath the mask: {g}"
     );
 }
+
+#[test]
+fn image_matte_tags_are_unique_across_clips_and_transition_sides() {
+    let mut p = project_with_two_clips();
+    for idx in [0, 2] {
+        if let Segment::Clip(c) = &mut p.timeline.video_track_mut().unwrap().segments[idx] {
+            c.effects = vec![Effect::image_matte("/masks/m.png".into())];
+        }
+    }
+    let g = compile_export(&p).unwrap().graph;
+    assert!(g.contains("[v0_0_im0_pre]"), "{g}");
+    assert!(g.contains("[v0_2_im0_pre]"), "{g}");
+    assert_eq!(g.matches("movie=filename='/masks/m.png'").count(), 2, "{g}");
+
+    let mut q = project_with_two_clips();
+    if let Segment::Clip(c) = &mut q.timeline.video_track_mut().unwrap().segments[0] {
+        c.effects = vec![Effect::image_matte("/masks/m.png".into())];
+    }
+    let mut h = nle_core::edit::History::default();
+    let batch = nle_core::edit::add_transition(
+        &q,
+        0,
+        10.0,
+        TransitionKind::Dissolve,
+        Seconds::from_integer(1),
+    )
+    .unwrap();
+    h.apply(&mut q, batch, 0).unwrap();
+    let g = compile_export(&q).unwrap().graph;
+    assert!(g.contains("[v0_0_im0_pre]"), "{g}");
+    assert!(g.contains("[t0_1_va_im0_pre]"), "{g}");
+    assert_eq!(g.matches("movie=filename='/masks/m.png'").count(), 2, "{g}");
+}

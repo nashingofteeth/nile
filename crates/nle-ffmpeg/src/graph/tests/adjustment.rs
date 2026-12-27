@@ -155,3 +155,42 @@ fn a_project_without_adjustments_never_uses_adjustment_emission() {
     assert!(!plan.graph.contains("adj"));
     assert!(!plan.graph.contains("adjust"));
 }
+
+#[test]
+fn image_matte_tags_are_unique_in_adjustment_and_keyed_passes() {
+    use nle_core::testing::TestProject;
+    use nle_core::timeline::{ImageMatteKey, ImageMatteParams};
+    let mut p = project_with_two_clips();
+    let ti = p.timeline.add_track(TrackKind::Video);
+    p.timeline.tracks[ti].segments = vec![adjustment(
+        50,
+        3,
+        vec![Effect::image_matte("/masks/adjust.png".into())],
+    )];
+    let g = compile_export(&p).unwrap().graph;
+    assert!(g.contains("[adj50_p0_im0_pre]"), "{g}");
+
+    let mut q = TestProject::new().with_canvas(320, 180).with_fps("1");
+    let asset = q.add_media("/media/cam.mp4", probe_report("2", 320, 180, "30/1", false));
+    let clip = Clip::new(1, asset, Seconds::from_integer(0), Seconds::from_integer(1));
+    q.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(clip)];
+    let ti = q.timeline.add_track(TrackKind::Video);
+    q.timeline.tracks[ti].segments = vec![adjustment(
+        60,
+        2,
+        vec![Effect::ImageMatte {
+            path: "/masks/a.png".into(),
+            keys: vec![ImageMatteKey::new(
+                Seconds::from_integer(1),
+                Ease::Linear,
+                ImageMatteParams {
+                    path: "/masks/b.png".into(),
+                },
+            )],
+            origin: Seconds::from_integer(0),
+        }],
+    )];
+    let g = compile_export(&q.into_project()).unwrap().graph;
+    assert!(g.contains("[adj60_kq0_im0_pre]"), "{g}");
+    assert!(g.contains("[adj60_kq1_im0_pre]"), "{g}");
+}
