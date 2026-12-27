@@ -2825,6 +2825,13 @@ doc = "docs/pitfalls/sequences.md#where-the-sound-comes-from"
 enforced_by = ["test:crates/nle-core/src/action/tests/run/linked_transition.rs", "test:crates/nle-cli/tests/behaviour_linked_transitions.rs"]
 
 [[rule]]
+id = "PITFALLS.sequences.044"
+statement = "Linked non-ripple gap-edge trims resolve one snapped edge per member gap by clip id; compatible differing gaps apply together and mismatched/absent gaps refuse."
+kind = "enforced"
+doc = "docs/pitfalls/sequences.md#where-the-sound-comes-from"
+enforced_by = ["test:crates/nle-core/src/action/tests/run/linked_gap_trim.rs", "test:crates/nle-cli/tests/behaviour_linked_gap_trims.rs"]
+
+[[rule]]
 id = "PITFALLS.text.001"
 statement = "A title is a segment, not an annotation."
 kind = "enforced"

@@ -67,6 +67,7 @@ pub use trim::{
     trim_at_on, trim_in, trim_in_on, trim_in_ripple, trim_in_ripple_on, trim_out, trim_out_on,
     trim_out_ripple, trim_out_ripple_on, trim_segment_on,
 };
+pub(crate) use trim::{trim_in_at_on, trim_out_at_on};
 
 /// Deepest undo stack we keep (changes).
 pub const MAX_HISTORY: usize = 100;

@@ -52,7 +52,7 @@ pub fn trim_in_on(project: &Project, track: usize, playhead: f64) -> Result<Batc
 }
 
 /// The resolved form: `si` is known and `t` lies inside it.
-pub(super) fn trim_in_at_on(
+pub(crate) fn trim_in_at_on(
     project: &Project,
     ti: usize,
     si: usize,
@@ -254,7 +254,7 @@ pub fn trim_out_on(project: &Project, track: usize, playhead: f64) -> Result<Bat
 }
 
 /// The resolved form: `si` is known and `t` lies inside it.
-pub(super) fn trim_out_at_on(
+pub(crate) fn trim_out_at_on(
     project: &Project,
     ti: usize,
     si: usize,

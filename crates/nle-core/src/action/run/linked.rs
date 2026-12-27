@@ -169,6 +169,7 @@ pub(super) fn apply_plan(
 
 mod blend_audio;
 mod delete;
+mod gap_trim;
 mod range;
 mod transitions;
 
@@ -444,11 +445,7 @@ pub(super) fn trim_plan(
     ripple: bool,
     target: Option<TrimTarget>,
 ) -> Result<Option<LinkedPlan>, EditError> {
-    enum Mode {
-        Clip,
-        GapNeighbour,
-    }
-    let (link, mode) = match target {
+    let (link, gap_mode) = match target {
         Some(TrimTarget::Clip(id)) => {
             let m = match find_clip(project, id) {
                 Ok(m) => m,
@@ -456,7 +453,7 @@ pub(super) fn trim_plan(
                 Err(e) => return Err(e),
             };
             match m.clip.link {
-                Some(link) => (link, Mode::Clip),
+                Some(link) => (link, false),
                 None => return Ok(None),
             }
         }
@@ -470,7 +467,7 @@ pub(super) fn trim_plan(
                 .get(index)
                 .ok_or(EditError::SegmentNotFound(index))?;
             match segment_link(seg) {
-                Some(link) => (link, Mode::Clip),
+                Some(link) => (link, false),
                 None => return Ok(None),
             }
         }
@@ -484,32 +481,28 @@ pub(super) fn trim_plan(
             };
             let seg = &tr.segments[si];
             if let Some(link) = segment_link(seg) {
-                (link, Mode::Clip)
+                (link, false)
             } else if matches!(seg, Segment::Gap(_)) && !ripple {
                 let Some(link) = gap_neighbour_link(project, track, si, at, out)? else {
                     return Ok(None);
                 };
-                (link, Mode::GapNeighbour)
+                (link, true)
             } else {
                 return Ok(None);
             }
         }
     };
+    if gap_mode {
+        return Ok(Some(gap_trim::gap_trim_plan(
+            project, track, at, out, link,
+        )?));
+    }
     let members = members_of(project, link)?;
     let mut ops = Vec::new();
     let mut touched = HashSet::new();
     let mut desc = String::new();
     for (i, m) in members.iter().enumerate() {
-        let batch = match mode {
-            Mode::Clip => edit::trim_segment_on(project, m.track, m.index, at, out, ripple)?,
-            Mode::GapNeighbour => {
-                if out {
-                    edit::trim_out_on(project, m.track, at)?
-                } else {
-                    edit::trim_in_on(project, m.track, at)?
-                }
-            }
-        };
+        let batch = edit::trim_segment_on(project, m.track, m.index, at, out, ripple)?;
         if i == 0 {
             desc = batch.desc;
         }
