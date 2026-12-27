@@ -11,6 +11,7 @@ mod clip;
 mod clip_linked;
 mod effect;
 mod extend;
+mod linked_gap_trim;
 mod linked_transition;
 mod purge;
 mod replace;
