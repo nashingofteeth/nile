@@ -57,8 +57,9 @@ I/O), so they need an explicit unverifiable path rather than a false pass.
   decide/apply split with no filesystem reads in nle-core.
 
 ## Outcome
-- Branch `feat/matte-cv-coverage`, commit `571370aa` (geometry mask state,
-  CV matte checks, tests, docs/standards) plus this close.
+- Branch `feat/matte-cv-coverage`, commits `571370aa` (geometry mask state,
+  CV matte checks, tests, docs/standards), `2488877c` (PLAN/ticket close) and
+  `e816e333` (review fix: keep AGENTS.32 statement aligned with AGENTS.md).
 - `Picture` now carries a `Copy` `MaskState` with one analytic `EllipseMask`:
   `Matte` records the same `crop_content` window used by `geq`, `scale_content`
   and `offset_content` transform the ellipse with the map (`kx`/`ky`/`dx`/`dy`),
