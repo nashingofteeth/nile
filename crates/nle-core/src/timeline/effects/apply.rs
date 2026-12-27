@@ -5,7 +5,8 @@
 //!
 //! The picture box is threaded through every effect so `scale` resizes the
 //! current box about its centre, `crop` selects a window inside it, `matte`
-//! masks an ellipse inside it, and colour effects leave it alone. Anything
+//! masks an ellipse inside it, `image-matte` multiplies alpha by an image
+//! mask, and colour effects leave it alone. Anything
 //! outside the box is transparent, so a lower track shows through (black when
 //! none does — the classic single-track graph drops alpha at the end).
 
@@ -23,7 +24,14 @@ impl Effect {
     /// lower track shows through (black when none does — the classic
     /// single-track graph drops alpha at the end).
     pub fn chain(effects: &[Effect], canvas: (u32, u32)) -> String {
-        chain_impl(effects, canvas, false)
+        chain_impl(effects, canvas, false, "fx")
+    }
+
+    /// [`Effect::chain`] with a graph-unique `tag` for streams that need labels
+    /// (image matte): callers in a filter graph pass the clip/pass tag so each
+    /// matte's split/alphamerge labels are unique.
+    pub fn chain_tagged(effects: &[Effect], canvas: (u32, u32), tag: &str) -> String {
+        chain_impl(effects, canvas, false, tag)
     }
 
     /// Like [`Effect::chain`], but marks every `crop` filter `exact=1` so an
@@ -31,7 +39,13 @@ impl Effect {
     /// (ffmpeg otherwise floors odd crop sizes to the chroma subsampling).
     /// Used by the keyed stack passes; the static chain stays byte-identical.
     pub fn chain_exact(effects: &[Effect], canvas: (u32, u32)) -> String {
-        chain_impl(effects, canvas, true)
+        chain_impl(effects, canvas, true, "fx")
+    }
+
+    /// [`Effect::chain_exact`] with a graph-unique `tag`; see
+    /// [`Effect::chain_tagged`].
+    pub fn chain_exact_tagged(effects: &[Effect], canvas: (u32, u32), tag: &str) -> String {
+        chain_impl(effects, canvas, true, tag)
     }
 
     /// The picture geometry a whole chain leaves on `canvas`: the visible box
@@ -55,7 +69,7 @@ impl Effect {
         // A matte is an alpha mask by definition; composite conservatively.
         if effects
             .iter()
-            .any(|effect| matches!(effect, Effect::Matte { .. }))
+            .any(|effect| matches!(effect, Effect::Matte { .. } | Effect::ImageMatte { .. }))
         {
             return true;
         }
@@ -154,6 +168,7 @@ impl Effect {
                     picture,
                 )
             }
+            Effect::ImageMatte { .. } => (String::new(), picture),
             Effect::Eq {
                 brightness,
                 contrast,
@@ -185,36 +200,89 @@ impl Effect {
                 }
                 (filters.join(","), picture)
             }
-            // The path crosses two parsers, so it takes two escapes in this
-            // order: the option parser reads `\` as an escape (so `\`, `:` and
-            // `'` each need one), then the graph parser needs the whole value
-            // quoted, where a literal `'` is `'\''`. Escaping the graph level
-            // first would let it eat the option-level backslashes.
-            Effect::Lut { path, .. } => {
-                let mut option = String::with_capacity(path.len() + 4);
-                for ch in path.chars() {
-                    if matches!(ch, '\\' | ':' | '\'') {
-                        option.push('\\');
-                    }
-                    option.push(ch);
-                }
-                let quoted = option.replace('\'', r"'\''");
-                (format!("lut3d=file='{quoted}'"), picture)
-            }
+            Effect::Lut { path, .. } => (
+                format!("lut3d=file='{}'", escape_filter_path(path)),
+                picture,
+            ),
         }
     }
 }
 
-/// Shared chain builder: `exact` adds `:exact=1` to every crop filter.
-fn chain_impl(effects: &[Effect], canvas: (u32, u32), exact: bool) -> String {
+/// Escape a file path for a filter option inside a quoted filtergraph value.
+///
+/// The path crosses two parsers, so it takes two escapes in this order: the
+/// option parser reads `\` as an escape (so `\`, `:` and `'` each need one),
+/// then the graph parser needs the whole value quoted, where a literal `'` is
+/// `'\''`. Escaping the graph level first would let it eat the option-level
+/// backslashes.
+fn escape_filter_path(path: &str) -> String {
+    let mut option = String::with_capacity(path.len() + 4);
+    for ch in path.chars() {
+        if matches!(ch, '\\' | ':' | '\'') {
+            option.push('\\');
+        }
+        option.push(ch);
+    }
+    option.replace('\'', r"'\''")
+}
+
+/// Shared chain builder: `exact` adds `:exact=1` to every crop filter, and
+/// `tag` namespaces labels when an image matte needs a labelled subgraph.
+fn chain_impl(effects: &[Effect], canvas: (u32, u32), exact: bool, tag: &str) -> String {
     let mut picture = Picture::full(canvas);
+    let mut segments: Vec<String> = Vec::new();
     let mut parts: Vec<String> = Vec::new();
-    for effect in effects {
+    for (i, effect) in effects.iter().enumerate() {
+        if let Effect::ImageMatte { path, .. } = effect {
+            if picture.content.is_empty() {
+                continue;
+            }
+            let finalize = |parts: &mut Vec<String>| -> String {
+                if parts.is_empty() {
+                    "format=yuva420p".to_string()
+                } else {
+                    let mut chain = std::mem::take(parts).join(",");
+                    chain.push_str(",format=yuva420p");
+                    chain
+                }
+            };
+            let pre = finalize(&mut parts);
+            let pre_label = format!("{tag}_im{i}_pre");
+            let raw = format!("{tag}_im{i}_raw");
+            let mask = format!("{tag}_im{i}_mask");
+            let base = format!("{tag}_im{i}_base");
+            let alpha_src = format!("{tag}_im{i}_alpha_src");
+            let alpha = format!("{tag}_im{i}_alpha");
+            let combined = format!("{tag}_im{i}_combined");
+            segments.push(format!("{pre}[{pre_label}]"));
+            segments.push(format!(
+                "movie=filename='{}'[{raw}]",
+                escape_filter_path(path)
+            ));
+            segments.push(format!(
+                "[{raw}]format=gray,scale={}:{},setpts=PTS-STARTPTS[{mask}]",
+                canvas.0, canvas.1
+            ));
+            segments.push(format!("[{pre_label}]split=2[{base}][{alpha_src}]"));
+            segments.push(format!("[{alpha_src}]alphaextract[{alpha}]"));
+            segments.push(format!(
+                "[{alpha}][{mask}]blend=all_mode=multiply[{combined}]"
+            ));
+            parts = vec![format!("[{base}][{combined}]alphamerge")];
+            continue;
+        }
         let (filter, next) = effect.apply(canvas, picture, exact);
         if !filter.is_empty() {
             parts.push(filter);
         }
         picture = next;
     }
-    parts.join(",")
+    if segments.is_empty() {
+        return parts.join(",");
+    }
+    let tail = parts.join(",");
+    if !tail.is_empty() {
+        segments.push(tail);
+    }
+    segments.join(";\n")
 }

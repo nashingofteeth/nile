@@ -124,7 +124,7 @@ fn effect_params(effect: &Effect) -> Option<(&'static str, Vec<f64>)> {
                 *shadows,
             ],
         )),
-        Effect::Lut { .. } => None,
+        Effect::ImageMatte { .. } | Effect::Lut { .. } => None,
     }
 }
 
@@ -160,7 +160,7 @@ fn params_values(params: &EffectKeyParams) -> Option<(&'static str, Vec<f64>)> {
                 *shadows,
             ],
         )),
-        EffectKeyParams::Lut { .. } => None,
+        EffectKeyParams::ImageMatte { .. } | EffectKeyParams::Lut { .. } => None,
     }
 }
 
@@ -231,7 +231,7 @@ fn apply_effect_updates(effect: &mut Effect, updates: &[ParamUpdate]) -> bool {
             ]
             .into_iter()
             .any(|hit| hit),
-            Effect::Lut { .. } => false,
+            Effect::ImageMatte { .. } | Effect::Lut { .. } => false,
         };
         if !matched {
             return false;
@@ -305,7 +305,7 @@ fn apply_key_param_updates(params: &mut EffectKeyParams, updates: &[ParamUpdate]
             ]
             .into_iter()
             .any(|hit| hit),
-            EffectKeyParams::Lut { .. } => false,
+            EffectKeyParams::ImageMatte { .. } | EffectKeyParams::Lut { .. } => false,
         };
         if !matched {
             return false;

@@ -1496,7 +1496,7 @@ enforced_by = ["test:crates/nle-ffmpeg/src/graph/tests/effects.rs", "test:crates
 
 [[rule]]
 id = "PITFALLS.crop-keyframes.010"
-statement = "Compatibility: current project v35 / history v38; migrate converts v25/v26/v28/v29/v30/v31/v32/v33/v34 to v35, resets pre-v38 history."
+statement = "Compatibility: current project v36 / history v39; migrate converts v25/v26/v28/v29/v30/v31/v32/v33/v34/v35 to v36, resets pre-v39 history."
 kind = "enforced"
 doc = "docs/pitfalls/crop-keyframes.md#effect-keyframes"
 enforced_by = ["test:crates/nle-cli/src/cmd/project/migrate.rs", "test:crates/nle-cli/tests/hostile_text.rs", "test:crates/nle-store/src/tests/project_io.rs"]
@@ -1762,7 +1762,7 @@ enforced_by = ["test:crates/nle-cli/src/proxy/tests/mod.rs", "test:crates/nle-cl
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.011"
-statement = "Proxy hash includes asset path/mtime and each LUT file read by an effect so replacements re-render."
+statement = "Proxy hash includes asset path/mtime and each LUT or image-matte mask file (base and key paths) so replacements re-render."
 kind = "enforced"
 doc = "docs/pitfalls/mpv-ffmpeg.md#preview-proxy-cache"
 enforced_by = ["test:crates/nle-cli/src/proxy/tests/mod.rs", "test:crates/nle-cli/src/proxy/tests/probe.rs"]
@@ -1867,7 +1867,7 @@ enforced_by = ["test:crates/nle-ffmpeg/src/graph/tests/export.rs", "test:crates/
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.026"
-statement = "Proxy hash includes RENDER_VERSION, segment/track JSON, asset path/mtime/probe and LUTs so all bytes are keyed."
+statement = "Proxy hash includes RENDER_VERSION, segment/track JSON, asset path/mtime/probe and LUT/image-matte files so all bytes are keyed."
 kind = "enforced"
 doc = "docs/pitfalls/mpv-ffmpeg.md#preview-proxy-cache"
 enforced_by = ["test:crates/nle-cli/src/proxy/tests/mod.rs", "test:crates/nle-cli/src/proxy/tests/probe.rs", "test:crates/nle-cli/src/preview/tests/windows.rs"]
@@ -2049,10 +2049,10 @@ enforced_by = ["script:scripts/standards-boundaries.sh", "test:crates/nle-ffmpeg
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.052"
-statement = "crop, scale and matte are masks that keep the canvas and reveal lower tracks (crop/scale pad black@0 on yuva420p; matte sets alpha with geq preserving prior alpha)."
+statement = "crop, scale, matte and image-matte keep the canvas and reveal lower tracks (crop/scale pad black@0 on yuva420p; matte/image-matte multiply prior alpha)."
 kind = "enforced"
 doc = "docs/pitfalls/mpv-ffmpeg.md#filter-graph-gotchas"
-enforced_by = ["test:crates/nle-ffmpeg/src/graph/tests/effects.rs", "test:crates/nle-ffmpeg/src/graph/tests/compile.rs", "test:crates/nle-cli/src/preview/tests/composite.rs", "test:crates/nle-cli/tests/behaviour_export_crops.rs", "test:crates/nle-cli/tests/behaviour_preview.rs", "test:crates/nle-cli/tests/behaviour_mattes.rs"]
+enforced_by = ["test:crates/nle-ffmpeg/src/graph/tests/effects.rs", "test:crates/nle-ffmpeg/src/graph/tests/compile.rs", "test:crates/nle-cli/src/preview/tests/composite.rs", "test:crates/nle-cli/tests/behaviour_export_crops.rs", "test:crates/nle-cli/tests/behaviour_preview.rs", "test:crates/nle-cli/tests/behaviour_mattes.rs", "test:crates/nle-cli/tests/behaviour_image_mattes.rs"]
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.053"
@@ -2063,10 +2063,10 @@ enforced_by = ["test:crates/nle-ffmpeg/src/graph/tests/compile.rs", "test:crates
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.054"
-statement = "Crop and matte are canvas-space windows in percentages of the current picture box, composed in effect order."
+statement = "Crop and matte are canvas-space windows in percentages of the current picture box, and image-matte masks the same canvas; all compose in effect order."
 kind = "enforced"
 doc = "docs/pitfalls/mpv-ffmpeg.md#filter-graph-gotchas"
-enforced_by = ["test:crates/nle-ffmpeg/src/graph/tests/effects.rs", "test:crates/nle-core/src/timeline/tests/effects.rs", "test:crates/nle-cli/tests/behaviour_fit.rs", "test:crates/nle-cli/tests/behaviour_mattes.rs"]
+enforced_by = ["test:crates/nle-ffmpeg/src/graph/tests/effects.rs", "test:crates/nle-core/src/timeline/tests/effects.rs", "test:crates/nle-cli/tests/behaviour_fit.rs", "test:crates/nle-cli/tests/behaviour_mattes.rs", "test:crates/nle-cli/tests/behaviour_image_mattes.rs"]
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.055"
@@ -2098,7 +2098,7 @@ enforced_by = ["test:crates/nle-ffmpeg/src/graph/tests/compile.rs", "test:crates
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.059"
-statement = "A LUT path needs two escapes in this order: option-level (\\, :, ' each take a backslash), then the graph quote, where ' is '\\''."
+statement = "A LUT or image-matte mask path needs two escapes in this order: option-level (\\, :, ' each take a backslash), then the graph quote, where ' is '\\''."
 kind = "enforced"
 doc = "docs/pitfalls/mpv-ffmpeg.md#filter-graph-gotchas"
 enforced_by = ["test:crates/nle-core/src/timeline/tests/effects.rs", "test:crates/nle-cli/tests/behaviour_project.rs"]
@@ -2336,7 +2336,7 @@ enforced_by = ["test:crates/nle-core/src/action/tests/wire.rs", "test:crates/nle
 
 [[rule]]
 id = "PITFALLS.protocol.002"
-statement = "effect is one of the Crop, Scale, Offset, Matte, Eq or Lut wire shapes."
+statement = "effect is one of the Crop, Scale, Offset, Matte, ImageMatte, Eq or Lut wire shapes."
 kind = "enforced"
 doc = "docs/pitfalls/protocol.md#action-vocabulary"
 enforced_by = ["test:crates/nle-core/src/action/tests/wire.rs"]
@@ -2539,7 +2539,7 @@ enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs", "test:crat
 
 [[rule]]
 id = "PITFALLS.sequences.003"
-statement = "History sidecars are v38 with per-id stacks, grouped changes, media groups, annotations, anchors and keyed stacks."
+statement = "History sidecars are v39 with per-id stacks, grouped changes, media groups, annotations, anchors and keyed stacks."
 kind = "enforced"
 doc = "docs/pitfalls/sequences.md#one-active-sequence-one-undo-stack"
 enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs", "test:crates/nle-core/src/project/tests/sequence.rs", "test:crates/nle-core/src/document/tests/editing.rs", "test:crates/nle-store/src/tests/history_sidecar.rs", "test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/nle-cli/tests/serve_sequence.rs", "test:crates/nle-cli/tests/serve_sequence_preset.rs", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs", "test:crates/nle-cli/src/tui/tests/command/sequence.rs", "test:crates/nle-cli/src/tui/tests/settings_panel.rs"]

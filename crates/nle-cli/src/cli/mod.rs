@@ -390,7 +390,7 @@ pub(crate) enum Cmd {
     },
     /// Add, remove, or clear a visual effect on a clip (TUI `x`)
     Effect {
-        /// Which effect: crop | scale | offset | matte | eq | lut | rm | clear
+        /// Which effect: crop | scale | offset | matte | image-matte | eq | lut | rm | clear
         #[arg(value_name = "KIND")]
         kind: String,
         /// The clip to attach it to
@@ -442,7 +442,7 @@ pub(crate) enum Cmd {
         /// eq shadows lift/crush (-1..=1; 0 is neutral)
         #[arg(long, value_name = "F", allow_negative_numbers = true)]
         shadows: Option<f64>,
-        /// lut3d file
+        /// lut3d file or image-matte mask image
         #[arg(long, value_name = "PATH", allow_hyphen_values = true)]
         path: Option<String>,
         /// matte: soft edge width as a percentage of the ellipse radius (0 = hard; default 10)

@@ -6,15 +6,12 @@ Milestone-by-milestone record, moved out of `PLAN.md` on 2026-12-09. The forward
 Release tags start at `v0.2.0` (2026-12-14), cut from the audit-remediation and close-out merge with project v27/history v30/protocol v6. Tags live on `main` and are immutable. SemVer `0.x`: minor for schema/protocol/CLI breaks, patch for fixes; `nile --version` prints product plus independent schema versions. Release v0.3.0 (2026-12-21) ships project v32/history v35/protocol v6, render 15 and evidence 2.
 
 ## Full-fade clip identity (2026-12-20)
-
 `T-20261213-full-fade-clip-identity` keeps a consumed clip's id on the full-fade `TransitionSource::Clip` side as `owner` (project v32 / history v35), retiring the id while the span lives so effects, annotations and `dd` keep the same addressing; `nile project migrate` converts v25/v26/v28/v29/v30/v31→v32 (old full-fade spans gain fresh owner ids) and resets pre-v35 history.
 
 ## Eq color controls (2026-12-19)
-
 `T-20261218-color-controls` adds keyframeable `eq` temperature/tint/highlights/shadows (project v31 / history v34).
 
 ## Text titles and the keyed-effect stack (2026-12-15)
-
 `T-20261210-text-tool` added `Segment::Text` (project v28 / history v31) and `T-20261215-keyed-effect-stack` generalized keyframes and crop into one canvas-space stack compiler (project v29 / history v32); `nile project migrate` converts v25/v26/v28/v29/v30/v31→v32 and resets pre-v35 history.
 
 ## Colored dip transitions (2026-12-17)
@@ -1085,3 +1082,6 @@ renders in `fixtures/`.
 `T-20261213-linked-av-pairs` adds optional `Clip.link` ids (project v34 / history v37): `AddLinked`, `Link` and `Unlink` catalog actions; linked trims, ripple deletes, speed changes, splits and range ops map by timeline position across distinct tracks as one undo entry, base sync skips link members, and unlinked exports stay byte-identical; `nile project migrate` rewrites v25/v26/v28/v29/v30/v31/v32/v33→v34 and resets pre-v37 history.
 ## Mattes (2026-12-27)
 `T-20261210-mattes` adds `Effect::Matte` (project v35 / history v38): a keyed soft elliptical alpha window (x/y/w/h/feather percentages of the current picture; feather is % of the radius) rendered with ffmpeg `geq` preserving prior alpha; any matte forces the multi-track export/proxy graph with a black base so unmasked areas reveal lower tracks or black, `:effect matte`/CLI/TUI `m` share the catalog, invalid bounds refuse, and OTIO export records it as a lossy effect; `nile project migrate` rewrites v25/v26/v28/v29/v30/v31/v32/v33/v34→v35 and resets pre-v38 history.
+
+## Image/bitmap matte (2026-12-27)
+`T-20261227-image-matte` adds `Effect::ImageMatte` (project v36 / history v39): a keyed discrete luma mask image path rendered through a tagged `movie`/`gray`/`scale` + `split`/`alphaextract`/`blend=multiply`/`alphamerge` subgraph that preserves prior alpha and YUV colour, forces the multi-track black-base path, takes the proxy cache with path/mtime hashing, is CLI-only in the TUI like LUT, and appears as lossy OTIO `image-matte`; `nile project migrate` rewrites v25/v26/v28/v29/v30/v31/v32/v33/v34/v35→v36 and resets pre-v39 history.

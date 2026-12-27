@@ -2,7 +2,7 @@
 
 use super::super::keys::handle_key;
 use super::*;
-use nle_core::timeline::Effect;
+use nle_core::timeline::{Ease, Effect, ImageMatteKey, ImageMatteParams};
 
 #[test]
 fn effects_panel_matte_form_opens_and_stages_feather_nudge() {
@@ -155,4 +155,59 @@ fn matte_key_list_adds_and_edits_a_keyframe() {
         labels,
         vec!["time s", "x %", "y %", "width %", "height %", "feather %"]
     );
+}
+
+#[test]
+fn image_matte_is_listed_cli_only_and_key_rows_edit_their_path() {
+    let fake = FakeMpv::new();
+    let enter = KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE);
+    let mut app = App::new(asset_project(), temp_project_path("fx-image-matte"));
+    app.loaded = true;
+    app.playhead = 1.0;
+    set_effects(&mut app, 1, vec![Effect::image_matte("mask.png".into())]);
+    handle_key(&mut app, &fake, key('x'));
+    use super::super::panels::fx::render_fx;
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+    let mut term = Terminal::new(TestBackend::new(80, 10)).unwrap();
+    term.draw(|f| render_fx(f, f.area(), &app)).unwrap();
+    let buf = term.backend().buffer();
+    let shown: String = (0..10u16)
+        .map(|y| (0..80u16).map(|x| buf[(x, y)].symbol()).collect::<String>())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        shown.contains("image-matte") && shown.contains("mask.png"),
+        "{shown}"
+    );
+    handle_key(&mut app, &fake, enter);
+    assert!(app.message.contains("CLI-only"), "{}", app.message);
+    assert!(matches!(app.mode, Mode::Fx(_)));
+
+    set_effects(
+        &mut app,
+        1,
+        vec![Effect::ImageMatte {
+            path: "mask.png".into(),
+            keys: vec![ImageMatteKey::new(
+                Seconds::from_integer(1),
+                Ease::Linear,
+                ImageMatteParams {
+                    path: "mask.png".into(),
+                },
+            )],
+            origin: Seconds::from_integer(0),
+        }],
+    );
+    handle_key(&mut app, &fake, enter);
+    assert!(matches!(app.mode, Mode::EffectKeys(_)), "{:?}", app.mode);
+    handle_key(&mut app, &fake, enter);
+    let form = fx_state(&app)
+        .unwrap()
+        .form
+        .as_ref()
+        .expect("image matte key form");
+    assert_eq!(form.kind, "image-matte key");
+    let labels: Vec<&str> = form.fields.iter().map(|f| f.label).collect();
+    assert_eq!(labels, vec!["time s", "path"]);
 }

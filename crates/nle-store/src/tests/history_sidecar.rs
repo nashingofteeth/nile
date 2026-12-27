@@ -408,6 +408,16 @@ fn a_dip_color_round_trips_through_the_sidecar_and_undo() {
 }
 
 #[test]
+fn a_v38_sidecar_is_refused_after_the_v39_bump() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v38.json");
+    std::fs::write(&path, r#"{"version":38,"stacks":{}}"#).unwrap();
+    let err = Histories::load(&path).unwrap_err().to_string();
+    assert!(err.contains("history version 38"), "{err}");
+    assert!(!err.contains("missing field"), "{err}");
+}
+
+#[test]
 fn a_v37_sidecar_is_refused_after_the_v38_bump() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("v37.json");
@@ -489,4 +499,33 @@ fn a_matte_round_trips_through_the_sidecar_and_undo() {
     assert!(q.timeline.video_track().unwrap().segments.iter().any(|s| {
         matches!(s, Segment::Clip(c) if c.id == 1 && c.effects == vec![effect.clone()])
     }));
+}
+
+#[test]
+fn an_image_matte_round_trips_through_the_sidecar_and_undo() {
+    let mut p = fixture();
+    let effect = Effect::image_matte("/masks/mask.png".into());
+    let batch = edit::add_effect(&p, 1, effect.clone()).expect("image matte batch");
+    let mut h = History::default();
+    h.apply(&mut p, batch, 0).unwrap();
+    let applied = p.clone();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nle.history.json");
+    save(&h, &path);
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("\"ImageMatte\""), "{text}");
+    let mut loaded = load(&path);
+    let mut q = p.clone();
+    loaded.undo(&mut q).unwrap();
+    assert!(
+        q.timeline
+            .video_track()
+            .unwrap()
+            .segments
+            .iter()
+            .all(|s| !matches!(s, Segment::Clip(c) if !c.effects.is_empty())),
+        "undo removes the image matte"
+    );
+    loaded.redo(&mut q).unwrap();
+    assert_eq!(without_revision(&q), without_revision(&applied));
 }

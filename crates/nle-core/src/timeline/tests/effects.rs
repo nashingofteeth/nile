@@ -648,3 +648,89 @@ fn matte_alpha_is_not_folded_into_cv_geometry() {
     assert!(!geometry.changes_picture());
     assert!(Effect::masks(&effects, (320, 240)));
 }
+
+#[test]
+fn an_image_matte_is_a_discrete_validated_alpha_subgraph() {
+    let effect = Effect::ImageMatte {
+        path: "/masks/a,b:c.png".into(),
+        keys: vec![ImageMatteKey::new(
+            Seconds::from_integer(1),
+            Ease::Linear,
+            ImageMatteParams {
+                path: "/masks/new.png".into(),
+            },
+        )],
+        origin: Seconds::new(1, 2),
+    };
+    assert_eq!(effect.validation_error(), None);
+    assert_eq!(effect.kind(), "image-matte");
+    assert!(effect.details().contains("a,b:c.png · 1 key(s)"));
+    let json = serde_json::to_string(&effect).unwrap();
+    assert!(json.contains("\"ImageMatte\""), "{json}");
+    assert_eq!(serde_json::from_str::<Effect>(&json).unwrap(), effect);
+
+    // Discrete hold: before the key the base holds, at/after it the key path.
+    let ResolvedEffect::ImageMatte(before) = effect.at(Seconds::from_integer(0)) else {
+        panic!("image matte")
+    };
+    assert_eq!(before.path, "/masks/a,b:c.png");
+    let ResolvedEffect::ImageMatte(after) = effect.at(Seconds::from_integer(1)) else {
+        panic!("image matte")
+    };
+    assert_eq!(after.path, "/masks/new.png");
+
+    let chain = Effect::chain_tagged(
+        &[Effect::image_matte("/masks/it's.png".into())],
+        (320, 240),
+        "v0",
+    );
+    assert!(
+        chain.starts_with("format=yuva420p[v0_im0_pre];\n"),
+        "{chain}"
+    );
+    assert!(
+        chain.contains("movie=filename='/masks/it\\'\\''s.png'[v0_im0_raw]"),
+        "{chain}"
+    );
+    assert!(
+        chain.contains("[v0_im0_raw]format=gray,scale=320:240,setpts=PTS-STARTPTS[v0_im0_mask]"),
+        "{chain}"
+    );
+    assert!(
+        chain.contains("[v0_im0_pre]split=2[v0_im0_base][v0_im0_alpha_src]"),
+        "{chain}"
+    );
+    assert!(
+        chain.contains("[v0_im0_alpha][v0_im0_mask]blend=all_mode=multiply[v0_im0_combined]"),
+        "{chain}"
+    );
+    assert!(
+        chain.ends_with("[v0_im0_base][v0_im0_combined]alphamerge"),
+        "{chain}"
+    );
+    assert!(Effect::masks(
+        &[Effect::image_matte("m.png".into())],
+        (320, 240)
+    ));
+
+    for bad in [
+        Effect::image_matte("   ".into()),
+        Effect::ImageMatte {
+            path: "m.png".into(),
+            keys: vec![ImageMatteKey::new(
+                Seconds::from_integer(1),
+                Ease::Linear,
+                ImageMatteParams {
+                    path: String::new(),
+                },
+            )],
+            origin: Seconds::from_integer(0),
+        },
+    ] {
+        assert_eq!(
+            bad.validation_error(),
+            Some("image matte path must not be empty"),
+            "{bad:?}"
+        );
+    }
+}

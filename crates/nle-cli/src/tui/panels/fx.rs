@@ -89,6 +89,12 @@ pub(crate) fn form_hint(kind: &str) -> &'static [&'static str] {
             "lut paths hold (no crossfade) between keys",
         ];
     }
+    if kind == "image-matte key" {
+        return &[
+            "image matte key: clip-relative time and a non-empty mask image path",
+            "mask paths hold (no crossfade); white keeps, black hides",
+        ];
+    }
     if kind.ends_with(" key") {
         return &[
             "effect key: clip-relative seconds and this kind's parameters",

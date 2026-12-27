@@ -324,7 +324,7 @@ pub(crate) fn form_for_effect(effect: &Effect, index: usize) -> FxForm {
             highlights.to_string(),
             shadows.to_string(),
         ],
-        Effect::Lut { path, .. } => vec![path.clone()],
+        Effect::ImageMatte { path, .. } | Effect::Lut { path, .. } => vec![path.clone()],
     };
     for (field, previous) in form.fields.iter_mut().zip(values) {
         field.value.clear();
@@ -380,8 +380,12 @@ pub(crate) fn edit_effect_at(app: &mut App, clip: u32, index: usize) {
         super::crop_keys::open_effect_keys(app, clip, index);
         return;
     }
-    if matches!(effect, Effect::Lut { .. }) {
+    if let Effect::Lut { .. } = effect {
         app.set_message("LUT effects are CLI-only for now — use :effect lut");
+        return;
+    }
+    if let Effect::ImageMatte { .. } = effect {
+        app.set_message("image matte effects are CLI-only for now — use :effect image-matte");
         return;
     }
     let kind = effect.kind();

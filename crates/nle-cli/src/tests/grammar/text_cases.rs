@@ -94,4 +94,5 @@ pub(super) const CASES: &[&[&str]] = &[
         "--feather",
         "15",
     ],
+    &["effect", "image-matte", "--clip", "1", "--path", "mask.png"],
 ];

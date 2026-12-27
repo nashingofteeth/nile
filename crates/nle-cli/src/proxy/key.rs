@@ -79,9 +79,10 @@ pub(super) fn proxy_hash_for(
     hasher.finish()
 }
 
-/// Hash the LUT files a segment's effects read (path + mtime). The segment JSON
-/// carries only the LUT's *path*, so editing a `.cube` in place would otherwise
-/// serve the old grade from the cache while export bakes the new one.
+/// Hash the external files a segment's effects read (LUT `.cube` and image-matte
+/// masks: path + mtime). The segment JSON carries only the *path*, so editing a
+/// file in place would otherwise serve stale pixels from the cache while export
+/// reads the new one.
 pub(super) fn hash_lut_files(seg: &Segment, hasher: &mut DefaultHasher) {
     let mut effects: Vec<&Effect> = Vec::new();
     match seg {
@@ -98,7 +99,16 @@ pub(super) fn hash_lut_files(seg: &Segment, hasher: &mut DefaultHasher) {
         Segment::Gap(_) | Segment::Text(_) => return,
     }
     for e in effects {
-        if let Effect::Lut { path, .. } = e {
+        let paths: Vec<&str> = match e {
+            Effect::Lut { path, keys, .. } => std::iter::once(path.as_str())
+                .chain(keys.iter().map(|key| key.path.as_str()))
+                .collect(),
+            Effect::ImageMatte { path, keys, .. } => std::iter::once(path.as_str())
+                .chain(keys.iter().map(|key| key.path.as_str()))
+                .collect(),
+            _ => continue,
+        };
+        for path in paths {
             path.hash(hasher);
             if let Ok(m) = std::fs::metadata(path)
                 && let Ok(t) = m.modified()

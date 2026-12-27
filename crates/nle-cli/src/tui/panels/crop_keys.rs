@@ -118,6 +118,8 @@ fn key_params_details(params: &EffectKeyParams) -> String {
             }
             out
         }
-        EffectKeyParams::Lut { path } => format!("path {path}"),
+        EffectKeyParams::ImageMatte { path } | EffectKeyParams::Lut { path } => {
+            format!("path {path}")
+        }
     }
 }

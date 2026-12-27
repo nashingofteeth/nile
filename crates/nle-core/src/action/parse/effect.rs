@@ -18,6 +18,7 @@ pub const EFFECT_USAGE: &str = ":effect [--clip N] [--track N] [--index N] \
      scale --w P --h P (%: 100 = unchanged) | \
      offset --x P --y P (% of the way to the edge; ±100 = off-screen) | \
      matte --x P --y P --w P --h P --feather P (% ellipse window; soft alpha edge) | \
+     image-matte --path P (luma mask image; white keeps, black hides) | \
      eq [--brightness --contrast --saturation --temperature --tint --highlights --shadows] | lut --path P | \
      rm [--index N] | clear (one per kind: adding a kind again replaces it; \
      --index N replaces that row instead of appending; --at T adds/replaces \
@@ -125,6 +126,7 @@ pub fn effect_from_args(kind: &str, a: EffectArgs) -> Result<Effect, ParseError>
         "scale" => &["w", "h"],
         "offset" => &["x", "y"],
         "matte" => &["x", "y", "w", "h", "feather"],
+        "image-matte" => &["path"],
         "eq" => &[
             "brightness",
             "contrast",
@@ -228,6 +230,11 @@ pub fn effect_from_args(kind: &str, a: EffectArgs) -> Result<Effect, ParseError>
                 origin: Seconds::from_integer(0),
             })
         }
+        "image-matte" => Ok(Effect::image_matte(
+            a.path
+                .filter(|p| !p.trim().is_empty())
+                .ok_or_else(|| ParseError::Invalid("image-matte needs --path".to_string()))?,
+        )),
         "lut" => Ok(Effect::lut(
             a.path
                 .filter(|p| !p.trim().is_empty())

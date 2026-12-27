@@ -127,6 +127,6 @@ fn migrate_help_names_the_current_migration_target() {
         String::from_utf8_lossy(&out.stderr)
     );
     let text = String::from_utf8(out.stdout).expect("help output is UTF-8");
-    assert!(text.contains("v34 project to v35"), "{text}");
+    assert!(text.contains("v35 project to v36"), "{text}");
     assert!(!text.contains("to v32"), "{text}");
 }

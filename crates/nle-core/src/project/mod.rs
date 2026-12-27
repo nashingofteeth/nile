@@ -69,8 +69,9 @@ pub use track_no::TrackNo;
 /// v33 adds `Segment::Adjustment` (transparent effect layers over the lower
 /// composite); v34 adds optional `Clip.link` ids for explicit link groups
 /// (video+audio sync, multi-cam, audio+audio); v35 adds `Effect::Matte`
-/// soft elliptical alpha masks with keyed windows and feather.
-pub const PROJECT_VERSION: u32 = 35;
+/// soft elliptical alpha masks with keyed windows and feather; v36 adds
+/// `Effect::ImageMatte` luma image/bitmap masks with keyed paths.
+pub const PROJECT_VERSION: u32 = 36;
 
 /// Validate a sequence frame rate: positive and small enough that a
 /// full-length timeline's frame count still fits `i64`.
@@ -107,7 +108,7 @@ pub enum ProjectError {
     #[error(
         "project version {0} is not supported (this build reads v{expected}); \
          back up the file and either rebuild it or run `nile project migrate` \
-         (v25/v26/v28/v29/v30/v31/v32/v33/v34 files become v35; a v27 file is rebuild-only; a pre-v38 \
+         (v25/v26/v28/v29/v30/v31/v32/v33/v34/v35 files become v36; a v27 file is rebuild-only; a pre-v39 \
          history sidecar is backed up and reset)",
         expected = PROJECT_VERSION
     )]

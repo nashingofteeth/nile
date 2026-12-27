@@ -1,5 +1,5 @@
-//! Per-clip effect chains: crop/scale/offset/matte/eq/lut in the order the
-//! user stacked them.
+//! Per-clip effect chains: crop/scale/offset/matte/image-matte/eq/lut in the
+//! order the user stacked them.
 //!
 //! The chain runs before the normalize scale, so an effect that measures the
 //! frame (crop, scale, matte, the distance an offset moves) resolves against
@@ -21,15 +21,16 @@ pub(super) fn clip_effects(
     c: &Clip,
     asset: &Asset,
     fallback: (u32, u32),
+    tag: &str,
 ) -> Result<String, CompileError> {
-    effect_chain(&c.effects, asset, fallback)
+    effect_chain(&c.effects, asset, fallback, tag)
 }
 
 /// Does any effect in the chain carry an alpha matte?
 pub(super) fn effects_have_matte(effects: &[Effect]) -> bool {
     effects
         .iter()
-        .any(|effect| matches!(effect, Effect::Matte { .. }))
+        .any(|effect| matches!(effect, Effect::Matte { .. } | Effect::ImageMatte { .. }))
 }
 
 /// Does the chain include a geometry effect (`crop`, `scale`, `offset`) whose
@@ -42,6 +43,7 @@ pub(super) fn effects_need_geometry(effects: &[Effect]) -> bool {
                 | Effect::Scale { .. }
                 | Effect::Offset { .. }
                 | Effect::Matte { .. }
+                | Effect::ImageMatte { .. }
         )
     })
 }
@@ -53,6 +55,7 @@ pub(super) fn effect_chain(
     effects: &[Effect],
     asset: &Asset,
     fallback: (u32, u32),
+    tag: &str,
 ) -> Result<String, CompileError> {
     // Transition sides render their neighbours' material statically; a keyed
     // effect cannot be blended (the edit paths refuse this first).
@@ -69,7 +72,7 @@ pub(super) fn effect_chain(
     } else {
         fallback
     };
-    let chain = Effect::chain(effects, canvas);
+    let chain = Effect::chain_tagged(effects, canvas, tag);
     if chain.is_empty() {
         Ok(chain)
     } else {

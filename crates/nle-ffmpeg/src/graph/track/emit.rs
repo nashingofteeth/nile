@@ -171,7 +171,7 @@ fn emit_transition_side(
                 // The side is the neighbour's material, so its
                 // effects apply here too (the monitor proxy and
                 // the export use this same chain).
-                let fx = effect_chain(effects, asset, (w, h))?;
+                let fx = effect_chain(effects, asset, (w, h), &v)?;
                 graph.push_str(&format!(
                     "[{input}:v]trim=start={src_start}:duration={src_dur},\
                                          {setpts},{fx}{scale},setsar=1,fps={fps_s},\
@@ -270,7 +270,7 @@ pub(super) fn emit_clip_segment(
                 "[{input}:v]trim=start={src_start}:duration={src_dur},{setpts},{effects}\
                                  {scale},setsar=1,fps={fps_s},format=yuva420p[v{ti}_{idx}];\n",
                 setpts = video_setpts(&c.speed),
-                effects = clip_effects(c, asset, (w, h))?,
+                effects = clip_effects(c, asset, (w, h), &format!("v{ti}_{idx}"))?,
             ));
         }
         v_labels.push(format!("[v{ti}_{idx}]"));

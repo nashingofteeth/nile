@@ -365,7 +365,7 @@
           "intent.annotate",
           "intent.apply"
         ],
-        "project_version": 35,
+        "project_version": 36,
         "protocol": 6,
         "revision": 7
       }
@@ -1182,7 +1182,7 @@
             "video": null
           }
         ],
-        "version": 35
+        "version": 36
       }
     },
     {

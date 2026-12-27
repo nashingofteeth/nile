@@ -549,3 +549,35 @@ fn generic_effect_key_errors_name_the_effect_kind() {
         "{err}"
     );
 }
+
+#[test]
+fn image_matte_keys_round_trip_and_refuse_empty_paths() {
+    let mut p = fixture();
+    if let Segment::Clip(c) = &mut p.timeline.video_track_mut().unwrap().segments[1] {
+        c.effects = vec![Effect::image_matte("a.png".into())];
+    }
+    let mut reg = None;
+    let spec = "effect image-matte --clip 1 --at 2 --path b.png";
+    let action = parse(spec, &ParseDefaults::default()).unwrap();
+    run(&mut p, &mut reg, &action).unwrap();
+    let Segment::Clip(c) = &p.timeline.video_track().unwrap().segments[1] else {
+        panic!("clip #1")
+    };
+    let Effect::ImageMatte { keys, .. } = &c.effects[0] else {
+        panic!("image matte")
+    };
+    assert_eq!(keys.len(), 1);
+    assert_eq!(keys[0].path, "b.png");
+
+    let empty = Action::EffectKey {
+        track: 0,
+        clip: 1,
+        at: 1.5,
+        params: EffectKeyParams::ImageMatte { path: "  ".into() },
+        ease: Ease::Linear,
+    };
+    assert!(matches!(
+        run(&mut p, &mut reg, &empty),
+        Err(EditError::InvalidEffect(_))
+    ));
+}

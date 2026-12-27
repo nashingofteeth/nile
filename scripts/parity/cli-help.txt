@@ -529,7 +529,7 @@ Add, remove, or clear a visual effect on a clip (TUI `x`)
 Usage: nile effect [OPTIONS] --clip <CLIP> <KIND>
 
 Arguments:
-  <KIND>  Which effect: crop | scale | offset | matte | eq | lut | rm | clear
+  <KIND>  Which effect: crop | scale | offset | matte | image-matte | eq | lut | rm | clear
 
 Options:
       --clip <CLIP>      The clip to attach it to
@@ -549,7 +549,7 @@ Options:
       --tint <F>         eq green↔magenta tint (-1..=1; positive is magenta, 0 is neutral)
       --highlights <F>   eq highlights recovery/boost (-1..=1; 0 is neutral)
       --shadows <F>      eq shadows lift/crush (-1..=1; 0 is neutral)
-      --path <PATH>      lut3d file
+      --path <PATH>      lut3d file or image-matte mask image
       --feather <P>      matte: soft edge width as a percentage of the ellipse radius (0 = hard; default 10)
   -h, --help             Print help
 ########## nile export ##########
@@ -1118,14 +1118,14 @@ Project-file maintenance (migrate old anchors/history)
 Usage: nile project [OPTIONS] <COMMAND>
 
 Commands:
-  migrate  Convert a v25/v26/v28/v29/v30/v31/v32/v33/v34 project to v35 (anchors, sync default, effect keys/colours, fade owners, adjustment layers, link ids, matte effects)
+  migrate  Convert a v25/v26/v28/v29/v30/v31/v32/v33/v34/v35 project to v36 (anchors, sync default, effect keys/colours, fade owners, adjustment layers, link ids, matte effects, image mattes)
   help     Print this message or the help of the given subcommand(s)
 
 Options:
   -p, --project <FILE>  Project file (default: .nile/config.json, else nile.json)
   -h, --help            Print help
 ########## nile project migrate ##########
-Convert a v25/v26/v28/v29/v30/v31/v32/v33/v34 project to v35 (anchors, sync default, effect keys/colours, fade owners, adjustment layers, link ids, matte effects)
+Convert a v25/v26/v28/v29/v30/v31/v32/v33/v34/v35 project to v36 (anchors, sync default, effect keys/colours, fade owners, adjustment layers, link ids, matte effects, image mattes)
 
 Usage: nile project migrate [OPTIONS]
 

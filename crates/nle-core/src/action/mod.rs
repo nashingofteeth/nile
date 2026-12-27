@@ -186,6 +186,11 @@ pub enum EffectKeyParams {
         #[serde(default)]
         shadows: f64,
     },
+    /// A discrete image/bitmap matte path.
+    ImageMatte {
+        /// Path to the mask image file.
+        path: String,
+    },
     /// A discrete 3D LUT path.
     Lut {
         /// Path to the 3D LUT file.
@@ -201,6 +206,7 @@ impl EffectKeyParams {
             EffectKeyParams::Scale { .. } => "scale",
             EffectKeyParams::Offset { .. } => "offset",
             EffectKeyParams::Matte { .. } => "matte",
+            EffectKeyParams::ImageMatte { .. } => "image-matte",
             EffectKeyParams::Eq { .. } => "eq",
             EffectKeyParams::Lut { .. } => "lut",
         }
@@ -232,6 +238,7 @@ impl EffectKeyParams {
                 h: *h,
                 feather: *feather,
             },
+            Effect::ImageMatte { path, .. } => EffectKeyParams::ImageMatte { path: path.clone() },
             Effect::Eq {
                 brightness,
                 contrast,
@@ -271,6 +278,9 @@ impl EffectKeyParams {
                 w: m.w,
                 h: m.h,
                 feather: m.feather,
+            },
+            ResolvedEffect::ImageMatte(m) => EffectKeyParams::ImageMatte {
+                path: m.path.clone(),
             },
             ResolvedEffect::Eq(e) => EffectKeyParams::Eq {
                 brightness: e.brightness,

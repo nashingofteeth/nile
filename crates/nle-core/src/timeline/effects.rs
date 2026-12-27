@@ -8,13 +8,19 @@ use crate::time::{Seconds, rational_ser};
 use super::MAX_TIMELINE_SECONDS;
 use super::crop::{interpolate_eased, linear_fraction};
 use super::keyframe::{
-    CropKey, CropWindow, EQ_TEMPERATURE_NEUTRAL, EqKey, EqParams, Keyframe, LutKey, LutParams,
-    MatteKey, MatteParams, OffsetKey, OffsetParams, ResolvedEffect, ScaleKey, ScaleParams,
+    CropKey, CropWindow, EQ_TEMPERATURE_NEUTRAL, EqKey, EqParams, ImageMatteKey, Keyframe, LutKey,
+    LutParams, MatteKey, MatteParams, OffsetKey, OffsetParams, ResolvedEffect, ScaleKey,
+    ScaleParams,
 };
 
 mod apply;
+mod image_matte;
+mod keys;
 mod matte;
+use image_matte::{resolve_image_matte, validate_image_matte};
+use keys::{retime_list, scale_list};
 use matte::{resolve_matte, validate_matte};
+
 /// How a key's move is shaped between the previous key (or the static base)
 /// and this key.
 ///
@@ -165,6 +171,23 @@ fn default_eq_temperature() -> f64 {
         )]
         origin: Seconds,
     },
+    /// A luma image/bitmap matte: white mask pixels keep the picture, black
+    /// hide it; the mask is scaled to the effect canvas and multiplies any
+    /// existing alpha. Suitable for exported PNG/JPEG matte images.
+    ImageMatte {
+        /// Path to the mask image file.
+        path: String,
+        /// Keyframes at authored clip-relative timeline seconds (discrete path).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        keys: Vec<ImageMatteKey>,
+        /// Authored-line origin relative to the clip's visible head.
+        #[serde(
+            default = "zero_seconds",
+            skip_serializing_if = "is_zero_seconds",
+            with = "rational_ser::signed"
+        )]
+        origin: Seconds,
+    },
     /// `eq` plus optional colour temperature, tint and tonal grading.
     Eq {
         /// Brightness as an ffmpeg `eq` fraction: −1..1, neutral 0.
@@ -259,6 +282,15 @@ impl Effect {
         }
     }
 
+    /// A static image/bitmap matte (no keys, zero origin).
+    pub fn image_matte(path: String) -> Self {
+        Effect::ImageMatte {
+            path,
+            keys: Vec::new(),
+            origin: zero_seconds(),
+        }
+    }
+
     /// A static `eq` effect with neutral colour controls (no keys, zero origin).
     pub fn eq(brightness: f64, contrast: f64, saturation: f64) -> Self {
         Effect::Eq {
@@ -290,6 +322,7 @@ impl Effect {
             Effect::Scale { .. } => "scale",
             Effect::Offset { .. } => "offset",
             Effect::Matte { .. } => "matte",
+            Effect::ImageMatte { .. } => "image-matte",
             Effect::Eq { .. } => "eq",
             Effect::Lut { .. } => "lut",
         }
@@ -315,6 +348,7 @@ impl Effect {
             Effect::Scale { keys, .. } => keys.len(),
             Effect::Offset { keys, .. } => keys.len(),
             Effect::Matte { keys, .. } => keys.len(),
+            Effect::ImageMatte { keys, .. } => keys.len(),
             Effect::Eq { keys, .. } => keys.len(),
             Effect::Lut { keys, .. } => keys.len(),
         }
@@ -327,6 +361,7 @@ impl Effect {
             | Effect::Scale { origin, .. }
             | Effect::Offset { origin, .. }
             | Effect::Matte { origin, .. }
+            | Effect::ImageMatte { origin, .. }
             | Effect::Eq { origin, .. }
             | Effect::Lut { origin, .. } => *origin,
         }
@@ -354,6 +389,9 @@ impl Effect {
                 keys_ok(*origin) && spans_ok(&keys.iter().map(|k| k.at).collect::<Vec<_>>())
             }
             Effect::Matte { keys, origin, .. } => {
+                keys_ok(*origin) && spans_ok(&keys.iter().map(|k| k.at).collect::<Vec<_>>())
+            }
+            Effect::ImageMatte { keys, origin, .. } => {
                 keys_ok(*origin) && spans_ok(&keys.iter().map(|k| k.at).collect::<Vec<_>>())
             }
             Effect::Eq { keys, origin, .. } => {
@@ -481,6 +519,9 @@ impl Effect {
                     shadows,
                 },
             )),
+            Effect::ImageMatte { path, keys, origin } => {
+                resolve_image_matte(path, keys, *origin, local)
+            }
             Effect::Lut { path, keys, origin } => ResolvedEffect::Lut(LutParams {
                 path: sample_discrete_path(path, keys, *origin, local),
             }),
@@ -601,6 +642,7 @@ impl Effect {
                     None
                 }
             }
+            Effect::ImageMatte { path, keys, origin } => validate_image_matte(path, keys, *origin),
             Effect::Lut { path, keys, origin } => {
                 if path.trim().is_empty()
                     || keys.iter().any(|key| key.params.path.trim().is_empty())
@@ -706,7 +748,7 @@ impl Effect {
                         .all(|v| v.is_finite())
                     })
             }
-            Effect::Lut { .. } => true,
+            Effect::ImageMatte { .. } | Effect::Lut { .. } => true,
         }
     }
 
@@ -750,11 +792,13 @@ impl Effect {
                 out
             }
             // The full path is noise in a one-line row; the file name is the
-            // part that identifies the LUT.
-            Effect::Lut { path, .. } => std::path::Path::new(path)
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_else(|| path.clone()),
+            // part that identifies the file.
+            Effect::ImageMatte { path, .. } | Effect::Lut { path, .. } => {
+                std::path::Path::new(path)
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| path.clone())
+            }
         };
         let keys = self.key_count();
         if keys == 0 {
@@ -773,6 +817,7 @@ impl Effect {
             Effect::Scale { keys, origin, .. } if !keys.is_empty() => *origin += removed,
             Effect::Offset { keys, origin, .. } if !keys.is_empty() => *origin += removed,
             Effect::Matte { keys, origin, .. } if !keys.is_empty() => *origin += removed,
+            Effect::ImageMatte { keys, origin, .. } if !keys.is_empty() => *origin += removed,
             Effect::Eq { keys, origin, .. } if !keys.is_empty() => *origin += removed,
             Effect::Lut { keys, origin, .. } if !keys.is_empty() => *origin += removed,
             _ => {}
@@ -800,6 +845,9 @@ impl Effect {
             Effect::Matte { keys, origin, .. } => {
                 retime_list(keys, origin, old_in, old_speed, new_in, new_speed)
             }
+            Effect::ImageMatte { keys, origin, .. } => {
+                retime_list(keys, origin, old_in, old_speed, new_in, new_speed)
+            }
             Effect::Eq { keys, origin, .. } => {
                 retime_list(keys, origin, old_in, old_speed, new_in, new_speed)
             }
@@ -819,6 +867,7 @@ impl Effect {
             Effect::Scale { keys, origin, .. } => scale_list(keys, origin, ratio),
             Effect::Offset { keys, origin, .. } => scale_list(keys, origin, ratio),
             Effect::Matte { keys, origin, .. } => scale_list(keys, origin, ratio),
+            Effect::ImageMatte { keys, origin, .. } => scale_list(keys, origin, ratio),
             Effect::Eq { keys, origin, .. } => scale_list(keys, origin, ratio),
             Effect::Lut { keys, origin, .. } => scale_list(keys, origin, ratio),
         }
@@ -911,45 +960,4 @@ fn sample_discrete_path(
         }
     }
     path.to_string()
-}
-
-/// Retime one key list and its origin onto the same source frames.
-///
-/// A key's visible local time is `key.at - origin`; retiming scales authored
-/// coordinates by `old_speed / new_speed` and shifts the origin by the
-/// `asset_in` head move `(new_in - old_in) / new_speed`. Mapping `key.at` and
-/// `origin` independently through the source boundary would cancel that head
-/// shift out of `key.at - origin`. Adding the same gauge shift to every key
-/// and the origin keeps mapped keys nonnegative without moving their visible
-/// times when the head moves later.
-fn retime_list<P>(
-    keys: &mut [Keyframe<P>],
-    origin: &mut Seconds,
-    old_in: Seconds,
-    old_speed: Seconds,
-    new_in: Seconds,
-    new_speed: Seconds,
-) {
-    if keys.is_empty() {
-        return;
-    }
-    let least = keys.iter().map(|key| key.at).min().unwrap_or_default();
-    let ratio = old_speed / new_speed;
-    let delta = (old_in - new_in) / new_speed;
-    let shift = -(least * ratio + delta + delta).min(Seconds::from_integer(0));
-    for key in keys.iter_mut() {
-        key.at = key.at * ratio + delta + delta + shift;
-    }
-    *origin = *origin * ratio + delta + shift;
-}
-
-/// Scale one key list's offsets and origin by a duration ratio.
-fn scale_list<P>(keys: &mut [Keyframe<P>], origin: &mut Seconds, ratio: Seconds) {
-    if keys.is_empty() {
-        return;
-    }
-    for key in keys.iter_mut() {
-        key.at *= ratio;
-    }
-    *origin *= ratio;
 }

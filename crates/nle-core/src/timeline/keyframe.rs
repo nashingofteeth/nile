@@ -236,6 +236,14 @@ pub struct LutParams {
     pub path: String,
 }
 
+/// Image/bitmap matte parameters: path to a luma mask image (white keeps
+/// pixels, black hides them; discrete path changes hold between keys).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ImageMatteParams {
+    /// Path to the mask image file.
+    pub path: String,
+}
+
 impl Keyframe<CropWindow> {
     /// Build a crop keyframe from its flat fields (the authored CLI spelling).
     pub fn of(at: Seconds, x: f64, y: f64, w: f64, h: f64, ease: Ease) -> Self {
@@ -260,6 +268,8 @@ pub type MatteKey = Keyframe<MatteParams>;
 pub type EqKey = Keyframe<EqParams>;
 /// The LUT keyframe alias (`P = LutParams`).
 pub type LutKey = Keyframe<LutParams>;
+/// The image-matte keyframe alias (`P = ImageMatteParams`).
+pub type ImageMatteKey = Keyframe<ImageMatteParams>;
 
 /// One effect's parameters resolved at a clip-local time. This is the closed
 /// counterpart of [`super::effects::Effect`]: every kind has a static or
@@ -276,6 +286,8 @@ pub enum ResolvedEffect {
     Matte(MatteParams),
     /// Resolved `eq` values.
     Eq(EqParams),
+    /// Resolved image-matte path.
+    ImageMatte(ImageMatteParams),
     /// Resolved LUT path.
     Lut(LutParams),
 }
@@ -289,6 +301,7 @@ impl ResolvedEffect {
             ResolvedEffect::Offset(_) => "offset",
             ResolvedEffect::Matte(_) => "matte",
             ResolvedEffect::Eq(_) => "eq",
+            ResolvedEffect::ImageMatte(_) => "image-matte",
             ResolvedEffect::Lut(_) => "lut",
         }
     }
@@ -314,6 +327,7 @@ impl ResolvedEffect {
                 keys: Vec::new(),
                 origin: Seconds::from_integer(0),
             },
+            ResolvedEffect::ImageMatte(m) => Effect::image_matte(m.path.clone()),
             ResolvedEffect::Lut(l) => Effect::lut(l.path.clone()),
         }
     }

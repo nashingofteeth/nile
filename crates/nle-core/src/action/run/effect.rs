@@ -10,8 +10,8 @@ use crate::edit::{self, EditError, History};
 use crate::project::Project;
 use crate::time::{Seconds, grid_time};
 use crate::timeline::{
-    CropKey, CropWindow, Ease, Effect, EqParams, Keyframe, LutParams, MatteParams, OffsetParams,
-    ScaleParams, Segment,
+    CropKey, CropWindow, Ease, Effect, EqParams, ImageMatteParams, Keyframe, LutParams,
+    MatteParams, OffsetParams, ScaleParams, Segment,
 };
 
 use super::super::{EffectKeyParams, Outcome, Target};
@@ -193,6 +193,17 @@ fn insert_key(
                         shadows: *shadows,
                     },
                 ),
+            );
+        }
+        (Effect::ImageMatte { keys, .. }, EffectKeyParams::ImageMatte { path }) => {
+            if path.trim().is_empty() {
+                return Err(EditError::InvalidEffect(
+                    "image matte path must not be empty",
+                ));
+            }
+            upsert(
+                keys,
+                Keyframe::new(at, ease, ImageMatteParams { path: path.clone() }),
             );
         }
         (Effect::Lut { keys, .. }, EffectKeyParams::Lut { path }) => {
