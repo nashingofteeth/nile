@@ -3,8 +3,8 @@
 
 use super::*;
 use crate::timeline::{
-    CropWindow, Ease, Effect, EqKey, EqParams, Keyframe, LutKey, LutParams, MatteKey, MatteParams,
-    OffsetKey, OffsetParams, ResolvedEffect, ScaleParams,
+    CropWindow, Ease, Effect, EqKey, EqParams, ImageMatteKey, ImageMatteParams, Keyframe, LutKey,
+    LutParams, MatteKey, MatteParams, OffsetKey, OffsetParams, ResolvedEffect, ScaleParams,
 };
 
 fn key<P>(at: i64, ease: Ease, params: P) -> Keyframe<P> {
@@ -146,6 +146,26 @@ fn all_kinds_keyed(origin: Seconds) -> Vec<Effect> {
             highlights: 0.0,
             shadows: 0.0,
         },
+        Effect::ImageMatte {
+            path: "/masks/a.png".into(),
+            keys: vec![
+                ImageMatteKey::new(
+                    Seconds::from_integer(1),
+                    Ease::Linear,
+                    ImageMatteParams {
+                        path: "/masks/b.png".into(),
+                    },
+                ),
+                ImageMatteKey::new(
+                    Seconds::from_integer(2),
+                    Ease::Smoothstep,
+                    ImageMatteParams {
+                        path: "/masks/c.png".into(),
+                    },
+                ),
+            ],
+            origin,
+        },
         Effect::Lut {
             path: "/luts/a.cube".into(),
             keys: vec![
@@ -190,6 +210,7 @@ fn key_times(effect: &Effect) -> Vec<Seconds> {
         Effect::Scale { keys, .. } => keys.iter().map(|k| k.at).collect(),
         Effect::Offset { keys, .. } => keys.iter().map(|k| k.at).collect(),
         Effect::Matte { keys, .. } => keys.iter().map(|k| k.at).collect(),
+        Effect::ImageMatte { keys, .. } => keys.iter().map(|k| k.at).collect(),
         Effect::Eq { keys, .. } => keys.iter().map(|k| k.at).collect(),
         Effect::Lut { keys, .. } => keys.iter().map(|k| k.at).collect(),
     }

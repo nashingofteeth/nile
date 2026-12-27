@@ -108,6 +108,14 @@ impl Effect {
                 };
                 rebase_list(keys, origin, shift, ok)
             }
+            Effect::ImageMatte { keys, origin, .. } => {
+                let ok = |keys: &[Keyframe<super::ImageMatteParams>]| -> Option<Vec<Seconds>> {
+                    keys.iter()
+                        .map(|key| checked_add(&key.at, &shift))
+                        .collect()
+                };
+                rebase_list(keys, origin, shift, ok)
+            }
             Effect::Eq { keys, origin, .. } => {
                 let ok = |keys: &[Keyframe<super::EqParams>]| -> Option<Vec<Seconds>> {
                     keys.iter()

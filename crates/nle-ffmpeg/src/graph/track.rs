@@ -277,7 +277,7 @@ fn single_clip_piece(
         effects: if audio_only || keyed_effects.is_some() {
             String::new()
         } else {
-            clip_effects(c, asset, size)?
+            clip_effects(c, asset, size, &format!("v{}", c.id))?
         },
         keyed_effects,
         canvas: asset.video_size(),

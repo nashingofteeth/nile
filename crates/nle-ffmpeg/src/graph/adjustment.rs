@@ -212,7 +212,7 @@ pub(super) fn apply_adjustment_span(
             )?;
             labels.push(processed);
         } else {
-            let chain = Effect::chain(effects, geometry);
+            let chain = Effect::chain_tagged(effects, geometry, &format!("{tag}_p{i}"));
             let extra = if chain.is_empty() {
                 String::new()
             } else {
@@ -275,13 +275,13 @@ fn keyed_span(
             .into_iter()
             .map(|effect| effect.to_effect())
             .collect();
-        let chain = Effect::chain_exact(&resolved, geometry);
+        let out = format!("{tag}_kq{k}");
+        let chain = Effect::chain_exact_tagged(&resolved, geometry, &out);
         let extra = if chain.is_empty() {
             String::new()
         } else {
             format!("{chain},")
         };
-        let out = format!("{tag}_kq{k}");
         graph.push_str(&format!(
             "{source}select=eq(n\\,{k}),setpts=PTS-STARTPTS+{k}/({fps_s}*TB),\
              {extra}format=yuva420p[{out}];\n"

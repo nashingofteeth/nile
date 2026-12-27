@@ -387,6 +387,14 @@ fn effects_round_trip_through_the_catalog() {
     });
     assert_eq!(matte["effect"]["Matte"]["feather"], 25.0);
 
+    let image_matte = round_trip(Action::AddEffect {
+        track: 0,
+        clip: 1,
+        effect: Effect::image_matte("/masks/m.png".into()),
+        index: None,
+    });
+    assert_eq!(image_matte["effect"]["ImageMatte"]["path"], "/masks/m.png");
+
     let lut = round_trip(Action::AddEffect {
         track: 0,
         clip: 1,

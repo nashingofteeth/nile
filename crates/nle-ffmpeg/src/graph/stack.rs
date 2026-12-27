@@ -106,13 +106,13 @@ pub(super) fn keyed_stack_video(args: StackArgs<'_>) -> Result<String, CompileEr
             .into_iter()
             .map(|effect| effect.to_effect())
             .collect();
-        let chain = Effect::chain_exact(&resolved, (cw, ch));
+        let q = format!("{label}_q{k}");
+        let chain = Effect::chain_exact_tagged(&resolved, (cw, ch), &q);
         let extra = if chain.is_empty() {
             String::new()
         } else {
             format!("{chain},")
         };
-        let q = format!("{label}_q{k}");
         graph.push_str(&format!(
             "{source}select=eq(n\\,{k}),setpts=PTS-STARTPTS+{k}/({fps_s}*TB),\
              {extra}{fit},setsar=1,format={fmt}[{q}];\n",

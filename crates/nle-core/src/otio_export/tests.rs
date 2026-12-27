@@ -15,6 +15,7 @@ fn seconds(n: i64) -> Seconds {
     Seconds::from_integer(n)
 }
 
+mod image_matte;
 mod transitions;
 
 fn fixture(fps: Seconds) -> Project {

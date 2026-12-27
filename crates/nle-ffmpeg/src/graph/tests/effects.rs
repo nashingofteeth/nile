@@ -369,3 +369,32 @@ fn a_transition_side_applies_a_matte_chain() {
         "once on the clip, once on the transition side:\n{g}"
     );
 }
+
+#[test]
+fn an_image_matte_compiles_a_tagged_subgraph_over_a_black_base() {
+    let mut p = project_with_two_clips();
+    if let Segment::Clip(c) = &mut p.timeline.video_track_mut().unwrap().segments[0] {
+        c.effects = vec![Effect::image_matte("/masks/mask.png".into())];
+    }
+    let g = compile_export(&p).unwrap().graph;
+    assert!(
+        g.contains("movie=filename='/masks/mask.png'[v0_0_im0_raw]"),
+        "{g}"
+    );
+    assert!(
+        g.contains("[v0_0_im0_pre]split=2[v0_0_im0_base][v0_0_im0_alpha_src]"),
+        "{g}"
+    );
+    assert!(
+        g.contains("[v0_0_im0_alpha][v0_0_im0_mask]blend=all_mode=multiply[v0_0_im0_combined]"),
+        "{g}"
+    );
+    assert!(
+        g.contains("[v0_0_im0_base][v0_0_im0_combined]alphamerge"),
+        "{g}"
+    );
+    assert!(
+        g.contains("format=yuva420p[vbase]"),
+        "the black base sits beneath the mask: {g}"
+    );
+}
