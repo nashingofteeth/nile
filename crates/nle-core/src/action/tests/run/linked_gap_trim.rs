@@ -261,3 +261,76 @@ fn linked_gap_trim_refuses_mismatched_or_missing_gap_layouts() {
         assert_eq!(h.depth(), 0, "{label}");
     }
 }
+
+#[test]
+fn linked_gap_trim_off_grid_gap_bounds_apply_one_exact_edge() {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let asset = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset")
+        .0;
+    p.timeline.add_track(TrackKind::Video);
+    let clip = |id, start, end| {
+        Segment::Clip(Clip {
+            id,
+            asset,
+            asset_in: Seconds::new(start, 1),
+            asset_out: Seconds::new(end, 1),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+            link: None,
+        })
+    };
+    let gap = |num, den| {
+        Segment::Gap(Gap {
+            duration: Seconds::new(num, den),
+        })
+    };
+    p.timeline.tracks[0].segments = vec![
+        gap(1, 7),
+        clip(1, 0, 2), // placeholder replaced below with 2/15 timeline span
+        gap(3, 1),
+        clip(2, 3, 5),
+    ];
+    if let Segment::Clip(c) = &mut p.timeline.tracks[0].segments[1] {
+        c.asset_out = Seconds::new(2, 15);
+    }
+    p.timeline.tracks[1].segments = vec![gap(2, 1), clip(4, 3, 5)];
+    let mut h = History::default();
+    let mut reg = None;
+    run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::Link { clips: vec![2, 4] },
+        0.0,
+    )
+    .unwrap();
+    let before = p.clone();
+    let out = run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::TrimOut {
+            track: 0,
+            at: 0.28,
+            ripple: false,
+            target: None,
+        },
+        0.0,
+    )
+    .unwrap();
+    assert!(out.changed, "{out:?}");
+    // The addressed edge is clamp(start 29/105 + 1/30) = 13/42; every member
+    // clip must start exactly there, not at a re-snapped 3/10.
+    let expected = Seconds::new(13, 42);
+    for (track, id) in [(0usize, 2u32), (1, 4)] {
+        let tr = &p.timeline.tracks[track];
+        let ci = tr.clip_index(id).expect("linked clip");
+        assert_eq!(tr.start_of(ci), expected, "track {track}");
+    }
+    assert!(p.invariants().is_ok(), "{:?}", p.invariants());
+    run_action(&mut p, &mut h, &mut reg, &Action::Undo, 0.0).unwrap();
+    assert_eq!(p.timeline.tracks, before.timeline.tracks);
+}

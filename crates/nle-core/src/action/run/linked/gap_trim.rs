@@ -4,7 +4,7 @@
 
 use crate::edit::{self, EditError};
 use crate::project::{LinkId, Project};
-use crate::time::{Seconds, checked_add, checked_div, checked_sub, format_seconds, secs_f64};
+use crate::time::{Seconds, checked_add, checked_div, checked_sub, format_seconds};
 use crate::timeline::{MAX_TIMELINE_SECONDS, Segment};
 
 use super::{LinkedPlan, Member, members_of};
@@ -110,7 +110,7 @@ fn member_region(
     out: bool,
     link: LinkId,
     raw: Seconds,
-) -> Result<(Seconds, Seconds), EditError> {
+) -> Result<(usize, Seconds, Seconds), EditError> {
     let tr = project
         .timeline
         .track(member.track)
@@ -147,7 +147,7 @@ fn member_region(
     if lo > hi {
         return Err(layout(link, member, raw));
     }
-    Ok((lo, hi))
+    Ok((gap_index, lo, hi))
 }
 
 pub(super) fn gap_trim_plan(
@@ -160,26 +160,28 @@ pub(super) fn gap_trim_plan(
     let edge = addressed_edge(project, track, at, link)?;
     let raw = edit::exact_time(at)?;
     let members = members_of(project, link)?;
+    let mut targets = Vec::with_capacity(members.len());
     for member in &members {
-        let (lo, hi) = member_region(project, member, out, link, raw)?;
+        let (gap_index, lo, hi) = member_region(project, member, out, link, raw)?;
         if edge < lo || edge > hi {
             return Err(layout(link, member, raw));
         }
+        targets.push((member.track, gap_index));
     }
     let mut ops = Vec::new();
     let mut touched = std::collections::HashSet::new();
     let mut desc = String::new();
-    for (i, member) in members.iter().enumerate() {
+    for (i, (track, gap_index)) in targets.into_iter().enumerate() {
         let batch = if out {
-            edit::trim_out_on(project, member.track, secs_f64(&edge))?
+            edit::trim_out_at_on(project, track, gap_index, edge, false)?
         } else {
-            edit::trim_in_on(project, member.track, secs_f64(&edge))?
+            edit::trim_in_at_on(project, track, gap_index, edge, false)?
         };
         if i == 0 {
             desc = batch.desc;
         }
         ops.extend(batch.ops);
-        touched.insert(member.track);
+        touched.insert(track);
     }
     desc = format!("{} (linked {} clips)", desc, members.len());
     Ok(LinkedPlan {

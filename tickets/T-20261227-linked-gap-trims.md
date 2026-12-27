@@ -28,8 +28,8 @@ linked group also has no guard against mismatched/absent gaps.
       and refusal; docs/standards/PLAN/ticket current; full gate passes.
 
 ## Plan
-- New `action/run/linked/gap_trim.rs` (called from `trim_plan` when
-  `Mode::GapNeighbour`): compute the addressed gap region edge using the same
+- New `action/run/linked/gap_trim.rs` (called from `trim_plan` for the
+  non-ripple gap branch): compute the addressed gap region edge using the same
   snap/clamp rule as trim routing (`snap_time`, one frame margin), preflight
   each member's adjacent gap region from its clip id and side, then plan
   `edit::trim_out_on`/`trim_in_on` at that one edge for every member. Refuse
