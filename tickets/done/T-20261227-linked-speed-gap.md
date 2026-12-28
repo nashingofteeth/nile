@@ -96,6 +96,12 @@ deferred from the linked-transitions slice.
   `T-20261227-linked-right-audio-gap`. Full gate: 4,877 passed, 0 failed, 0
   ignored (3,887 default + 990 headless), release build and demo pass; docs
   gate passes after this update.
+- Fourth review follow-up (`2410b54f`): added the right-only refusal guard for
+  contiguous audio clips where add inserts a gap before the clip, and corrected
+  the deferred-ticket/residual wording to cover both with and without a
+  pre-existing gap. Full gate: 4,878 passed, 0 failed, 0 ignored (3,888 default
+  + 990 headless), release build and demo pass; docs gate passes after this
+  update.
 - Residual risk: speed changes on an unlinked clip beside a linked transition
   still use the ordinary single-track path (linked audio on the surviving side
   is only reconciled when the addressed group is linked). Right-only linked
