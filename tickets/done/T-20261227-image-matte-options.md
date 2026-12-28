@@ -49,8 +49,10 @@ non-inverted as the default.
 
 ## Outcome
 - Branch `feat/image-matte-options`, commits `149dd3b0` (model, parser,
-  renderer, CLI/TUI key forms, version bump/migration, tests/docs/parity) and
-  `a1ebdf00` (remaining migrated-version CLI assertions) plus this close.
+  renderer, CLI/TUI key forms, version bump/migration, tests/docs/parity),
+  `a1ebdf00` (remaining migrated-version CLI assertions), `2caa0476`
+  (review fixes: ffmpeg alpha/invert graph test, transition-side export/proxy
+  regression, model comments and test labels) plus this close.
 - `ImageMatteChannel` (`luma` default, `alpha`) and `invert` live on
   `ImageMatteParams` keys, `Effect::ImageMatte`, resolved snapshots and
   `EffectKeyParams`; `ResolvedEffect::to_effect` preserves all three fields so
@@ -67,12 +69,14 @@ non-inverted as the default.
 - Project v37 / history v40; `nile project migrate` rewrites
   v25/v26/v28/v29/v30/v31/v32/v33/v34/v35/v36→v37 (v36 image mattes default to
   luma/non-inverted) and resets pre-v40 histories; old files refuse.
-- Tests: parse/model/key tests, timeline chain assertions, CLI behaviour
-  (alpha mask vs luma, invert for alpha/luma, keyed options, invalid channel,
+- Tests: parse/model/key tests, timeline chain assertions, ffmpeg graph
+  alpha/invert + transition-side subgraph, CLI behaviour (alpha vs luma,
+  invert, keyed options, invalid channel, transition-side export/proxy,
   proxy pixels/hash), TUI key form edit, v36 migration defaults and sidecar
   option round-trip; docs/cli/pitfalls/standards/PLAN/history/README/parity
   updated.
-- Full gate: 4,862 passed, 0 failed, 0 ignored (3,874 default + 988 headless),
+- Review: F01.1-F01.3 addressed and verified clean in `2caa0476`.
+- Full gate: 4,865 passed, 0 failed, 0 ignored (3,876 default + 989 headless),
   release build and demo pass; docs gate passes after this close.
 - Residual risk: alpha extraction uses ffmpeg's `format=rgba,alphaextract`
   (opaque sources read as fully white); still discrete per-key options, no
