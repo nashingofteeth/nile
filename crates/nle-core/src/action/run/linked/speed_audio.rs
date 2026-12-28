@@ -259,10 +259,10 @@ fn validate_layout(
         let Some(Segment::Gap(gap)) = tr.segments.get(idx + 1) else {
             return Err(layout(link, "linked audio blend gap is missing"));
         };
-        if gap.duration != orig.dur {
+        if gap.duration < orig.dur {
             return Err(layout(
                 link,
-                "linked audio blend gap does not match the transition",
+                "linked audio blend gap is shorter than the transition",
             ));
         }
     }
@@ -277,22 +277,23 @@ fn validate_layout(
                 format!("linked audio clip #{} vanished", member.clip.id),
             )
         })?;
-        if tr.start_of(idx) != end {
+        if tr.start_of(idx) < end {
             return Err(layout(link, "linked audio clip is not beside the blend"));
         }
-        if !left_audio.contains_key(track) {
-            let gap_index = idx
-                .checked_sub(1)
-                .ok_or_else(|| layout(link, "linked audio blend gap is missing"))?;
-            let Some(Segment::Gap(gap)) = tr.segments.get(gap_index) else {
-                return Err(layout(link, "linked audio blend gap is missing"));
-            };
-            if gap.duration != orig.dur {
-                return Err(layout(
-                    link,
-                    "linked audio blend gap does not match the transition",
-                ));
-            }
+        let gap_index = idx
+            .checked_sub(1)
+            .ok_or_else(|| layout(link, "linked audio blend gap is missing"))?;
+        let Some(Segment::Gap(gap)) = tr.segments.get(gap_index) else {
+            return Err(layout(link, "linked audio blend gap is missing"));
+        };
+        if gap.duration < orig.dur {
+            return Err(layout(
+                link,
+                "linked audio blend gap is shorter than the transition",
+            ));
+        }
+        if left_audio.contains_key(track) && tr.start_of(idx) != end {
+            return Err(layout(link, "linked audio clip is not beside the blend"));
         }
     }
     Ok(())

@@ -81,6 +81,11 @@ deferred from the linked-transitions slice.
 - Review follow-up (`9da5f4cb`) full gate: 4,875 passed, 0 failed, 0 ignored
   (3,885 default + 990 headless), release build and demo pass; docs gate
   passes after this update.
+- Second review follow-up: gap validation allows a pre-existing audio gap
+  larger than the transition (blend duration accumulates into it; the guard
+  only refuses gaps shorter than the old transition), with a left one-sided
+  pre-existing-gap speed regression test; the new `linked_speed.rs` guard file
+  is registered in `PITFALLS.sequences.043` and both pitfalls guard lists.
 - Residual risk: speed changes on an unlinked clip beside a linked transition
   still use the ordinary single-track path (linked audio on the surviving side
   is only reconciled when the addressed group is linked).

@@ -171,6 +171,176 @@ fn linked_speed_reconciles_slowdown_and_right_side_transition_gap() {
 }
 
 #[test]
+fn linked_speed_reconciles_preexisting_audio_gap() {
+    // A one-sided linked transition over an existing audio gap accumulates the
+    // blend duration into that gap; speed must preserve the pre-existing part.
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let asset = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset")
+        .0;
+    p.timeline.add_track(TrackKind::Audio);
+    let clip = |id, start, end| {
+        Segment::Clip(Clip {
+            id,
+            asset,
+            asset_in: Seconds::from_integer(start),
+            asset_out: Seconds::from_integer(end),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+            link: None,
+        })
+    };
+    p.timeline.tracks[0].segments = vec![clip(1, 0, 4), clip(2, 0, 4)];
+    p.timeline.tracks[1].segments = vec![
+        clip(3, 0, 4),
+        Segment::Gap(crate::timeline::Gap {
+            duration: Seconds::from_integer(2),
+        }),
+        clip(4, 0, 4),
+    ];
+    let mut h = History::default();
+    let mut reg = None;
+    run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::Link { clips: vec![1, 3] },
+        0.0,
+    )
+    .unwrap();
+    let long = Action::Transition {
+        track: 0,
+        at: 4.0,
+        kind: Some(TransitionKind::Dissolve),
+        len: Some(TransitionLen::Frames(90)),
+    };
+    run_action(&mut p, &mut h, &mut reg, &long, 4.0).unwrap();
+    let Segment::Gap(gap) = &p.timeline.tracks[1].segments[1] else {
+        panic!("audio gap after add: {:?}", p.timeline.tracks[1]);
+    };
+    assert_eq!(gap.duration, Seconds::from_integer(5), "2 s + 3 s blend");
+
+    let depth = h.depth();
+    let out = run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &set_speed_action(1, Seconds::from_integer(2)),
+        0.0,
+    )
+    .unwrap();
+    assert!(out.changed, "{out:?}");
+    assert_eq!(h.depth(), depth + 1);
+    assert!(p.invariants().is_ok(), "{:?}", p.invariants());
+    let frame = Seconds::new(1, 30);
+    assert_eq!(transition(&p, 0).dur, frame);
+    let Segment::Gap(gap) = &p.timeline.tracks[1].segments[1] else {
+        panic!("audio gap after speed: {:?}", p.timeline.tracks[1]);
+    };
+    assert_eq!(
+        gap.duration,
+        Seconds::from_integer(2) + frame,
+        "pre-existing gap is kept beside the new blend"
+    );
+    assert_eq!(
+        clip_segments(&p, 0)[0].asset_out,
+        clip_segments(&p, 1)[0].asset_out,
+        "audio tail follows video"
+    );
+    let video_right = p.timeline.tracks[0].start_of(2);
+    let audio_right = p.timeline.tracks[1].start_of(2);
+    assert_eq!(
+        audio_right,
+        video_right + Seconds::from_integer(2),
+        "the pre-existing offset stays intact"
+    );
+}
+
+#[test]
+fn linked_speed_reconciles_preexisting_right_audio_gap() {
+    // The right-side audio member's existing gap also absorbs the blend span;
+    // speed reconciles its head trim and keeps the pre-existing gap portion.
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let asset = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset")
+        .0;
+    p.timeline.add_track(TrackKind::Audio);
+    let clip = |id, start, end| {
+        Segment::Clip(Clip {
+            id,
+            asset,
+            asset_in: Seconds::from_integer(start),
+            asset_out: Seconds::from_integer(end),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+            link: None,
+        })
+    };
+    p.timeline.tracks[0].segments = vec![clip(1, 0, 4), clip(2, 0, 4)];
+    p.timeline.tracks[1].segments = vec![
+        clip(3, 0, 2),
+        Segment::Gap(crate::timeline::Gap {
+            duration: Seconds::from_integer(2),
+        }),
+        clip(4, 0, 4),
+    ];
+    let mut h = History::default();
+    let mut reg = None;
+    // Link the right cut (clips 2 and 4) only.
+    run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::Link { clips: vec![2, 4] },
+        0.0,
+    )
+    .unwrap();
+    let long = Action::Transition {
+        track: 0,
+        at: 4.0,
+        kind: Some(TransitionKind::Dissolve),
+        len: Some(TransitionLen::Frames(90)),
+    };
+    run_action(&mut p, &mut h, &mut reg, &long, 4.0).unwrap();
+    let Segment::Gap(gap) = &p.timeline.tracks[1].segments[1] else {
+        panic!("right audio gap after add: {:?}", p.timeline.tracks[1]);
+    };
+    assert_eq!(gap.duration, Seconds::from_integer(5), "2 s + 3 s blend");
+
+    let depth = h.depth();
+    let out = run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &set_speed_action(2, Seconds::from_integer(2)),
+        0.0,
+    )
+    .unwrap();
+    assert!(out.changed, "{out:?}");
+    assert_eq!(h.depth(), depth + 1);
+    assert!(p.invariants().is_ok(), "{:?}", p.invariants());
+    let frame = Seconds::new(1, 30);
+    assert_eq!(transition(&p, 0).dur, frame);
+    let Segment::Gap(gap) = &p.timeline.tracks[1].segments[1] else {
+        panic!("right audio gap after speed: {:?}", p.timeline.tracks[1]);
+    };
+    assert_eq!(
+        gap.duration,
+        Seconds::from_integer(2) + frame,
+        "pre-existing gap is kept beside the new blend"
+    );
+    assert_eq!(
+        clip_segments(&p, 0)[1].asset_in,
+        clip_segments(&p, 1)[1].asset_in,
+        "audio head follows video"
+    );
+}
+
+#[test]
 fn linked_speed_current_rate_is_noop() {
     let (mut p, reg, mut h) = setup();
     let mut reg = reg;
@@ -225,7 +395,6 @@ fn linked_speed_ignores_owned_fade_beside_linked_clip() {
         .add_asset("/media/red.mp4".into(), probe_report("10"))
         .expect("asset")
         .0;
-    p.timeline.add_track(TrackKind::Video);
     p.timeline.add_track(TrackKind::Audio);
     let clip = |id, start, end| {
         Segment::Clip(Clip {
@@ -344,7 +513,6 @@ fn unlinked_speed_keeps_ordinary_transition_path() {
         .add_asset("/media/red.mp4".into(), probe_report("10"))
         .expect("asset")
         .0;
-    p.timeline.add_track(TrackKind::Video);
     let clip = |id, start, end| {
         Segment::Clip(Clip {
             id,
