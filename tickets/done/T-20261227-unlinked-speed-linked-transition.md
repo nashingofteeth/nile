@@ -26,8 +26,10 @@ side are not reconciled, so the linked video/audio pair drifts.
       transitions refuse with `LinkGroup` before applying; one undo entry;
       current-rate stays a no-op.
 - [x] Core tests cover unlinked left clip speed with linked right video+audio
-      (clip-left gap unchanged), unlinked right clip speed with linked left
-      video+audio (gap delta), black-left/edge cases and refusals; CLI behavior
+      (right-only clip-left gap follows the transition end), unlinked right clip
+      speed with linked left video+audio (left gap tracks the blend delta),
+      mismatched-layout and missing-peer refusals; existing black-left edge-fade
+      linked-speed regression remains covered in `linked_speed.rs`; CLI behavior
       test covers export alignment; docs/standards/PLAN/ticket current; full
       gate passes.
 
