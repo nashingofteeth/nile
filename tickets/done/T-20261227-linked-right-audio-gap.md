@@ -68,3 +68,12 @@ two-sided linked audio stay reconciled.
   (`sequences`, `transitions`), PLAN and ticket updated.
 - Full gate: 4,884 passed, 0 failed, 0 ignored (3,892 default + 992 headless),
   release build and demo pass; docs gate passes after this close.
+- Review follow-up (`3e3af20f`): mixed clip-left/black-left linked video peers
+  now refuse on add/edit before any op; transition restoration dedups again by
+  semantic left/right links + duration, refuses merged peers whose left seam
+  shape/link conflicts, and rejects duplicate per-clip/side restore requests
+  with conflicting gap adjustments. Added
+  `linked_transition_refuses_mixed_left_black_peers` and noted the refusal in
+  both pitfalls docs. Full gate: 4,885 passed, 0 failed, 0 ignored (3,893
+  default + 992 headless), release build and demo pass; docs gate passes after
+  this update.
