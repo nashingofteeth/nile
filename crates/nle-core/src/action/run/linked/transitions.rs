@@ -76,6 +76,20 @@ fn seam_neighbors(
     Ok(Some((left, right)))
 }
 
+fn seam_left_black(project: &Project, track: usize, t: Seconds) -> Result<bool, EditError> {
+    let Some((left_i, _)) = seam_neighbors(project, track, t)? else {
+        return Ok(true);
+    };
+    let tr = project
+        .timeline
+        .track(track)
+        .ok_or(EditError::TrackNotFound(track))?;
+    Ok(!matches!(
+        left_i.and_then(|i| tr.segments.get(i)),
+        Some(Segment::Clip(_))
+    ))
+}
+
 fn adjacent_link(project: &Project, track: usize, index: Option<usize>) -> Option<LinkId> {
     let tr = project.timeline.track(track)?;
     let seg = index.and_then(|i| tr.segments.get(i))?;
@@ -101,10 +115,7 @@ fn linked_seam(project: &Project, track: usize, at: f64) -> Result<Option<Seam>,
     if left.is_none() && right.is_none() {
         return Ok(None);
     }
-    let left_black = !matches!(
-        left_i.and_then(|i| tr.segments.get(i)),
-        Some(Segment::Clip(_))
-    );
+    let left_black = seam_left_black(project, track, t)?;
     Ok(Some(Seam {
         t,
         left,
@@ -269,6 +280,11 @@ pub(crate) fn add_transition_plan(
     }
     let mut ordered = vec![track];
     ordered.extend(target_tracks);
+    for &tt in &ordered {
+        if seam_left_black(project, tt, seam.t)? != seam.left_black {
+            return Err(layout(link, "linked transition left sides disagree"));
+        }
+    }
 
     let mut working = project.clone();
     let mut ops = Vec::new();
@@ -494,6 +510,18 @@ pub(crate) fn edit_transition_plan(
     let right_side = split_members(project, right_link)?;
     let left_black = matches!(trans.a, TransitionSource::Black);
     let targets = matched_transitions(project, track, si, &trans, &left_side, &right_side, link)?;
+    for (tt, ti) in &targets {
+        let tr = project
+            .timeline
+            .track(*tt)
+            .ok_or(EditError::TrackNotFound(*tt))?;
+        let Some(Segment::Transition(t)) = tr.segments.get(*ti) else {
+            return Err(layout(link, "linked transition vanished"));
+        };
+        if matches!(t.a, TransitionSource::Black) != left_black {
+            return Err(layout(link, "linked transition left sides disagree"));
+        }
+    }
 
     let mut working = project.clone();
     let mut ops = Vec::new();

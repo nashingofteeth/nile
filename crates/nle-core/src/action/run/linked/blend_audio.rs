@@ -373,10 +373,8 @@ enum RestoreSide {
 struct TransitionKey {
     left: Option<u32>,
     right: Option<u32>,
-    left_clip_link: Option<u32>,
     num: i64,
     den: i64,
-    left_black: bool,
 }
 
 struct SemanticRestore {
@@ -386,6 +384,7 @@ struct SemanticRestore {
     dur: Seconds,
     left_black: bool,
     left_clip_link: Option<LinkId>,
+    mixed_left: bool,
 }
 
 struct RestoreRequest {
@@ -510,19 +509,28 @@ fn collect_restorations(project: &Project, post: &Project) -> Vec<SemanticRestor
         let key = TransitionKey {
             left: left.map(|(l, _)| l.get()),
             right: right.map(|(l, _)| l.get()),
-            left_clip_link: left_clip_link.map(LinkId::get),
             num: *dur.numer(),
             den: *dur.denom(),
-            left_black,
         };
-        merged.entry(key.clone()).or_insert(SemanticRestore {
-            key,
-            left,
-            right,
-            dur,
-            left_black,
-            left_clip_link,
-        });
+        match merged.entry(key.clone()) {
+            std::collections::btree_map::Entry::Occupied(mut entry) => {
+                let existing = entry.get_mut();
+                if existing.left_black != left_black || existing.left_clip_link != left_clip_link {
+                    existing.mixed_left = true;
+                }
+            }
+            std::collections::btree_map::Entry::Vacant(entry) => {
+                entry.insert(SemanticRestore {
+                    key,
+                    left,
+                    right,
+                    dur,
+                    left_black,
+                    left_clip_link,
+                    mixed_left: false,
+                });
+            }
+        }
     }
     merged.into_values().collect()
 }
@@ -659,6 +667,15 @@ pub(super) fn restore_removed_transitions(
 ) -> Result<HashSet<usize>, EditError> {
     let mut requests: BTreeMap<usize, Vec<RestoreRequest>> = BTreeMap::new();
     for record in collect_restorations(project, post) {
+        if record.mixed_left {
+            let link = record
+                .left
+                .map(|(l, _)| l)
+                .or_else(|| record.right.map(|(l, _)| l))
+                .or(record.left_clip_link)
+                .expect("semantic restore has a link");
+            return Err(layout(link, "linked transition left sides disagree"));
+        }
         let mut left_audio_tracks = HashSet::new();
         if let Some(link) = record.left.map(|(l, _)| l).or(record.left_clip_link) {
             for member in members_of(project, link)? {
@@ -683,17 +700,24 @@ pub(super) fn restore_removed_transitions(
                 let gap_adjust = side == RestoreSide::LeftTail
                     || record.left_black
                     || left_audio_tracks.contains(&member.track);
-                requests
-                    .entry(member.track)
-                    .or_default()
-                    .push(RestoreRequest {
-                        clip_id: member.clip.id,
-                        side,
-                        dur: record.dur,
-                        key: record.key.clone(),
-                        link,
-                        gap_adjust,
-                    });
+                let track_requests = requests.entry(member.track).or_default();
+                if let Some(prev) = track_requests
+                    .iter()
+                    .find(|r| r.clip_id == member.clip.id && r.side == side)
+                {
+                    if prev.gap_adjust != gap_adjust {
+                        return Err(layout(link, "linked transition layouts disagree"));
+                    }
+                    continue;
+                }
+                track_requests.push(RestoreRequest {
+                    clip_id: member.clip.id,
+                    side,
+                    dur: record.dur,
+                    key: record.key.clone(),
+                    link,
+                    gap_adjust,
+                });
             }
         }
     }

@@ -662,3 +662,60 @@ fn right_only_linked_transition_refuses_missing_or_short_gap() {
         assert_eq!(h.depth(), depth);
     }
 }
+
+#[test]
+fn linked_transition_refuses_mixed_left_black_peers() {
+    // One video peer sits beside a clip and another beside a gap/black side;
+    // mapping the same blend would move their right clips to different times.
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let asset = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset")
+        .0;
+    p.timeline.add_track(TrackKind::Video);
+    p.timeline.add_track(TrackKind::Audio);
+    let clip = |id, start, end| {
+        Segment::Clip(Clip {
+            id,
+            asset,
+            asset_in: Seconds::from_integer(start),
+            asset_out: Seconds::from_integer(end),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+            link: None,
+        })
+    };
+    let gap = || {
+        Segment::Gap(crate::timeline::Gap {
+            duration: Seconds::from_integer(4),
+        })
+    };
+    p.timeline.tracks[0].segments = vec![clip(1, 0, 4), clip(2, 0, 4)];
+    p.timeline.tracks[1].segments = vec![gap(), clip(3, 0, 4)];
+    p.timeline.tracks[2].segments = vec![gap(), clip(4, 0, 4)];
+    let mut h = History::default();
+    let mut reg = None;
+    run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::Link {
+            clips: vec![2, 3, 4],
+        },
+        0.0,
+    )
+    .unwrap();
+    let before = p.clone();
+    let depth = h.depth();
+    let add = Action::Transition {
+        track: 0,
+        at: 4.0,
+        kind: Some(TransitionKind::Dissolve),
+        len: Some(TransitionLen::Frames(30)),
+    };
+    let err = run_action(&mut p, &mut h, &mut reg, &add, 4.0).unwrap_err();
+    assert!(matches!(err, EditError::LinkGroup(_, _)), "{err}");
+    assert_eq!(p.timeline.tracks, before.timeline.tracks);
+    assert_eq!(h.depth(), depth);
+}
