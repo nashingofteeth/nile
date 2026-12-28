@@ -259,9 +259,10 @@ fn linked_speed_reconciles_preexisting_audio_gap() {
 }
 
 #[test]
-fn linked_speed_reconciles_preexisting_right_audio_gap() {
-    // The right-side audio member's existing gap also absorbs the blend span;
-    // speed reconciles its head trim and keeps the pre-existing gap portion.
+fn linked_speed_refuses_misaligned_right_audio_gap() {
+    // Right-only audio compensation currently shifts the audio clip by the
+    // blend duration on add/edit (deferred to T-20261227-linked-right-audio-gap);
+    // speed refuses the misaligned layout instead of moving the offset again.
     let mut p = Project::new();
     p.fps = Some(Seconds::from_integer(30));
     let asset = p
@@ -306,38 +307,19 @@ fn linked_speed_reconciles_preexisting_right_audio_gap() {
         len: Some(TransitionLen::Frames(90)),
     };
     run_action(&mut p, &mut h, &mut reg, &long, 4.0).unwrap();
-    let Segment::Gap(gap) = &p.timeline.tracks[1].segments[1] else {
-        panic!("right audio gap after add: {:?}", p.timeline.tracks[1]);
-    };
-    assert_eq!(gap.duration, Seconds::from_integer(5), "2 s + 3 s blend");
-
+    let before = p.clone();
     let depth = h.depth();
-    let out = run_action(
+    let err = run_action(
         &mut p,
         &mut h,
         &mut reg,
         &set_speed_action(2, Seconds::from_integer(2)),
         0.0,
     )
-    .unwrap();
-    assert!(out.changed, "{out:?}");
-    assert_eq!(h.depth(), depth + 1);
-    assert!(p.invariants().is_ok(), "{:?}", p.invariants());
-    let frame = Seconds::new(1, 30);
-    assert_eq!(transition(&p, 0).dur, frame);
-    let Segment::Gap(gap) = &p.timeline.tracks[1].segments[1] else {
-        panic!("right audio gap after speed: {:?}", p.timeline.tracks[1]);
-    };
-    assert_eq!(
-        gap.duration,
-        Seconds::from_integer(2) + frame,
-        "pre-existing gap is kept beside the new blend"
-    );
-    assert_eq!(
-        clip_segments(&p, 0)[1].asset_in,
-        clip_segments(&p, 1)[1].asset_in,
-        "audio head follows video"
-    );
+    .unwrap_err();
+    assert!(matches!(err, EditError::LinkGroup(_, _)), "{err}");
+    assert_eq!(p.timeline.tracks, before.timeline.tracks);
+    assert_eq!(h.depth(), depth);
 }
 
 #[test]

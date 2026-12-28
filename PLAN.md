@@ -65,8 +65,9 @@ and range Lift. Its residual cleanups: the structural `track_shift` plan
 (`T-20261213-agentic-protocol-hardening`) landed on protocol v6: the stdio
 lock, stale-writer CAS, structured apply/error kinds, and `hello`
 ownership/poison state. Open backlog in `tickets/` (`scripts/tickets.sh list`):
-nested sequences, GPU offload, GUI, two merge tickets and standards rationale
-owners; the
+nested sequences, GPU offload, GUI, two merge tickets, right-only linked audio
+transition gap alignment (`T-20261227-linked-right-audio-gap`) and standards
+rationale owners; the
 verifiable edit loop is the direction plan. Tickets hold detail; course
 `init`/`transcribe` are inputs, `--no-steps` is `steps-run`, not expert gaps;
 ingest/EDL/OTIO and rendering are engine features.

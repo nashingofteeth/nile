@@ -83,12 +83,19 @@ deferred from the linked-transitions slice.
   passes after this update.
 - Second review follow-up (`1b7d2e53`): gap validation allows a pre-existing
   audio gap larger than the transition (blend duration accumulates into it;
-  the guard only refuses gaps shorter than the old transition), with left and
-  right one-sided pre-existing-gap speed regression tests; the new
-  `linked_speed.rs` guard file is registered in `PITFALLS.sequences.043` and
-  both pitfalls guard lists. Full gate: 4,877 passed, 0 failed, 0 ignored
-  (3,887 default + 990 headless), release build and demo pass; docs gate
-  passes after this update.
+  the guard only refuses gaps shorter than the old transition), with a left
+  one-sided pre-existing-gap speed regression test; the new `linked_speed.rs`
+  guard file is registered in `PITFALLS.sequences.043` and both pitfalls guard
+  lists. Full gate: 4,877 passed, 0 failed, 0 ignored (3,887 default + 990
+  headless), release build and demo pass; docs gate passes after this update.
+- Third review follow-up: the relaxed right-side seam check let speed move a
+  right-only clip whose add layout already sits past the seam (add shifts it
+  by the blend duration). Speed now requires right audio clips at the seam
+  again and refuses that layout with `LinkGroup` without editing; the
+  underlying right-only add/edit alignment is filed as
+  `T-20261227-linked-right-audio-gap`.
 - Residual risk: speed changes on an unlinked clip beside a linked transition
   still use the ordinary single-track path (linked audio on the surviving side
-  is only reconciled when the addressed group is linked).
+  is only reconciled when the addressed group is linked). Right-only linked
+  audio transitions with an existing adjacent gap need the deferred ticket
+  before speed can reconcile them.

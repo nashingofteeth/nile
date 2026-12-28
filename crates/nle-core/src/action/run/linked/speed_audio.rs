@@ -277,7 +277,7 @@ fn validate_layout(
                 format!("linked audio clip #{} vanished", member.clip.id),
             )
         })?;
-        if tr.start_of(idx) < end {
+        if tr.start_of(idx) != end {
             return Err(layout(link, "linked audio clip is not beside the blend"));
         }
         let gap_index = idx
@@ -291,9 +291,6 @@ fn validate_layout(
                 link,
                 "linked audio blend gap is shorter than the transition",
             ));
-        }
-        if left_audio.contains_key(track) && tr.start_of(idx) != end {
-            return Err(layout(link, "linked audio clip is not beside the blend"));
         }
     }
     Ok(())
