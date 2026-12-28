@@ -34,6 +34,37 @@ fn box_mask(s: &Sandbox, name: &str, box_: (u32, u32, u32, u32)) {
     );
 }
 
+fn alpha_box_mask(s: &Sandbox, name: &str, box_: (u32, u32, u32, u32)) {
+    let (x, y, w, h) = box_;
+    let out = Command::new("ffmpeg")
+        .current_dir(s.path())
+        .args([
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=black:s=320x240:d=0.1:r=10",
+            "-vf",
+            &format!(
+                "format=rgba,geq=r='0':g='0':b='0':a='if(between(X,{x},{xend})*between(Y,{y},{yend}),255,0)'",
+                xend = x + w - 1,
+                yend = y + h - 1
+            ),
+            "-frames:v",
+            "1",
+            name,
+        ])
+        .output()
+        .expect("spawn ffmpeg alpha mask");
+    assert!(
+        out.status.success(),
+        "alpha mask encode {name}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
 fn left_white_mask(s: &Sandbox, name: &str) {
     let out = Command::new("ffmpeg")
         .current_dir(s.path())
@@ -362,5 +393,212 @@ fn a_missing_image_matte_file_refuses_export() {
         err.to_ascii_lowercase().contains("missing-mask")
             || err.to_ascii_lowercase().contains("no such file"),
         "the export error names the missing mask: {err}"
+    );
+}
+
+#[test]
+fn image_matte_channel_and_invert_options_render_and_show() {
+    let s = Sandbox::new();
+    alpha_box_mask(&s, "alpha.png", (80, 60, 160, 120));
+    box_mask(&s, "luma.png", (80, 60, 160, 120));
+    s.ok(&["init", "--force"]);
+    s.ok(&["import", "red.mp4", "green.mp4"]);
+    s.ok(&["add", "red.mp4", "--in", "0", "--out", "1"]);
+    s.ok(&["track", "add", "video"]);
+    s.ok(&[
+        "add",
+        "green.mp4",
+        "--track",
+        "2",
+        "--in",
+        "0",
+        "--out",
+        "1",
+    ]);
+
+    let bad = s.err(&[
+        "effect",
+        "image-matte",
+        "--clip",
+        "2",
+        "--path",
+        "alpha.png",
+        "--channel",
+        "rgb",
+    ]);
+    assert!(bad.contains("luma or alpha"), "{bad}");
+
+    // Alpha channel reads the opaque box even though the mask RGB is black
+    // (its luma would hide everything).
+    s.ok(&[
+        "effect",
+        "image-matte",
+        "--clip",
+        "2",
+        "--path",
+        "alpha.png",
+        "--channel",
+        "alpha",
+    ]);
+    let json: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project json");
+    let matte = &json["sequences"][0]["timeline"]["tracks"][1]["segments"][0]["Clip"]["effects"][0]
+        ["ImageMatte"];
+    assert_eq!(matte["channel"], "alpha", "{matte}");
+    assert_eq!(matte["invert"], false, "{matte}");
+    s.export("alpha-chan.mp4");
+    assert_near(
+        &s,
+        "alpha-chan.mp4",
+        0.5,
+        160,
+        120,
+        GREEN,
+        "alpha keeps box",
+    );
+    s.assert_px_at("alpha-chan.mp4", 0.5, 10, 10, RED, "alpha hides outside");
+
+    // Invert swaps keep/hide on the same alpha mask.
+    s.ok(&[
+        "effect",
+        "image-matte",
+        "--clip",
+        "2",
+        "--path",
+        "alpha.png",
+        "--channel",
+        "alpha",
+        "--invert",
+    ]);
+    let json = s.ok(&["show", "--json"]);
+    assert!(json.contains("\"invert\": true"), "{json}");
+    s.export("alpha-inv.mp4");
+    s.assert_px_at(
+        "alpha-inv.mp4",
+        0.5,
+        160,
+        120,
+        RED,
+        "inverted alpha hides box",
+    );
+    assert_near(
+        &s,
+        "alpha-inv.mp4",
+        0.5,
+        10,
+        10,
+        GREEN,
+        "inverted alpha keeps outside",
+    );
+    let edl = s.edl();
+    let proxies = proxy_files(&edl);
+    assert_eq!(proxies.len(), 1, "one alpha/invert proxy: {proxies:?}");
+    assert_near(&s, &proxies[0], 0.5, 10, 10, GREEN, "proxy follows invert");
+
+    // Invert also works on the default luma channel.
+    s.ok(&[
+        "effect",
+        "image-matte",
+        "--clip",
+        "2",
+        "--path",
+        "luma.png",
+        "--invert",
+    ]);
+    s.export("luma-inv.mp4");
+    s.assert_px_at(
+        "luma-inv.mp4",
+        0.5,
+        160,
+        120,
+        RED,
+        "inverted luma hides box",
+    );
+    assert_near(
+        &s,
+        "luma-inv.mp4",
+        0.5,
+        10,
+        10,
+        GREEN,
+        "inverted luma keeps outside",
+    );
+}
+
+#[test]
+fn keyed_image_matte_switches_channel_and_invert() {
+    let s = Sandbox::new();
+    alpha_box_mask(&s, "alpha.png", (80, 60, 160, 120));
+    s.ok(&["init", "--force"]);
+    s.ok(&["import", "red.mp4", "green.mp4"]);
+    s.ok(&["add", "red.mp4", "--in", "0", "--out", "1"]);
+    s.ok(&["track", "add", "video"]);
+    s.ok(&[
+        "add",
+        "green.mp4",
+        "--track",
+        "2",
+        "--in",
+        "0",
+        "--out",
+        "1",
+    ]);
+    s.ok(&[
+        "effect",
+        "image-matte",
+        "--clip",
+        "2",
+        "--path",
+        "alpha.png",
+        "--channel",
+        "alpha",
+    ]);
+    s.ok(&[
+        "effect",
+        "image-matte",
+        "--clip",
+        "2",
+        "--at",
+        "0.5",
+        "--path",
+        "alpha.png",
+        "--channel",
+        "alpha",
+        "--invert",
+    ]);
+    s.export("keyed-options.mp4");
+    assert_near(
+        &s,
+        "keyed-options.mp4",
+        0.1,
+        160,
+        120,
+        GREEN,
+        "early alpha keeps box",
+    );
+    s.assert_px_at(
+        "keyed-options.mp4",
+        0.1,
+        10,
+        10,
+        RED,
+        "early alpha hides outside",
+    );
+    s.assert_px_at(
+        "keyed-options.mp4",
+        0.9,
+        160,
+        120,
+        RED,
+        "late inverted hides box",
+    );
+    assert_near(
+        &s,
+        "keyed-options.mp4",
+        0.9,
+        10,
+        10,
+        GREEN,
+        "late inverted keeps outside",
     );
 }

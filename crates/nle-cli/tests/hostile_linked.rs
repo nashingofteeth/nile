@@ -192,25 +192,25 @@ fn a_base_track_link_is_synced_once_for_video_and_audio() {
 }
 
 #[test]
-fn old_project_and_history_formats_refuse_v33_and_v36() {
+fn old_project_and_history_formats_refuse_v36_and_v39() {
     let s = Sandbox::new();
     s.ok(&["init"]);
     let mut v: Value = serde_json::from_str(&s.read(common::P)).unwrap();
-    assert_eq!(v["version"], 36);
-    v["version"] = serde_json::json!(33);
+    assert_eq!(v["version"], 37);
+    v["version"] = serde_json::json!(36);
     s.write(common::P, &serde_json::to_string_pretty(&v).unwrap());
     let old = s.err(&["show"]);
     assert!(
-        old.contains("project version 33 is not supported") && old.contains("v36"),
+        old.contains("project version 36 is not supported") && old.contains("v37"),
         "{old}"
     );
     s.ok(&["init", "--force"]);
     let history = s.state_dir().join("history.json");
     std::fs::create_dir_all(history.parent().unwrap()).unwrap();
-    std::fs::write(&history, r#"{"version":36,"stacks":{}}"#).unwrap();
+    std::fs::write(&history, r#"{"version":39,"stacks":{}}"#).unwrap();
     let old_hist = s.err(&["history"]);
     assert!(
-        old_hist.contains("history version 36 unsupported") && old_hist.contains("v39"),
+        old_hist.contains("history version 39 unsupported") && old_hist.contains("v40"),
         "{old_hist}"
     );
 }

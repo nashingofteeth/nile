@@ -118,8 +118,17 @@ fn key_params_details(params: &EffectKeyParams) -> String {
             }
             out
         }
-        EffectKeyParams::ImageMatte { path } | EffectKeyParams::Lut { path } => {
-            format!("path {path}")
+        EffectKeyParams::ImageMatte {
+            path,
+            channel,
+            invert,
+        } => {
+            let mut out = format!("path {path} · channel {}", channel.as_str());
+            if *invert {
+                out.push_str(" · invert");
+            }
+            out
         }
+        EffectKeyParams::Lut { path } => format!("path {path}"),
     }
 }

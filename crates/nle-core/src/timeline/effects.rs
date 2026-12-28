@@ -8,16 +8,17 @@ use crate::time::{Seconds, rational_ser};
 use super::MAX_TIMELINE_SECONDS;
 use super::crop::{interpolate_eased, linear_fraction};
 use super::keyframe::{
-    CropKey, CropWindow, EQ_TEMPERATURE_NEUTRAL, EqKey, EqParams, ImageMatteKey, Keyframe, LutKey,
-    LutParams, MatteKey, MatteParams, OffsetKey, OffsetParams, ResolvedEffect, ScaleKey,
-    ScaleParams,
+    CropKey, CropWindow, EQ_TEMPERATURE_NEUTRAL, EqKey, EqParams, ImageMatteChannel, ImageMatteKey,
+    Keyframe, LutKey, LutParams, MatteKey, MatteParams, OffsetKey, OffsetParams, ResolvedEffect,
+    ScaleKey, ScaleParams,
 };
 
 mod apply;
+mod details;
 mod image_matte;
 mod keys;
 mod matte;
-use image_matte::{resolve_image_matte, validate_image_matte};
+use image_matte::{resolve_image_matte_effect, validate_image_matte};
 use keys::{retime_list, scale_list};
 use matte::{resolve_matte, validate_matte};
 
@@ -177,6 +178,12 @@ fn default_eq_temperature() -> f64 {
     ImageMatte {
         /// Path to the mask image file.
         path: String,
+        /// Mask image plane (`luma` default, or `alpha`).
+        #[serde(default)]
+        channel: ImageMatteChannel,
+        /// Invert mask polarity (white hides, black keeps).
+        #[serde(default)]
+        invert: bool,
         /// Keyframes at authored clip-relative timeline seconds (discrete path).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         keys: Vec<ImageMatteKey>,
@@ -282,10 +289,17 @@ impl Effect {
         }
     }
 
-    /// A static image/bitmap matte (no keys, zero origin).
+    /// A static luma image/bitmap matte (no keys, zero origin).
     pub fn image_matte(path: String) -> Self {
+        Self::image_matte_with(path, ImageMatteChannel::Luma, false)
+    }
+
+    /// A static image/bitmap matte with an explicit channel and polarity.
+    pub fn image_matte_with(path: String, channel: ImageMatteChannel, invert: bool) -> Self {
         Effect::ImageMatte {
             path,
+            channel,
+            invert,
             keys: Vec::new(),
             origin: zero_seconds(),
         }
@@ -519,9 +533,7 @@ impl Effect {
                     shadows,
                 },
             )),
-            Effect::ImageMatte { path, keys, origin } => {
-                resolve_image_matte(path, keys, *origin, local)
-            }
+            Effect::ImageMatte { .. } => resolve_image_matte_effect(self, local),
             Effect::Lut { path, keys, origin } => ResolvedEffect::Lut(LutParams {
                 path: sample_discrete_path(path, keys, *origin, local),
             }),
@@ -642,7 +654,9 @@ impl Effect {
                     None
                 }
             }
-            Effect::ImageMatte { path, keys, origin } => validate_image_matte(path, keys, *origin),
+            Effect::ImageMatte {
+                path, keys, origin, ..
+            } => validate_image_matte(path, keys, *origin),
             Effect::Lut { path, keys, origin } => {
                 if path.trim().is_empty()
                     || keys.iter().any(|key| key.params.path.trim().is_empty())
@@ -754,58 +768,7 @@ impl Effect {
 
     /// The parameters as one line — the panel's detail column.
     pub fn details(&self) -> String {
-        let base = match self {
-            Effect::Crop { x, y, w, h, .. } => format!("{w}×{h} @ {x},{y}"),
-            Effect::Scale { w, h, .. } => format!("{w}% × {h}%"),
-            Effect::Offset { x, y, .. } => format!("x {x}% · y {y}%"),
-            Effect::Matte {
-                x,
-                y,
-                w,
-                h,
-                feather,
-                ..
-            } => format!("{w}×{h} @ {x},{y} · feather {feather}%"),
-            Effect::Eq {
-                brightness,
-                contrast,
-                saturation,
-                temperature,
-                tint,
-                highlights,
-                shadows,
-                ..
-            } => {
-                let mut out = format!("b {brightness} · c {contrast} · s {saturation}");
-                if *temperature != EQ_TEMPERATURE_NEUTRAL {
-                    out.push_str(&format!(" · temp {temperature} K"));
-                }
-                if *tint != 0.0 {
-                    out.push_str(&format!(" · tint {tint}"));
-                }
-                if *highlights != 0.0 {
-                    out.push_str(&format!(" · hi {highlights}"));
-                }
-                if *shadows != 0.0 {
-                    out.push_str(&format!(" · sh {shadows}"));
-                }
-                out
-            }
-            // The full path is noise in a one-line row; the file name is the
-            // part that identifies the file.
-            Effect::ImageMatte { path, .. } | Effect::Lut { path, .. } => {
-                std::path::Path::new(path)
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| path.clone())
-            }
-        };
-        let keys = self.key_count();
-        if keys == 0 {
-            base
-        } else {
-            format!("{base} · {keys} key(s)")
-        }
+        details::details(self)
     }
 
     /// Shift a keyed effect's authored origin when `removed` timeline seconds

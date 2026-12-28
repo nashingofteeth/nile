@@ -189,11 +189,15 @@ fn image_matte_is_listed_cli_only_and_key_rows_edit_their_path() {
         1,
         vec![Effect::ImageMatte {
             path: "mask.png".into(),
+            channel: nle_core::timeline::ImageMatteChannel::Luma,
+            invert: false,
             keys: vec![ImageMatteKey::new(
                 Seconds::from_integer(1),
                 Ease::Linear,
                 ImageMatteParams {
                     path: "mask.png".into(),
+                    channel: nle_core::timeline::ImageMatteChannel::Alpha,
+                    invert: true,
                 },
             )],
             origin: Seconds::from_integer(0),
@@ -209,5 +213,25 @@ fn image_matte_is_listed_cli_only_and_key_rows_edit_their_path() {
         .expect("image matte key form");
     assert_eq!(form.kind, "image-matte key");
     let labels: Vec<&str> = form.fields.iter().map(|f| f.label).collect();
-    assert_eq!(labels, vec!["time s", "path"]);
+    assert_eq!(labels, vec!["time s", "path", "channel", "invert"]);
+    assert_eq!(form.fields[2].previous.as_deref(), Some("alpha"));
+    assert_eq!(form.fields[3].previous.as_deref(), Some("true"));
+
+    // Tab to channel, type luma; tab to invert and toggle it with its jump key.
+    let tab = KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE);
+    handle_key(&mut app, &fake, tab);
+    handle_key(&mut app, &fake, tab);
+    for c in "luma".chars() {
+        handle_key(&mut app, &fake, key(c));
+    }
+    handle_key(&mut app, &fake, tab);
+    handle_key(&mut app, &fake, key('i'));
+    handle_key(&mut app, &fake, enter);
+    assert!(matches!(app.mode, Mode::EffectKeys(_)), "{:?}", app.mode);
+    let clip = clip_of(&app.project, 1);
+    let Effect::ImageMatte { keys, .. } = &clip.effects[0] else {
+        panic!("image matte");
+    };
+    assert_eq!(keys[0].channel, nle_core::timeline::ImageMatteChannel::Luma);
+    assert!(!keys[0].invert);
 }

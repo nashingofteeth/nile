@@ -148,20 +148,18 @@ fn all_kinds_keyed(origin: Seconds) -> Vec<Effect> {
         },
         Effect::ImageMatte {
             path: "/masks/a.png".into(),
+            channel: crate::timeline::ImageMatteChannel::Luma,
+            invert: false,
             keys: vec![
                 ImageMatteKey::new(
                     Seconds::from_integer(1),
                     Ease::Linear,
-                    ImageMatteParams {
-                        path: "/masks/b.png".into(),
-                    },
+                    ImageMatteParams::new("/masks/b.png"),
                 ),
                 ImageMatteKey::new(
                     Seconds::from_integer(2),
                     Ease::Smoothstep,
-                    ImageMatteParams {
-                        path: "/masks/c.png".into(),
-                    },
+                    ImageMatteParams::new("/masks/c.png"),
                 ),
             ],
             origin,

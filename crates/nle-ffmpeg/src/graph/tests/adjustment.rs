@@ -180,12 +180,12 @@ fn image_matte_tags_are_unique_in_adjustment_and_keyed_passes() {
         2,
         vec![Effect::ImageMatte {
             path: "/masks/a.png".into(),
+            channel: nle_core::timeline::ImageMatteChannel::Luma,
+            invert: false,
             keys: vec![ImageMatteKey::new(
                 Seconds::from_integer(1),
                 Ease::Linear,
-                ImageMatteParams {
-                    path: "/masks/b.png".into(),
-                },
+                ImageMatteParams::new("/masks/b.png"),
             )],
             origin: Seconds::from_integer(0),
         }],

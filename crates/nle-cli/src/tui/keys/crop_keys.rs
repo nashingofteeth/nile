@@ -99,6 +99,8 @@ pub(crate) fn effect_key_rows(effect: &Effect) -> Vec<EffectKeyRow> {
                 ease: k.ease,
                 params: EffectKeyParams::ImageMatte {
                     path: k.path.clone(),
+                    channel: k.channel,
+                    invert: k.invert,
                 },
             })
             .collect(),
@@ -113,6 +115,30 @@ pub(crate) fn effect_key_rows(effect: &Effect) -> Vec<EffectKeyRow> {
             })
             .collect(),
     }
+}
+
+fn image_matte_rows(rows: &[EffectKeyRow]) -> Result<Vec<ImageMatteKey>, String> {
+    let mut out = Vec::with_capacity(rows.len());
+    for row in rows {
+        let EffectKeyParams::ImageMatte {
+            path,
+            channel,
+            invert,
+        } = &row.params
+        else {
+            return Err("image-matte key params do not match the effect".to_string());
+        };
+        out.push(ImageMatteKey::new(
+            row.at,
+            row.ease,
+            ImageMatteParams {
+                path: path.clone(),
+                channel: *channel,
+                invert: *invert,
+            },
+        ));
+    }
+    Ok(out)
 }
 
 /// Replace an effect's typed key list from generic rows. Fails when a row's
@@ -201,18 +227,7 @@ pub(crate) fn set_key_rows(effect: &mut Effect, rows: &[EffectKeyRow]) -> Result
             *keys = out;
         }
         Effect::ImageMatte { keys, .. } => {
-            let mut out = Vec::with_capacity(rows.len());
-            for row in rows {
-                let EffectKeyParams::ImageMatte { path } = &row.params else {
-                    return Err(mismatch());
-                };
-                out.push(ImageMatteKey::new(
-                    row.at,
-                    row.ease,
-                    ImageMatteParams { path: path.clone() },
-                ));
-            }
-            *keys = out;
+            *keys = image_matte_rows(rows)?;
         }
         Effect::Lut { keys, .. } => {
             let mut out = Vec::with_capacity(rows.len());

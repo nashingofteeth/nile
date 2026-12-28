@@ -239,12 +239,12 @@ fn proxy_hash_tracks_keyed_image_matte_mask_mtime() {
     if let Segment::Clip(c) = &mut seg {
         c.effects = vec![Effect::ImageMatte {
             path: base_mask.to_string_lossy().into_owned(),
+            channel: nle_core::timeline::ImageMatteChannel::Luma,
+            invert: false,
             keys: vec![ImageMatteKey::new(
                 Seconds::from_integer(1),
                 Ease::Linear,
-                ImageMatteParams {
-                    path: key_mask.to_string_lossy().into_owned(),
-                },
+                ImageMatteParams::new(key_mask.to_string_lossy().into_owned()),
             )],
             origin: Seconds::from_integer(0),
         }];
@@ -261,4 +261,32 @@ fn proxy_hash_tracks_keyed_image_matte_mask_mtime() {
         base,
         "editing a keyed image mask invalidates the proxy"
     );
+}
+
+#[test]
+fn proxy_hash_tracks_image_matte_channel_and_invert() {
+    let p = Project::new();
+    let mut seg = clip();
+    if let Segment::Clip(c) = &mut seg {
+        c.effects = vec![Effect::image_matte("/masks/mask.png".into())];
+    }
+    let luma = proxy_hash(&p, &seg, 320, 240);
+    if let Segment::Clip(c) = &mut seg {
+        c.effects = vec![Effect::image_matte_with(
+            "/masks/mask.png".into(),
+            nle_core::timeline::ImageMatteChannel::Alpha,
+            false,
+        )];
+    }
+    let alpha = proxy_hash(&p, &seg, 320, 240);
+    assert_ne!(alpha, luma, "alpha channel changes the proxy key");
+    if let Segment::Clip(c) = &mut seg {
+        c.effects = vec![Effect::image_matte_with(
+            "/masks/mask.png".into(),
+            nle_core::timeline::ImageMatteChannel::Alpha,
+            true,
+        )];
+    }
+    let inverted = proxy_hash(&p, &seg, 320, 240);
+    assert_ne!(inverted, alpha, "invert changes the proxy key");
 }

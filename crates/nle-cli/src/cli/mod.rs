@@ -448,6 +448,12 @@ pub(crate) enum Cmd {
         /// matte: soft edge width as a percentage of the ellipse radius (0 = hard; default 10)
         #[arg(long, value_name = "P", allow_negative_numbers = true)]
         feather: Option<f64>,
+        /// image-matte: mask source channel (luma default, or alpha)
+        #[arg(long, value_name = "CHANNEL")]
+        channel: Option<String>,
+        /// image-matte: invert mask polarity (white hides, black keeps)
+        #[arg(long)]
+        invert: bool,
     },
     /// Undo the last edit (TUI `u`; works on TUI-made edits too)
     Undo {},

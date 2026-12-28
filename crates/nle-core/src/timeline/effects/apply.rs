@@ -13,7 +13,7 @@
 use super::super::geometry::{
     EffectGeometry, EllipseMask, Picture, crop_content, offset_content, scale_content,
 };
-use super::super::keyframe::EQ_TEMPERATURE_NEUTRAL;
+use super::super::keyframe::{EQ_TEMPERATURE_NEUTRAL, ImageMatteChannel};
 use super::Effect;
 
 impl Effect {
@@ -240,7 +240,13 @@ fn chain_impl(effects: &[Effect], canvas: (u32, u32), exact: bool, tag: &str) ->
     let mut segments: Vec<String> = Vec::new();
     let mut parts: Vec<String> = Vec::new();
     for (i, effect) in effects.iter().enumerate() {
-        if let Effect::ImageMatte { path, .. } = effect {
+        if let Effect::ImageMatte {
+            path,
+            channel,
+            invert,
+            ..
+        } = effect
+        {
             if picture.content.is_empty() {
                 continue;
             }
@@ -266,8 +272,13 @@ fn chain_impl(effects: &[Effect], canvas: (u32, u32), exact: bool, tag: &str) ->
                 "movie=filename='{}'[{raw}]",
                 escape_filter_path(path)
             ));
+            let source = match channel {
+                ImageMatteChannel::Luma => "format=gray",
+                ImageMatteChannel::Alpha => "format=rgba,alphaextract",
+            };
+            let invert = if *invert { ",negate" } else { "" };
             segments.push(format!(
-                "[{raw}]format=gray,scale={}:{},setpts=PTS-STARTPTS[{mask}]",
+                "[{raw}]{source},scale={}:{}{invert},setpts=PTS-STARTPTS[{mask}]",
                 canvas.0, canvas.1
             ));
             segments.push(format!("[{pre_label}]split=2[{base}][{alpha_src}]"));

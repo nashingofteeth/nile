@@ -661,11 +661,15 @@ fn matte_mask_is_tracked_separately_from_opaque_geometry() {
 fn an_image_matte_is_a_discrete_validated_alpha_subgraph() {
     let effect = Effect::ImageMatte {
         path: "/masks/a,b:c.png".into(),
+        channel: crate::timeline::ImageMatteChannel::Luma,
+        invert: false,
         keys: vec![ImageMatteKey::new(
             Seconds::from_integer(1),
             Ease::Linear,
             ImageMatteParams {
                 path: "/masks/new.png".into(),
+                channel: crate::timeline::ImageMatteChannel::Alpha,
+                invert: true,
             },
         )],
         origin: Seconds::new(1, 2),
@@ -682,10 +686,14 @@ fn an_image_matte_is_a_discrete_validated_alpha_subgraph() {
         panic!("image matte")
     };
     assert_eq!(before.path, "/masks/a,b:c.png");
+    assert_eq!(before.channel, crate::timeline::ImageMatteChannel::Luma);
+    assert!(!before.invert);
     let ResolvedEffect::ImageMatte(after) = effect.at(Seconds::from_integer(1)) else {
         panic!("image matte")
     };
     assert_eq!(after.path, "/masks/new.png");
+    assert_eq!(after.channel, crate::timeline::ImageMatteChannel::Alpha);
+    assert!(after.invert);
 
     let chain = Effect::chain_tagged(
         &[Effect::image_matte("/masks/it's.png".into())],
@@ -716,6 +724,19 @@ fn an_image_matte_is_a_discrete_validated_alpha_subgraph() {
         chain.ends_with("[v0_im0_base][v0_im0_combined]alphamerge"),
         "{chain}"
     );
+    let alpha = Effect::image_matte_with(
+        "/masks/m.png".into(),
+        crate::timeline::ImageMatteChannel::Alpha,
+        true,
+    );
+    assert!(alpha.details().contains("m.png · alpha · invert"));
+    let chain = Effect::chain_tagged(&[alpha], (320, 240), "v0");
+    assert!(
+        chain.contains(
+            "[v0_im0_raw]format=rgba,alphaextract,scale=320:240,negate,setpts=PTS-STARTPTS[v0_im0_mask]"
+        ),
+        "{chain}"
+    );
     assert!(Effect::masks(
         &[Effect::image_matte("m.png".into())],
         (320, 240)
@@ -725,12 +746,12 @@ fn an_image_matte_is_a_discrete_validated_alpha_subgraph() {
         Effect::image_matte("   ".into()),
         Effect::ImageMatte {
             path: "m.png".into(),
+            channel: crate::timeline::ImageMatteChannel::Luma,
+            invert: false,
             keys: vec![ImageMatteKey::new(
                 Seconds::from_integer(1),
                 Ease::Linear,
-                ImageMatteParams {
-                    path: String::new(),
-                },
+                ImageMatteParams::new(""),
             )],
             origin: Seconds::from_integer(0),
         },

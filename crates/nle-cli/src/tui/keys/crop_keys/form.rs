@@ -169,8 +169,26 @@ fn param_fields(params: &EffectKeyParams) -> Vec<FxField> {
             fields.push(float("highlights", *highlights, 'h', eq_unit(-1.0, 1.0)));
             fields.push(float("shadows", *shadows, 'd', eq_unit(-1.0, 1.0)));
         }
-        EffectKeyParams::ImageMatte { path } => {
+        EffectKeyParams::ImageMatte {
+            path,
+            channel,
+            invert,
+        } => {
             fields.push(field("path", path.clone(), FieldKind::Path, None, None));
+            fields.push(field(
+                "channel",
+                channel.as_str().to_string(),
+                FieldKind::Path,
+                None,
+                None,
+            ));
+            fields.push(field(
+                "invert",
+                invert.to_string(),
+                FieldKind::Toggle,
+                Some('i'),
+                None,
+            ));
         }
         EffectKeyParams::Lut { path } => {
             fields.push(field("path", path.clone(), FieldKind::Path, None, None));
@@ -243,10 +261,21 @@ fn parse_key_fields(
             shadows: Some(parse(7, "eq shadows")?),
             ..Default::default()
         },
-        "image-matte" => EffectArgs {
-            path: Some(value(1).to_string()),
-            ..Default::default()
-        },
+        "image-matte" => {
+            let invert = match value(3).trim().to_ascii_lowercase().as_str() {
+                "true" | "1" | "yes" | "on" => true,
+                "false" | "0" | "no" | "off" | "" => false,
+                other => {
+                    return Err(format!("invert must be true or false (got {other:?})"));
+                }
+            };
+            EffectArgs {
+                path: Some(value(1).to_string()),
+                channel: Some(value(2).to_string()),
+                invert: Some(invert),
+                ..Default::default()
+            }
+        }
         "lut" => EffectArgs {
             path: Some(value(1).to_string()),
             ..Default::default()

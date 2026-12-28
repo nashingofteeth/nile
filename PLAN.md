@@ -3,11 +3,11 @@
 Project and command: **nile**. Status: **M6 shipped; the expert foundation,
 the clipgen port and the keyed-crop renderer are merged.** The landed
 milestone history is in `docs/history.md`; this file is the forward roadmap.
-**Model versions:** Project v36/history v39. Project files are v36 (v36, or
-the build refuses); sidecar v39 (history v39). The schema pair
-(project v36 / history v39) is recorded in `docs/history.md`.
+**Model versions:** Project v37/history v40. Project files are v37 (v37, or
+the build refuses); sidecar v40 (history v40). The schema pair
+(project v37 / history v40) is recorded in `docs/history.md`.
 
-**Next up:** the 2026-12-22 audit ledger (S00–S21) and the 2026-12-23 verifiable edit loop plan (`T-20261217-verifiable-edit-loop`) are closed with 0 open findings; Stages 0–4 (`T-20261223-verifiable-evidence-bundle`, `T-20261223-verifiable-review-queue`, `T-20261223-verifiable-perception-catalog`, `T-20261223-verifiable-flagship-certification`, `T-20261223-verifiable-benchmark-mcp`) landed evidence bundles, the TUI review queue, bounded look/listen + expectation catalog, clip certification and the public 2-cam benchmark + read-only `nile-mcp` bridge. Framing, selection tightening and judge sheet policy landed; the 2026-12-25 structure audit remediation (`T-20261225-structure-audit-remediation`) split stores into `nle-store`, made the MCP split explicit, pinned macOS CI, split hotspots and fixed fixture/benchmark defaults; text-based transcript editing (`T-20261210-text-based-editing`) and visual select-mode mouse drag (`T-20261210-select-mode-drag`) landed; linked A/V and multi-cam pairs (`T-20261213-linked-av-pairs`) landed in project v34/history v37; mattes (`T-20261210-mattes`) landed in project v35/history v38; image/bitmap mattes (`T-20261227-image-matte`) landed in project v36/history v39; matte coverage in CV checks (`T-20261227-matte-cv-coverage`) landed with tracked ellipse masks, keyed matte checks and unverifiable image mattes. Linked transitions/blends (`T-20261227-linked-transitions`) landed with link-mapped add/edit across video members, audio gap compensation, linked effect fanout and blend-aware delete/range restoration. Linked gap-layout trims (`T-20261227-linked-gap-trims`) landed with per-member gap preflight, common snapped edge trims and mismatch refusal.
+**Next up:** the 2026-12-22 audit ledger (S00–S21) and the 2026-12-23 verifiable edit loop plan (`T-20261217-verifiable-edit-loop`) are closed with 0 open findings; Stages 0–4 (`T-20261223-verifiable-evidence-bundle`, `T-20261223-verifiable-review-queue`, `T-20261223-verifiable-perception-catalog`, `T-20261223-verifiable-flagship-certification`, `T-20261223-verifiable-benchmark-mcp`) landed evidence bundles, the TUI review queue, bounded look/listen + expectation catalog, clip certification and the public 2-cam benchmark + read-only `nile-mcp` bridge. Framing, selection tightening and judge sheet policy landed; the 2026-12-25 structure audit remediation (`T-20261225-structure-audit-remediation`) split stores into `nle-store`, made the MCP split explicit, pinned macOS CI, split hotspots and fixed fixture/benchmark defaults; text-based transcript editing (`T-20261210-text-based-editing`) and visual select-mode mouse drag (`T-20261210-select-mode-drag`) landed; linked A/V and multi-cam pairs (`T-20261213-linked-av-pairs`) landed in project v34/history v37; mattes (`T-20261210-mattes`) landed in project v35/history v38; image/bitmap mattes (`T-20261227-image-matte`) landed in project v36/history v39; matte coverage in CV checks (`T-20261227-matte-cv-coverage`) landed with tracked ellipse masks, keyed matte checks and unverifiable image mattes. Linked transitions/blends (`T-20261227-linked-transitions`) landed with link-mapped add/edit across video members, audio gap compensation, linked effect fanout and blend-aware delete/range restoration. Linked gap-layout trims (`T-20261227-linked-gap-trims`) landed with per-member gap preflight, common snapped edge trims and mismatch refusal; image-matte channel/invert options (`T-20261227-image-matte-options`) landed in project v37/history v40.
 `T-20261213-full-fade-clip-identity` landed in project v32/history v35: a consumed clip's id stays on the full-fade transition side as `owner`, so effects, annotations and `dd` keep addressing it.
 The text tool,
 keyed-effect stack, clip-expert canvas-space reframe, preview stream,
@@ -99,12 +99,12 @@ nile (process)                       mpv window (child) or Rex pane (kitty VO)
 | Piece | Decision |
 |---|---|
 | Crates | `nle-core` (pure model) · `nle-store` (durable stores/sidecars, filesystem I/O) · `nle-ffmpeg` (wrappers + graph compiler) · `nle-protocol` (JSON-RPC wire types + blocking client/server, serde only) · `nle-expert-kit` (expert manifest/capability check, intent drafts, stores) · `nile` package (binary `nile` + an `nle` symlink alias + TUI + mpv IPC) |
-| Project file | `nile.json` (v36, or `.nile/config.json` default) — media pool (embedded ffprobe reports), **media groups**, **annotations**, and **one or more sequences**, each with segment tracks. Exact rational times, atomic saves, validated on load; vim is a legitimate UI for it |
+| Project file | `nile.json` (v37, or `.nile/config.json` default) — media pool (embedded ffprobe reports), **media groups**, **annotations**, and **one or more sequences**, each with segment tracks. Exact rational times, atomic saves, validated on load; vim is a legitimate UI for it |
 | Preview | mpv `edl://` — instant cuts, EDL time = timeline time. Gaps → cached 10 s black file. Effects, speed changes and transitions → cached proxy renders |
 | Export | filter-graph compiler: `trim`/`atrim` + normalization + `concat`; gaps → `color`/`anullsrc`; frame-grid snapping; hw tail; `-/filter_complex` script files |
 | Encoders | `cpu` (libx264), `vaapi` (Linux/UHD 630), `qsv` (Quick Sync), `videotoolbox` (macOS), `x265` (HEVC, `max` tier), `svt-av1` |
 | Time | `Rational64` everywhere; floats only at ffmpeg/IPC boundaries |
-| Undo | per-sequence frame-topology history (segment before/after), provenance, sidecar v39 (grouped batches, media groups, annotations, timeline anchors, effect keyframes/origins, sequence audio post, subject checks, full-fade owners, adjustment layers, link ids, mattes, image mattes) |
+| Undo | per-sequence frame-topology history (segment before/after), provenance, sidecar v40 (grouped batches, media groups, annotations, timeline anchors, effect keyframes/origins, sequence audio post, subject checks, full-fade owners, adjustment layers, link ids, mattes, image mattes) |
 
 **Lessons banked in comments:** `-filter_complex_script` removed in ffmpeg
 9 → `-/filter_complex`; filter options use `:` not `,`;
@@ -116,8 +116,8 @@ mpv blocks `lavfi://` inside EDL (hence black-file cache).
   clip start is a prefix sum; overlaps unrepresentable; trailing gap ordinary.
 - **No silent compatibility** (detail in AGENTS.md): a format bump rejects
   old files and nothing migrates automatically. `nile project migrate` is the
-  explicit one-way rewrite for v25/v26/v28/v29/v30/v31/v32/v33/v34/v35 files to v36 (and backs
-  up/resets a pre-v39 history sidecar); rebuilding via `./demo.sh` remains the
+  explicit one-way rewrite for v25/v26/v28/v29/v30/v31/v32/v33/v34/v35/v36 files to v37 (and backs
+  up/resets a pre-v40 history sidecar); rebuilding via `./demo.sh` remains the
   fallback for other bumps.
 - **Media pool** shared by id: `add_asset` / `asset_usage` / guarded `remove_asset`.
 - **Id allocation** is checked: allocators issue ids from 1, never assign
@@ -164,7 +164,7 @@ editing (`i/o`, `I/O`, `s`, `_`, `dd/D`, `yy/p/P`, `u`), and extend
   `volume` plus `alimiter=limit=0.7:level=false`) and warns above ~18 dB.
 - **Migration (landed):** `nile project migrate` converts v25 point markers
   from `Anchor::Timeline` to `Anchor::Sequence` (v26 adds the sync default)
-  and backs up/resets a pre-v39 history sidecar; the version error names the
+  and backs up/resets a pre-v40 history sidecar; the version error names the
   command and backup path. There is still no silent migration, by design.
 - **Audit remediation:** batches one through nine from the durable ledger
   (`~/.local/state/nile/review/`) are merged: batch one — F02.1 state key,

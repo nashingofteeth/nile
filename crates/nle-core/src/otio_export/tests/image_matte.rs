@@ -14,12 +14,12 @@ fn image_matte_is_reported_as_a_lossy_effect() {
     );
     let keyed = Effect::ImageMatte {
         path: "a.png".into(),
+        channel: crate::timeline::ImageMatteChannel::Luma,
+        invert: false,
         keys: vec![Keyframe::new(
             Seconds::from_integer(1),
             Ease::Linear,
-            ImageMatteParams {
-                path: "b.png".into(),
-            },
+            ImageMatteParams::new("b.png"),
         )],
         origin: Seconds::from_integer(0),
     };

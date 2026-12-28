@@ -557,7 +557,7 @@ fn image_matte_keys_round_trip_and_refuse_empty_paths() {
         c.effects = vec![Effect::image_matte("a.png".into())];
     }
     let mut reg = None;
-    let spec = "effect image-matte --clip 1 --at 2 --path b.png";
+    let spec = "effect image-matte --clip 1 --at 2 --path b.png --channel alpha --invert";
     let action = parse(spec, &ParseDefaults::default()).unwrap();
     run(&mut p, &mut reg, &action).unwrap();
     let Segment::Clip(c) = &p.timeline.video_track().unwrap().segments[1] else {
@@ -568,12 +568,18 @@ fn image_matte_keys_round_trip_and_refuse_empty_paths() {
     };
     assert_eq!(keys.len(), 1);
     assert_eq!(keys[0].path, "b.png");
+    assert_eq!(keys[0].channel, crate::timeline::ImageMatteChannel::Alpha);
+    assert!(keys[0].invert);
 
     let empty = Action::EffectKey {
         track: 0,
         clip: 1,
         at: 1.5,
-        params: EffectKeyParams::ImageMatte { path: "  ".into() },
+        params: EffectKeyParams::ImageMatte {
+            path: "  ".into(),
+            channel: crate::timeline::ImageMatteChannel::Luma,
+            invert: false,
+        },
         ease: Ease::Linear,
     };
     assert!(matches!(

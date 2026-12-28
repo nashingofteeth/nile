@@ -236,12 +236,50 @@ pub struct LutParams {
     pub path: String,
 }
 
-/// Image/bitmap matte parameters: path to a luma mask image (white keeps
-/// pixels, black hides them; discrete path changes hold between keys).
+/// Which plane of an image-matte mask image carries the mask.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ImageMatteChannel {
+    /// Luma/grayscale mask: white keeps, black hides.
+    #[default]
+    Luma,
+    /// Alpha channel: opaque keeps, transparent hides.
+    Alpha,
+}
+
+impl ImageMatteChannel {
+    /// Stable spelling used by the CLI and project JSON.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Luma => "luma",
+            Self::Alpha => "alpha",
+        }
+    }
+}
+
+/// Image/bitmap matte parameters: mask image path plus channel/polarity
+/// (discrete changes hold between keys).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ImageMatteParams {
     /// Path to the mask image file.
     pub path: String,
+    /// Mask image plane (`luma` default, or `alpha`).
+    #[serde(default)]
+    pub channel: ImageMatteChannel,
+    /// Invert the mask polarity (white hides, black keeps).
+    #[serde(default)]
+    pub invert: bool,
+}
+
+impl ImageMatteParams {
+    /// Static defaults: luma channel, non-inverted.
+    pub fn new(path: impl Into<String>) -> Self {
+        Self {
+            path: path.into(),
+            channel: ImageMatteChannel::Luma,
+            invert: false,
+        }
+    }
 }
 
 impl Keyframe<CropWindow> {
@@ -327,7 +365,9 @@ impl ResolvedEffect {
                 keys: Vec::new(),
                 origin: Seconds::from_integer(0),
             },
-            ResolvedEffect::ImageMatte(m) => Effect::image_matte(m.path.clone()),
+            ResolvedEffect::ImageMatte(m) => {
+                Effect::image_matte_with(m.path.clone(), m.channel, m.invert)
+            }
             ResolvedEffect::Lut(l) => Effect::lut(l.path.clone()),
         }
     }

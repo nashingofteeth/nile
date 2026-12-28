@@ -71,6 +71,7 @@ pub const BOOL_FLAGS: &[&str] = &[
     "dump",
     "force",
     "inherit",
+    "invert",
     "json",
     "lift",
     "list",
