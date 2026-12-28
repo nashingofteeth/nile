@@ -61,11 +61,12 @@ two-sided linked audio stay reconciled.
   and the seam's left-side kind instead of positional gap replay; exact
   rational old/new spans drive both clip trims and gap deltas on a clone before
   one diff.
-- Tests: core right-only add/retime/refusal (`linked_transition.rs`), speed
-  with covering gap and black-left edge fade (`linked_speed.rs`), plus earlier
-  left-only/shared speed regressions; CLI add/retime/speed/export alignment and
-  missing/short gap refusal in `behaviour_linked_transitions.rs`. Docs
-  (`sequences`, `transitions`), PLAN and ticket updated.
+- Tests: core right-only add/retime/refusal and mixed/duplicate restoration
+  guards (`linked_right_audio.rs`), speed with covering gap and black-left edge
+  fade (`linked_speed.rs`), plus earlier left-only/shared speed regressions;
+  CLI add/retime/speed/export alignment and missing/short gap refusal in
+  `behaviour_linked_transitions.rs`. Docs (`sequences`, `transitions`), PLAN
+  and ticket updated.
 - Full gate: 4,884 passed, 0 failed, 0 ignored (3,892 default + 992 headless),
   release build and demo pass; docs gate passes after this close.
 - Review follow-up (`3e3af20f`): mixed clip-left/black-left linked video peers
@@ -75,5 +76,13 @@ two-sided linked audio stay reconciled.
   with conflicting gap adjustments. Added
   `linked_transition_refuses_mixed_left_black_peers` and noted the refusal in
   both pitfalls docs. Full gate: 4,885 passed, 0 failed, 0 ignored (3,893
+  default + 992 headless), release build and demo pass; docs gate passes after
+  this update.
+- Second review follow-up (`1391f007`): split tests into
+  `tests/run/linked_right_audio.rs` under the line cap, registered it in
+  `PITFALLS.sequences.043` and both pitfalls guard lists, and added direct
+  guards `linked_delete_refuses_mixed_left_peer_restoration` and
+  `linked_delete_dedups_duplicate_right_audio_restore` for the restore
+  hardening branches. Full gate: 4,887 passed, 0 failed, 0 ignored (3,895
   default + 992 headless), release build and demo pass; docs gate passes after
   this update.
