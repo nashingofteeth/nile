@@ -1,5 +1,5 @@
 kind: ticket
-status: active
+status: done
 area: transitions
 branch: fix/linked-right-audio-gap
 parent:
@@ -42,3 +42,29 @@ two-sided linked audio stay reconciled.
   blend duration delta; mirror the split in transition-restoration gap
   adjustments. Keep the transition-owned source span as the single source of
   truth and derive clip edges from the new duration.
+
+## Outcome
+- Branch `fix/linked-right-audio-gap`, feature commit `b71f4d28` plus this
+  close.
+- `Seam.left_black`/`BlendTimes.left_black` split right-only audio
+  compensation: a clip-left seam trims the right clip head and reuses the
+  adjacent gap (which must already cover the blend span) without growing or
+  inserting one, so the audio clip stays on the linked video seam; missing or
+  short gaps refuse with `LinkGroup` before any op. Black-left fades keep the
+  grow/insert path so the gap tracks the blend and the clip shifts to the
+  transition edge.
+- `OrigTransition.left_black` splits speed reconciliation and transition
+  restoration the same way: clip-left right-only gaps stay fixed while
+  black-left and shared/left gaps move by the blend-duration delta; shared and
+  left-only audio behavior is unchanged.
+- Rust concept: derive timeline geometry from the transition-owned source span
+  and the seam's left-side kind instead of positional gap replay; exact
+  rational old/new spans drive both clip trims and gap deltas on a clone before
+  one diff.
+- Tests: core right-only add/retime/refusal (`linked_transition.rs`), speed
+  with covering gap and black-left edge fade (`linked_speed.rs`), plus earlier
+  left-only/shared speed regressions; CLI add/retime/speed/export alignment and
+  missing/short gap refusal in `behaviour_linked_transitions.rs`. Docs
+  (`sequences`, `transitions`), PLAN and ticket updated.
+- Full gate: 4,884 passed, 0 failed, 0 ignored (3,892 default + 992 headless),
+  release build and demo pass; docs gate passes after this close.
