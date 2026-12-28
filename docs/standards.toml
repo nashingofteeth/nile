@@ -2822,7 +2822,7 @@ id = "PITFALLS.sequences.043"
 statement = "Linked transitions map blends across video members and gap-compensate audio; speed re-trims gaps; effects fan out; delete/range restores handles/gaps and full-clip fades refuse."
 kind = "enforced"
 doc = "docs/pitfalls/sequences.md#where-the-sound-comes-from"
-enforced_by = ["test:crates/nle-core/src/action/tests/run/linked_transition.rs", "test:crates/nle-core/src/action/tests/run/linked_right_audio.rs", "test:crates/nle-core/src/action/tests/run/linked_speed.rs", "test:crates/nle-cli/tests/behaviour_linked_transitions.rs"]
+enforced_by = ["test:crates/nle-core/src/action/tests/run/linked_transition.rs", "test:crates/nle-core/src/action/tests/run/linked_right_audio.rs", "test:crates/nle-core/src/action/tests/run/linked_speed.rs", "test:crates/nle-core/src/action/tests/run/linked_unlinked_speed.rs", "test:crates/nle-cli/tests/behaviour_linked_transitions.rs"]
 
 [[rule]]
 id = "PITFALLS.sequences.044"
