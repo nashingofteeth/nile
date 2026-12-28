@@ -344,6 +344,23 @@ fn linked_speed_reconciles_transition_audio_gap_and_exports() {
         assert_eq!(segs[2]["Clip"]["asset_in"], "1/1", "track {track}");
     }
 
+    let before = project(&s);
+    let history: Value = serde_json::from_str(&s.ok(&["history", "--json"])).unwrap();
+    let depth = history["depth"].as_u64().expect("history depth");
+    let noop = s.ok(&["speed", &a[0], "200"]);
+    assert!(noop.contains("unchanged"), "{noop}");
+    let history: Value = serde_json::from_str(&s.ok(&["history", "--json"])).unwrap();
+    assert_eq!(
+        history["depth"].as_u64(),
+        Some(depth),
+        "no-op adds no history"
+    );
+    assert_eq!(
+        project(&s),
+        before,
+        "current linked rate leaves the project alone"
+    );
+
     s.export("speed-gap.mp4");
     s.assert_dur("speed-gap.mp4", 5.0, "video and audio ends stay aligned");
     s.assert_px("speed-gap.mp4", 0.5, RED, "early A red");

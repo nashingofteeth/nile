@@ -579,7 +579,28 @@ pub(super) fn speed_plan(
             && let Some(si) = tr.clip_index(m.clip.id)
         {
             for ti in [si.checked_sub(1), Some(si + 1)].into_iter().flatten() {
-                if let Some(Segment::Transition(t)) = tr.segments.get(ti) {
+                let Some(Segment::Transition(t)) = tr.segments.get(ti) else {
+                    continue;
+                };
+                let outgoing = ti > si;
+                let side = if outgoing { &t.a } else { &t.b };
+                let participates = match side {
+                    crate::timeline::TransitionSource::Clip {
+                        asset,
+                        src_in,
+                        owner: None,
+                        ..
+                    } if outgoing => *asset == m.clip.asset && *src_in == m.clip.asset_out,
+                    crate::timeline::TransitionSource::Clip {
+                        asset,
+                        src_out,
+                        owner: None,
+                        ..
+                    } => !outgoing && *asset == m.clip.asset && *src_out == m.clip.asset_in,
+                    _ => false,
+                };
+                if participates {
+                    peer_transitions(project, m.track, ti)?;
                     affected.insert(t.id);
                 }
             }

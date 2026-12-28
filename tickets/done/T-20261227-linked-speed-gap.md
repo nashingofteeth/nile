@@ -62,13 +62,23 @@ deferred from the linked-transitions slice.
   than replaying positional trims.
 - Tests: core `linked_speed_reconciles_transition_gap_and_neighbour_audio`
   (long blend shrink, multi-cam dedup, audio/video edge and end alignment,
-  one undo) and `linked_speed_refuses_missing_audio_gap_before_editing`; CLI
-  `linked_speed_reconciles_transition_audio_gap_and_exports` (show fields,
-  export duration/pixels, transition proxy presence, undo). Docs
-  (`sequences`, `transitions`), rule `PITFALLS.sequences.043` and PLAN
-  updated.
+  one undo), slowdown/right-side slope and neighbour reclaim
+  (`linked_speed_reconciles_slowdown_and_right_side_transition_gap`),
+  current-rate no-op, owned fade beside a linked clip, missing/mismatched
+  audio gap refusal, missing peer video transition refusal and an unlinked
+  speed regression; CLI `linked_speed_reconciles_transition_audio_gap_and_exports`
+  (show fields, repeated speed no-op, export duration/pixels, transition
+  proxy presence, undo). Docs (`sequences`, `transitions`), rule
+  `PITFALLS.sequences.043` and PLAN updated.
+- Review follow-up: affected transitions only collect when the linked video
+  member actually owns that side (`owner: None` and matching asset/source),
+  so an unrelated full-clip fade is ignored; pre-edit audio layout checks
+  require clips at the seam and gaps equal to the old transition duration;
+  multi-cam peer transitions are validated before applying; slowdown,
+  right-side, no-op, mismatch/owned-fade and unlinked tests added.
 - Full gate: 4,869 passed, 0 failed, 0 ignored (3,879 default + 990 headless),
-  release build and demo pass; docs gate passes after this close.
+  release build and demo pass; docs gate passes after this close. Review
+  follow-up rerun recorded in the branch commit.
 - Residual risk: speed changes on an unlinked clip beside a linked transition
   still use the ordinary single-track path (linked audio on the surviving side
   is only reconciled when the addressed group is linked).

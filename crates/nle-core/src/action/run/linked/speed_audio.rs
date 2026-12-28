@@ -27,6 +27,7 @@ struct ClipUpdate {
 }
 
 struct OrigTransition {
+    start: Seconds,
     dur: Seconds,
     left: Option<LinkId>,
     right: Option<LinkId>,
@@ -177,6 +178,7 @@ fn semantic_transitions(
             originals.insert(
                 t.id,
                 OrigTransition {
+                    start: tr.start_of(i),
                     dur: t.dur,
                     left,
                     right,
@@ -208,14 +210,14 @@ fn semantic_transitions(
             *orig.dur.denom(),
         );
         if let Some((prev, prev_orig)) = semantic.get(&key) {
-            if *prev != new_dur {
+            if *prev != new_dur || prev_orig.start != orig.start {
                 let link = prev_orig
                     .left
                     .or(prev_orig.right)
                     .expect("semantic transition has a link side");
                 return Err(layout(
                     link,
-                    "linked transition durations disagree after speed change",
+                    "linked transition layouts disagree after speed change",
                 ));
             }
         } else {
@@ -223,6 +225,77 @@ fn semantic_transitions(
         }
     }
     Ok(semantic.into_values().collect())
+}
+
+fn validate_layout(
+    project: &Project,
+    orig: &OrigTransition,
+    left_audio: &BTreeMap<usize, Member>,
+    right_audio: &BTreeMap<usize, Member>,
+    link: LinkId,
+) -> Result<(), EditError> {
+    let end = checked_add(&orig.start, &orig.dur)
+        .ok_or(EditError::TooLong(crate::timeline::MAX_TIMELINE_SECONDS))?;
+    for (track, member) in left_audio {
+        let tr = project
+            .timeline
+            .track(*track)
+            .ok_or(EditError::TrackNotFound(*track))?;
+        let idx = tr.clip_index(member.clip.id).ok_or_else(|| {
+            layout(
+                link,
+                format!("linked audio clip #{} vanished", member.clip.id),
+            )
+        })?;
+        let dur = member
+            .clip
+            .checked_duration()
+            .ok_or(EditError::TooLong(crate::timeline::MAX_TIMELINE_SECONDS))?;
+        let clip_end = checked_add(&tr.start_of(idx), &dur)
+            .ok_or(EditError::TooLong(crate::timeline::MAX_TIMELINE_SECONDS))?;
+        if clip_end != orig.start {
+            return Err(layout(link, "linked audio clip is not beside the blend"));
+        }
+        let Some(Segment::Gap(gap)) = tr.segments.get(idx + 1) else {
+            return Err(layout(link, "linked audio blend gap is missing"));
+        };
+        if gap.duration != orig.dur {
+            return Err(layout(
+                link,
+                "linked audio blend gap does not match the transition",
+            ));
+        }
+    }
+    for (track, member) in right_audio {
+        let tr = project
+            .timeline
+            .track(*track)
+            .ok_or(EditError::TrackNotFound(*track))?;
+        let idx = tr.clip_index(member.clip.id).ok_or_else(|| {
+            layout(
+                link,
+                format!("linked audio clip #{} vanished", member.clip.id),
+            )
+        })?;
+        if tr.start_of(idx) != end {
+            return Err(layout(link, "linked audio clip is not beside the blend"));
+        }
+        if !left_audio.contains_key(track) {
+            let gap_index = idx
+                .checked_sub(1)
+                .ok_or_else(|| layout(link, "linked audio blend gap is missing"))?;
+            let Some(Segment::Gap(gap)) = tr.segments.get(gap_index) else {
+                return Err(layout(link, "linked audio blend gap is missing"));
+            };
+            if gap.duration != orig.dur {
+                return Err(layout(
+                    link,
+                    "linked audio blend gap does not match the transition",
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn collect_updates(
@@ -241,6 +314,7 @@ fn collect_updates(
         let left_audio = audio_members(project, orig.left)?;
         let right_audio = audio_members(project, orig.right)?;
         let link = orig.left.or(orig.right).expect("linked transition side");
+        validate_layout(project, orig, &left_audio, &right_audio, link)?;
         for (track, member) in &left_audio {
             let old = &member.clip;
             let current = post_clip(post, *track, old.id, link)?;
