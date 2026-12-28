@@ -88,12 +88,14 @@ deferred from the linked-transitions slice.
   guard file is registered in `PITFALLS.sequences.043` and both pitfalls guard
   lists. Full gate: 4,877 passed, 0 failed, 0 ignored (3,887 default + 990
   headless), release build and demo pass; docs gate passes after this update.
-- Third review follow-up: the relaxed right-side seam check let speed move a
-  right-only clip whose add layout already sits past the seam (add shifts it
-  by the blend duration). Speed now requires right audio clips at the seam
-  again and refuses that layout with `LinkGroup` without editing; the
-  underlying right-only add/edit alignment is filed as
-  `T-20261227-linked-right-audio-gap`.
+- Third review follow-up (`d7798378`): the relaxed right-side seam check let
+  speed move a right-only clip whose add layout already sits past the seam
+  (add shifts it by the blend duration). Speed now requires right audio clips
+  at the seam again and refuses that layout with `LinkGroup` without editing;
+  the underlying right-only add/edit alignment is filed as
+  `T-20261227-linked-right-audio-gap`. Full gate: 4,877 passed, 0 failed, 0
+  ignored (3,887 default + 990 headless), release build and demo pass; docs
+  gate passes after this update.
 - Residual risk: speed changes on an unlinked clip beside a linked transition
   still use the ordinary single-track path (linked audio on the surviving side
   is only reconciled when the addressed group is linked). Right-only linked
