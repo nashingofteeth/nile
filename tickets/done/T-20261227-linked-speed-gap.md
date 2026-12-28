@@ -1,5 +1,5 @@
 kind: ticket
-status: active
+status: done
 area: transitions
 branch: fix/linked-speed-gap
 parent:
@@ -44,3 +44,31 @@ deferred from the linked-transitions slice.
   base sync runs once. Rust concept: keep the transition's owned span as the
   single source of truth and derive audio trims from exact rational old/new
   spans instead of positional replay.
+
+## Outcome
+- Branch `fix/linked-speed-gap`, commit `7c73499b` plus this close.
+- `action/run/linked/speed_audio.rs` collects transition ids adjacent to
+  retimed linked video members from the pre-edit project, deduplicates
+  multi-cam peer transitions by link sides and old duration, and derives each
+  audio compensation clip's new head/tail edge from the old clip bounds plus
+  old/new transition duration and post-speed clip rate. Adjacent compensation
+  gaps move by the transition duration delta (including a reclaimed neighbour
+  handle); missing/conflicting layouts refuse with `LinkGroup` before apply.
+- `linked::speed_plan` runs per-member `set_speed_on` batches on a clone,
+  reconciles the audio layout, and emits one post-diff `LinkedPlan` so base
+  sync and undo remain one entry; unlinked speed paths are unchanged.
+- Rust concept: treat the transition's owned source span as the source of
+  truth and recompute audio edges from exact rational old/new spans rather
+  than replaying positional trims.
+- Tests: core `linked_speed_reconciles_transition_gap_and_neighbour_audio`
+  (long blend shrink, multi-cam dedup, audio/video edge and end alignment,
+  one undo) and `linked_speed_refuses_missing_audio_gap_before_editing`; CLI
+  `linked_speed_reconciles_transition_audio_gap_and_exports` (show fields,
+  export duration/pixels, transition proxy presence, undo). Docs
+  (`sequences`, `transitions`), rule `PITFALLS.sequences.043` and PLAN
+  updated.
+- Full gate: 4,869 passed, 0 failed, 0 ignored (3,879 default + 990 headless),
+  release build and demo pass; docs gate passes after this close.
+- Residual risk: speed changes on an unlinked clip beside a linked transition
+  still use the ordinary single-track path (linked audio on the surviving side
+  is only reconciled when the addressed group is linked).
