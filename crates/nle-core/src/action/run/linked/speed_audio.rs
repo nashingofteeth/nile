@@ -151,11 +151,17 @@ struct Updates {
     gaps: BTreeMap<(usize, u32, GapSide), (Seconds, LinkId)>,
 }
 
+struct SemanticTransition {
+    new_start: Seconds,
+    new_dur: Seconds,
+    orig: OrigTransition,
+}
+
 fn semantic_transitions(
     project: &Project,
     post: &Project,
     affected: &BTreeSet<u32>,
-) -> Result<Vec<(Seconds, OrigTransition)>, EditError> {
+) -> Result<Vec<SemanticTransition>, EditError> {
     let mut originals: BTreeMap<u32, OrigTransition> = BTreeMap::new();
     for tr in &project.timeline.tracks {
         for (i, seg) in tr.segments.iter().enumerate() {
@@ -188,21 +194,21 @@ fn semantic_transitions(
             );
         }
     }
-    let mut post_durs: BTreeMap<u32, Seconds> = BTreeMap::new();
+    let mut post_geom: BTreeMap<u32, (Seconds, Seconds)> = BTreeMap::new();
     for tr in &post.timeline.tracks {
-        for seg in &tr.segments {
+        for (i, seg) in tr.segments.iter().enumerate() {
             if let Segment::Transition(t) = seg
                 && affected.contains(&t.id)
             {
-                post_durs.insert(t.id, t.dur);
+                post_geom.insert(t.id, (tr.start_of(i), t.dur));
             }
         }
     }
     // Multi-cam peer transitions represent the same semantic transition;
-    // deduplicate by link sides + old duration and require one new duration.
-    let mut semantic: BTreeMap<SemanticKey, (Seconds, OrigTransition)> = BTreeMap::new();
+    // deduplicate by link sides + old duration and require one new span.
+    let mut semantic: BTreeMap<SemanticKey, (Seconds, Seconds, OrigTransition)> = BTreeMap::new();
     for (id, orig) in originals {
-        let Some(new_dur) = post_durs.get(&id).copied() else {
+        let Some(&(new_start, new_dur)) = post_geom.get(&id) else {
             continue;
         };
         let key = (
@@ -211,8 +217,9 @@ fn semantic_transitions(
             *orig.dur.numer(),
             *orig.dur.denom(),
         );
-        if let Some((prev, prev_orig)) = semantic.get(&key) {
-            if *prev != new_dur
+        if let Some((prev_start, prev_dur, prev_orig)) = semantic.get(&key) {
+            if *prev_dur != new_dur
+                || *prev_start != new_start
                 || prev_orig.start != orig.start
                 || prev_orig.left_black != orig.left_black
             {
@@ -226,10 +233,17 @@ fn semantic_transitions(
                 ));
             }
         } else {
-            semantic.insert(key, (new_dur, orig));
+            semantic.insert(key, (new_start, new_dur, orig));
         }
     }
-    Ok(semantic.into_values().collect())
+    Ok(semantic
+        .into_values()
+        .map(|(new_start, new_dur, orig)| SemanticTransition {
+            new_start,
+            new_dur,
+            orig,
+        })
+        .collect())
 }
 
 fn validate_layout(
@@ -304,16 +318,24 @@ fn validate_layout(
 fn collect_updates(
     project: &Project,
     post: &Project,
-    semantic: &[(Seconds, OrigTransition)],
+    semantic: &[SemanticTransition],
 ) -> Result<Updates, EditError> {
     let mut updates = Updates {
         clips: BTreeMap::new(),
         gaps: BTreeMap::new(),
     };
     let too_long = || EditError::TooLong(crate::timeline::MAX_TIMELINE_SECONDS);
-    for (new_dur, orig) in semantic {
+    for SemanticTransition {
+        new_start,
+        new_dur,
+        orig,
+    } in semantic
+    {
         let old_dur = orig.dur;
         let delta_dur = checked_sub(new_dur, &old_dur).ok_or_else(too_long)?;
+        let old_end = checked_add(&orig.start, &old_dur).ok_or_else(too_long)?;
+        let new_end = checked_add(new_start, new_dur).ok_or_else(too_long)?;
+        let delta_end = checked_sub(&new_end, &old_end).ok_or_else(too_long)?;
         let left_audio = audio_members(project, orig.left)?;
         let right_audio = audio_members(project, orig.right)?;
         let link = orig.left.or(orig.right).expect("linked transition side");
@@ -356,25 +378,24 @@ fn collect_updates(
             .copied()
             .collect();
         for track in tracks {
+            // Left/shared audio gaps move with the blend duration; right-only
+            // gaps before the clip follow the transition end so an unlinked
+            // left clip retime (which moves the end) keeps the clip on it.
             let slot = if let Some(member) = left_audio.get(&track) {
-                Some((track, member.clip.id, GapSide::After))
-            } else if let Some(member) = right_audio.get(&track) {
-                // Clip-left right-only audio keeps the pre-existing gap before
-                // its clip unchanged; black-left fades and shared/left audio
-                // grow it with the blend delta.
-                orig.left_black
-                    .then_some((track, member.clip.id, GapSide::Before))
+                Some((track, member.clip.id, GapSide::After, delta_dur))
             } else {
-                None
+                right_audio
+                    .get(&track)
+                    .map(|member| (track, member.clip.id, GapSide::Before, delta_end))
             };
-            let Some(slot) = slot else {
+            let Some((track, clip_id, side, delta)) = slot else {
                 continue;
             };
             let entry = updates
                 .gaps
-                .entry(slot)
+                .entry((track, clip_id, side))
                 .or_insert((Seconds::from_integer(0), link));
-            entry.0 = checked_add(&entry.0, &delta_dur).ok_or_else(too_long)?;
+            entry.0 = checked_add(&entry.0, &delta).ok_or_else(too_long)?;
         }
     }
     Ok(updates)

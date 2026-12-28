@@ -15,6 +15,7 @@ mod linked_gap_trim;
 mod linked_right_audio;
 mod linked_speed;
 mod linked_transition;
+mod linked_unlinked_speed;
 mod purge;
 mod replace;
 mod speed;

@@ -483,3 +483,71 @@ fn right_only_linked_transition_refuses_a_missing_or_short_audio_gap() {
         assert_eq!(project(&s), before);
     }
 }
+
+#[test]
+fn unlinked_speed_reconciles_linked_transition_audio_gap_and_exports() {
+    let s = Sandbox::new();
+    s.ok(&["init"]);
+    s.ok(&["track", "add", "audio"]);
+    for clip in [("red.mp4", "0", "4"), ("green.mp4", "4", "4")] {
+        s.ok(&[
+            "add", clip.0, "--track", "1", "--at", clip.1, "--in", "0", "--out", clip.2,
+        ]);
+    }
+    s.ok(&[
+        "add", "red.mp4", "--track", "2", "--at", "0", "--in", "0", "--out", "1",
+    ]);
+    s.ok(&["gap", "--track", "2", "--at", "1", "--frames", "90"]);
+    s.ok(&[
+        "add",
+        "green.mp4",
+        "--track",
+        "2",
+        "--at",
+        "4",
+        "--in",
+        "0",
+        "--out",
+        "4",
+    ]);
+    let video_red = clip_ids(&s, 0)[0].clone();
+    let video_green = clip_ids(&s, 0)[1].clone();
+    let audio_green = clip_ids(&s, 1)[1].clone();
+    s.ok(&["link", &video_green, &audio_green]);
+    s.ok(&["transition", "--track", "1", "--at", "4", "--frames", "60"]);
+
+    s.ok(&["speed", &video_red, "200"]);
+    let p = project(&s);
+    let video = segments(&p, 0);
+    let audio = segments(&p, 1);
+    assert_eq!(video[0]["Clip"]["speed"], "2/1");
+    assert_eq!(video[0]["Clip"]["asset_out"], "59/15");
+    assert_eq!(video[1]["Transition"]["dur"], "1/30");
+    assert_eq!(video[2]["Clip"]["asset_in"], "1/30");
+    assert_eq!(audio[0]["Clip"]["asset_out"], "1/1");
+    assert_eq!(
+        audio[1]["Gap"]["duration"], "1/1",
+        "gap follows transition end"
+    );
+    assert_eq!(
+        audio[2]["Clip"]["asset_in"], "1/30",
+        "linked audio follows video"
+    );
+    assert_eq!(audio[2]["Clip"]["speed"], "1/1");
+
+    s.export("unlinked-speed-gap.mp4");
+    s.assert_dur(
+        "unlinked-speed-gap.mp4",
+        179.0 / 30.0,
+        "video/audio ends align",
+    );
+    s.assert_px("unlinked-speed-gap.mp4", 0.5, RED, "early red video");
+    s.assert_px("unlinked-speed-gap.mp4", 5.0, GREEN, "late green video");
+
+    s.ok(&["undo"]);
+    let p = project(&s);
+    let audio = segments(&p, 1);
+    assert_eq!(audio[1]["Gap"]["duration"], "3/1");
+    assert_eq!(audio[2]["Clip"]["asset_in"], "2/1");
+    assert_eq!(segments(&p, 0)[0]["Clip"]["speed"], "1/1");
+}
