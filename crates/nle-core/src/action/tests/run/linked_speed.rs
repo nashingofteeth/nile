@@ -323,6 +323,67 @@ fn linked_speed_refuses_misaligned_right_audio_gap() {
 }
 
 #[test]
+fn linked_speed_refuses_misaligned_right_audio_gap_without_preexisting_gap() {
+    // With contiguous audio clips the right-only add path inserts a gap
+    // before the clip, shifting it off the seam too; speed refuses before any
+    // edit until T-20261227-linked-right-audio-gap fixes add/edit alignment.
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let asset = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset")
+        .0;
+    p.timeline.add_track(TrackKind::Audio);
+    let clip = |id, start, end| {
+        Segment::Clip(Clip {
+            id,
+            asset,
+            asset_in: Seconds::from_integer(start),
+            asset_out: Seconds::from_integer(end),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+            link: None,
+        })
+    };
+    p.timeline.tracks[0].segments = vec![clip(1, 0, 4), clip(2, 0, 4)];
+    p.timeline.tracks[1].segments = vec![clip(3, 0, 4), clip(4, 0, 4)];
+    let mut h = History::default();
+    let mut reg = None;
+    run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::Link { clips: vec![2, 4] },
+        0.0,
+    )
+    .unwrap();
+    let long = Action::Transition {
+        track: 0,
+        at: 4.0,
+        kind: Some(TransitionKind::Dissolve),
+        len: Some(TransitionLen::Frames(90)),
+    };
+    run_action(&mut p, &mut h, &mut reg, &long, 4.0).unwrap();
+    assert!(matches!(
+        p.timeline.tracks[1].segments.get(1),
+        Some(Segment::Gap(_))
+    ));
+    let before = p.clone();
+    let depth = h.depth();
+    let err = run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &set_speed_action(2, Seconds::from_integer(2)),
+        0.0,
+    )
+    .unwrap_err();
+    assert!(matches!(err, EditError::LinkGroup(_, _)), "{err}");
+    assert_eq!(p.timeline.tracks, before.timeline.tracks);
+    assert_eq!(h.depth(), depth);
+}
+
+#[test]
 fn linked_speed_current_rate_is_noop() {
     let (mut p, reg, mut h) = setup();
     let mut reg = reg;

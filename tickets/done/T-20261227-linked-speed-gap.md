@@ -99,5 +99,6 @@ deferred from the linked-transitions slice.
 - Residual risk: speed changes on an unlinked clip beside a linked transition
   still use the ordinary single-track path (linked audio on the surviving side
   is only reconciled when the addressed group is linked). Right-only linked
-  audio transitions with an existing adjacent gap need the deferred ticket
-  before speed can reconcile them.
+  audio transitions (with or without an existing adjacent gap) need the
+  deferred ticket `T-20261227-linked-right-audio-gap` before speed can
+  reconcile them; both layouts currently refuse with `LinkGroup`.

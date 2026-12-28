@@ -14,8 +14,9 @@ grows the gap before the clip by the blend duration, so the audio clip start
 moves to seam + blend while the linked video peer stays at the seam; a later
 transition retime already refuses (`linked clip #N is not beside the blend`).
 `T-20261227-linked-speed-gap` now refuses that misaligned layout with
-`LinkGroup` instead of shifting the offset again. Left-only pre-existing gaps
-and two-sided linked audio are reconciled.
+`LinkGroup` instead of shifting the offset again, both when a gap existed and
+when add inserted one before contiguous audio clips. Left-only pre-existing
+gaps and two-sided linked audio are reconciled.
 
 ## Acceptance
 - [ ] Right-only clip-clip linked audio transitions place the compensation gap
