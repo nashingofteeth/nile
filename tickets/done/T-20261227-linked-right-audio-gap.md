@@ -93,3 +93,9 @@ two-sided linked audio stay reconciled.
   differing-gap-adjust arm. Full gate: 4,888 passed, 0 failed, 0 ignored
   (3,896 default + 992 headless), release build and demo pass; docs gate
   passes after this update.
+- Fourth review follow-up (`b3cd5683`): exposed
+  `restore_removed_transitions` to action tests under `cfg(test)` and added
+  `linked_delete_refuses_duplicate_right_audio_restore_with_differing_duration`
+  to directly guard the differing-duration duplicate-refusal arm. Full gate:
+  4,889 passed, 0 failed, 0 ignored (3,897 default + 992 headless), release
+  build and demo pass; docs gate passes after this update.
