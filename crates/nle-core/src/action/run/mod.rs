@@ -13,6 +13,8 @@ mod adjustment;
 mod annotations;
 mod effect;
 mod linked;
+#[cfg(test)]
+pub(crate) use linked::restore_removed_transitions;
 mod ops;
 mod replace;
 mod sync;

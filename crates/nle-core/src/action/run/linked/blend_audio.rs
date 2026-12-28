@@ -661,7 +661,7 @@ fn apply_track_restores(
 /// removed and a linked neighbour got its borrowed handle back (delete/range).
 /// A shared compensation gap is reduced once per removed transition even when
 /// both its clip sides survive and are restored.
-pub(super) fn restore_removed_transitions(
+pub(crate) fn restore_removed_transitions(
     project: &Project,
     post: &mut Project,
 ) -> Result<HashSet<usize>, EditError> {

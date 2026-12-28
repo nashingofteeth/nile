@@ -502,3 +502,79 @@ fn linked_delete_refuses_conflicting_duplicate_right_audio_restore() {
     assert_eq!(p.timeline.tracks, before.timeline.tracks);
     assert_eq!(h.depth(), 0);
 }
+
+#[test]
+fn linked_delete_refuses_duplicate_right_audio_restore_with_differing_duration() {
+    // Direct restoration guard for two clip-left transitions of different
+    // lengths sharing the right link/audio member: the duplicate right audio
+    // restore durations disagree, so restoration refuses rather than restoring
+    // one arbitrary duration.
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let asset = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset")
+        .0;
+    p.timeline.add_track(TrackKind::Video);
+    p.timeline.add_track(TrackKind::Audio);
+    p.timeline.add_track(TrackKind::Video);
+    let right = crate::project::LinkId::new(1).unwrap();
+    let left_a = crate::project::LinkId::new(2).unwrap();
+    let left_b = crate::project::LinkId::new(3).unwrap();
+    let clip = |id, start, end, link| {
+        Segment::Clip(Clip {
+            id,
+            asset,
+            asset_in: Seconds::from_integer(start),
+            asset_out: Seconds::from_integer(end),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+            link,
+        })
+    };
+    let side = |start, end| TransitionSource::Clip {
+        asset,
+        src_in: Seconds::from_integer(start),
+        src_out: Seconds::from_integer(end),
+        effects: Vec::new(),
+        owner: None,
+    };
+    let transition = |id, dur| {
+        Segment::Transition(Transition {
+            id,
+            dur,
+            kind: TransitionKind::Dissolve,
+            a: side(3, 4),
+            b: side(0, 1),
+        })
+    };
+    let gap4 = || {
+        Segment::Gap(crate::timeline::Gap {
+            duration: Seconds::from_integer(4),
+        })
+    };
+    p.timeline.tracks[0].segments = vec![
+        clip(1, 0, 3, Some(left_a)),
+        transition(8, Seconds::from_integer(1)),
+        clip(2, 1, 4, Some(right)),
+    ];
+    p.timeline.tracks[1].segments = vec![
+        clip(3, 0, 3, Some(left_b)),
+        transition(9, Seconds::from_integer(2)),
+        clip(4, 1, 4, Some(right)),
+    ];
+    p.timeline.tracks[2].segments = vec![gap4(), clip(5, 1, 4, Some(right))];
+    p.timeline.tracks[3].segments = vec![clip(6, 0, 4, Some(left_a)), clip(7, 0, 4, Some(left_b))];
+    let mut post = p.clone();
+    post.timeline.tracks[0].segments =
+        vec![clip(1, 0, 4, Some(left_a)), clip(2, 0, 4, Some(right))];
+    post.timeline.tracks[1].segments =
+        vec![clip(3, 0, 4, Some(left_b)), clip(4, 0, 4, Some(right))];
+    let before = post.clone();
+    let err = crate::action::run::restore_removed_transitions(&p, &mut post).unwrap_err();
+    assert!(
+        matches!(&err, EditError::LinkGroup(_, msg) if msg.contains("layouts disagree")),
+        "{err}"
+    );
+    assert_eq!(post.timeline.tracks, before.timeline.tracks);
+}
