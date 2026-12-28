@@ -1,5 +1,5 @@
 kind: ticket
-status: active
+status: done
 area: transitions
 branch: fix/unlinked-speed-linked-transition
 parent:
@@ -44,3 +44,35 @@ side are not reconciled, so the linked video/audio pair drifts.
   left/shared gaps keep the blend-duration delta. Rust concept: keep one
   transition-owned span as the source of truth and preflight on a cloned
   project before one diff/undo entry.
+
+## Outcome
+- Branch `fix/unlinked-speed-linked-transition`, feature commit `6ef90d62` plus
+  this close.
+- `linked::speed_plan` now handles an unlinked addressed clip beside a
+  participating transition that touches a linked side: it collects the
+  affected transition ids (and any linked peer transition ids), validates peer
+  transitions, applies the ordinary `set_speed_on` batch on a clone, runs
+  `speed_audio::reconcile_after_speed`, and emits one post-diff `LinkedPlan`
+  with touched/skip-sync tracks. Unlinked speed with no linked transition still
+  returns `None` and uses the ordinary path unchanged.
+- `speed_audio` records the post transition start/end: left/shared audio gaps
+  keep the blend-duration delta while right-only gaps before the clip follow
+  the transition end delta, so an unlinked-left retime moving the transition
+  end shifts the linked right audio clip onto the video seam. Missing peers
+  and mismatched audio layouts refuse `LinkGroup` before applying; current-rate
+  remains a no-op and undo stays one entry.
+- Rust concept: treat the transition-owned source span and timeline endpoints
+  as the source of truth, derive audio trims/gap deltas from exact rational
+  old/new spans on a cloned project, and emit one diff.
+- Tests: core `linked_unlinked_speed.rs` (unlinked left beside right-linked
+  clip-left gap, unlinked right beside left-linked gap delta, mismatch refusal,
+  missing peer refusal) and CLI
+  `unlinked_speed_reconciles_linked_transition_audio_gap_and_exports`
+  (show fields, export duration/pixels, undo). Docs (`sequences`,
+  `transitions`), `PITFALLS.sequences.043` guard list, PLAN and ticket updated.
+- Full gate: 4,895 passed, 0 failed, 0 ignored (3,902 default + 993 headless),
+  release build and demo pass; docs gate passes after this close.
+- Residual risk: unlinked-clip speed beside a linked transition spanning
+  multiple linked video peer tracks is refused by the layout/peer checks
+  rather than retiming those peer video transitions; single-video-track linked
+  surviving sides are supported.
