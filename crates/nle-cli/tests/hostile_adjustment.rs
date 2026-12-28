@@ -19,40 +19,40 @@ fn video_track(project: &mut serde_json::Value) -> &mut Vec<serde_json::Value> {
 }
 
 #[test]
-fn old_project_and_history_versions_are_refused_for_v36_v39() {
+fn old_project_and_history_versions_are_refused_for_v37_v40() {
     let s = Sandbox::new();
     s.base();
     let mut v: serde_json::Value = serde_json::from_str(&s.read(P)).expect("json");
-    assert_eq!(v["version"], 36);
-    v["version"] = json!(33);
+    assert_eq!(v["version"], 37);
+    v["version"] = json!(36);
     s.write(P, &serde_json::to_string_pretty(&v).unwrap());
     let old = s.err(&["show"]);
     assert!(
-        old.contains("project version 33 is not supported") && old.contains("v36"),
+        old.contains("project version 36 is not supported") && old.contains("v37"),
         "{old}"
     );
     assert!(old.contains("nile project migrate"), "{old}");
     // The old file is untouched by the read.
     let still: serde_json::Value = serde_json::from_str(&s.read(P)).unwrap();
-    assert_eq!(still["version"], 33);
+    assert_eq!(still["version"], 36);
 
     s.base();
     let history = s.state_dir().join("history.json");
     std::fs::create_dir_all(history.parent().unwrap()).unwrap();
-    std::fs::write(&history, r#"{"version":36,"stacks":{}}"#).unwrap();
+    std::fs::write(&history, r#"{"version":39,"stacks":{}}"#).unwrap();
     let old_hist = s.err(&["history"]);
     assert!(
-        old_hist.contains("history version 36 unsupported") && old_hist.contains("v39"),
+        old_hist.contains("history version 39 unsupported") && old_hist.contains("v40"),
         "{old_hist}"
     );
     let out = s.err(&["split", "--at", "1"]);
-    assert!(out.contains("history version 36 unsupported"), "{out}");
-    // Migrate explicitly resets the old sidecar (backed up) and leaves v36
+    assert!(out.contains("history version 39 unsupported"), "{out}");
+    // Migrate explicitly resets the old sidecar (backed up) and leaves v37
     // current.
     let migrated = s.ok(&["project", "migrate"]);
-    assert!(migrated.contains("already v36"), "{migrated}");
+    assert!(migrated.contains("already v37"), "{migrated}");
     assert!(!history.exists());
-    assert!(history.with_extension("json.v36.bak").exists());
+    assert!(history.with_extension("json.v39.bak").exists());
     assert_eq!(s.ok(&["history"]), "no history for sequence #1\n");
 }
 

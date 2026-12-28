@@ -408,12 +408,12 @@ fn a_dip_color_round_trips_through_the_sidecar_and_undo() {
 }
 
 #[test]
-fn a_v38_sidecar_is_refused_after_the_v39_bump() {
+fn a_v39_sidecar_is_refused_after_the_v40_bump() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("v38.json");
-    std::fs::write(&path, r#"{"version":38,"stacks":{}}"#).unwrap();
+    let path = dir.path().join("v39.json");
+    std::fs::write(&path, r#"{"version":39,"stacks":{}}"#).unwrap();
     let err = Histories::load(&path).unwrap_err().to_string();
-    assert!(err.contains("history version 38"), "{err}");
+    assert!(err.contains("history version 39"), "{err}");
     assert!(!err.contains("missing field"), "{err}");
 }
 
@@ -504,7 +504,13 @@ fn a_matte_round_trips_through_the_sidecar_and_undo() {
 #[test]
 fn an_image_matte_round_trips_through_the_sidecar_and_undo() {
     let mut p = fixture();
-    let effect = Effect::image_matte("/masks/mask.png".into());
+    let effect = Effect::ImageMatte {
+        path: "/masks/mask.png".into(),
+        channel: nle_core::timeline::ImageMatteChannel::Alpha,
+        invert: true,
+        keys: Vec::new(),
+        origin: Seconds::from_integer(0),
+    };
     let batch = edit::add_effect(&p, 1, effect.clone()).expect("image matte batch");
     let mut h = History::default();
     h.apply(&mut p, batch, 0).unwrap();
@@ -514,6 +520,8 @@ fn an_image_matte_round_trips_through_the_sidecar_and_undo() {
     save(&h, &path);
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(text.contains("\"ImageMatte\""), "{text}");
+    assert!(text.contains("\"channel\": \"alpha\""), "{text}");
+    assert!(text.contains("\"invert\": true"), "{text}");
     let mut loaded = load(&path);
     let mut q = p.clone();
     loaded.undo(&mut q).unwrap();

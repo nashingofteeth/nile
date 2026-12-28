@@ -96,8 +96,9 @@ pub const MAX_HISTORY: usize = 100;
 /// transition side's consumed clip owner; v36 adds `Atom::Adjustment`; v37
 /// carries `Atom::Clip.link` (explicit link groups survive undo/redo); v38
 /// carries `Effect::Matte` (soft elliptical alpha masks survive undo/redo);
-/// v39 carries `Effect::ImageMatte` (luma image masks survive undo/redo).
-pub const HISTORY_VERSION: u32 = 39;
+/// v39 carries `Effect::ImageMatte` (luma image masks survive undo/redo);
+/// v40 carries the image-matte channel/invert options.
+pub const HISTORY_VERSION: u32 = 40;
 
 /// Why an edit could not be applied.
 #[derive(Debug, Error)]

@@ -2,7 +2,9 @@
 //! effect kind when `--at` names one).
 
 use crate::time::Seconds;
-use crate::timeline::{EQ_TEMPERATURE_NEUTRAL, Ease, Effect, MATTE_FEATHER_DEFAULT};
+use crate::timeline::{
+    EQ_TEMPERATURE_NEUTRAL, Ease, Effect, ImageMatteChannel, MATTE_FEATHER_DEFAULT,
+};
 
 use super::super::{Action, EffectKeyParams};
 use super::values::{
@@ -18,7 +20,7 @@ pub const EFFECT_USAGE: &str = ":effect [--clip N] [--track N] [--index N] \
      scale --w P --h P (%: 100 = unchanged) | \
      offset --x P --y P (% of the way to the edge; ±100 = off-screen) | \
      matte --x P --y P --w P --h P --feather P (% ellipse window; soft alpha edge) | \
-     image-matte --path P (luma mask image; white keeps, black hides) | \
+     image-matte --path P [--channel luma|alpha] [--invert] (mask image; white keeps, black hides unless inverted) | \
      eq [--brightness --contrast --saturation --temperature --tint --highlights --shadows] | lut --path P | \
      rm [--index N] | clear (one per kind: adding a kind again replaces it; \
      --index N replaces that row instead of appending; --at T adds/replaces \
@@ -69,6 +71,10 @@ pub struct EffectArgs {
     pub path: Option<String>,
     /// `matte` soft edge width, as a percentage of the ellipse radius.
     pub feather: Option<f64>,
+    /// `image-matte` mask channel: luma (default) or alpha.
+    pub channel: Option<String>,
+    /// `image-matte` invert the mask polarity (bare `--invert`).
+    pub invert: Option<bool>,
 }
 
 /// The effect parameters that were set on this call, by long flag name.
@@ -113,6 +119,12 @@ fn effect_flags_set(a: &EffectArgs) -> Vec<&'static str> {
     if a.feather.is_some() {
         set.push("feather");
     }
+    if a.channel.is_some() {
+        set.push("channel");
+    }
+    if a.invert.is_some() {
+        set.push("invert");
+    }
     set
 }
 
@@ -126,7 +138,7 @@ pub fn effect_from_args(kind: &str, a: EffectArgs) -> Result<Effect, ParseError>
         "scale" => &["w", "h"],
         "offset" => &["x", "y"],
         "matte" => &["x", "y", "w", "h", "feather"],
-        "image-matte" => &["path"],
+        "image-matte" => &["path", "channel", "invert"],
         "eq" => &[
             "brightness",
             "contrast",
@@ -230,11 +242,7 @@ pub fn effect_from_args(kind: &str, a: EffectArgs) -> Result<Effect, ParseError>
                 origin: Seconds::from_integer(0),
             })
         }
-        "image-matte" => Ok(Effect::image_matte(
-            a.path
-                .filter(|p| !p.trim().is_empty())
-                .ok_or_else(|| ParseError::Invalid("image-matte needs --path".to_string()))?,
-        )),
+        "image-matte" => image_matte_from_args(a),
         "lut" => Ok(Effect::lut(
             a.path
                 .filter(|p| !p.trim().is_empty())
@@ -242,6 +250,27 @@ pub fn effect_from_args(kind: &str, a: EffectArgs) -> Result<Effect, ParseError>
         )),
         _ => Err(ParseError::Invalid(EFFECT_USAGE.to_string())),
     }
+}
+
+fn image_matte_from_args(a: EffectArgs) -> Result<Effect, ParseError> {
+    let path = a
+        .path
+        .filter(|p| !p.trim().is_empty())
+        .ok_or_else(|| ParseError::Invalid("image-matte needs --path".to_string()))?;
+    let channel = match a.channel.as_deref() {
+        None | Some("luma") => ImageMatteChannel::Luma,
+        Some("alpha") => ImageMatteChannel::Alpha,
+        Some(other) => {
+            return Err(ParseError::Invalid(format!(
+                "image-matte --channel expects luma or alpha, got {other:?}"
+            )));
+        }
+    };
+    Ok(Effect::image_matte_with(
+        path,
+        channel,
+        a.invert.unwrap_or(false),
+    ))
 }
 
 fn matte_from_args(a: EffectArgs) -> Result<Effect, ParseError> {
@@ -342,6 +371,8 @@ pub(super) fn parse(f: &mut Flags, d: &ParseDefaults) -> Result<Action, ParseErr
                 shadows: opt_f64(f, "shadows")?,
                 path: f.take("path"),
                 feather: opt_f64(f, "feather")?,
+                channel: f.take("channel"),
+                invert: f.take_bool("invert").then_some(true),
             };
             let effect = effect_from_args(&kind, args)?;
             f.finish(EFFECT_USAGE)?;

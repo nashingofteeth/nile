@@ -95,4 +95,15 @@ pub(super) const CASES: &[&[&str]] = &[
         "15",
     ],
     &["effect", "image-matte", "--clip", "1", "--path", "mask.png"],
+    &[
+        "effect",
+        "image-matte",
+        "--clip",
+        "1",
+        "--path",
+        "alpha.png",
+        "--channel",
+        "alpha",
+        "--invert",
+    ],
 ];

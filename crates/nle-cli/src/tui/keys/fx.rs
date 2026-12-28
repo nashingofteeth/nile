@@ -385,7 +385,7 @@ pub(crate) fn edit_effect_at(app: &mut App, clip: u32, index: usize) {
         return;
     }
     if let Effect::ImageMatte { .. } = effect {
-        app.set_message("image matte effects are CLI-only for now — use :effect image-matte");
+        app.set_message("image matte effects are CLI-only for now — use :effect image-matte --path FILE [--channel luma|alpha] [--invert]");
         return;
     }
     let kind = effect.kind();
@@ -434,15 +434,32 @@ pub(crate) fn fx_focus(app: &mut App, index: usize) {
     }
 }
 
-/// Flip the scale form's aspect lock (its toggle field is focused).
+/// Toggle the focused boolean field (scale's aspect lock also updates the
+/// sticky preference).
 pub(crate) fn fx_toggle_lock(app: &mut App) {
     let lock = {
         let Some(st) = fx_state_mut(app) else { return };
         let Some(form) = st.form.as_mut() else { return };
-        form.lock = !form.lock;
-        form.lock
+        if form.kind == "scale" {
+            form.lock = !form.lock;
+            Some(form.lock)
+        } else {
+            let focus = form.focus;
+            let Some(field) = form.fields.get_mut(focus) else {
+                return;
+            };
+            if field.kind != FieldKind::Toggle {
+                return;
+            }
+            let current = field.effective().eq_ignore_ascii_case("true");
+            field.value = (!current).to_string();
+            field.nudged = false;
+            None
+        }
     };
-    app.fx_scale_lock = lock;
+    if let Some(lock) = lock {
+        app.fx_scale_lock = lock;
+    }
 }
 
 /// With the scale form's lock on, mirror the field being typed into the other

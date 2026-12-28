@@ -304,7 +304,14 @@ fn insert_key(
                 ),
             );
         }
-        (Effect::ImageMatte { keys, .. }, EffectKeyParams::ImageMatte { path }) => {
+        (
+            Effect::ImageMatte { keys, .. },
+            EffectKeyParams::ImageMatte {
+                path,
+                channel,
+                invert,
+            },
+        ) => {
             if path.trim().is_empty() {
                 return Err(EditError::InvalidEffect(
                     "image matte path must not be empty",
@@ -312,7 +319,15 @@ fn insert_key(
             }
             upsert(
                 keys,
-                Keyframe::new(at, ease, ImageMatteParams { path: path.clone() }),
+                Keyframe::new(
+                    at,
+                    ease,
+                    ImageMatteParams {
+                        path: path.clone(),
+                        channel: *channel,
+                        invert: *invert,
+                    },
+                ),
             );
         }
         (Effect::Lut { keys, .. }, EffectKeyParams::Lut { path }) => {

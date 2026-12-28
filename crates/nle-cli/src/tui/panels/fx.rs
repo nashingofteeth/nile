@@ -91,8 +91,8 @@ pub(crate) fn form_hint(kind: &str) -> &'static [&'static str] {
     }
     if kind == "image-matte key" {
         return &[
-            "image matte key: clip-relative time and a non-empty mask image path",
-            "mask paths hold (no crossfade); white keeps, black hides",
+            "image matte key: time, mask path, channel luma|alpha, invert toggle",
+            "mask/channel/invert hold (no crossfade); invert swaps keep/hide",
         ];
     }
     if kind.ends_with(" key") {
@@ -137,11 +137,12 @@ pub(crate) fn render_fx_form(f: &mut Frame, area: Rect, form: &FxForm, hints: &[
         .map(|(i, field)| {
             let value = &field.value;
             let shown = if field.kind == FieldKind::Toggle {
-                if form.lock {
-                    "x".to_string()
+                let on = if form.kind == "scale" && field.label == "aspect lock" {
+                    form.lock
                 } else {
-                    " ".to_string()
-                }
+                    field.effective().eq_ignore_ascii_case("true")
+                };
+                if on { "x".to_string() } else { " ".to_string() }
             } else if i == form.focus {
                 format!("{value}▏")
             } else if value.is_empty() {

@@ -21,7 +21,8 @@ use serde::{Deserialize, Serialize};
 use crate::annotation::{Anchor, AnnotationKind};
 use crate::time::Seconds;
 use crate::timeline::{
-    Clip, Ease, Effect, Gap, ResolvedEffect, Segment, TextStyle, TrackKind, TransitionKind,
+    Clip, Ease, Effect, Gap, ImageMatteChannel, ResolvedEffect, Segment, TextStyle, TrackKind,
+    TransitionKind,
 };
 
 /// Default crossfade length, in project frames.
@@ -186,10 +187,16 @@ pub enum EffectKeyParams {
         #[serde(default)]
         shadows: f64,
     },
-    /// A discrete image/bitmap matte path.
+    /// A discrete image/bitmap matte path, channel and polarity.
     ImageMatte {
         /// Path to the mask image file.
         path: String,
+        /// Mask image plane (`luma` default, or `alpha`).
+        #[serde(default)]
+        channel: ImageMatteChannel,
+        /// Invert the mask polarity.
+        #[serde(default)]
+        invert: bool,
     },
     /// A discrete 3D LUT path.
     Lut {
@@ -238,7 +245,16 @@ impl EffectKeyParams {
                 h: *h,
                 feather: *feather,
             },
-            Effect::ImageMatte { path, .. } => EffectKeyParams::ImageMatte { path: path.clone() },
+            Effect::ImageMatte {
+                path,
+                channel,
+                invert,
+                ..
+            } => EffectKeyParams::ImageMatte {
+                path: path.clone(),
+                channel: *channel,
+                invert: *invert,
+            },
             Effect::Eq {
                 brightness,
                 contrast,
@@ -281,6 +297,8 @@ impl EffectKeyParams {
             },
             ResolvedEffect::ImageMatte(m) => EffectKeyParams::ImageMatte {
                 path: m.path.clone(),
+                channel: m.channel,
+                invert: m.invert,
             },
             ResolvedEffect::Eq(e) => EffectKeyParams::Eq {
                 brightness: e.brightness,
