@@ -705,7 +705,7 @@ pub(super) fn restore_removed_transitions(
                     .iter()
                     .find(|r| r.clip_id == member.clip.id && r.side == side)
                 {
-                    if prev.gap_adjust != gap_adjust {
+                    if prev.gap_adjust != gap_adjust || prev.dur != record.dur {
                         return Err(layout(link, "linked transition layouts disagree"));
                     }
                     continue;
