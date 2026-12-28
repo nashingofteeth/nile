@@ -1,0 +1,46 @@
+kind: ticket
+status: active
+area: transitions
+branch: fix/linked-speed-gap
+parent:
+blocked-by:
+
+# Linked speed changes beside a transition audio gap
+
+## Context
+Linked transition add/edit inserts a compensation gap on non-video members and
+trims their side source spans. `SetSpeed` fans out to every linked member, so a
+video member retimes its adjacent transition sides/durations and a neighbour
+clip while the audio member changes speed/handles independently; the audio
+trim/gap can drift from the retimed video blend and neighbour. This was
+deferred from the linked-transitions slice.
+
+## Acceptance
+- [x] After `SetSpeed` on a linked clip beside a transition (video+audio or
+      multi-cam), every audio compensation clip and gap matches the retimed
+      video transition: left audio tail trim from old/new transition duration
+      and speed, right audio head trim likewise, and gaps shift by the
+      transition duration delta; this also repairs a linked neighbour whose
+      head/tail was reclaimed by the retimed blend.
+- [x] Compatible multi-cam video members and audio tracks stay aligned after
+      speed changes; missing/mismatched audio compensation layout refuses with
+      `LinkGroup` before applying, and setting the current speed stays a
+      no-op/one history entry. Ordinary unlinked speed paths are unchanged.
+- [x] Core tests cover linked speed shrink/expansion around a transition and
+      neighbour reclaim; CLI behaviour test proves export alignment/proxy
+      stays valid; docs/standards/PLAN/ticket current; full gate passes.
+
+## Plan
+- New `action/run/linked/speed_audio.rs` post-pass: collect transition ids
+  adjacent to retimed linked video members from the pre-edit project; for each
+  transition compare old/new duration and side link groups, compute each audio
+  member's full source bounds from the old clip and old transition duration,
+  re-trim tail/head using the new transition duration and post-speed clip
+  speed, and adjust the adjacent compensation gap by the duration delta.
+  Refuse disagreements/missing gaps with `LinkGroup`.
+- `linked::speed_plan` applies per-member `set_speed_on` batches to a clone,
+  runs the reconciliation pass, and emits one `LinkedPlan` diff via the shared
+  post-plan helper; `skip_sync` covers all touched linked/reconciled tracks so
+  base sync runs once. Rust concept: keep the transition's owned span as the
+  single source of truth and derive audio trims from exact rational old/new
+  spans instead of positional replay.

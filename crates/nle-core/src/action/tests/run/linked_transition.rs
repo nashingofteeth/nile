@@ -502,3 +502,94 @@ fn linked_transition_refuses_mismatched_or_missing_audio_layout_without_editing(
     assert!(matches!(err, EditError::LinkGroup(_, _)), "{err}");
     assert_eq!(p.timeline.tracks, before.timeline.tracks);
 }
+
+fn clip_segments(p: &Project, track: usize) -> Vec<Clip> {
+    p.timeline.tracks[track]
+        .segments
+        .iter()
+        .filter_map(|seg| match seg {
+            Segment::Clip(c) => Some(c.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn linked_speed_reconciles_transition_gap_and_neighbour_audio() {
+    let (mut p, reg, mut h) = setup();
+    let mut reg = reg;
+    let long = Action::Transition {
+        track: 0,
+        at: 4.0,
+        kind: Some(TransitionKind::Dissolve),
+        len: Some(TransitionLen::Frames(90)),
+    };
+    run_action(&mut p, &mut h, &mut reg, &long, 4.0).unwrap();
+    let before = p.clone();
+    let depth = h.depth();
+    let speed = Action::SetSpeed {
+        track: 0,
+        clip: 1,
+        rate: Seconds::from_integer(2),
+    };
+    let out = run_action(&mut p, &mut h, &mut reg, &speed, 0.0).unwrap();
+    assert!(out.changed, "{out:?}");
+    assert_eq!(h.depth(), depth + 1, "one undo entry");
+    assert!(p.invariants().is_ok(), "{:?}", p.invariants());
+
+    let video = transition(&p, 0);
+    let video_peer = transition(&p, 1);
+    assert_eq!(video.dur, video_peer.dur, "video peers stay equal");
+    let audio = &p.timeline.tracks[2].segments;
+    let Segment::Gap(gap) = &audio[1] else {
+        panic!("audio gap: {audio:?}");
+    };
+    assert_eq!(gap.duration, video.dur, "gap matches retimed blend");
+    assert_eq!(
+        clip_segments(&p, 0)[0].asset_out,
+        clip_segments(&p, 2)[0].asset_out,
+        "left audio tail follows video"
+    );
+    assert_eq!(
+        clip_segments(&p, 0)[1].asset_in,
+        clip_segments(&p, 2)[1].asset_in,
+        "right audio reclaimed head follows video"
+    );
+    assert_eq!(
+        clip_segments(&p, 0)[0].speed,
+        clip_segments(&p, 2)[0].speed,
+        "linked speed matches on audio"
+    );
+    let second_start = |p: &Project, track: usize| p.timeline.tracks[track].start_of(2);
+    assert_eq!(second_start(&p, 0), second_start(&p, 1));
+    assert_eq!(second_start(&p, 0), second_start(&p, 2));
+    let ends: Vec<Seconds> = (0..3).map(|t| p.timeline.tracks[t].end()).collect();
+    assert_eq!(ends[0], ends[1]);
+    assert_eq!(ends[0], ends[2], "all linked tracks keep the same end");
+
+    run_action(&mut p, &mut h, &mut reg, &Action::Undo, 0.0).unwrap();
+    assert_eq!(p.timeline.tracks, before.timeline.tracks);
+    assert_eq!(h.depth(), depth);
+}
+
+#[test]
+fn linked_speed_refuses_missing_audio_gap_before_editing() {
+    let (mut p, reg, mut h) = setup();
+    let mut reg = reg;
+    let add = linked_add();
+    run_action(&mut p, &mut h, &mut reg, &add, 4.0).unwrap();
+    p.timeline.tracks[2]
+        .segments
+        .retain(|seg| !matches!(seg, Segment::Gap(_)));
+    let before = p.clone();
+    let depth = h.depth();
+    let speed = Action::SetSpeed {
+        track: 0,
+        clip: 1,
+        rate: Seconds::from_integer(2),
+    };
+    let err = run_action(&mut p, &mut h, &mut reg, &speed, 0.0).unwrap_err();
+    assert!(matches!(err, EditError::LinkGroup(_, _)), "{err}");
+    assert_eq!(p.timeline.tracks, before.timeline.tracks);
+    assert_eq!(h.depth(), depth);
+}
