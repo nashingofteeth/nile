@@ -375,3 +375,111 @@ fn linked_speed_reconciles_transition_audio_gap_and_exports() {
     assert_eq!(audio[0]["Clip"]["asset_out"], "3/1");
     assert_eq!(audio[1]["Gap"]["duration"], "1/1");
 }
+
+#[test]
+fn right_only_linked_transition_aligns_audio_across_add_retime_speed_and_export() {
+    let s = Sandbox::new();
+    s.ok(&["init"]);
+    s.ok(&["track", "add", "audio"]);
+    for clip in [("red.mp4", "0", "4"), ("green.mp4", "4", "4")] {
+        s.ok(&[
+            "add", clip.0, "--track", "1", "--at", clip.1, "--in", "0", "--out", clip.2,
+        ]);
+    }
+    s.ok(&[
+        "add", "red.mp4", "--track", "2", "--at", "0", "--in", "0", "--out", "2",
+    ]);
+    s.ok(&["gap", "--track", "2", "--at", "2", "--frames", "60"]);
+    s.ok(&[
+        "add",
+        "green.mp4",
+        "--track",
+        "2",
+        "--at",
+        "4",
+        "--in",
+        "0",
+        "--out",
+        "4",
+    ]);
+    let video_green = clip_ids(&s, 0)[1].clone();
+    let audio_green = clip_ids(&s, 1)[1].clone();
+    s.ok(&["link", &video_green, &audio_green]);
+
+    s.ok(&["transition", "--track", "1", "--at", "4", "--frames", "30"]);
+    let p = project(&s);
+    let video = segments(&p, 0);
+    let audio = segments(&p, 1);
+    assert_eq!(video[0]["Clip"]["asset_out"], "3/1");
+    assert_eq!(video[1]["Transition"]["dur"], "1/1");
+    assert_eq!(video[2]["Clip"]["asset_in"], "1/1");
+    assert_eq!(audio[0]["Clip"]["asset_out"], "2/1");
+    assert_eq!(audio[1]["Gap"]["duration"], "2/1", "pre-existing gap stays");
+    assert_eq!(audio[2]["Clip"]["asset_in"], "1/1", "right audio aligns");
+
+    s.ok(&["transition", "--track", "1", "--at", "4", "--frames", "60"]);
+    let p = project(&s);
+    assert_eq!(segments(&p, 0)[1]["Transition"]["dur"], "2/1");
+    assert_eq!(segments(&p, 1)[1]["Gap"]["duration"], "2/1");
+    assert_eq!(segments(&p, 1)[2]["Clip"]["asset_in"], "2/1");
+
+    s.ok(&["speed", &video_green, "200"]);
+    let p = project(&s);
+    assert_eq!(segments(&p, 0)[2]["Clip"]["asset_in"], "1/15");
+    assert_eq!(segments(&p, 1)[2]["Clip"]["asset_in"], "1/15");
+    assert_eq!(segments(&p, 1)[2]["Clip"]["speed"], "2/1");
+    assert_eq!(segments(&p, 1)[1]["Gap"]["duration"], "2/1");
+    s.export("right-gap.mp4");
+    s.assert_dur("right-gap.mp4", 179.0 / 30.0, "video and audio ends align");
+    s.assert_px("right-gap.mp4", 0.5, RED, "early red video");
+    s.assert_px("right-gap.mp4", 5.5, GREEN, "late green video");
+}
+
+#[test]
+fn right_only_linked_transition_refuses_a_missing_or_short_audio_gap() {
+    for (audio_left, gap_frames, frames) in [("4", None, "30"), ("3", Some("30"), "60")] {
+        let s = Sandbox::new();
+        s.ok(&["init"]);
+        s.ok(&["track", "add", "audio"]);
+        for clip in [("red.mp4", "0", "4"), ("green.mp4", "4", "4")] {
+            s.ok(&[
+                "add", clip.0, "--track", "1", "--at", clip.1, "--in", "0", "--out", clip.2,
+            ]);
+        }
+        s.ok(&[
+            "add", "red.mp4", "--track", "2", "--at", "0", "--in", "0", "--out", audio_left,
+        ]);
+        if let Some(gap_frames) = gap_frames {
+            s.ok(&[
+                "gap", "--track", "2", "--at", audio_left, "--frames", gap_frames,
+            ]);
+        }
+        s.ok(&[
+            "add",
+            "green.mp4",
+            "--track",
+            "2",
+            "--at",
+            "4",
+            "--in",
+            "0",
+            "--out",
+            "4",
+        ]);
+        let video_green = clip_ids(&s, 0)[1].clone();
+        let audio_green = clip_ids(&s, 1)[1].clone();
+        s.ok(&["link", &video_green, &audio_green]);
+        let before = project(&s);
+        let err = s.err(&[
+            "transition",
+            "--track",
+            "1",
+            "--at",
+            "4",
+            "--frames",
+            frames,
+        ]);
+        assert!(err.contains("linked audio blend gap"), "{err}");
+        assert_eq!(project(&s), before);
+    }
+}

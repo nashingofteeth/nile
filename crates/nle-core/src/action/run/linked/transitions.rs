@@ -52,6 +52,7 @@ struct Seam {
     t: Seconds,
     left: Option<LinkId>,
     right: Option<LinkId>,
+    left_black: bool,
 }
 
 fn seam_neighbors(
@@ -73,6 +74,20 @@ fn seam_neighbors(
         None => tr.segments.len().checked_sub(1),
     };
     Ok(Some((left, right)))
+}
+
+fn seam_left_black(project: &Project, track: usize, t: Seconds) -> Result<bool, EditError> {
+    let Some((left_i, _)) = seam_neighbors(project, track, t)? else {
+        return Ok(true);
+    };
+    let tr = project
+        .timeline
+        .track(track)
+        .ok_or(EditError::TrackNotFound(track))?;
+    Ok(!matches!(
+        left_i.and_then(|i| tr.segments.get(i)),
+        Some(Segment::Clip(_))
+    ))
 }
 
 fn adjacent_link(project: &Project, track: usize, index: Option<usize>) -> Option<LinkId> {
@@ -100,7 +115,13 @@ fn linked_seam(project: &Project, track: usize, at: f64) -> Result<Option<Seam>,
     if left.is_none() && right.is_none() {
         return Ok(None);
     }
-    Ok(Some(Seam { t, left, right }))
+    let left_black = seam_left_black(project, track, t)?;
+    Ok(Some(Seam {
+        t,
+        left,
+        right,
+        left_black,
+    }))
 }
 
 pub(super) fn layout(link: LinkId, detail: impl Into<String>) -> EditError {
@@ -240,6 +261,7 @@ pub(crate) fn add_transition_plan(
             right_side.audio.get(&ti),
             seam.t,
             dur,
+            seam.left_black,
         )? {
             audio_ops.extend(replace_track_ops(ti, before, &after));
             touched.insert(ti);
@@ -258,6 +280,11 @@ pub(crate) fn add_transition_plan(
     }
     let mut ordered = vec![track];
     ordered.extend(target_tracks);
+    for &tt in &ordered {
+        if seam_left_black(project, tt, seam.t)? != seam.left_black {
+            return Err(layout(link, "linked transition left sides disagree"));
+        }
+    }
 
     let mut working = project.clone();
     let mut ops = Vec::new();
@@ -481,7 +508,20 @@ pub(crate) fn edit_transition_plan(
     };
     let left_side = split_members(project, left_link)?;
     let right_side = split_members(project, right_link)?;
+    let left_black = matches!(trans.a, TransitionSource::Black);
     let targets = matched_transitions(project, track, si, &trans, &left_side, &right_side, link)?;
+    for (tt, ti) in &targets {
+        let tr = project
+            .timeline
+            .track(*tt)
+            .ok_or(EditError::TrackNotFound(*tt))?;
+        let Some(Segment::Transition(t)) = tr.segments.get(*ti) else {
+            return Err(layout(link, "linked transition vanished"));
+        };
+        if matches!(t.a, TransitionSource::Black) != left_black {
+            return Err(layout(link, "linked transition left sides disagree"));
+        }
+    }
 
     let mut working = project.clone();
     let mut ops = Vec::new();
@@ -544,6 +584,7 @@ pub(crate) fn edit_transition_plan(
                     new_dur,
                     trans_start: start,
                     trans_end,
+                    left_black,
                 },
             )? {
                 ops.extend(replace_track_ops(ti, before, &after));

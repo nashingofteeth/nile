@@ -168,6 +168,8 @@ pub(super) fn apply_plan(
 }
 
 mod blend_audio;
+#[cfg(test)]
+pub(crate) use blend_audio::restore_removed_transitions;
 mod delete;
 mod gap_trim;
 mod range;
