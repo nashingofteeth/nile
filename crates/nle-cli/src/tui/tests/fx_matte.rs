@@ -158,7 +158,7 @@ fn matte_key_list_adds_and_edits_a_keyframe() {
 }
 
 #[test]
-fn image_matte_is_listed_cli_only_and_key_rows_edit_their_path() {
+fn image_matte_is_listed_cli_only_and_key_rows_edit_their_options() {
     let fake = FakeMpv::new();
     let enter = KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE);
     let mut app = App::new(asset_project(), temp_project_path("fx-image-matte"));

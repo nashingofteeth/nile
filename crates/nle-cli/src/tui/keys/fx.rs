@@ -434,7 +434,8 @@ pub(crate) fn fx_focus(app: &mut App, index: usize) {
     }
 }
 
-/// Flip the scale form's aspect lock (its toggle field is focused).
+/// Toggle the focused boolean field (scale's aspect lock also updates the
+/// sticky preference).
 pub(crate) fn fx_toggle_lock(app: &mut App) {
     let lock = {
         let Some(st) = fx_state_mut(app) else { return };

@@ -560,7 +560,7 @@ fn adjustment_segment(id: u32, duration: i64) -> Segment {
 }
 
 #[test]
-fn project_v36_persists_an_adjustment_and_rejects_old_files() {
+fn project_v37_persists_an_adjustment_and_rejects_old_files() {
     assert_eq!(PROJECT_VERSION, 37);
     let mut p = sample_project();
     p.timeline

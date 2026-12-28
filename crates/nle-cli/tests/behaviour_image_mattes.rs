@@ -1,5 +1,6 @@
-//! Behaviour: image/bitmap matte masks render as luma alpha while keeping YUV
-//! colour, multiply prior alpha, take the proxy path, and switch keyed paths.
+//! Behaviour: image/bitmap matte masks render as luma or alpha coverage with
+//! optional invert while keeping YUV colour, multiply prior alpha, take the
+//! proxy path, carry options on transition sides, and switch keyed options.
 
 mod common;
 
@@ -600,5 +601,58 @@ fn keyed_image_matte_switches_channel_and_invert() {
         10,
         GREEN,
         "late inverted keeps outside",
+    );
+}
+
+#[test]
+fn transition_side_carries_image_matte_channel_and_invert() {
+    let s = Sandbox::new();
+    alpha_box_mask(&s, "alpha.png", (80, 60, 160, 120));
+    s.ok(&["init", "--force"]);
+    s.ok(&["import", "red.mp4", "green.mp4"]);
+    s.ok(&["add", "red.mp4", "--in", "0", "--out", "2"]);
+    s.ok(&["add", "green.mp4", "--at", "2", "--in", "0", "--out", "2"]);
+    s.ok(&[
+        "effect",
+        "image-matte",
+        "--clip",
+        "1",
+        "--path",
+        "alpha.png",
+        "--channel",
+        "alpha",
+        "--invert",
+    ]);
+    s.ok(&["transition", "dissolve", "--at", "2", "--frames", "30"]);
+    s.export("dissolve-opts.mp4");
+    // During the dissolve the red side keeps the inverted alpha mask:
+    // outside the box keeps more red than the masked centre.
+    let check = |file: &str, label: &str| {
+        let outside = s.px_at(file, 1.4, 10, 10);
+        let centre = s.px_at(file, 1.4, 160, 120);
+        assert!(
+            outside[0] > 100 && outside[0] > centre[0] + 50,
+            "{label}: transition side keeps inverted-alpha outside ({outside:?}) vs centre ({centre:?})"
+        );
+        assert!(
+            centre[0] < 90,
+            "{label}: transition side hides inverted-alpha centre ({centre:?})"
+        );
+    };
+    check("dissolve-opts.mp4", "export");
+
+    let edl = s.edl();
+    let proxies = proxy_files(&edl);
+    assert!(!proxies.is_empty(), "dissolve/options proxies: {proxies:?}");
+    // The transition-span proxy is local 0.4 s at timeline 1.4 s; identify it
+    // by the red+green dissolve blend and check the mask on its red side.
+    let found = proxies.iter().any(|file| {
+        let outside = s.px_at(file, 0.4, 10, 10);
+        let centre = s.px_at(file, 0.4, 160, 120);
+        outside[1] > 20 && outside[0] > 100 && outside[0] > centre[0] + 50 && centre[0] < 90
+    });
+    assert!(
+        found,
+        "transition proxy keeps alpha/invert mask: {proxies:?}"
     );
 }

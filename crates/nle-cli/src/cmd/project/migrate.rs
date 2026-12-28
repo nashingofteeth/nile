@@ -701,7 +701,7 @@ mod tests {
         let value: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(value["version"], json!(37));
         assert!(path.with_extension("json.v32.bak").exists());
-        assert!(!sidecar.exists(), "the pre-v39 sidecar is reset");
+        assert!(!sidecar.exists(), "the pre-v40 sidecar is reset");
         assert!(sidecar.with_extension("json.v35.bak").exists());
         Project::load(&path).expect("migrated v37 project loads");
         let out = cmd_project(&path, &ProjectCmd::Migrate);

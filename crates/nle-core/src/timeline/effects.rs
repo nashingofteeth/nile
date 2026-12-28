@@ -172,9 +172,10 @@ fn default_eq_temperature() -> f64 {
         )]
         origin: Seconds,
     },
-    /// A luma image/bitmap matte: white mask pixels keep the picture, black
-    /// hide it; the mask is scaled to the effect canvas and multiplies any
-    /// existing alpha. Suitable for exported PNG/JPEG matte images.
+    /// An image/bitmap matte from a mask image's luma (`luma`) or alpha
+    /// (`alpha`) plane, optionally inverted; the mask is scaled to the effect
+    /// canvas and multiplies any existing alpha. Suitable for PNG/JPEG matte
+    /// images (alpha needs an encoded alpha channel).
     ImageMatte {
         /// Path to the mask image file.
         path: String,
@@ -184,7 +185,7 @@ fn default_eq_temperature() -> f64 {
         /// Invert mask polarity (white hides, black keeps).
         #[serde(default)]
         invert: bool,
-        /// Keyframes at authored clip-relative timeline seconds (discrete path).
+        /// Keyframes at authored clip-relative timeline seconds (discrete path/channel/invert).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         keys: Vec<ImageMatteKey>,
         /// Authored-line origin relative to the clip's visible head.

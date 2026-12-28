@@ -431,3 +431,56 @@ fn image_matte_tags_are_unique_across_clips_and_transition_sides() {
     assert!(g.contains("[t0_1_va_im0_pre]"), "{g}");
     assert_eq!(g.matches("movie=filename='/masks/m.png'").count(), 2, "{g}");
 }
+
+#[test]
+fn an_image_matte_alpha_and_invert_compiles_to_tagged_subgraph() {
+    let mut p = project_with_two_clips();
+    if let Segment::Clip(c) = &mut p.timeline.video_track_mut().unwrap().segments[0] {
+        c.effects = vec![Effect::image_matte_with(
+            "/masks/mask.png".into(),
+            nle_core::timeline::ImageMatteChannel::Alpha,
+            true,
+        )];
+    }
+    let g = compile_export(&p).unwrap().graph;
+    assert!(
+        g.contains("movie=filename='/masks/mask.png'[v0_0_im0_raw]"),
+        "{g}"
+    );
+    assert!(
+        g.contains("[v0_0_im0_raw]format=rgba,alphaextract,scale="),
+        "alpha channel extracts alpha after rgba conversion: {g}"
+    );
+    assert!(
+        g.contains(",negate,setpts=PTS-STARTPTS[v0_0_im0_mask]"),
+        "invert appends negate on the mask chain: {g}"
+    );
+
+    let mut q = project_with_two_clips();
+    if let Segment::Clip(c) = &mut q.timeline.video_track_mut().unwrap().segments[0] {
+        c.effects = vec![Effect::image_matte_with(
+            "/masks/mask.png".into(),
+            nle_core::timeline::ImageMatteChannel::Alpha,
+            true,
+        )];
+    }
+    let mut h = nle_core::edit::History::default();
+    let batch = nle_core::edit::add_transition(
+        &q,
+        0,
+        10.0,
+        TransitionKind::Dissolve,
+        Seconds::from_integer(1),
+    )
+    .unwrap();
+    h.apply(&mut q, batch, 0).unwrap();
+    let g = compile_export(&q).unwrap().graph;
+    assert!(
+        g.contains("[t0_1_va_im0_raw]format=rgba,alphaextract,scale="),
+        "transition side carries alpha channel: {g}"
+    );
+    assert!(
+        g.contains(",negate,setpts=PTS-STARTPTS[t0_1_va_im0_mask]"),
+        "transition side carries invert: {g}"
+    );
+}

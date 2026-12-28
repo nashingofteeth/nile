@@ -1,11 +1,12 @@
-//! Image-matte discrete path resolution and validation, kept out of the main
-//! effect model so the model module stays within its line budget.
+//! Image-matte discrete path/channel/invert resolution and validation, kept
+//! out of the main effect model so the model module stays within its line
+//! budget.
 
 use super::super::keyframe::{ImageMatteChannel, ImageMatteKey, ImageMatteParams, ResolvedEffect};
 use crate::time::Seconds;
 
-/// Resolve the latest image-matte key at or before `local` (discrete hold),
-/// else the static base path.
+/// Resolve the latest image-matte key at or before `local` (discrete hold of
+/// path, channel and invert), else the static base values.
 pub(super) fn resolve_image_matte_effect(effect: &super::Effect, local: Seconds) -> ResolvedEffect {
     let super::Effect::ImageMatte {
         path,
