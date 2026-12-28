@@ -325,7 +325,7 @@ fn a_v28_project_migrates_effect_keys_through_the_cli() {
     let out = s.ok(&["project", "migrate"]);
     assert!(out.contains("v28") || out.contains("upgraded"), "{out}");
     let after: serde_json::Value = serde_json::from_str(&s.read(P)).expect("migrated json");
-    assert_eq!(after["version"], 36);
+    assert_eq!(after["version"], 37);
     assert!(s.file("p.json.v28.bak").exists());
     let effects = &after["sequences"][0]["timeline"]["tracks"][0]["segments"][0]["Clip"]["effects"];
     assert_eq!(effects[0]["Eq"]["brightness"], 0.25);
