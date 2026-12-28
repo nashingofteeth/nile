@@ -77,8 +77,10 @@ deferred from the linked-transitions slice.
   multi-cam peer transitions are validated before applying; slowdown,
   right-side, no-op, mismatch/owned-fade and unlinked tests added.
 - Full gate: 4,869 passed, 0 failed, 0 ignored (3,879 default + 990 headless),
-  release build and demo pass; docs gate passes after this close. Review
-  follow-up rerun recorded in the branch commit.
+  release build and demo pass; docs gate passes after this close.
+- Review follow-up (`9da5f4cb`) full gate: 4,875 passed, 0 failed, 0 ignored
+  (3,885 default + 990 headless), release build and demo pass; docs gate
+  passes after this update.
 - Residual risk: speed changes on an unlinked clip beside a linked transition
   still use the ordinary single-track path (linked audio on the surviving side
   is only reconciled when the addressed group is linked).
