@@ -59,7 +59,7 @@ fn remove_peer_transitions(
     Ok(touched)
 }
 
-fn plan_from_post(
+pub(super) fn plan_from_post(
     project: &Project,
     post: &Project,
     mut skip_sync: HashSet<usize>,

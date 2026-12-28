@@ -4,7 +4,7 @@
 use super::*;
 use crate::timeline::{Effect, Transition, TransitionSource};
 
-fn setup() -> (Project, Option<Register>, History) {
+pub(super) fn setup() -> (Project, Option<Register>, History) {
     setup_with(0)
 }
 
@@ -62,7 +62,7 @@ fn link_count(p: &Project) -> usize {
         .len()
 }
 
-fn transition(p: &Project, track: usize) -> Transition {
+pub(super) fn transition(p: &Project, track: usize) -> Transition {
     p.timeline.tracks[track]
         .segments
         .iter()
@@ -78,7 +78,7 @@ fn transition(p: &Project, track: usize) -> Transition {
         })
 }
 
-fn linked_add() -> Action {
+pub(super) fn linked_add() -> Action {
     Action::Transition {
         track: 0,
         at: 4.0,

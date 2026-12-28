@@ -171,6 +171,7 @@ mod blend_audio;
 mod delete;
 mod gap_trim;
 mod range;
+mod speed_audio;
 mod transitions;
 
 pub(super) use delete::delete_plan;
@@ -571,24 +572,61 @@ pub(super) fn speed_plan(
         return Ok(None);
     };
     let members = members_of(project, link)?;
-    let mut ops = Vec::new();
-    let mut touched = HashSet::new();
+    let mut affected = std::collections::BTreeSet::new();
+    for m in &members {
+        if let Some(tr) = project.timeline.track(m.track)
+            && tr.kind == crate::timeline::TrackKind::Video
+            && let Some(si) = tr.clip_index(m.clip.id)
+        {
+            for ti in [si.checked_sub(1), Some(si + 1)].into_iter().flatten() {
+                let Some(Segment::Transition(t)) = tr.segments.get(ti) else {
+                    continue;
+                };
+                let outgoing = ti > si;
+                let side = if outgoing { &t.a } else { &t.b };
+                let participates = match side {
+                    crate::timeline::TransitionSource::Clip {
+                        asset,
+                        src_in,
+                        owner: None,
+                        ..
+                    } if outgoing => *asset == m.clip.asset && *src_in == m.clip.asset_out,
+                    crate::timeline::TransitionSource::Clip {
+                        asset,
+                        src_out,
+                        owner: None,
+                        ..
+                    } => !outgoing && *asset == m.clip.asset && *src_out == m.clip.asset_in,
+                    _ => false,
+                };
+                if participates {
+                    peer_transitions(project, m.track, ti)?;
+                    affected.insert(t.id);
+                }
+            }
+        }
+    }
+    let mut post = project.clone();
     let mut desc = String::new();
+    let mut member_tracks = HashSet::new();
     for (i, m) in members.iter().enumerate() {
-        let batch = edit::set_speed_on(project, m.track, m.clip.id, rate)?;
+        let batch = edit::set_speed_on(&post, m.track, m.clip.id, rate)?;
         if i == 0 {
             desc = batch.desc;
         }
-        ops.extend(batch.ops);
-        touched.insert(m.track);
+        for op in &batch.ops {
+            op.apply(&mut post)?;
+        }
+        member_tracks.insert(m.track);
     }
+    let _reconciled = speed_audio::reconcile_after_speed(project, &mut post, &affected)?;
     desc = format!("{} (linked {} clips)", desc, members.len());
-    Ok(Some(LinkedPlan {
-        ops,
-        skip_sync: touched.clone(),
-        touched,
+    Ok(Some(delete::plan_from_post(
+        project,
+        &post,
+        member_tracks,
         desc,
-    }))
+    )))
 }
 
 // ------------------------------------------------------------------- extend

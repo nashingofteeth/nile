@@ -4,7 +4,7 @@
 
 mod common;
 
-use common::Sandbox;
+use common::{GREEN, RED, Sandbox};
 use serde_json::Value;
 
 fn project(s: &Sandbox) -> Value {
@@ -323,4 +323,55 @@ fn delete_unlinked_clip_beside_linked_transition_restores_peer_blends_and_audio(
         assert_eq!(segs[0]["Clip"]["asset_in"], "0/1", "track {track}");
         assert_eq!(segs[0]["Clip"]["asset_out"], "4/1", "track {track}");
     }
+}
+
+#[test]
+fn linked_speed_reconciles_transition_audio_gap_and_exports() {
+    let (s, a, _) = linked_trio();
+    s.ok(&["transition", "--track", "1", "--at", "4", "--frames", "30"]);
+    s.ok(&["speed", &a[0], "200"]);
+    let p = project(&s);
+    let audio = segments(&p, 2);
+    assert_eq!(audio.len(), 3, "{audio:?}");
+    assert_eq!(audio[0]["Clip"]["speed"], "2/1");
+    assert_eq!(audio[0]["Clip"]["asset_out"], "2/1");
+    assert_eq!(audio[1]["Gap"]["duration"], "1/1");
+    assert_eq!(audio[2]["Clip"]["asset_in"], "1/1");
+    for track in 0..2 {
+        let segs = segments(&p, track);
+        assert_eq!(segs[0]["Clip"]["asset_out"], "2/1", "track {track}");
+        assert_eq!(segs[1]["Transition"]["dur"], "1/1", "track {track}");
+        assert_eq!(segs[2]["Clip"]["asset_in"], "1/1", "track {track}");
+    }
+
+    let before = project(&s);
+    let history: Value = serde_json::from_str(&s.ok(&["history", "--json"])).unwrap();
+    let depth = history["depth"].as_u64().expect("history depth");
+    let noop = s.ok(&["speed", &a[0], "200"]);
+    assert!(noop.contains("unchanged"), "{noop}");
+    let history: Value = serde_json::from_str(&s.ok(&["history", "--json"])).unwrap();
+    assert_eq!(
+        history["depth"].as_u64(),
+        Some(depth),
+        "no-op adds no history"
+    );
+    assert_eq!(
+        project(&s),
+        before,
+        "current linked rate leaves the project alone"
+    );
+
+    s.export("speed-gap.mp4");
+    s.assert_dur("speed-gap.mp4", 5.0, "video and audio ends stay aligned");
+    s.assert_px("speed-gap.mp4", 0.5, RED, "early A red");
+    s.assert_px("speed-gap.mp4", 3.5, GREEN, "late B green");
+    let edl = s.edl();
+    assert!(edl.contains("/proxy/"), "transition proxy remains: {edl}");
+
+    s.ok(&["undo"]);
+    let p = project(&s);
+    let audio = segments(&p, 2);
+    assert_eq!(audio[0]["Clip"]["speed"], "1/1");
+    assert_eq!(audio[0]["Clip"]["asset_out"], "3/1");
+    assert_eq!(audio[1]["Gap"]["duration"], "1/1");
 }
