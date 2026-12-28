@@ -52,6 +52,7 @@ struct Seam {
     t: Seconds,
     left: Option<LinkId>,
     right: Option<LinkId>,
+    left_black: bool,
 }
 
 fn seam_neighbors(
@@ -100,7 +101,16 @@ fn linked_seam(project: &Project, track: usize, at: f64) -> Result<Option<Seam>,
     if left.is_none() && right.is_none() {
         return Ok(None);
     }
-    Ok(Some(Seam { t, left, right }))
+    let left_black = !matches!(
+        left_i.and_then(|i| tr.segments.get(i)),
+        Some(Segment::Clip(_))
+    );
+    Ok(Some(Seam {
+        t,
+        left,
+        right,
+        left_black,
+    }))
 }
 
 pub(super) fn layout(link: LinkId, detail: impl Into<String>) -> EditError {
@@ -240,6 +250,7 @@ pub(crate) fn add_transition_plan(
             right_side.audio.get(&ti),
             seam.t,
             dur,
+            seam.left_black,
         )? {
             audio_ops.extend(replace_track_ops(ti, before, &after));
             touched.insert(ti);
@@ -481,6 +492,7 @@ pub(crate) fn edit_transition_plan(
     };
     let left_side = split_members(project, left_link)?;
     let right_side = split_members(project, right_link)?;
+    let left_black = matches!(trans.a, TransitionSource::Black);
     let targets = matched_transitions(project, track, si, &trans, &left_side, &right_side, link)?;
 
     let mut working = project.clone();
@@ -544,6 +556,7 @@ pub(crate) fn edit_transition_plan(
                     new_dur,
                     trans_start: start,
                     trans_end,
+                    left_black,
                 },
             )? {
                 ops.extend(replace_track_ops(ti, before, &after));

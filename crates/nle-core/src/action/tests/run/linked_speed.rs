@@ -259,10 +259,9 @@ fn linked_speed_reconciles_preexisting_audio_gap() {
 }
 
 #[test]
-fn linked_speed_refuses_misaligned_right_audio_gap() {
-    // Right-only audio compensation currently shifts the audio clip by the
-    // blend duration on add/edit (deferred to T-20261227-linked-right-audio-gap);
-    // speed refuses the misaligned layout instead of moving the offset again.
+fn linked_speed_reconciles_right_only_preexisting_gap() {
+    // Right-only audio with a clip-left seam keeps its pre-existing gap and
+    // the right clip on the seam; speed updates both linked heads in step.
     let mut p = Project::new();
     p.fps = Some(Seconds::from_integer(30));
     let asset = p
@@ -283,15 +282,14 @@ fn linked_speed_refuses_misaligned_right_audio_gap() {
     };
     p.timeline.tracks[0].segments = vec![clip(1, 0, 4), clip(2, 0, 4)];
     p.timeline.tracks[1].segments = vec![
-        clip(3, 0, 2),
+        clip(3, 0, 1),
         Segment::Gap(crate::timeline::Gap {
-            duration: Seconds::from_integer(2),
+            duration: Seconds::from_integer(3),
         }),
         clip(4, 0, 4),
     ];
     let mut h = History::default();
     let mut reg = None;
-    // Link the right cut (clips 2 and 4) only.
     run_action(
         &mut p,
         &mut h,
@@ -300,33 +298,54 @@ fn linked_speed_refuses_misaligned_right_audio_gap() {
         0.0,
     )
     .unwrap();
-    let long = Action::Transition {
+    let add = Action::Transition {
         track: 0,
         at: 4.0,
         kind: Some(TransitionKind::Dissolve),
-        len: Some(TransitionLen::Frames(90)),
+        len: Some(TransitionLen::Frames(60)),
     };
-    run_action(&mut p, &mut h, &mut reg, &long, 4.0).unwrap();
+    run_action(&mut p, &mut h, &mut reg, &add, 4.0).unwrap();
+    assert!(p.invariants().is_ok(), "{:?}", p.invariants());
     let before = p.clone();
     let depth = h.depth();
-    let err = run_action(
+    let out = run_action(
         &mut p,
         &mut h,
         &mut reg,
         &set_speed_action(2, Seconds::from_integer(2)),
         0.0,
     )
-    .unwrap_err();
-    assert!(matches!(err, EditError::LinkGroup(_, _)), "{err}");
+    .unwrap();
+    assert!(out.changed, "{out:?}");
+    assert_eq!(h.depth(), depth + 1, "one undo entry");
+    assert!(p.invariants().is_ok(), "{:?}", p.invariants());
+    assert_eq!(transition(&p, 0).dur, Seconds::new(1, 30));
+    let video = clip_segments(&p, 0);
+    let audio = clip_segments(&p, 1);
+    assert_eq!(video[1].speed, Seconds::from_integer(2));
+    assert_eq!(audio[1].speed, Seconds::from_integer(2));
+    assert_eq!(
+        video[1].asset_in, audio[1].asset_in,
+        "audio head follows video"
+    );
+    assert_eq!(video[1].asset_in, Seconds::new(1, 15));
+    assert_eq!(p.timeline.tracks[0].start_of(2), Seconds::from_integer(4));
+    assert_eq!(p.timeline.tracks[1].start_of(2), Seconds::from_integer(4));
+    assert_eq!(p.timeline.tracks[0].end(), Seconds::new(179, 30));
+    assert_eq!(p.timeline.tracks[1].end(), Seconds::new(179, 30));
+    let Segment::Gap(gap) = &p.timeline.tracks[1].segments[1] else {
+        panic!("audio gap: {:?}", p.timeline.tracks[1]);
+    };
+    assert_eq!(gap.duration, Seconds::from_integer(3), "gap is unchanged");
+    run_action(&mut p, &mut h, &mut reg, &Action::Undo, 0.0).unwrap();
     assert_eq!(p.timeline.tracks, before.timeline.tracks);
     assert_eq!(h.depth(), depth);
 }
 
 #[test]
-fn linked_speed_refuses_misaligned_right_audio_gap_without_preexisting_gap() {
-    // With contiguous audio clips the right-only add path inserts a gap
-    // before the clip, shifting it off the seam too; speed refuses before any
-    // edit until T-20261227-linked-right-audio-gap fixes add/edit alignment.
+fn linked_speed_reconciles_right_only_edge_fade_gap() {
+    // A black-left fade inserts its transition before the right clip, so the
+    // audio gap grows/shrinks with the blend while both clips stay aligned.
     let mut p = Project::new();
     p.fps = Some(Seconds::from_integer(30));
     let asset = p
@@ -345,42 +364,57 @@ fn linked_speed_refuses_misaligned_right_audio_gap_without_preexisting_gap() {
             link: None,
         })
     };
-    p.timeline.tracks[0].segments = vec![clip(1, 0, 4), clip(2, 0, 4)];
-    p.timeline.tracks[1].segments = vec![clip(3, 0, 4), clip(4, 0, 4)];
+    p.timeline.tracks[0].segments = vec![clip(1, 2, 6)];
+    p.timeline.tracks[1].segments = vec![clip(2, 2, 6)];
     let mut h = History::default();
     let mut reg = None;
     run_action(
         &mut p,
         &mut h,
         &mut reg,
-        &Action::Link { clips: vec![2, 4] },
+        &Action::Link { clips: vec![1, 2] },
         0.0,
     )
     .unwrap();
-    let long = Action::Transition {
+    let fade = Action::Transition {
         track: 0,
-        at: 4.0,
-        kind: Some(TransitionKind::Dissolve),
+        at: 0.0,
+        kind: Some(TransitionKind::FadeBlack),
         len: Some(TransitionLen::Frames(90)),
     };
-    run_action(&mut p, &mut h, &mut reg, &long, 4.0).unwrap();
-    assert!(matches!(
-        p.timeline.tracks[1].segments.get(1),
-        Some(Segment::Gap(_))
-    ));
-    let before = p.clone();
-    let depth = h.depth();
-    let err = run_action(
+    run_action(&mut p, &mut h, &mut reg, &fade, 0.0).unwrap();
+    assert!(p.invariants().is_ok(), "{:?}", p.invariants());
+    let out = run_action(
         &mut p,
         &mut h,
         &mut reg,
-        &set_speed_action(2, Seconds::from_integer(2)),
+        &set_speed_action(1, Seconds::from_integer(2)),
         0.0,
     )
-    .unwrap_err();
-    assert!(matches!(err, EditError::LinkGroup(_, _)), "{err}");
-    assert_eq!(p.timeline.tracks, before.timeline.tracks);
-    assert_eq!(h.depth(), depth);
+    .unwrap();
+    assert!(out.changed, "{out:?}");
+    assert!(p.invariants().is_ok(), "{:?}", p.invariants());
+    let frame = Seconds::new(1, 30);
+    assert_eq!(transition(&p, 0).dur, frame);
+    let audio_gap = &p.timeline.tracks[1].segments[0];
+    assert!(
+        matches!(audio_gap, Segment::Gap(g) if g.duration == frame),
+        "audio gap follows the shrunk fade: {:?}",
+        p.timeline.tracks[1]
+    );
+    assert_eq!(clip_segments(&p, 0)[0].asset_in, Seconds::new(31, 15));
+    assert_eq!(clip_segments(&p, 1)[0].asset_in, Seconds::new(31, 15));
+    assert_eq!(p.timeline.tracks[0].start_of(1), frame);
+    assert_eq!(p.timeline.tracks[1].start_of(1), frame);
+    assert_eq!(p.timeline.tracks[0].end(), p.timeline.tracks[1].end());
+    let Segment::Clip(video_clip) = &p.timeline.tracks[0].segments[1] else {
+        panic!("video clip");
+    };
+    let Segment::Clip(audio_clip) = &p.timeline.tracks[1].segments[1] else {
+        panic!("audio clip");
+    };
+    assert_eq!(video_clip.speed, Seconds::from_integer(2));
+    assert_eq!(audio_clip.speed, Seconds::from_integer(2));
 }
 
 #[test]

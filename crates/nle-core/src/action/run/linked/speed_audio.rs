@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use crate::edit::EditError;
 use crate::project::{LinkId, Project};
 use crate::time::{Seconds, checked_add, checked_mul, checked_sub, product_at_least_one};
-use crate::timeline::{Clip, Segment, TrackKind};
+use crate::timeline::{Clip, Segment, TrackKind, TransitionSource};
 
 use super::{Member, members_of};
 
@@ -31,6 +31,7 @@ struct OrigTransition {
     dur: Seconds,
     left: Option<LinkId>,
     right: Option<LinkId>,
+    left_black: bool,
 }
 
 fn layout(link: LinkId, detail: impl Into<String>) -> EditError {
@@ -182,6 +183,7 @@ fn semantic_transitions(
                     dur: t.dur,
                     left,
                     right,
+                    left_black: matches!(t.a, TransitionSource::Black),
                 },
             );
         }
@@ -210,7 +212,10 @@ fn semantic_transitions(
             *orig.dur.denom(),
         );
         if let Some((prev, prev_orig)) = semantic.get(&key) {
-            if *prev != new_dur || prev_orig.start != orig.start {
+            if *prev != new_dur
+                || prev_orig.start != orig.start
+                || prev_orig.left_black != orig.left_black
+            {
                 let link = prev_orig
                     .left
                     .or(prev_orig.right)
@@ -352,10 +357,17 @@ fn collect_updates(
             .collect();
         for track in tracks {
             let slot = if let Some(member) = left_audio.get(&track) {
-                (track, member.clip.id, GapSide::After)
+                Some((track, member.clip.id, GapSide::After))
             } else if let Some(member) = right_audio.get(&track) {
-                (track, member.clip.id, GapSide::Before)
+                // Clip-left right-only audio keeps the pre-existing gap before
+                // its clip unchanged; black-left fades and shared/left audio
+                // grow it with the blend delta.
+                orig.left_black
+                    .then_some((track, member.clip.id, GapSide::Before))
             } else {
+                None
+            };
+            let Some(slot) = slot else {
                 continue;
             };
             let entry = updates

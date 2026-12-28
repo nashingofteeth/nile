@@ -49,6 +49,7 @@ pub(super) fn add_audio_track(
     right: Option<&Member>,
     t: Seconds,
     dur: Seconds,
+    left_black: bool,
 ) -> Result<Option<(Vec<Segment>, usize)>, EditError> {
     if left.is_none() && right.is_none() {
         return Ok(None);
@@ -135,13 +136,32 @@ pub(super) fn add_audio_track(
             }
         }
         (None, Some(r)) => {
-            if r > 0
-                && let Some(Segment::Gap(g)) = after.get_mut(r - 1)
-            {
-                g.duration = checked_add(&g.duration, &dur)
-                    .ok_or(EditError::TooLong(crate::timeline::MAX_TIMELINE_SECONDS))?;
+            if left_black {
+                // A black-left fade inserts its transition before the clip, so
+                // the audio gap grows by the blend span and the clip shifts
+                // right with the video peer.
+                if r > 0
+                    && let Some(Segment::Gap(g)) = after.get_mut(r - 1)
+                {
+                    g.duration = checked_add(&g.duration, &dur)
+                        .ok_or(EditError::TooLong(crate::timeline::MAX_TIMELINE_SECONDS))?;
+                } else {
+                    after.insert(r, Segment::Gap(Gap { duration: dur }));
+                }
             } else {
-                after.insert(r, Segment::Gap(Gap { duration: dur }));
+                // A clip-left seam keeps the right clip at the seam. Its
+                // pre-existing gap must already cover the blend span; do not
+                // grow or insert one, which would shift the clip off the video
+                // peer.
+                let Some(Segment::Gap(g)) = r.checked_sub(1).and_then(|i| before.get(i)) else {
+                    return Err(layout(link, "linked audio blend gap is missing"));
+                };
+                if g.duration < dur {
+                    return Err(layout(
+                        link,
+                        "linked audio blend gap is shorter than the transition",
+                    ));
+                }
             }
         }
         (None, None) => unreachable!("checked at least one member"),
@@ -154,6 +174,7 @@ pub(super) struct BlendTimes {
     pub(super) new_dur: Seconds,
     pub(super) trans_start: Seconds,
     pub(super) trans_end: Seconds,
+    pub(super) left_black: bool,
 }
 
 fn check_side_frame(project: &Project, clip: &Clip) -> Result<(), EditError> {
@@ -229,6 +250,7 @@ pub(super) fn edit_audio_track(
         new_dur,
         trans_start,
         trans_end,
+        left_black,
     } = times;
     if left.is_none() && right.is_none() {
         return Ok(None);
@@ -301,6 +323,21 @@ pub(super) fn edit_audio_track(
     } else {
         unreachable!("checked at least one member");
     };
+    if li.is_none() && !left_black {
+        // Clip-left right-only audio keeps the right clip on the seam, so its
+        // pre-existing gap must cover both old and new blend spans and stays
+        // unchanged.
+        let Some(Segment::Gap(gap)) = before.get(gap_index) else {
+            return Err(layout(link, "linked audio blend gap is missing"));
+        };
+        if gap.duration < old_dur || gap.duration < new_dur {
+            return Err(layout(
+                link,
+                "linked audio blend gap is shorter than the transition",
+            ));
+        }
+        return Ok(Some((after, changed)));
+    }
     let Some(Segment::Gap(gap)) = after.get_mut(gap_index) else {
         return Err(layout(link, "linked audio blend gap is missing"));
     };
@@ -336,8 +373,10 @@ enum RestoreSide {
 struct TransitionKey {
     left: Option<u32>,
     right: Option<u32>,
+    left_clip_link: Option<u32>,
     num: i64,
     den: i64,
+    left_black: bool,
 }
 
 struct SemanticRestore {
@@ -345,6 +384,8 @@ struct SemanticRestore {
     left: Option<(LinkId, RestoreSide)>,
     right: Option<(LinkId, RestoreSide)>,
     dur: Seconds,
+    left_black: bool,
+    left_clip_link: Option<LinkId>,
 }
 
 struct RestoreRequest {
@@ -353,6 +394,7 @@ struct RestoreRequest {
     dur: Seconds,
     key: TransitionKey,
     link: LinkId,
+    gap_adjust: bool,
 }
 
 struct OriginalTransition {
@@ -463,17 +505,23 @@ fn collect_restorations(project: &Project, post: &Project) -> Vec<SemanticRestor
             continue;
         }
         let dur = orig.trans.dur;
+        let left_black = matches!(orig.trans.a, TransitionSource::Black);
+        let left_clip_link = orig.left.as_ref().and_then(|c| c.link);
         let key = TransitionKey {
             left: left.map(|(l, _)| l.get()),
             right: right.map(|(l, _)| l.get()),
+            left_clip_link: left_clip_link.map(LinkId::get),
             num: *dur.numer(),
             den: *dur.denom(),
+            left_black,
         };
         merged.entry(key.clone()).or_insert(SemanticRestore {
             key,
             left,
             right,
             dur,
+            left_black,
+            left_clip_link,
         });
     }
     merged.into_values().collect()
@@ -543,20 +591,22 @@ fn apply_track_restores(
                 format!("linked audio clip #{} is missing", req.clip_id),
             )
         })?;
-        let gap_index = match req.side {
-            RestoreSide::LeftTail => idx + 1,
-            RestoreSide::RightHead => idx.checked_sub(1).ok_or_else(|| {
-                layout(req.link, "linked audio blend gap is missing its neighbour")
-            })?,
-        };
-        if !matches!(before.get(gap_index), Some(Segment::Gap(_))) {
-            return Err(layout(req.link, "linked audio blend gap is missing"));
+        if req.gap_adjust {
+            let gap_index = match req.side {
+                RestoreSide::LeftTail => idx + 1,
+                RestoreSide::RightHead => idx.checked_sub(1).ok_or_else(|| {
+                    layout(req.link, "linked audio blend gap is missing its neighbour")
+                })?,
+            };
+            if !matches!(before.get(gap_index), Some(Segment::Gap(_))) {
+                return Err(layout(req.link, "linked audio blend gap is missing"));
+            }
+            gap_keys
+                .entry(gap_index)
+                .or_default()
+                .entry(req.key.clone())
+                .or_insert(req.dur);
         }
-        gap_keys
-            .entry(gap_index)
-            .or_default()
-            .entry(req.key.clone())
-            .or_insert(req.dur);
         let current_idx = clip_index_in(&segments, req.clip_id)
             .ok_or_else(|| layout(req.link, "linked audio clip vanished during restoration"))?;
         let Segment::Clip(clip) = &segments[current_idx] else {
@@ -609,6 +659,18 @@ pub(super) fn restore_removed_transitions(
 ) -> Result<HashSet<usize>, EditError> {
     let mut requests: BTreeMap<usize, Vec<RestoreRequest>> = BTreeMap::new();
     for record in collect_restorations(project, post) {
+        let mut left_audio_tracks = HashSet::new();
+        if let Some(link) = record.left.map(|(l, _)| l).or(record.left_clip_link) {
+            for member in members_of(project, link)? {
+                if project
+                    .timeline
+                    .track(member.track)
+                    .is_some_and(|tr| tr.kind == TrackKind::Audio)
+                {
+                    left_audio_tracks.insert(member.track);
+                }
+            }
+        }
         for (link, side) in [record.left, record.right].into_iter().flatten() {
             for member in members_of(project, link)? {
                 let is_audio = project
@@ -618,6 +680,9 @@ pub(super) fn restore_removed_transitions(
                 if !is_audio {
                     continue;
                 }
+                let gap_adjust = side == RestoreSide::LeftTail
+                    || record.left_black
+                    || left_audio_tracks.contains(&member.track);
                 requests
                     .entry(member.track)
                     .or_default()
@@ -627,6 +692,7 @@ pub(super) fn restore_removed_transitions(
                         dur: record.dur,
                         key: record.key.clone(),
                         link,
+                        gap_adjust,
                     });
             }
         }
