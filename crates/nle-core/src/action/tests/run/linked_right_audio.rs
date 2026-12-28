@@ -539,13 +539,13 @@ fn linked_delete_refuses_duplicate_right_audio_restore_with_differing_duration()
         effects: Vec::new(),
         owner: None,
     };
-    let transition = |id, dur| {
+    let transition = |id, dur, a, b| {
         Segment::Transition(Transition {
             id,
             dur,
             kind: TransitionKind::Dissolve,
-            a: side(3, 4),
-            b: side(0, 1),
+            a,
+            b,
         })
     };
     let gap4 = || {
@@ -555,21 +555,22 @@ fn linked_delete_refuses_duplicate_right_audio_restore_with_differing_duration()
     };
     p.timeline.tracks[0].segments = vec![
         clip(1, 0, 3, Some(left_a)),
-        transition(8, Seconds::from_integer(1)),
+        transition(8, Seconds::from_integer(1), side(3, 4), side(0, 1)),
         clip(2, 1, 4, Some(right)),
     ];
     p.timeline.tracks[1].segments = vec![
-        clip(3, 0, 3, Some(left_b)),
-        transition(9, Seconds::from_integer(2)),
-        clip(4, 1, 4, Some(right)),
+        clip(3, 0, 2, Some(left_b)),
+        transition(9, Seconds::from_integer(2), side(2, 4), side(0, 2)),
+        clip(4, 2, 5, Some(right)),
     ];
     p.timeline.tracks[2].segments = vec![gap4(), clip(5, 1, 4, Some(right))];
     p.timeline.tracks[3].segments = vec![clip(6, 0, 4, Some(left_a)), clip(7, 0, 4, Some(left_b))];
+    assert!(p.invariants().is_ok(), "{:?}", p.invariants());
     let mut post = p.clone();
     post.timeline.tracks[0].segments =
         vec![clip(1, 0, 4, Some(left_a)), clip(2, 0, 4, Some(right))];
     post.timeline.tracks[1].segments =
-        vec![clip(3, 0, 4, Some(left_b)), clip(4, 0, 4, Some(right))];
+        vec![clip(3, 0, 4, Some(left_b)), clip(4, 0, 5, Some(right))];
     let before = post.clone();
     let err = crate::action::run::restore_removed_transitions(&p, &mut post).unwrap_err();
     assert!(
