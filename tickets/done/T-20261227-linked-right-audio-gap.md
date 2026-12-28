@@ -86,3 +86,10 @@ two-sided linked audio stay reconciled.
   hardening branches. Full gate: 4,887 passed, 0 failed, 0 ignored (3,895
   default + 992 headless), release build and demo pass; docs gate passes after
   this update.
+- Third review follow-up (`8a0442d5`): duplicate per-clip/side restore
+  requests now also compare restore duration and refuse conflicting layouts
+  with `LinkGroup`; added
+  `linked_delete_refuses_conflicting_duplicate_right_audio_restore` for the
+  differing-gap-adjust arm. Full gate: 4,888 passed, 0 failed, 0 ignored
+  (3,896 default + 992 headless), release build and demo pass; docs gate
+  passes after this update.
