@@ -551,3 +551,72 @@ fn unlinked_speed_reconciles_linked_transition_audio_gap_and_exports() {
     assert_eq!(audio[2]["Clip"]["asset_in"], "2/1");
     assert_eq!(segments(&p, 0)[0]["Clip"]["speed"], "1/1");
 }
+
+#[test]
+fn unlinked_speed_reconciles_multicam_linked_transition_and_exports() {
+    let s = Sandbox::new();
+    s.ok(&["init"]);
+    s.ok(&["track", "add", "video"]);
+    s.ok(&["track", "add", "audio"]);
+    for track in 1..=3 {
+        s.ok(&[
+            "add",
+            "red.mp4",
+            "--track",
+            &track.to_string(),
+            "--at",
+            "0",
+            "--in",
+            "0",
+            "--out",
+            "4",
+        ]);
+    }
+    s.ok(&[
+        "add",
+        "green.mp4",
+        "--track",
+        "1",
+        "--at",
+        "4",
+        "--in",
+        "0",
+        "--out",
+        "4",
+    ]);
+    let video_red = clip_ids(&s, 0)[0].clone();
+    let video_second = clip_ids(&s, 1)[0].clone();
+    let audio_red = clip_ids(&s, 2)[0].clone();
+    let video_green = clip_ids(&s, 0)[1].clone();
+    s.ok(&["link", &video_red, &video_second, &audio_red]);
+    s.ok(&["transition", "--track", "1", "--at", "4", "--frames", "60"]);
+
+    s.ok(&["speed", &video_green, "200"]);
+    let p = project(&s);
+    let first = segments(&p, 0);
+    let second = segments(&p, 1);
+    let audio = segments(&p, 2);
+    assert_eq!(first[0]["Clip"]["asset_out"], "119/30");
+    assert_eq!(first[1]["Transition"]["dur"], "1/30");
+    assert_eq!(first[2]["Clip"]["asset_in"], "1/15");
+    assert_eq!(first[2]["Clip"]["speed"], "2/1");
+    assert_eq!(second[0]["Clip"]["asset_out"], "119/30");
+    assert_eq!(second[1]["Transition"]["dur"], "1/30");
+    assert_eq!(audio[0]["Clip"]["asset_out"], "119/30");
+    assert_eq!(audio[1]["Gap"]["duration"], "1/30");
+
+    s.export("multicam-unlinked-speed.mp4");
+    s.assert_dur(
+        "multicam-unlinked-speed.mp4",
+        179.0 / 30.0,
+        "multi-cam tracks keep the video end",
+    );
+    s.assert_px("multicam-unlinked-speed.mp4", 0.5, RED, "early red");
+    s.assert_px("multicam-unlinked-speed.mp4", 5.0, GREEN, "late green");
+
+    s.ok(&["undo"]);
+    let p = project(&s);
+    assert_eq!(segments(&p, 0)[1]["Transition"]["dur"], "2/1");
+    assert_eq!(segments(&p, 1)[1]["Transition"]["dur"], "2/1");
+    assert_eq!(segments(&p, 2)[1]["Gap"]["duration"], "2/1");
+}

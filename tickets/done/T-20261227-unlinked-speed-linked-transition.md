@@ -75,6 +75,6 @@ side are not reconciled, so the linked video/audio pair drifts.
 - Full gate: 4,895 passed, 0 failed, 0 ignored (3,902 default + 993 headless),
   release build and demo pass; docs gate passes after this close.
 - Residual risk: unlinked-clip speed beside a linked transition spanning
-  multiple linked video peer tracks is refused by the layout/peer checks
-  rather than retiming those peer video transitions; single-video-track linked
-  surviving sides are supported.
+  multiple linked video peer tracks was refused by the layout/peer checks in
+  this slice; later `T-20261228-unlinked-multicam-speed` retimes those peer
+  video transitions and keeps linked audio reconciled.

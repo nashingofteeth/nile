@@ -292,3 +292,95 @@ fn unlinked_speed_refuses_missing_linked_peer_transition() {
     assert_eq!(p.timeline.tracks, before.timeline.tracks);
     assert_eq!(h.depth(), depth);
 }
+
+#[test]
+fn unlinked_right_speed_reconciles_multicam_left_linked_transition() {
+    // Multi-cam left link spans two video tracks + audio; the right side is one
+    // unlinked video clip. Speeding it retimes the peer video transition and
+    // reconciles linked video handles, audio tail and gap on the clone.
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let asset = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset")
+        .0;
+    p.timeline.add_track(TrackKind::Video);
+    p.timeline.add_track(TrackKind::Audio);
+    p.timeline.tracks[0].segments = vec![clip(1, asset, 0, 4), clip(2, asset, 0, 4)];
+    p.timeline.tracks[1].segments = vec![clip(3, asset, 0, 4)];
+    p.timeline.tracks[2].segments = vec![clip(4, asset, 0, 4)];
+    let mut h = History::default();
+    let mut reg = None;
+    run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::Link {
+            clips: vec![1, 3, 4],
+        },
+        0.0,
+    )
+    .unwrap();
+    let add = Action::Transition {
+        track: 0,
+        at: 4.0,
+        kind: Some(TransitionKind::Dissolve),
+        len: Some(TransitionLen::Frames(60)),
+    };
+    run_action(&mut p, &mut h, &mut reg, &add, 4.0).unwrap();
+    assert!(p.invariants().is_ok(), "{:?}", p.invariants());
+    let before = p.clone();
+    let depth = h.depth();
+
+    let noop = run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &speed(2, Seconds::from_integer(1)),
+        0.0,
+    )
+    .unwrap();
+    assert!(!noop.changed, "{noop:?}");
+    assert_eq!(h.depth(), depth);
+    assert_eq!(p.timeline.tracks, before.timeline.tracks);
+
+    let out = run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &speed(2, Seconds::from_integer(2)),
+        0.0,
+    )
+    .unwrap();
+    assert!(out.changed, "{out:?}");
+    assert_eq!(h.depth(), depth + 1);
+    assert!(p.invariants().is_ok(), "{:?}", p.invariants());
+    let frame = Seconds::new(1, 30);
+    let new_start = Seconds::new(119, 30);
+    for track in 0..2 {
+        assert_eq!(transition(&p, track).dur, frame, "track {track}");
+        assert_eq!(
+            p.timeline.tracks[track].start_of(1),
+            new_start,
+            "track {track}"
+        );
+        let c = &clips(&p, track)[0];
+        assert_eq!(c.asset_out, new_start, "linked left video track {track}");
+    }
+    let video = clips(&p, 0);
+    assert_eq!(video[1].speed, Seconds::from_integer(2));
+    assert_eq!(video[1].asset_in, Seconds::new(1, 15));
+    assert_eq!(p.timeline.tracks[0].start_of(2), Seconds::from_integer(4));
+    assert_eq!(p.timeline.tracks[0].end(), Seconds::new(179, 30));
+    let audio = clips(&p, 2);
+    assert_eq!(audio[0].asset_out, new_start);
+    let Segment::Gap(g) = &p.timeline.tracks[2].segments[1] else {
+        panic!("audio gap: {:?}", p.timeline.tracks[2]);
+    };
+    assert_eq!(g.duration, frame);
+    assert_eq!(p.timeline.tracks[2].end(), Seconds::from_integer(4));
+
+    run_action(&mut p, &mut h, &mut reg, &Action::Undo, 0.0).unwrap();
+    assert_eq!(p.timeline.tracks, before.timeline.tracks);
+    assert_eq!(h.depth(), depth);
+}

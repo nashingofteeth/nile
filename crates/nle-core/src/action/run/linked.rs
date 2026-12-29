@@ -12,7 +12,6 @@ use std::collections::{BTreeMap, HashSet};
 use crate::edit::{self, Batch, EditError, EditOp, History};
 use crate::extend::{self as extend_ops, Armed};
 use crate::project::{LinkId, Project};
-use crate::time::Seconds;
 use crate::timeline::{Clip, Segment, TrackKind};
 
 use super::super::{Edge, Outcome, Target, TrimTarget};
@@ -173,11 +172,13 @@ pub(crate) use blend_audio::restore_removed_transitions;
 mod delete;
 mod gap_trim;
 mod range;
+mod speed;
 mod speed_audio;
 mod transitions;
 
 pub(super) use delete::delete_plan;
 pub(super) use range::delete_range_plan;
+pub(super) use speed::speed_plan;
 pub(super) use transitions::{
     add_transition_plan, edit_transition_plan, peer_transitions, transition_touches_link,
 };
@@ -555,122 +556,6 @@ fn gap_neighbour_link(
     Ok(neighbour
         .and_then(|i| tr.segments.get(i))
         .and_then(segment_link))
-}
-
-// -------------------------------------------------------------------- speed
-
-/// Collect transitions adjacent to `member` that participate on its side and
-/// touch a linked side, validating peer transitions for linked video members.
-fn adjacent_affected_transitions(
-    project: &Project,
-    member: &Member,
-    affected: &mut std::collections::BTreeSet<u32>,
-) -> Result<(), EditError> {
-    let Some(tr) = project.timeline.track(member.track) else {
-        return Ok(());
-    };
-    if tr.kind != crate::timeline::TrackKind::Video {
-        return Ok(());
-    }
-    let Some(si) = tr.clip_index(member.clip.id) else {
-        return Ok(());
-    };
-    for ti in [si.checked_sub(1), Some(si + 1)].into_iter().flatten() {
-        let Some(Segment::Transition(t)) = tr.segments.get(ti) else {
-            continue;
-        };
-        let outgoing = ti > si;
-        let side = if outgoing { &t.a } else { &t.b };
-        let participates = match side {
-            crate::timeline::TransitionSource::Clip {
-                asset,
-                src_in,
-                owner: None,
-                ..
-            } if outgoing => *asset == member.clip.asset && *src_in == member.clip.asset_out,
-            crate::timeline::TransitionSource::Clip {
-                asset,
-                src_out,
-                owner: None,
-                ..
-            } => !outgoing && *asset == member.clip.asset && *src_out == member.clip.asset_in,
-            _ => false,
-        };
-        if !participates {
-            continue;
-        }
-        let left_link = ti
-            .checked_sub(1)
-            .and_then(|i| tr.segments.get(i))
-            .and_then(segment_link);
-        let right_link = tr.segments.get(ti + 1).and_then(segment_link);
-        if member.clip.link.is_none() && left_link.is_none() && right_link.is_none() {
-            continue;
-        }
-        affected.insert(t.id);
-        for (_, id) in peer_transitions(project, member.track, ti)? {
-            affected.insert(id);
-        }
-    }
-    Ok(())
-}
-
-/// Plan `SetSpeed` when the addressed clip is linked, or when it is unlinked
-/// but beside a transition touching a linked side.
-pub(super) fn speed_plan(
-    project: &Project,
-    clip: u32,
-    rate: Seconds,
-) -> Result<Option<LinkedPlan>, EditError> {
-    let member = match find_clip(project, clip) {
-        Ok(member) => member,
-        Err(EditError::ClipNotFound(_)) => return Ok(None),
-        Err(e) => return Err(e),
-    };
-    let Some(link) = member.clip.link else {
-        let mut affected = std::collections::BTreeSet::new();
-        adjacent_affected_transitions(project, &member, &mut affected)?;
-        if affected.is_empty() {
-            return Ok(None);
-        }
-        let mut post = project.clone();
-        let batch = edit::set_speed_on(&post, member.track, member.clip.id, rate)?;
-        let desc = batch.desc;
-        for op in &batch.ops {
-            op.apply(&mut post)?;
-        }
-        let _reconciled = speed_audio::reconcile_after_speed(project, &mut post, &affected)?;
-        let mut tracks = HashSet::new();
-        tracks.insert(member.track);
-        let desc = format!("{desc} (linked transition)");
-        return Ok(Some(delete::plan_from_post(project, &post, tracks, desc)));
-    };
-    let members = members_of(project, link)?;
-    let mut affected = std::collections::BTreeSet::new();
-    for m in &members {
-        adjacent_affected_transitions(project, m, &mut affected)?;
-    }
-    let mut post = project.clone();
-    let mut desc = String::new();
-    let mut member_tracks = HashSet::new();
-    for (i, m) in members.iter().enumerate() {
-        let batch = edit::set_speed_on(&post, m.track, m.clip.id, rate)?;
-        if i == 0 {
-            desc = batch.desc;
-        }
-        for op in &batch.ops {
-            op.apply(&mut post)?;
-        }
-        member_tracks.insert(m.track);
-    }
-    let _reconciled = speed_audio::reconcile_after_speed(project, &mut post, &affected)?;
-    desc = format!("{} (linked {} clips)", desc, members.len());
-    Ok(Some(delete::plan_from_post(
-        project,
-        &post,
-        member_tracks,
-        desc,
-    )))
 }
 
 // ------------------------------------------------------------------- extend
