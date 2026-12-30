@@ -457,3 +457,112 @@ fn add_text_past_the_end_leaves_a_gap() {
         track.segments
     );
 }
+
+#[test]
+fn gap_and_ripple_paste_at_text_start_insert_before() {
+    // A standalone gap/text layout: [gap 1s][text 0..2 at 1..3].
+    let mut p = crate::Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (a, _) = p
+        .add_asset("/media/red.mp4".into(), crate::testing::probe_report("10"))
+        .expect("asset");
+    let _ = a;
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        Segment::Gap(crate::timeline::Gap {
+            duration: Seconds::from_integer(1),
+        }),
+        Segment::Text(TextSegment {
+            id: 1,
+            duration: Seconds::from_integer(2),
+            text: "T".into(),
+            style: style(),
+        }),
+    ];
+    let before = p.clone();
+    let gap = Action::InsertGap {
+        track: 0,
+        at: 1.0,
+        len: crate::GapLen::Frames(30),
+    };
+    let mut h = History::default();
+    let mut reg = None;
+    run_action(&mut p, &mut h, &mut reg, &gap, 1.0).unwrap();
+    let segs = &p.timeline.video_track().unwrap().segments;
+    assert!(
+        matches!(&segs[..], [Segment::Gap(g), Segment::Text(t)]
+            if g.duration == Seconds::from_integer(2) && t.id == 1),
+        "gap inserted before the text (coalesced with the preceding gap): {segs:?}"
+    );
+    assert_eq!(
+        p.timeline.end(),
+        before.timeline.video_track().unwrap().end() + Seconds::from_integer(1)
+    );
+
+    // Ripple paste of a clip at the exact text start inserts before it too.
+    let mut p = crate::Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (a, _) = p
+        .add_asset("/media/red.mp4".into(), crate::testing::probe_report("10"))
+        .expect("asset");
+    p.timeline.video_track_mut().unwrap().segments = vec![Segment::Text(TextSegment {
+        id: 1,
+        duration: Seconds::from_integer(2),
+        text: "T".into(),
+        style: style(),
+    })];
+    let clip = Segment::Clip(Clip::new(
+        5,
+        a,
+        Seconds::from_integer(0),
+        Seconds::from_integer(1),
+    ));
+    let mut reg = Some(Register::of(&p, clip));
+    let mut h = History::default();
+    run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::Paste {
+            track: 0,
+            at: 0.0,
+            ripple: true,
+            segment: None,
+        },
+        0.0,
+    )
+    .unwrap();
+    let segs = &p.timeline.video_track().unwrap().segments;
+    assert!(
+        matches!(&segs[..], [Segment::Clip(c), Segment::Text(t)] if c.asset == a && t.id == 1),
+        "paste inserted before text: {segs:?}"
+    );
+}
+
+#[test]
+fn base_text_insert_handles_a_synced_overlay_text() {
+    let mut p = fixture();
+    let vi = p.timeline.add_track(TrackKind::Video);
+    p.timeline.track_mut(vi).unwrap().segments = vec![Segment::Text(TextSegment {
+        id: 10,
+        duration: Seconds::from_integer(2),
+        text: "SIDE".into(),
+        style: style(),
+    })];
+    let before = p.clone();
+    let mut h = History::default();
+    let mut reg = None;
+    let err = run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &add(1.0, crate::TextLen::Frames(30), "MAIN"),
+        1.0,
+    )
+    .unwrap_err();
+    assert!(matches!(err, EditError::TextSplit), "{err:?}");
+    assert_eq!(
+        p.timeline, before.timeline,
+        "base edit is refused before it lands"
+    );
+    assert_eq!(h.depth(), 0);
+}

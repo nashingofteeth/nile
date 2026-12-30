@@ -65,6 +65,11 @@ fn defaults_fill_the_same_fields_as_explicit_flags_for_every_defaultable_verb() 
             "replace-range --to 2 --segments '[{\"Gap\":{\"duration\":\"1/1\"}}]'",
             "replace-range --at 7.5 --to 2 --segments '[{\"Gap\":{\"duration\":\"1/1\"}}]' --track 6",
         ),
+        (
+            "add-linked --audio-track 2 --video '{\"Clip\":{\"id\":0,\"asset\":1,\"asset_in\":\"0/1\",\"asset_out\":\"2/1\",\"speed\":\"1/1\",\"effects\":[]}}' --audio '{\"Clip\":{\"id\":0,\"asset\":1,\"asset_in\":\"0/1\",\"asset_out\":\"2/1\",\"speed\":\"1/1\",\"effects\":[]}}'",
+            "add-linked --audio-track 2 --at 7.5 --track 6 --video '{\"Clip\":{\"id\":0,\"asset\":1,\"asset_in\":\"0/1\",\"asset_out\":\"2/1\",\"speed\":\"1/1\",\"effects\":[]}}' --audio '{\"Clip\":{\"id\":0,\"asset\":1,\"asset_in\":\"0/1\",\"asset_out\":\"2/1\",\"speed\":\"1/1\",\"effects\":[]}}'",
+        ),
+        ("unlink", "unlink --clip 42"),
         ("track mute", "track mute 6"),
     ];
     let bare = ParseDefaults::default();

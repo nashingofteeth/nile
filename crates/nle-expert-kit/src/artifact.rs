@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use nle_core::ArtifactRef;
 
 use crate::store::{
-    StoreError, atomic_write, ensure_dir, fingerprint, normalize_relative, safe_read,
+    StoreError, atomic_write, ensure_plain_dir, fingerprint, normalize_relative, safe_read,
 };
 
 /// A directory of expert-produced files, rooted at the workspace.
@@ -20,10 +20,13 @@ pub struct ArtifactStore {
 }
 
 impl ArtifactStore {
-    /// Open (creating if needed) an artifact store at `workspace`.
+    /// Open (creating if needed) an artifact store at `workspace`. A leaf
+    /// symlink or an ancestor link that escapes its parent is refused before
+    /// anything is created; a contained system ancestor (for example
+    /// `/var -> private/var`) is allowed.
     pub fn open(workspace: impl AsRef<Path>) -> Result<Self, StoreError> {
         Ok(Self {
-            root: ensure_dir(workspace.as_ref())?,
+            root: ensure_plain_dir(workspace.as_ref())?,
         })
     }
 

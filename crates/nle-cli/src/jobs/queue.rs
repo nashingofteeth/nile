@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
@@ -29,6 +30,10 @@ pub(super) struct ActiveJob {
 #[derive(Default)]
 pub(super) struct QueueState {
     pub(super) active: Option<ActiveJob>,
+    /// Completed jobs whose terminal store update failed, keyed by job id so
+    /// every failed finish stays visible and is retried in a deterministic
+    /// order without overwriting an earlier pending record.
+    pub(super) pending_finish: BTreeMap<u64, JobRecord>,
 }
 
 /// What one retention pass did: the ids deleted (oldest first) and the ones
@@ -84,9 +89,16 @@ impl JobQueue {
     ) -> Result<JobRecord, QueueError> {
         let state = self.lock();
         let identity = output_identity(&output);
-        if let Some(live) = self
-            .store
-            .list()?
+        // A finished job whose terminal write failed reads as its pending
+        // terminal state everywhere else (`list`/`get`/`cancel`); overlay it
+        // here too so its old `running` record does not block a resubmit.
+        let mut jobs = self.store.list()?;
+        for job in &mut jobs {
+            if let Some(pending) = state.pending_finish.get(&job.id) {
+                *job = pending.clone();
+            }
+        }
+        if let Some(live) = jobs
             .into_iter()
             .find(|job| !job.state.is_terminal() && output_identity(&job.output) == identity)
         {
@@ -119,11 +131,16 @@ impl JobQueue {
     pub(crate) fn list(&self) -> Result<Vec<JobRecord>, QueueError> {
         let state = self.lock();
         let mut jobs = self.store.list()?;
-        if let Some(active) = &state.active
-            && let Some(job) = jobs.iter_mut().find(|job| job.id == active.id)
-        {
-            job.state = JobState::Running;
-            job.progress = active.progress;
+        for job in &mut jobs {
+            if let Some(active) = &state.active
+                && job.id == active.id
+            {
+                job.state = JobState::Running;
+                job.progress = active.progress;
+            }
+            if let Some(pending) = state.pending_finish.get(&job.id) {
+                *job = pending.clone();
+            }
         }
         Ok(jobs)
     }
@@ -139,6 +156,9 @@ impl JobQueue {
         {
             job.state = JobState::Running;
             job.progress = active.progress;
+        }
+        if let Some(pending) = state.pending_finish.get(&id) {
+            job = pending.clone();
         }
         Ok(job)
     }
@@ -160,6 +180,12 @@ impl JobQueue {
             .store
             .get(id)?
             .ok_or_else(|| QueueError::Invalid(format!("job #{id} not found")))?;
+        if let Some(pending) = state.pending_finish.get(&id) {
+            return Err(QueueError::Invalid(format!(
+                "job #{id} is already {}",
+                pending.state.label()
+            )));
+        }
         // A running job always has an `active` entry. Seeing `running` here
         // means the worker has finished the child and is publishing the
         // terminal record; killing it now would race the publish.
@@ -194,7 +220,7 @@ impl JobQueue {
     /// queued/running job is not removable: cancel it first, so the worker
     /// cannot write into a directory that vanished underneath it.
     pub(crate) fn remove(&self, id: u64) -> Result<JobRecord, QueueError> {
-        let state = self.lock();
+        let mut state = self.lock();
         if let Some(active) = &state.active
             && active.id == id
         {
@@ -202,10 +228,17 @@ impl JobQueue {
                 "job #{id} is running; cancel it first"
             )));
         }
-        let job = self
+        let mut job = self
             .store
             .get(id)?
             .ok_or_else(|| QueueError::Invalid(format!("job #{id} not found")))?;
+        if let Some(pending) = state.pending_finish.get(&id).cloned() {
+            job = pending;
+            self.store.remove(id)?;
+            state.pending_finish.remove(&id);
+            self.bus.discard_buffered_job(id);
+            return Ok(job);
+        }
         if job.state == JobState::Running {
             return Err(QueueError::Invalid(format!(
                 "job #{id} is finishing; try again"
@@ -250,8 +283,13 @@ impl JobQueue {
     ) -> Result<PruneReport, QueueError> {
         // Hold the queue lock so `begin_next` cannot promote a queued job
         // between the plan and the deletions.
-        let _guard = self.lock();
-        let jobs = self.store.list()?;
+        let mut guard = self.lock();
+        let mut jobs = self.store.list()?;
+        for job in &mut jobs {
+            if let Some(pending) = guard.pending_finish.get(&job.id) {
+                *job = pending.clone();
+            }
+        }
         let keep = usize::try_from(keep).unwrap_or(usize::MAX);
         let planned = nle_core::jobs::prune_plan_in_batch(
             &jobs,
@@ -265,6 +303,11 @@ impl JobQueue {
             match self.store.remove(id) {
                 Ok(()) => {
                     report.removed.push(id);
+                    // Drop the in-memory overlay with the record it shadows:
+                    // otherwise `begin_next` would retry its terminal write,
+                    // recreating the deleted job directory and emitting an
+                    // event for a job that no longer exists.
+                    guard.pending_finish.remove(&id);
                     self.bus.discard_buffered_job(id);
                 }
                 Err(error) => report.failed.push((id, error.to_string())),

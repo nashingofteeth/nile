@@ -638,3 +638,70 @@ fn a_context_reads_perception_slices_and_the_catalog() {
     assert_eq!(verdict.name, "duration");
     assert_eq!(verdict.result, nle_core::expect::CheckResult::Pass);
 }
+
+#[cfg(unix)]
+#[test]
+fn artifact_store_open_refuses_symlinked_root() {
+    let dir = TempDir::new();
+    let outside = TempDir::new();
+    let link = dir.path().join("link");
+    std::os::unix::fs::symlink(outside.path(), &link).expect("symlink root");
+    let error = ArtifactStore::open(&link).expect_err("symlinked root must refuse");
+    assert!(matches!(error, StoreError::Invalid(_)), "{error:?}");
+    assert!(
+        !outside.path().join("x.json").exists(),
+        "nothing was created outside"
+    );
+
+    let nested = link.join("nested");
+    let error = ArtifactStore::open(&nested).expect_err("symlinked ancestor must refuse");
+    assert!(matches!(error, StoreError::Invalid(_)), "{error:?}");
+    assert!(
+        !outside.path().join("nested").exists(),
+        "a symlinked ancestor must not create directories outside"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn artifact_store_opens_under_system_temp_dir() {
+    let dir = TempDir::new();
+    let real = dir.path().join("real");
+    fs::create_dir(&real).expect("real dir");
+    let system_link = dir.path().join("system-link");
+    std::os::unix::fs::symlink(&real, &system_link).expect("symlink");
+    let store = ArtifactStore::open(system_link.join("workspace"))
+        .expect("a contained symlinked ancestor above the root is allowed");
+    let artifact = store
+        .put("frame", "artifacts/frame.ppm", b"ok")
+        .expect("put");
+    assert!(real.join("workspace/artifacts/frame.ppm").exists());
+    assert!(store.verify(&artifact).expect("verify"));
+}
+
+#[test]
+fn run_record_mut_cannot_change_identity() {
+    let dir = TempDir::new();
+    let fake = FakeNile::new(7);
+    let context =
+        ExpertContext::from_handler(manifest(&["intent.*"]), dir.path(), fake).expect("context");
+    let mut run = begin_run(&context, "prompt", None).expect("begin");
+    run.record_mut().prompt_mut().push_str(" edited");
+    run.record_mut().outputs_mut().push(RunOutput {
+        label: "x".into(),
+        intent: 1,
+        sequence: None,
+        state: IntentState::Proposed,
+        data: json!({}),
+    });
+    run.finish(RunStatus::Proposed, 7).unwrap();
+    let record = run.record();
+    assert_eq!(record.id, run.id(), "ledger identity matches its path");
+    assert_eq!(record.expert, "clip");
+    assert_eq!(record.prompt, "prompt edited");
+    assert_eq!(record.outputs.len(), 1);
+    let bytes = context.artifacts().read(run.path()).expect("read run");
+    let stored: RunRecord = serde_json::from_slice(&bytes).expect("parse");
+    assert_eq!(stored.id, run.id());
+    assert_eq!(stored.schema, nle_expert_kit::RUN_SCHEMA);
+}

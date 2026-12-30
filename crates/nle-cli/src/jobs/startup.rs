@@ -129,6 +129,28 @@ impl JobQueue {
     /// a cancel cannot slip between "queued" and "running".
     pub(super) fn begin_next(&self) -> Option<(JobRecord, Arc<AtomicBool>, u64)> {
         let mut state = self.lock();
+        let pending_ids: Vec<u64> = state.pending_finish.keys().copied().collect();
+        for id in pending_ids {
+            let Some(pending) = state.pending_finish.get(&id).cloned() else {
+                continue;
+            };
+            match self.store.update(&pending) {
+                Ok(()) => {
+                    state.pending_finish.remove(&id);
+                    self.bus.emit(Event::JobChanged {
+                        id: pending.id,
+                        state: pending.state,
+                        report: pending.report.clone(),
+                    });
+                }
+                Err(e) => {
+                    log::line(&format!("job queue: finish #{}: {e}", pending.id));
+                    // Keep every pending record for the next retry, but still
+                    // scan the queue: one finished job's failed write must not
+                    // block a healthy queued job behind it.
+                }
+            }
+        }
         if state.active.is_some() {
             return None;
         }
@@ -139,7 +161,10 @@ impl JobQueue {
                 return None;
             }
         };
-        for mut job in jobs.into_iter().filter(|j| j.state == JobState::Queued) {
+        for mut job in jobs
+            .into_iter()
+            .filter(|j| j.state == JobState::Queued && !state.pending_finish.contains_key(&j.id))
+        {
             let mut snapshot = match self.store.load_snapshot(&job) {
                 Ok(project) => project,
                 Err(e) => {
@@ -164,7 +189,7 @@ impl JobQueue {
             job.error = None;
             if let Err(e) = self.store.update(&job) {
                 log::line(&format!("job queue: mark running: {e}"));
-                return None;
+                continue;
             }
             let cancel = Arc::new(AtomicBool::new(false));
             state.active = Some(ActiveJob {
@@ -189,7 +214,6 @@ impl JobQueue {
         result: Result<Option<PathBuf>, JobRunError>,
     ) {
         let mut state = self.lock();
-        state.active = None;
         job.finished_at = Some(now_secs());
         // The total computed from the job's own snapshot sequence is the only
         // one finish may report; a stale record value would drift from the
@@ -213,8 +237,11 @@ impl JobQueue {
         }
         if let Err(e) = self.store.update(&job) {
             log::line(&format!("job queue: finish #{}: {e}", job.id));
+            state.active = None;
+            state.pending_finish.insert(job.id, job);
             return;
         }
+        state.active = None;
         // Emit while the state lock is still held: a `job.get` that sees the
         // terminal record therefore cannot race ahead of this connection's
         // event, and a no-connection buffer is complete before the caller

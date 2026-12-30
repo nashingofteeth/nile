@@ -51,6 +51,74 @@ pub(crate) fn ensure_dir(path: &Path) -> Result<PathBuf, StoreError> {
     fs::canonicalize(path).map_err(|error| io(path, error))
 }
 
+/// Create `dir` only after checking every symlink on its path; returns the
+/// canonical directory. The leaf itself may never be a symlink. An ancestor
+/// symlink is accepted only when its resolved target stays inside the
+/// canonical directory that contains the link, which allows trusted system
+/// links such as `/var -> private/var` while still refusing an untrusted
+/// `root/link/nested` whose link escapes its parent (and would let
+/// `create_dir_all` make directories outside the tree).
+pub(crate) fn ensure_plain_dir(dir: &Path) -> Result<PathBuf, StoreError> {
+    let absolute = if dir.is_absolute() {
+        dir.to_path_buf()
+    } else {
+        std::env::current_dir()
+            .map_err(|error| io(dir, error))?
+            .join(dir)
+    };
+    let mut normalized = PathBuf::new();
+    for component in absolute.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                normalized.pop();
+            }
+            other => normalized.push(other.as_os_str()),
+        }
+    }
+    let mut prefix = PathBuf::new();
+    for component in normalized.components() {
+        prefix.push(component.as_os_str());
+        match fs::symlink_metadata(&prefix) {
+            Ok(metadata) if metadata.file_type().is_symlink() => {
+                if prefix == normalized {
+                    return Err(StoreError::Invalid(format!(
+                        "state path {} is a symlink",
+                        dir.display()
+                    )));
+                }
+                let parent = prefix.parent().ok_or_else(|| {
+                    StoreError::Invalid(format!(
+                        "state path {} has a symlinked ancestor {}",
+                        dir.display(),
+                        prefix.display()
+                    ))
+                })?;
+                let canonical_parent =
+                    fs::canonicalize(parent).map_err(|error| io(parent, error))?;
+                let canonical_target = fs::canonicalize(&prefix).map_err(|error| {
+                    StoreError::Invalid(format!(
+                        "state path {} has an unresolvable symlinked ancestor {}: {error}",
+                        dir.display(),
+                        prefix.display()
+                    ))
+                })?;
+                if !canonical_target.starts_with(&canonical_parent) {
+                    return Err(StoreError::Invalid(format!(
+                        "state path {} has a symlinked ancestor {}",
+                        dir.display(),
+                        prefix.display()
+                    )));
+                }
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(io(&prefix, error)),
+        }
+    }
+    ensure_dir(&normalized)
+}
+
 /// FNV-1a 64 as 16 lowercase hex digits.
 ///
 /// The address names local content; it is not a cryptographic digest. The

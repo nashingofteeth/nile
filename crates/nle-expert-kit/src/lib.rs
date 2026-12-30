@@ -49,6 +49,7 @@ pub use fake::FakeNile;
 pub use intent::IntentDraft;
 pub use manifest::{CapabilityError, Manifest, ManifestError};
 pub use run::{
-    RUN_SCHEMA, Run, RunEvidence, RunOutput, RunRecord, RunStatus, apply_built, begin_run,
+    RUN_SCHEMA, Run, RunDetailsMut, RunEvidence, RunOutput, RunRecord, RunStatus, apply_built,
+    begin_run,
 };
 pub use store::{StoreError, ensure_dir_inside, fingerprint, workspace_inside};

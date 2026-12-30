@@ -252,7 +252,7 @@ impl Intent {
         if !matches!(actor, Actor::Human) {
             return Err(IntentError::Refused(actor.clone(), "reject"));
         }
-        if matches!(self.state, IntentState::Applied | IntentState::Rejected) {
+        if !matches!(self.state, IntentState::Proposed | IntentState::Approved) {
             return Err(IntentError::Invalid(format!(
                 "cannot reject an intent in state {:?}",
                 self.state

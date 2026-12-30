@@ -88,22 +88,16 @@ fn parse_clip(raw: &str, what: &str) -> Result<u32, ParseError> {
 }
 
 /// Parse `:unlink [--clip N]` (defaults to the clip under the playhead).
+/// Like the CLI verb, a bare positional clip is refused.
 pub(super) fn unlink(f: &mut Flags, d: &ParseDefaults) -> Result<Action, ParseError> {
-    let positional = f.positional();
-    let flagged = opt_segment_id(f, "clip")?;
-    if positional.is_some() && flagged.is_some() {
-        return Err(ParseError::Invalid(
-            "unlink: use CLIP or --clip N, not both".to_string(),
-        ));
-    }
-    let clip = match positional {
-        Some(raw) => Some(parse_clip(&raw, "clip")?),
-        None => match flagged {
-            Some(id) => Some(id.get()),
-            None => default_segment_id(d.clip)?.map(crate::project::SegmentId::get),
-        },
-    }
-    .ok_or_else(|| ParseError::Invalid("unlink addresses a clip — pass --clip N".to_string()))?;
+    let clip = match opt_segment_id(f, "clip")? {
+        Some(id) => id.get(),
+        None => default_segment_id(d.clip)?
+            .map(crate::project::SegmentId::get)
+            .ok_or_else(|| {
+                ParseError::Invalid("unlink addresses a clip — pass --clip N".to_string())
+            })?,
+    };
     f.finish(":unlink [--clip N]")?;
     Ok(Action::Unlink { clip })
 }

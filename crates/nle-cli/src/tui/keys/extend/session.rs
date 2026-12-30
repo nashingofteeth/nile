@@ -20,8 +20,7 @@ pub(crate) fn enter_extend(app: &mut App, player: &dyn Mpv, ripple: bool) {
     app.follow_timeline();
     apply_extend_plan(app, player, plan, ripple);
     if hopped {
-        app.message
-            .push_str(" — the blend is part of the clip — armed its far end");
+        app.append_message(" — the blend is part of the clip — armed its far end");
     }
 }
 

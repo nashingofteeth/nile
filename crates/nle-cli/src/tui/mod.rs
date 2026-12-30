@@ -423,6 +423,13 @@ impl App {
         self.message = msg.to_string();
     }
 
+    /// Append a suffix to the current notice through the single message
+    /// writer, so logging and test notice counts still see one write.
+    pub fn append_message(&mut self, suffix: &str) {
+        let msg = format!("{}{}", self.message, suffix);
+        self.set_message(&msg);
+    }
+
     /// An error — a refused edit, a bad form value, or an infrastructure
     /// failure (preview/reload/save/worker): the croc hisses.
     pub(crate) fn fail(&mut self, msg: &str) {

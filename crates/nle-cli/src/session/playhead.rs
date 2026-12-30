@@ -1,10 +1,12 @@
-//! Media-frame playhead anchoring, shared by the TUI and `nile serve`.
+//! Media-frame playhead anchoring, shared by the TUI, `nile serve` and the
+//! one-shot CLI.
 //!
 //! An edit can move material under the playhead. This module keeps the same
 //! source frame where it can, falls back to the seam when a clip disappears,
 //! and clamps the result into the new timeline. The front-ends only decide
-//! which track is active and when to apply the policy; the rule itself lives
-//! here so the TUI and the protocol server cannot drift.
+//! which track is active (TUI: active track; serve/one-shot CLI: base video)
+//! and when to apply the policy; the rule itself lives here so the TUI, the
+//! protocol server and the CLI cannot drift.
 
 use std::collections::HashSet;
 

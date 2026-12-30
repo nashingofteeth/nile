@@ -309,3 +309,71 @@ fn persist_and_refresh_refuses_a_stale_history_before_writing_the_project() {
     let _ = std::fs::remove_file(&sidecar);
     let _ = std::fs::remove_file(nle_store::register_path(&path));
 }
+
+#[test]
+fn idle_flush_persists_after_transport_moves_stop() {
+    use std::time::{Duration, Instant};
+    let path = temp_project_path("idle-flush");
+    asset_project().save(&path).unwrap();
+    let mut app = App::new(asset_project(), path.clone());
+    app.loaded = true;
+    let mut last_live = app.playhead;
+    let mut moving = None;
+    let idle = Duration::from_millis(50);
+    let t0 = Instant::now();
+    // A transport move (or seek) changes the live cursor once; the stored
+    // cursor still holds the old frame.
+    app.playhead = 1.0;
+    assert!(!super::super::run::playhead_flush_due(
+        &app,
+        &mut last_live,
+        &mut moving,
+        t0,
+        idle
+    ));
+    assert!(moving.is_some());
+    // Still on the same live frame: no flush until idle elapses.
+    assert!(!super::super::run::playhead_flush_due(
+        &app,
+        &mut last_live,
+        &mut moving,
+        t0 + Duration::from_millis(10),
+        idle
+    ));
+    // In extend mode the flush is held even when idle.
+    app.mode = Mode::Extend(ExtendState {
+        track: 0,
+        armed: nle_core::Armed::Clip { id: 1, head: false },
+        edge_pos: 3.0,
+        ripple: false,
+        lo: 0.0,
+        hi: Some(9.0),
+        mat: None,
+        preview_off: Seconds::from_integer(-1),
+        preview_speed: Seconds::from_integer(1),
+    });
+    assert!(!super::super::run::playhead_flush_due(
+        &app,
+        &mut last_live,
+        &mut moving,
+        t0 + idle,
+        idle
+    ));
+    app.mode = Mode::Normal;
+    assert!(super::super::run::playhead_flush_due(
+        &app,
+        &mut last_live,
+        &mut moving,
+        t0 + idle,
+        idle
+    ));
+    persist_playhead(&mut app).unwrap();
+    assert_eq!(
+        Project::load(&path).unwrap().playhead,
+        nle_core::Seconds::from_integer(1),
+        "the idle flush persisted the moved cursor"
+    );
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
+    let _ = std::fs::remove_file(nle_store::register_path(&path));
+}

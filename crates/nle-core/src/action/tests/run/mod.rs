@@ -38,3 +38,51 @@ fn every_sample_action_dispatches() {
         let _ = run_action(&mut project, &mut history, &mut register, &action, 0.0);
     }
 }
+
+#[test]
+fn plain_paste_refuses_a_range_register() {
+    let mut p = fixture();
+    let mut reg = None;
+    let mut h = History::default();
+    let _ = run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::DeleteRange {
+            track: 0,
+            start: 0,
+            end: 1,
+            ripple: true,
+        },
+        0.0,
+    )
+    .unwrap();
+    let _ = run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::YankRange {
+            track: 0,
+            start: 0,
+            end: 1,
+        },
+        0.0,
+    )
+    .unwrap();
+    assert_eq!(reg.as_ref().map(|r| r.entries.len()), Some(2));
+    let mut h = History::default();
+    let err = run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::Paste {
+            track: 0,
+            at: 0.0,
+            ripple: false,
+            segment: None,
+        },
+        0.0,
+    )
+    .unwrap_err();
+    assert!(matches!(err, EditError::RangeRegister), "{err:?}");
+}

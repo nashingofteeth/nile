@@ -520,3 +520,23 @@ fn intent_preview_json_playhead_uses_hypothetical_sequence_fps() {
         "preview is a read"
     );
 }
+
+#[test]
+fn direct_applied_intent_reports_approval_not_required() {
+    let sandbox = Sandbox::new();
+    sandbox.base();
+    let mut serve = sandbox.serve();
+    let base = revision(&mut serve);
+    let id = propose(&mut serve, 2, base, 1.0);
+    let applied = call_events(
+        &mut serve,
+        3,
+        "intent.apply",
+        Some(json!({"id": id, "base_revision": base})),
+    );
+    assert_eq!(applied["result"]["intent"]["state"], "applied", "{applied}");
+    drop(serve);
+    let shown = sandbox.ok(&["intent", "show", &id.to_string()]);
+    assert!(shown.contains("not required"), "{shown}");
+    assert!(!shown.contains("approved by human"), "{shown}");
+}
