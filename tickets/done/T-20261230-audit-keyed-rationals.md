@@ -32,7 +32,8 @@ keyed effect and an extreme valid speed/origin.
 - Add focused unit/hostile guards and CLI regressions for the audit repros.
 
 ## Outcome
-- Branch `fix/audit-keyed-rationals`, feature commit `327fd374` plus this close.
+- Branch `fix/audit-keyed-rationals`, feature commits `327fd374` and
+  `53d85b65` plus this review-follow-up close.
 - `timeline/effects/keys.rs::retime_list`/`scale_list` now use checked
   rational helpers and stage every key plus the origin before mutating;
   `Effect::shift_origin_if_keyed`, `Effect::retime_keys`/`scale_keys`,
@@ -52,11 +53,21 @@ keyed effect and an extreme valid speed/origin.
   `split_trim_and_paste_refuse_overflowing_keyed_origin`; CLI
   `hostile_keyed_origin_refuses_split_trim_and_paste_without_panicking`,
   `hostile_keyed_clip_refuses_extreme_speed_without_panicking` and proxy
-  `slice_tracks_refuses_keyed_origin_overflow`.
+  `slice_tracks_refuses_keyed_origin_overflow`; review follow-ups
+  `split_and_insert_refuse_extreme_speed_source_overflow`,
+  `split_refuses_keyed_origin_past_timeline_limit`,
+  `slice_tracks_refuses_extreme_speed_source_overflow`,
+  `hostile_extreme_speed_refuses_split_gap_and_paste_without_panicking` and
+  `hostile_extreme_speed_refuses_baked_otio_slicing_without_panicking`.
 - Docs: `docs/pitfalls/crop-keyframes.md` records the checked keyed-arithmetic
   refusal.
-- Full gate (`scripts/check.sh`): 4,921 passed, 0 failed, 0 ignored; docs,
-  standards, boundaries, tickets and release/demo checks pass.
+- Full gate (`scripts/check.sh`): 4,929 passed, 0 failed, 0 ignored; docs,
+  standards (433 rules), boundaries, tickets and release/demo checks pass.
+- Review follow-ups: `Clip::split_left_at` and proxy `trim_segment` now use
+  checked source-time arithmetic; `retime_list`/`scale_list` and
+  `shift_origin_if_keyed` enforce the `±MAX_TIMELINE_SECONDS` origin bound; and
+  the registry rule `PITFALLS.crop-keyframes.013`, pitfall guards, PLAN entry
+  and hostile OTIO bake/CLI tests were added.
 - Residual risk: other unchecked rational arithmetic outside keyed effects
   (e.g. some gap/delete duration additions and `FrameMode::Grid::time`) was
   deferred by the audit and remains for later slices.

@@ -216,6 +216,7 @@ PITFALLS.crop-keyframes.009
 PITFALLS.crop-keyframes.010
 PITFALLS.crop-keyframes.011
 PITFALLS.crop-keyframes.012
+PITFALLS.crop-keyframes.013
 PITFALLS.detect-edits.001
 PITFALLS.detect-edits.002
 PITFALLS.detect-edits.003

@@ -800,3 +800,56 @@ fn split_trim_and_paste_refuse_overflowing_keyed_origin() {
     ));
     assert_eq!(p, before, "refused edits leave the project untouched");
 }
+
+#[test]
+fn split_and_insert_refuse_extreme_speed_source_overflow() {
+    let mut p = clip_pair(); // Clip #1 [0..3), Clip #2 [3..6)
+    let tiny = Seconds::new(1, i64::MAX);
+    if let Segment::Clip(c) = &mut p.timeline.video_track_mut().unwrap().segments[0] {
+        c.asset_in = Seconds::from_integer(0);
+        c.asset_out = tiny;
+        c.speed = tiny;
+    }
+    let before = p.clone();
+    assert!(matches!(split_on(&p, 0, 0.5), Err(EditError::TooLong(_))));
+    assert!(matches!(split_all(&p, 0.5), Err(EditError::TooLong(_))));
+    assert!(matches!(
+        insert_gap_on(&p, 0, 0.5, 1),
+        Err(EditError::TooLong(_))
+    ));
+    let payload = Segment::Gap(Gap {
+        duration: Seconds::new(1, 30),
+    });
+    assert!(matches!(
+        paste_ripple_on(&p, 0, &payload, 0.5),
+        Err(EditError::TooLong(_))
+    ));
+    assert!(matches!(
+        insert_segments_on(&p, 0, 0.5, &[payload]),
+        Err(EditError::TooLong(_))
+    ));
+    assert_eq!(p, before, "refused splits leave the project untouched");
+}
+
+#[test]
+fn split_refuses_keyed_origin_past_timeline_limit() {
+    let mut p = clip_pair();
+    if let Segment::Clip(c) = &mut p.timeline.video_track_mut().unwrap().segments[0] {
+        c.effects = vec![Effect::Crop {
+            x: 0.0,
+            y: 0.0,
+            w: 100.0,
+            h: 100.0,
+            keys: vec![CropKey::of(
+                Seconds::from_integer(1),
+                0.0,
+                0.0,
+                100.0,
+                100.0,
+                Ease::Linear,
+            )],
+            origin: Seconds::from_integer(crate::timeline::MAX_TIMELINE_SECONDS - 1),
+        }];
+    }
+    assert!(matches!(split_on(&p, 0, 1.5), Err(EditError::TooLong(_))));
+}

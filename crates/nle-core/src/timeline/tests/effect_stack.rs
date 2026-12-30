@@ -274,7 +274,7 @@ fn linear_and_smoothstep_shape_between_keys() {
 fn split_and_trim_keep_each_effect_keys_anchored() {
     let origin = Seconds::new(1, 2);
     let clip = clip_with(all_kinds_keyed(origin));
-    let left = clip.split_left_at(Seconds::from_integer(2));
+    let left = clip.split_left_at(Seconds::from_integer(2)).unwrap();
     for effect in &left.effects {
         if effect.is_keyed() {
             assert_eq!(effect.origin(), origin, "left keeps its origin: {effect:?}");
@@ -649,6 +649,50 @@ fn keyed_origin_and_retime_overflow_refuse_without_mutating() {
         Err(EditError::TooLong(_))
     ));
     assert_eq!(effect, before, "a refused scale leaves every key intact");
+
+    let limit = crate::timeline::MAX_TIMELINE_SECONDS;
+    let mut effect = Effect::Crop {
+        x: 0.0,
+        y: 0.0,
+        w: 100.0,
+        h: 100.0,
+        keys: vec![CropKey::of(
+            Seconds::from_integer(1),
+            0.0,
+            0.0,
+            100.0,
+            100.0,
+            Ease::Linear,
+        )],
+        origin: Seconds::from_integer(limit - 1),
+    };
+    let before = effect.clone();
+    assert!(matches!(
+        effect.shift_origin_if_keyed(Seconds::from_integer(2)),
+        Err(EditError::TooLong(_))
+    ));
+    assert_eq!(effect, before, "an origin past the model limit refuses");
+    assert!(matches!(
+        effect.retime_keys(
+            Seconds::from_integer(0),
+            Seconds::from_integer(2),
+            Seconds::from_integer(0),
+            Seconds::from_integer(1),
+        ),
+        Err(EditError::TooLong(_))
+    ));
+    assert_eq!(
+        effect, before,
+        "a retimed origin past the model limit refuses"
+    );
+    assert!(matches!(
+        effect.scale_keys(Seconds::from_integer(2)),
+        Err(EditError::TooLong(_))
+    ));
+    assert_eq!(
+        effect, before,
+        "a scaled origin past the model limit refuses"
+    );
 }
 
 #[test]
