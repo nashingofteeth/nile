@@ -178,7 +178,6 @@ pub fn save_project_and_history_with_guard(
 ) -> Result<(), SessionError> {
     guard.check(path)?;
     let before = state::snapshot_project(path)?;
-    let old_project_stamp = guard.project;
     doc.save(path)?;
     let saved_project = file_stamp(path);
     guard.project = saved_project;
@@ -196,9 +195,6 @@ pub fn save_project_and_history_with_guard(
             let restored = restore_project_if_unchanged(path, saved_project, &before);
             guard.project = file_stamp(path);
             guard.history = file_stamp(&Histories::sidecar_path(path));
-            if restored.is_ok() && guard.project == old_project_stamp {
-                guard.project = old_project_stamp;
-            }
             match restored {
                 Ok(()) => Err(error),
                 Err(rollback) => Err(SessionError::Io(std::io::Error::other(format!(

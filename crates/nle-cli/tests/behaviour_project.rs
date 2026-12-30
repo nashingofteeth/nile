@@ -84,7 +84,7 @@ fn init_refuses_when_resetting_history_fails_and_leaves_project() {
     let before = s.read(P);
     let sidecar = nle_store::state::history_path(&s.file(P));
     if sidecar.exists() {
-        std::fs::remove_dir_all(&sidecar).unwrap();
+        std::fs::remove_file(&sidecar).unwrap();
     }
     std::fs::create_dir_all(&sidecar).unwrap();
     let out = s.run(&["init", "--force"]);
