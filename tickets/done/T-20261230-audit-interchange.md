@@ -57,7 +57,4 @@ append/track/force flags (S18 F18.7).
   missing-index import, ambiguous exact import match, detect-edits flag
   refusal plus direct `detect_edits_work` unit refusal and pitfall-guard
   contract.
-- Quick gate (`scripts/check.sh --quick`): 4,943 passed, 0 failed, 0 ignored
-  on the branch after review follow-ups `25e42c56` and `651c7860` (4,941
-  before them); this review-fix commit adds one ATEM test and the primary
-  reruns the gate.
+- Quick gate (`scripts/check.sh --quick`): 4,944 passed, 0 failed, 0 ignored.
