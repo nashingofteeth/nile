@@ -70,7 +70,7 @@ invalid params, skipped poisoning, and saved twice (S09 F01.1).
   shared `validate_history` helper.
 - Docs/PLAN/ticket updated (`docs/pitfalls/protocol.md`,
   `docs/pitfalls/sequences.md`, `docs/standards.toml`).
-- Quick gate (`scripts/check.sh --quick`): 4,945 passed, 0 failed, 0 ignored.
+- Quick gate (`scripts/check.sh --quick`): 4,955 passed, 0 failed, 0 ignored.
 - Re-review fixes on `fix/audit-persistence-undo` (`6886085f..11628cd6`):
   history sidecar restores snapshot every existing path before mutation and
   propagate read errors, so mode-000/unreadable sidecars abort init/reset
