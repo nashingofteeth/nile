@@ -313,6 +313,10 @@ fn intent_wire_docs_do_not_require_prior_approval() {
             include_str!("../../nle-core/src/intent/mod.rs"),
         ),
         (
+            "core intent model",
+            include_str!("../../nle-core/src/intent/model.rs"),
+        ),
+        (
             "cli intent",
             include_str!("../../nle-cli/src/cli/intent.rs"),
         ),
@@ -322,6 +326,9 @@ fn intent_wire_docs_do_not_require_prior_approval() {
             "for human approval",
             "apply an approved/skipped intent",
             "re-propose and re-approve",
+            "human approves",
+            "waiting for approval",
+            "requires approval by default",
         ] {
             assert!(
                 !lower.contains(needle),

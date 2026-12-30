@@ -119,6 +119,53 @@ fn the_expert_crate_exposes_no_approval_surface() {
     assert!(checked >= 6, "scanned every module ({checked})");
 }
 
+fn collect_rust_sources(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
+    for entry in fs::read_dir(dir).expect("src dir").flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_rust_sources(&path, out);
+        } else if path.extension().and_then(|ext| ext.to_str()) == Some("rs") {
+            out.push(path);
+        }
+    }
+}
+
+#[test]
+fn comments_do_not_name_removed_deliver_or_approval_gate() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    collect_rust_sources(&src, &mut files);
+    let mut comments = 0;
+    for path in &files {
+        let text = fs::read_to_string(path).expect("read source");
+        for (index, line) in text.lines().enumerate() {
+            let Some(comment) = line.find("//").map(|at| &line[at..]) else {
+                continue;
+            };
+            comments += 1;
+            let lower = comment.to_ascii_lowercase();
+            for needle in [
+                "`deliver`",
+                "human approval",
+                "approved intent",
+                "requires approval",
+                "needs approval",
+                "for approval",
+                "awaiting approval",
+                "approval happens",
+            ] {
+                assert!(
+                    !lower.contains(needle),
+                    "{}:{} names stale approval/deliver flow: {needle}",
+                    path.display(),
+                    index + 1
+                );
+            }
+        }
+    }
+    assert!(files.len() >= 6 && comments > 0, "scanned clip comments");
+}
+
 #[test]
 fn the_manifest_is_valid_and_requires_the_run_methods() {
     let manifest = common::manifest();

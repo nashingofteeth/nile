@@ -78,8 +78,8 @@ pub struct Intent {
 
 /// Extra typed work applied by one intent, in the same CAS transaction.
 ///
-/// Dual-aspect clips use this for the second sequence: the human approves one
-/// intent, and nile creates and edits both deliverables before bumping the
+/// Dual-aspect clips use this for the second sequence: nile applies one intent
+/// directly and creates and edits both deliverables before bumping the
 /// revision once more.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct IntentWork {
@@ -232,9 +232,9 @@ pub enum IntentState {
     /// Still being edited; never applied without becoming proposed.
     #[default]
     Draft,
-    /// Waiting for approval.
+    /// Proposed and ready for direct apply (or `--propose-only` keep).
     Proposed,
-    /// Approved by a human.
+    /// Legacy approval state from optional old approval records.
     Approved,
     /// Applied to the project.
     Applied,
@@ -282,7 +282,7 @@ impl Default for Approval {
 pub struct ApprovalPolicy {
     /// Schema, [`APPROVAL_VERSION`].
     pub version: u32,
-    /// Whether a fresh intent requires approval by default.
+    /// Legacy approval policy default; expert runs apply directly.
     #[serde(default = "yes")]
     pub default_required: bool,
     /// Who may skip: `human`, `policy`, or both.

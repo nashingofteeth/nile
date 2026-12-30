@@ -1,10 +1,11 @@
 //! Distil active feedback cases into prompt directives.
 //!
 //! The correction loop is: `feedback` records cases, `directives` turns the
-//! angle notes into active rules, and the next `select`/`plan` (plus the
-//! human approval and `deliver`) re-plans and re-renders with them. This
-//! module is the deterministic middle link: no model, no ffmpeg, no guessing.
-//! Notes whose intent is ambiguous are left out rather than invented.
+//! angle notes into active rules, and the next `select`/`plan`/`run` applies
+//! them directly (or stops at `--propose-only`); the human reviews the
+//! timeline in nile afterward. This module is the deterministic middle link:
+//! no model, no ffmpeg, no guessing. Notes whose intent is ambiguous are left
+//! out rather than invented.
 
 use std::collections::BTreeSet;
 use std::path::Path;

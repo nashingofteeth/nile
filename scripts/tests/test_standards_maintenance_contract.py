@@ -84,6 +84,15 @@ class StandardsMaintenanceContract(unittest.TestCase):
             rule["enforced_by"],
         )
 
+    def test_annotations_doc_matches_work_in_frame_rule(self):
+        doc = read("docs/pitfalls/annotations.md")
+        self.assertNotIn("for cover centring", doc)
+        self.assertIn("contain adds the letterbox padding", doc)
+        self.assertIn("stretch needs no canvas", doc)
+        rule = next(r for r in rules() if r["id"] == "PITFALLS.annotations.035")
+        self.assertIn("fit and canvas geometry for cover/contain", rule["statement"])
+        self.assertNotIn("cover fit and canvas", rule["statement"])
+
     def test_plan_registry_totals_match_report(self):
         report = subprocess.run(
             [str(ROOT / "scripts/standards.sh"), "--report"],
@@ -122,6 +131,18 @@ class StandardsMaintenanceContract(unittest.TestCase):
         self.assertNotIn("Split agents stay at 2–3 because `CARGO_BUILD_JOBS=4`", doc)
         self.assertIn("usable = nproc/2", doc)
         self.assertIn("CARGO_BUILD_JOBS=usable/agents", doc)
+
+    def test_render_report_write_failure_wording(self):
+        doc = read("docs/pitfalls/render-report.md")
+        self.assertIn("report <path> not written: <error>", doc)
+        self.assertIn("`· report failed`", doc)
+        self.assertIn("job #N report not written: <error>", doc)
+        self.assertNotIn("logs `report failed`", doc)
+        export = read("crates/nle-cli/src/cmd/export.rs")
+        self.assertIn('"report {} not written: {e}"', export)
+        self.assertIn('" · report failed"', export)
+        jobs = read("crates/nle-cli/src/jobs/render.rs")
+        self.assertIn('"job #{} report not written: {e}"', jobs)
 
     def test_text_doc_matches_trim_and_validation_rules(self):
         doc = read("docs/pitfalls/text.md")

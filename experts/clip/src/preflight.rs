@@ -23,9 +23,10 @@ pub fn preflight_sequence(project: &Project, sequence: u32) -> Result<(), Error>
 
 /// Refuse a project whose active sequence has no frame rate.
 ///
-/// `plan` and `propose` derive from the active sequence, so that is the one
-/// they must check. `deliver` instead checks the approved intent's own
-/// `sequence`: it may name a non-active source sequence.
+/// `plan` and `propose` derive from the active sequence, and `run` switches
+/// back to that source before each plan, so the active sequence is the one
+/// they must check. `preflight_sequence` checks an explicit target sequence
+/// such as a plan's source instead.
 pub fn preflight(project: &Project) -> Result<(), Error> {
     preflight_sequence(project, project.active_id())
 }

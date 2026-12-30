@@ -1335,7 +1335,7 @@ enforced_by = ["test:crates/nle-core/src/expect/tests/crop.rs", "test:crates/nle
 
 [[rule]]
 id = "PITFALLS.annotations.035"
-statement = "Subject and work-in-frame checks read the report cover fit and canvas; transcript checks operate on source words."
+statement = "Subject and work-in-frame checks read the report fit and canvas geometry for cover/contain; transcript checks operate on source words."
 kind = "enforced"
 doc = "docs/pitfalls/annotations.md#transcripts"
 enforced_by = ["test:crates/nle-core/src/expect/tests/crop.rs", "test:crates/nle-core/src/expect/tests/subject.rs", "test:crates/nle-core/src/expect/tests/words.rs", "test:crates/nle-cli/tests/behaviour_annotation.rs"]
