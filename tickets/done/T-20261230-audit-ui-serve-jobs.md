@@ -44,7 +44,7 @@ finish writes (S20 F20.1) and mark-running failures blocking later queued jobs
 ## Outcome
 - Branch `fix/audit-ui-serve-jobs`, commits `f50dbf83`, `a5afe4f3`, `f4c27aa3`;
   review fixes `0d615e11`, `d2b0ce8c`, `e68339d7`, `6a5546dc`; second-round
-  fixes `07b419c5`, `64ba7406`, and this ticket note.
+  fixes `07b419c5`, `64ba7406`, `be07a993`, and this ticket note.
 - Implemented all acceptance items; added guards in core actions/parse/text/
   intent, CLI playhead/grammar/backpressure, TUI hints/extend/idle flush,
   expert-kit artifact/run, and job startup tests.
