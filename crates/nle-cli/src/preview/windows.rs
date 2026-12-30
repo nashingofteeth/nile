@@ -161,7 +161,7 @@ pub(super) fn plan_focus(
                             let offset = *offset + (start - w.start);
                             if matches!(seg, TimelineSegment::Clip(_)) {
                                 UnitKind::Proxy {
-                                    seg: crate::proxy::trim_segment(seg, offset, end - start),
+                                    seg: crate::proxy::trim_segment(seg, offset, end - start)?,
                                     origin: Seconds::from_integer(0),
                                 }
                             } else {

@@ -334,7 +334,7 @@ fn extend_right_through_blend(
         asset_in,
         ..right.clone()
     };
-    after.rebase_crop_keys(Seconds::from_integer(0) - rem);
+    after.rebase_crop_keys(Seconds::from_integer(0) - rem)?;
     Ok(EditOp::Replace {
         track: ti,
         index: si + 1,
@@ -406,13 +406,13 @@ fn adjustment_tail(
     off: Seconds,
     id: u32,
     notes: &mut Vec<String>,
-) -> Segment {
+) -> Result<Segment, EditError> {
     if off > Seconds::from_integer(0) {
         notes.push(format!("trimmed adjustment #{}", a.id));
     }
-    let mut tail = a.split_right_at(off);
+    let mut tail = a.split_right_at(off)?;
     tail.id = id;
-    Segment::Adjustment(tail)
+    Ok(Segment::Adjustment(tail))
 }
 
 /// Compose the left remainder, pasted piece and right remainder of a
@@ -585,7 +585,7 @@ fn paste_on_mode(
                         if off > Seconds::from_integer(0) {
                             notes.push(format!("trimmed clip #{}", c.id));
                         }
-                        let mut tail = c.split_right_at(off);
+                        let mut tail = c.split_right_at(off)?;
                         tail.id = id;
                         if ei == si && left_ok {
                             tail.link = None;
@@ -598,7 +598,7 @@ fn paste_on_mode(
                         } else {
                             a.id
                         };
-                        Some(adjustment_tail(a, off, id, &mut notes))
+                        Some(adjustment_tail(a, off, id, &mut notes)?)
                     }
                 }
             } else {
@@ -662,7 +662,7 @@ fn split_adjustment_for_paste(
     pieces.push(pasted);
     if tail_ok {
         let id = if head_ok { ids.take()? } else { a.id };
-        let mut tail = a.split_right_at(head_len);
+        let mut tail = a.split_right_at(head_len)?;
         tail.id = id;
         pieces.push(Segment::Adjustment(tail));
     }
@@ -771,7 +771,7 @@ fn paste_ripple_on_mode(
                 // The right half is a new clip on a split, or keeps the
                 // original's identity on an insert-before.
                 let id = if head_ok { ids.take()? } else { c.id };
-                let mut tail = c.split_right_at(head_len);
+                let mut tail = c.split_right_at(head_len)?;
                 tail.id = id;
                 tail.link = if head_ok { None } else { tail.link };
                 pieces.push(Segment::Clip(tail));

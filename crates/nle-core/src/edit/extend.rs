@@ -521,7 +521,7 @@ fn extended_clip(
             asset_in,
             ..c.clone()
         };
-        after.rebase_crop_keys(-delta);
+        after.rebase_crop_keys(-delta)?;
         return Ok(after);
     }
     if t <= edge {

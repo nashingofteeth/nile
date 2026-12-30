@@ -245,7 +245,7 @@ pub(in crate::edit) fn trim_or_absorb_head(
             let removed = checked_time_sub(&t, &start)?;
             let mut after = adjustment.clone();
             after.duration = remainder;
-            after.shift_key_origins(removed);
+            after.shift_key_origins(removed)?;
             absorbed.push(format!("trimmed adjustment #{}", adjustment.id));
             ops.push(EditOp::Replace {
                 track: ti,

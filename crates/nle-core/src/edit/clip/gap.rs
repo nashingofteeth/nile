@@ -260,7 +260,7 @@ pub fn insert_gap_on(
                 } else {
                     c.id
                 };
-                let mut tail = c.split_right_at(off);
+                let mut tail = c.split_right_at(off)?;
                 tail.id = id;
                 if head_ok {
                     tail.link = None;
@@ -303,7 +303,7 @@ fn split_adjustment_for_gap(
         } else {
             a.id
         };
-        let mut tail = a.split_right_at(off);
+        let mut tail = a.split_right_at(off)?;
         tail.id = id;
         pieces.push(Segment::Adjustment(tail));
     }

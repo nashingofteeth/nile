@@ -193,11 +193,11 @@ fn triggered_count(project: &Project, start: usize, end: usize, track: usize) ->
         .unwrap_or(0)
 }
 
-fn slice_clip(c: &Clip, from: Seconds, to: Seconds, id: u32) -> Clip {
-    let mut piece = c.split_right_at(from);
+fn slice_clip(c: &Clip, from: Seconds, to: Seconds, id: u32) -> Result<Clip, EditError> {
+    let mut piece = c.split_right_at(from)?;
     piece.asset_out = c.split_left_at(to).asset_out;
     piece.id = id;
-    piece
+    Ok(piece)
 }
 
 fn split_clip_pieces(
@@ -218,16 +218,16 @@ fn split_clip_pieces(
             } else {
                 Project::take_clip_id(next_id)?
             };
-            pieces.push((Segment::Clip(slice_clip(clip, pos, lo, id)), false));
+            pieces.push((Segment::Clip(slice_clip(clip, pos, lo, id)?), false));
         }
         let id = Project::take_clip_id(next_id)?;
-        pieces.push((Segment::Clip(slice_clip(clip, lo, hi, id)), true));
+        pieces.push((Segment::Clip(slice_clip(clip, lo, hi, id)?), true));
         pos = hi;
         last_link = Some(link);
     }
     if pos < dur {
         let id = Project::take_clip_id(next_id)?;
-        let mut right = slice_clip(clip, pos, dur, id);
+        let mut right = slice_clip(clip, pos, dur, id)?;
         if let Some(link) = last_link {
             right.link = right_links.get(&link).copied();
         }

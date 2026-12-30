@@ -217,7 +217,7 @@ fn split_segment_at(
             at_least_a_frame(project, &offset)?;
             at_least_a_frame(project, &(c.duration() - offset))?;
             let left = c.split_left_at(offset);
-            let mut right = c.split_right_at(offset);
+            let mut right = c.split_right_at(offset)?;
             right.id = take_id_avoiding(next_id, reserved)?;
             right.link = None;
             Ok((Segment::Clip(left), Segment::Clip(right)))
@@ -238,7 +238,7 @@ fn split_segment_at(
             at_least_a_frame(project, &offset)?;
             at_least_a_frame(project, &(a.duration - offset))?;
             let left = a.split_left_at(offset);
-            let mut right = a.split_right_at(offset);
+            let mut right = a.split_right_at(offset)?;
             right.id = take_id_avoiding(next_id, reserved)?;
             Ok((Segment::Adjustment(left), Segment::Adjustment(right)))
         }
@@ -411,7 +411,7 @@ fn insert_inside_segment(
                 ));
             }
             let left = Segment::Adjustment(a.split_left_at(offset));
-            let mut right = a.split_right_at(offset);
+            let mut right = a.split_right_at(offset)?;
             right.id = take_id(next)?;
             let right = Segment::Adjustment(right);
             let mut pieces = vec![left];
@@ -459,7 +459,7 @@ fn insert_inside_segment(
                 ));
             }
             let left = Segment::Clip(c.split_left_at(offset));
-            let mut right = c.split_right_at(offset);
+            let mut right = c.split_right_at(offset)?;
             right.id = take_id(next)?;
             right.link = None;
             let right = Segment::Clip(right);

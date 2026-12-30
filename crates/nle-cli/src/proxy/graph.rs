@@ -32,7 +32,7 @@ pub fn composite_proxy_with(
     let duration = secs_f64(&(end - start));
     let (pw, ph) = super::render::proxy_canvas((w, h), secs_f64(&project.timeline.end()));
     let mut p = super::without_post(project);
-    p.timeline.tracks = slice_tracks(project, start, end);
+    p.timeline.tracks = slice_tracks(project, start, end)?;
     let hash = span_hash(&p, &p.timeline.tracks, pw, ph);
     render_cached(&p, hash, duration, (pw, ph), progress, project_path)
 }
@@ -42,7 +42,11 @@ pub fn composite_proxy_with(
 /// segment is cut *inside* — but a boundary from one track can fall inside
 /// another track's clip, so edge segments are trimmed to fit. Transitions are
 /// never cut: `composite_spans` widens a span to contain any it straddles.
-pub(crate) fn slice_tracks(project: &Project, start: Seconds, end: Seconds) -> Vec<Track> {
+pub(crate) fn slice_tracks(
+    project: &Project,
+    start: Seconds,
+    end: Seconds,
+) -> Result<Vec<Track>, ProxyError> {
     let span = end - start;
     let mut sliced: Vec<Track> = project
         .timeline
@@ -64,7 +68,7 @@ pub(crate) fn slice_tracks(project: &Project, start: Seconds, end: Seconds) -> V
                         }));
                         filled = at;
                     }
-                    let piece = trim_segment(seg, lo - pos, hi - lo);
+                    let piece = trim_segment(seg, lo - pos, hi - lo)?;
                     filled += piece.duration();
                     segments.push(piece);
                 }
@@ -78,14 +82,14 @@ pub(crate) fn slice_tracks(project: &Project, start: Seconds, end: Seconds) -> V
                     duration: span - filled,
                 }));
             }
-            Track {
+            Ok(Track {
                 kind: track.kind,
                 muted: false,
                 sync: true,
                 segments,
-            }
+            })
         })
-        .collect();
+        .collect::<Result<Vec<Track>, ProxyError>>()?;
     // A fully-muted video timeline still renders: the export needs a video
     // layer, so give it one of black (a gap) rather than failing.
     if !sliced.iter().any(|t| t.kind == TrackKind::Video) {
@@ -96,14 +100,18 @@ pub(crate) fn slice_tracks(project: &Project, start: Seconds, end: Seconds) -> V
             segments: vec![Segment::Gap(Gap { duration: span })],
         });
     }
-    sliced
+    Ok(sliced)
 }
 
 /// The `[offset, offset + len)` part of `seg`, in span-relative time. Clips and
 /// gaps only: a span is widened to contain a transition whole, because a
 /// partial crossfade isn't expressible.
-pub(crate) fn trim_segment(seg: &Segment, offset: Seconds, len: Seconds) -> Segment {
-    match seg {
+pub(crate) fn trim_segment(
+    seg: &Segment,
+    offset: Seconds,
+    len: Seconds,
+) -> Result<Segment, ProxyError> {
+    Ok(match seg {
         Segment::Gap(_) => Segment::Gap(Gap { duration: len }),
         Segment::Clip(c) => {
             let mut piece = Clip {
@@ -113,10 +121,10 @@ pub(crate) fn trim_segment(seg: &Segment, offset: Seconds, len: Seconds) -> Segm
             };
             // The slice's head is clip-relative timeline `offset`, so advance
             // the crop origin exactly like a trim-in; otherwise the proxy
-            // animates from the old head. Keys are never truncated: the pass
-            // plan keeps its authored interpolation range and only renders the
+            // animates from the head. Keys are never truncated: the pass plan
+            // keeps its authored interpolation range and only renders the
             // visible slice, so both ends stay on the full clip's line.
-            piece.rebase_crop_keys(offset);
+            piece.rebase_crop_keys(offset)?;
             Segment::Clip(piece)
         }
         Segment::Text(t) => {
@@ -126,7 +134,7 @@ pub(crate) fn trim_segment(seg: &Segment, offset: Seconds, len: Seconds) -> Segm
             piece.duration = len;
             Segment::Text(piece)
         }
-        Segment::Adjustment(a) => Segment::Adjustment(a.trimmed(offset, len)),
+        Segment::Adjustment(a) => Segment::Adjustment(a.trimmed(offset, len)?),
         Segment::Transition(t) => {
             // `composite_spans` widens a span to contain any transition whole,
             // so it arrives uncut (`offset == 0`, `len == dur`); keep it as-is
@@ -135,5 +143,5 @@ pub(crate) fn trim_segment(seg: &Segment, offset: Seconds, len: Seconds) -> Segm
             debug_assert_eq!(len, t.dur);
             seg.clone()
         }
-    }
+    })
 }

@@ -714,13 +714,16 @@ impl Clip {
     ///
     /// A left cut needs nothing here — it keeps the origin and merely stops
     /// rendering at the shorter duration.
-    pub fn rebase_crop_keys(&mut self, removed: Seconds) {
+    pub fn rebase_crop_keys(&mut self, removed: Seconds) -> Result<(), crate::edit::EditError> {
         if removed == Seconds::from_integer(0) {
-            return;
+            return Ok(());
         }
-        for effect in &mut self.effects {
-            effect.shift_origin_if_keyed(removed);
+        let mut effects = self.effects.clone();
+        for effect in &mut effects {
+            effect.shift_origin_if_keyed(removed)?;
         }
+        self.effects = effects;
+        Ok(())
     }
 
     /// The left half of a cut at clip-relative `cut`: same id and effects,
@@ -740,13 +743,14 @@ impl Clip {
     /// The right half of a cut at clip-relative `cut`: same id and effects,
     /// source span `[source_at(cut), asset_out)`, crop origin advanced onto
     /// the cut. Callers that need a fresh id overwrite it after cloning.
-    pub(crate) fn split_right_at(&self, cut: Seconds) -> Clip {
+    pub(crate) fn split_right_at(&self, cut: Seconds) -> Result<Clip, crate::edit::EditError> {
         let mut right = Clip {
-            asset_in: self.source_at(cut),
+            asset_in: checked_source_time(self.asset_in, self.speed, cut)
+                .ok_or(crate::edit::EditError::TooLong(super::MAX_TIMELINE_SECONDS))?,
             ..self.clone()
         };
-        right.rebase_crop_keys(cut);
-        right
+        right.rebase_crop_keys(cut)?;
+        Ok(right)
     }
 
     /// [`split_left_at`] with checked source arithmetic: `None` when the cut's
@@ -766,7 +770,7 @@ impl Clip {
             asset_in: checked_source_time(self.asset_in, self.speed, cut)?,
             ..self.clone()
         };
-        right.rebase_crop_keys(cut);
+        right.rebase_crop_keys(cut).ok()?;
         Some(right)
     }
 
@@ -775,19 +779,29 @@ impl Clip {
     /// the retime; `self` already carries the new rate and (when a blend
     /// shifted the head) the new `asset_in`. A plain duration ratio is wrong
     /// once `asset_in` moves.
-    pub fn retime_crop_keys(&mut self, old_in: Seconds, old_speed: Seconds) {
-        for effect in &mut self.effects {
-            effect.retime_keys(old_in, old_speed, self.asset_in, self.speed);
+    pub fn retime_crop_keys(
+        &mut self,
+        old_in: Seconds,
+        old_speed: Seconds,
+    ) -> Result<(), crate::edit::EditError> {
+        let mut effects = self.effects.clone();
+        for effect in &mut effects {
+            effect.retime_keys(old_in, old_speed, self.asset_in, self.speed)?;
         }
+        self.effects = effects;
+        Ok(())
     }
 
     /// Scale key offsets and the origin by a duration ratio. Only correct
     /// when the visible head stays on the same source (`Document`'s retime
     /// uses [`Clip::retime_crop_keys`] when a blend moves it).
-    pub fn scale_crop_keys(&mut self, ratio: Seconds) {
-        for effect in &mut self.effects {
-            effect.scale_keys(ratio);
+    pub fn scale_crop_keys(&mut self, ratio: Seconds) -> Result<(), crate::edit::EditError> {
+        let mut effects = self.effects.clone();
+        for effect in &mut effects {
+            effect.scale_keys(ratio)?;
         }
+        self.effects = effects;
+        Ok(())
     }
 }
 
