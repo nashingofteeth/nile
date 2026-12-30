@@ -462,6 +462,26 @@ fn accept_reports_clamp_warnings() {
 }
 
 #[test]
+fn applied_intent_reports_approval_not_required() {
+    let mut app = intent_app();
+    let id = add_split_intent(&app, "Accept without approval", 1.0);
+    let player = FakeMpv::new();
+    cmd(&mut app, "intent");
+    press(&mut app, &player, KeyCode::Enter);
+    let store = IntentStore::at(app.project.path());
+    assert_eq!(store.get(id).unwrap().state, IntentState::Applied);
+
+    // Reopen so the row renders from the refreshed store after direct apply.
+    press(&mut app, &player, KeyCode::Char('q'));
+    assert!(!matches!(app.mode, Mode::Intents(_)), "the panel closed");
+    cmd(&mut app, "intent");
+    let text = grid(&app, 120, 30);
+    assert!(text.contains(&format!("#{id}")), "{text}");
+    assert!(text.contains("approval not required"), "{text}");
+    assert!(!text.contains("approved"), "{text}");
+}
+
+#[test]
 fn note_composer_refuses_an_applied_intent() {
     let mut app = intent_app();
     let id = add_intent(&app, "Already accepted");
