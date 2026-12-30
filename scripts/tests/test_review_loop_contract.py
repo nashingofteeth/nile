@@ -167,6 +167,23 @@ class ReviewLoopContract(unittest.TestCase):
                 target.read_text(),
                 f"pitfall guard citation {path} no longer names the test",
             )
+        edl_guards = read("docs/pitfalls/edl.md").split("Guards:", 1)[1]
+        self.assertIn(
+            "crates/nle-cli/src/tests/import.rs",
+            edl_guards,
+            "edl guard citation missing import tests",
+        )
+        self.assertIn(
+            "ambiguous_exact_matches_do_not_fall_through_to_fuzzy",
+            (ROOT / "crates/nle-cli/src/tests/import.rs").read_text(),
+        )
+
+    def test_export_otio_docs_list_lossy_kinds(self):
+        text = read("docs/cli.md")
+        block = text.split("# clip dissolves + sequence markers map", 1)[1].split("\n", 3)[:3]
+        joined = " ".join(block)
+        for needle in ("adjustments", "track sync-off", "clip link groups"):
+            self.assertIn(needle, joined, f"export-otio docs omit {needle}")
 
     def test_queue_covers_new_surfaces_and_the_registry(self):
         queue = read("scripts/review/queue.md")

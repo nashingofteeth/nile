@@ -641,13 +641,6 @@ fn media_reference(ch: &Value, name: &str) -> Result<MediaRef, OtioError> {
             }
             match dur {
                 Some(rate) => Some(rate),
-                // A declared-but-invalid duration rate is refused even when the
-                // start rate is valid; `range_rate` would otherwise hide it.
-                None if dur_declared => {
-                    return Err(OtioError::BadRate {
-                        name: name.to_string(),
-                    });
-                }
                 None => match (start, start_declared) {
                     (Some(rate), _) => Some(rate),
                     (None, true) => {
