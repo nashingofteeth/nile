@@ -385,6 +385,17 @@ fn effect_geometry_agrees_with_the_chain_it_renders() {
 }
 
 #[test]
+fn chain_exact_pins_scale_threads_for_keyed_passes() {
+    let effects = [Effect::scale(50.0, 50.0)];
+    let canvas = (1920, 1080);
+    let chain = Effect::chain(&effects, canvas);
+    assert!(chain.contains("scale=960:540,"), "{chain}");
+    assert!(!chain.contains("threads=1"), "{chain}");
+    let exact = Effect::chain_exact(&effects, canvas);
+    assert!(exact.contains("scale=960:540:threads=1"), "{exact}");
+}
+
+#[test]
 fn keyed_crop_geometry_is_only_its_static_base() {
     // `Effect::geometry` models the static chain; `Effect::chain` itself
     // does not refuse keys (the exporter's `effect_chain` does). Pin that
@@ -781,6 +792,9 @@ fn an_image_matte_keeps_protocol_and_nested_paths() {
         ("pipe:3", "pipe\\:3"),
         ("ab:cd.png", "./ab\\:cd.png"),
         ("./ab:cd.png", "./ab\\:cd.png"),
+        ("/abs/m:a.png", "/abs/m\\:a.png"),
+        ("../m:a.png", "../m\\:a.png"),
+        ("files:m.png", "./files\\:m.png"),
         ("sub/m.png", "sub/m.png"),
         ("sub/a:b.png", "sub/a\\:b.png"),
     ] {

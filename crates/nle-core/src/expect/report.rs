@@ -147,11 +147,10 @@ pub(super) fn check_absent(
                     );
                 }
             }
-            FrameSource::Text { id } => {
-                if black {
-                    return failed(out, format!("frame {from} is text #{id}, not black"));
-                }
-            }
+            // An opaque text card is its own source: it is neither an asset
+            // in `want` nor a black frame. `absent` refuses assets/black, so
+            // a text card passes both forms.
+            FrameSource::Text { .. } => {}
             FrameSource::Black => {
                 if black {
                     return failed(out, format!("frame {from} is black"));

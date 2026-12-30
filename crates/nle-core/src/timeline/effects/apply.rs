@@ -34,10 +34,13 @@ impl Effect {
         chain_impl(effects, canvas, false, tag)
     }
 
-    /// Like [`Effect::chain`]; every crop filter already emits `exact=1` so an
-    /// odd-sized window renders at the pixel size `Effect::geometry` tracks
-    /// (ffmpeg otherwise floors odd crop sizes to the chroma subsampling). Kept
-    /// for keyed stack callers that historically needed the exact form.
+    /// Like [`Effect::chain`], but pins every `scale` filter to one thread
+    /// (`:threads=1`). Keyed passes run one frame per branch, so thousands of
+    /// default-threaded swscale contexts would exhaust the per-user thread
+    /// limit before a real clip finishes (ffmpeg's "Failed initializing
+    /// scaling graph"). Crops already emit `exact=1` in both forms so an
+    /// odd-sized window renders at the pixel size [`Effect::geometry`] tracks
+    /// (ffmpeg otherwise floors odd crop sizes to the chroma subsampling).
     pub fn chain_exact(effects: &[Effect], canvas: (u32, u32)) -> String {
         chain_impl(effects, canvas, true, "fx")
     }
@@ -131,7 +134,7 @@ impl Effect {
                     scale_content(*w, *h, canvas, picture, exact)
                 }
             }
-            Effect::Offset { x, y, .. } => offset_content(*x, *y, canvas, picture, exact),
+            Effect::Offset { x, y, .. } => offset_content(*x, *y, canvas, picture),
             Effect::Matte {
                 x,
                 y,

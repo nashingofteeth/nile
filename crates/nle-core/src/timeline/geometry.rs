@@ -366,7 +366,6 @@ pub(super) fn offset_content(
     ypct: f64,
     canvas: (u32, u32),
     picture: Picture,
-    _exact: bool,
 ) -> (String, Picture) {
     let content = picture.content;
     if content.is_empty() {
