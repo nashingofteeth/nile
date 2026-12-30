@@ -28,7 +28,7 @@ incoming clip (`edit/clip/insert.rs`).
 - Shared `edit/clip/paste.rs::reanchor_trailing_blend`/`append_at_end_with_blend`
   handles clip appends at a trailing clip-to-black fade end: re-anchor `b` to
   the incoming clip pre-roll (typed `BlendNoHandle` if absent; owned fade span
-  refuses `Transition`), leaving gap/non-clip appends after the black side.
+  refuses `TransitionOnlySpan`), leaving gap/non-clip appends after the black side.
   Wired into `insert_segments_on_with` (`blend_boundary_ops`), ripple paste and
   overwrite paste end paths; tests in `edit/tests/clip/blend_edge.rs` and
   CLI `behaviour_blend_edge.rs`.
