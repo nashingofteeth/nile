@@ -254,17 +254,17 @@ nile import-otio sequence.otio
 # and SMPTE_Dissolve clip transitions import; Stack point markers become
 # sequence markers (other transitions/range markers warn).
 nile import-otio extra.otio --append
-# --append is shared by both importers; --force conflicts with it (replace).
+# --append is shared by the EDL/OTIO/ATEM importers and `detect-edits`; --force conflicts with it (replace).
 nile export-otio out.otio                # DaVinci Resolve 18.5+ timeline handoff
 nile export-otio out.otio --bake-effects # render effect spans onto a top track
 nile export-otio - --sequence 2          # stdout; another sequence, active unchanged
 nile export-otio out.otio --strict       # refuse if anything is lossy
-# clip dissolves + sequence markers map; effects/text/other blends warn
+# clip dissolves + sequence markers map; effects/text/adjustments/other blends, track sync-off and clip link groups warn
 # Timeline.1/Stack.1/Track.1/Clip.2/Gap.1/Transition.1/Marker.2: tracks,
 # mute state, cuts, gaps, clip Dissolve transitions, sequence point markers,
 # media file:// URLs (with embedded start-timecode offsets) and LinearTimeWarp for non-1× speed. Effects/keyframes,
-# text and unmapped transitions/markers warn and keep timeline timing (effects dropped,
-# same-length gaps); --strict refuses before writing and leaves existing output untouched.
+# text, adjustments, unmapped transitions/markers, track sync-off and clip link groups warn and keep timeline timing
+# (effects dropped, same-length gaps); --strict refuses before writing and leaves existing output untouched.
 nile import-atem show.jsonl --media ~/footage
 nile import-atem 261123_Amaranth.drp      # ATEM live-edit .drp log (same JSON lines)
 # An ATEM switcher-state log (JSON lines; manifest or header videoMode supplies

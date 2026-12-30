@@ -16,6 +16,7 @@ fn seconds(n: i64) -> Seconds {
 }
 
 mod image_matte;
+mod lossy;
 mod transitions;
 
 fn fixture(fps: Seconds) -> Project {

@@ -877,10 +877,10 @@ pub(crate) enum Cmd {
         #[arg(long)]
         list: bool,
         /// Append the detected clips to an existing project (at the end)
-        #[arg(long)]
+        #[arg(long, conflicts_with = "force")]
         append: bool,
         /// Video track to append to (1-based; default: first video track)
-        #[arg(long, value_name = "N")]
+        #[arg(long, value_name = "N", requires = "append")]
         track: Option<usize>,
         /// Overwrite an existing project file
         #[arg(long)]

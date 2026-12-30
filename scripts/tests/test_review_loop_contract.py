@@ -145,6 +145,46 @@ class ReviewLoopContract(unittest.TestCase):
                 stale.search(text), f"stale /review in {path.relative_to(ROOT)}"
             )
 
+    def test_pitfall_guards_resolve(self):
+        doc = read("docs/pitfalls/detect-edits.md")
+        guards = doc.split("Guards:", 1)[1]
+        for path, symbol in [
+            ("crates/nle-core/src/detect.rs", "fn no_cuts_is_one_shot"),
+            (
+                "crates/nle-cli/tests/behaviour_detect.rs",
+                "fn detect_edits_append_snaps_to_the_project_grid",
+            ),
+            (
+                "crates/nle-cli/src/cmd/detect.rs",
+                "fn detect_work_refuses_unpaired_track_and_force_without_clap",
+            ),
+        ]:
+            self.assertIn(path, guards, f"detect-edits guard citation missing {path}")
+            target = ROOT / path
+            self.assertTrue(target.is_file(), f"pitfall guard path missing: {path}")
+            self.assertIn(
+                symbol,
+                target.read_text(),
+                f"pitfall guard citation {path} no longer names the test",
+            )
+        edl_guards = read("docs/pitfalls/edl.md").split("Guards:", 1)[1]
+        self.assertIn(
+            "crates/nle-cli/src/tests/import.rs",
+            edl_guards,
+            "edl guard citation missing import tests",
+        )
+        self.assertIn(
+            "ambiguous_exact_matches_do_not_fall_through_to_fuzzy",
+            (ROOT / "crates/nle-cli/src/tests/import.rs").read_text(),
+        )
+
+    def test_export_otio_docs_list_lossy_kinds(self):
+        text = read("docs/cli.md")
+        block = text.split("# clip dissolves + sequence markers map", 1)[1].split("\n", 3)[:3]
+        joined = " ".join(block)
+        for needle in ("adjustments", "track sync-off", "clip link groups"):
+            self.assertIn(needle, joined, f"export-otio docs omit {needle}")
+
     def test_queue_covers_new_surfaces_and_the_registry(self):
         queue = read("scripts/review/queue.md")
         for needle in [

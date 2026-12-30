@@ -162,9 +162,13 @@ pub(crate) fn match_asset(project: &Project, needle: &str) -> Option<u32> {
             fuzzy.push(a.id);
         }
     }
-    unique(by_file)
-        .or_else(|| unique(by_stem))
-        .or_else(|| unique(fuzzy))
+    if !by_file.is_empty() {
+        return unique(by_file);
+    }
+    if !by_stem.is_empty() {
+        return unique(by_stem);
+    }
+    unique(fuzzy)
 }
 
 /// The one id in `ids`, or `None` when zero or several — an ambiguous

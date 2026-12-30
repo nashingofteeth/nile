@@ -332,23 +332,6 @@ fn frames(tc: Option<&str>, fps: Seconds) -> Option<i64> {
 /// Parse the log with `fps`; unresolved part tails stay `None`.
 pub fn parse_log(text: &str, fps: Seconds) -> Result<Log, AtemError> {
     let records = records(text)?;
-    let mut sources: BTreeMap<u32, Source> = BTreeMap::new();
-    for rec in &records {
-        let Some(list) = &rec.sources else { continue };
-        for source in list {
-            let index = source.index.unwrap_or(sources.len() as u32);
-            let entry = sources.entry(index).or_insert_with(|| source.clone());
-            if source.name.is_some() {
-                entry.name = source.name.clone();
-            }
-            if source.file.is_some() {
-                entry.file = source.file.clone();
-            }
-            if source.start.is_some() {
-                entry.start = source.start.clone();
-            }
-        }
-    }
 
     // Headers: a `sources[]` line with at least one camera file. A mid-log
     // re-declaration of a single input is not a session; the media start
@@ -391,13 +374,9 @@ pub fn parse_log(text: &str, fps: Seconds) -> Result<Log, AtemError> {
         }
         let files = list
             .iter()
-            .filter_map(|source| {
-                Some((
-                    source
-                        .index
-                        .unwrap_or_else(|| sources.keys().next_back().copied().unwrap_or(0)),
-                    source.file.clone()?,
-                ))
+            .enumerate()
+            .filter_map(|(pos, source)| {
+                Some((source.index.unwrap_or(pos as u32), source.file.clone()?))
             })
             .collect();
         headers.push(Header {
@@ -410,6 +389,40 @@ pub fn parse_log(text: &str, fps: Seconds) -> Result<Log, AtemError> {
     }
     if headers.is_empty() {
         return Err(AtemError::NoHeader);
+    }
+
+    // Merge the global source table. A header's unindexed list is a full
+    // source table, so its position is the input index; a mid-log partial
+    // re-declaration without `_index_` has no reliable index and must not
+    // overwrite an existing header source, so keep it under a fresh index
+    // (as the old `sources.len()` fallback did).
+    let mut sources: BTreeMap<u32, Source> = BTreeMap::new();
+    let mut header_cursor = 0;
+    for (rec_idx, rec) in records.iter().enumerate() {
+        let is_header = headers
+            .get(header_cursor)
+            .is_some_and(|header| header.at == rec_idx);
+        if is_header {
+            header_cursor += 1;
+        }
+        let Some(list) = &rec.sources else { continue };
+        for (pos, source) in list.iter().enumerate() {
+            let index = match source.index {
+                Some(index) => index,
+                None if is_header => pos as u32,
+                None => sources.keys().next_back().map_or(0, |max| max + 1),
+            };
+            let entry = sources.entry(index).or_insert_with(|| source.clone());
+            if source.name.is_some() {
+                entry.name = source.name.clone();
+            }
+            if source.file.is_some() {
+                entry.file = source.file.clone();
+            }
+            if source.start.is_some() {
+                entry.start = source.start.clone();
+            }
+        }
     }
 
     let sessions = parse_sessions(&records, &headers, fps);
@@ -561,6 +574,44 @@ mod tests {
         assert_eq!(log.sessions[0].files[&1], "CAM 2 01.mp4");
         assert_eq!(log.sessions[1].files[&0], "CAM 1 02.mp4");
         assert_eq!(log.sessions[1].files[&1], "CAM 2 02.mp4");
+    }
+
+    #[test]
+    fn headers_without_index_keep_their_own_file_map() {
+        let text = [
+            r#"{"version":1,"masterTimecode":"00:00:00:00","mixEffectBlocks":[{"source":0,"onAir":true}],"sources":[{"name":"Camera 1","file":"red.mp4","startTimecode":"00:00:00:00"}]}"#.to_string(),
+            cut("00:00:02:00", 0, false),
+            r#"{"version":1,"masterTimecode":"00:00:04:00","mixEffectBlocks":[{"source":0,"onAir":true}],"sources":[{"name":"Camera 1","file":"green.mp4","startTimecode":"00:00:04:00"}]}"#.to_string(),
+            cut("00:00:06:00", 0, false),
+        ]
+        .join("\n");
+        let log = parse_log(&text, fps()).unwrap();
+        assert_eq!(log.sessions.len(), 2, "{:?}", log.sessions);
+        assert_eq!(log.sessions[0].files[&0], "red.mp4");
+        assert_eq!(log.sessions[1].files[&0], "green.mp4");
+    }
+
+    #[test]
+    fn partial_redeclaration_without_index_keeps_existing_sources() {
+        let text = [
+            r#"{"version":1,"masterTimecode":"00:00:00:00","mixEffectBlocks":[{"source":0,"onAir":true}],"sources":[{"name":"Camera 1","file":"CAM 1 01.mp4","startTimecode":"00:00:00:00"},{"name":"Camera 2","file":"CAM 2 01.mp4","startTimecode":"00:00:00:00"}]}"#.to_string(),
+            cut("00:00:02:00", 1, true),
+            // A mid-log partial re-declaration without `_index_` repeats the
+            // header media start, so it is not a header and must not take
+            // source 0's slot in the merged table.
+            r#"{"masterTimecode":"00:00:03:00","mixEffectBlocks":[{"source":1,"onAir":true}],"sources":[{"name":"Camera 3","file":"CAM 3 99.mp4","startTimecode":"00:00:00:00"}]}"#.to_string(),
+            cut("00:00:05:00", 0, true),
+            cut("00:00:07:00", 0, false),
+        ]
+        .join("\n");
+        let log = parse_log(&text, fps()).unwrap();
+        assert_eq!(log.sessions.len(), 1, "{:?}", log.sessions);
+        assert_eq!(log.sources[&0].name.as_deref(), Some("Camera 1"));
+        assert_eq!(log.sources[&0].file.as_deref(), Some("CAM 1 01.mp4"));
+        assert_eq!(log.sources[&1].name.as_deref(), Some("Camera 2"));
+        assert_eq!(log.sources[&1].file.as_deref(), Some("CAM 2 01.mp4"));
+        assert_eq!(log.sources[&2].name.as_deref(), Some("Camera 3"));
+        assert_eq!(log.sources[&2].file.as_deref(), Some("CAM 3 99.mp4"));
     }
 
     #[test]

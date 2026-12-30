@@ -65,6 +65,47 @@ fn resolve_otio_clip_path(
     )
 }
 
+type ClipKey = (PathBuf, PathBuf);
+
+fn clip_key(c: &otio::OtioClip) -> ClipKey {
+    (c.raw_path.clone(), c.path.clone())
+}
+
+/// Resolve, probe and pool every distinct clip spelling in the document.
+fn resolve_otio_clips(
+    project: &mut Project,
+    doc: &otio::OtioDoc,
+    remap: &HashMap<String, PathBuf>,
+    base: &Path,
+) -> Result<HashMap<ClipKey, u32>> {
+    let mut by_clip: HashMap<ClipKey, u32> = HashMap::new();
+    for track in &doc.tracks {
+        for item in &track.items {
+            let OtioItem::Clip(c) = item else { continue };
+            let key = clip_key(c);
+            if by_clip.contains_key(&key) {
+                continue;
+            }
+            let located = resolve_otio_clip_path(project, c, remap, base)
+                .with_context(|| format!("clip {:?}", c.name))?;
+            let canonical = located
+                .canonicalize()
+                .with_context(|| format!("clip {:?}: {} not found", c.name, located.display()))?;
+            // Append starts from a populated pool: reuse an asset already
+            // there rather than re-probing (and possibly adding a second
+            // entry for the same path).
+            if let Some(asset) = project.asset_by_path(&canonical) {
+                by_clip.insert(key, asset.id);
+                continue;
+            }
+            let report = probe(&canonical)?;
+            let (id, _) = project.add_asset(canonical, report)?;
+            by_clip.insert(key, id);
+        }
+    }
+    Ok(by_clip)
+}
+
 /// Arguments for [`cmd_import_otio`] and [`import_otio_work`].
 pub(crate) struct OtioImport<'a> {
     pub project: &'a Path,
@@ -161,31 +202,9 @@ pub(crate) fn import_otio_work(args: OtioImport<'_>) -> Result<CommandReport> {
         add_group_parts(&mut project, spec, &paths)?;
     }
 
-    // Resolve + probe every distinct clip path.
-    let mut by_path: HashMap<PathBuf, u32> = HashMap::new();
-    for track in &doc.tracks {
-        for item in &track.items {
-            let OtioItem::Clip(c) = item else { continue };
-            if by_path.contains_key(&c.path) {
-                continue;
-            }
-            let located = resolve_otio_clip_path(&project, c, &remap, base)
-                .with_context(|| format!("clip {:?}", c.name))?;
-            let canonical = located
-                .canonicalize()
-                .with_context(|| format!("clip {:?}: {} not found", c.name, located.display()))?;
-            // Append starts from a populated pool: reuse an asset already
-            // there rather than re-probing (and possibly adding a second
-            // entry for the same path).
-            if let Some(asset) = project.asset_by_path(&canonical) {
-                by_path.insert(c.path.clone(), asset.id);
-                continue;
-            }
-            let report = probe(&canonical)?;
-            let (id, _) = project.add_asset(canonical, report)?;
-            by_path.insert(c.path.clone(), id);
-        }
-    }
+    // Resolve + probe every distinct clip spelling (raw and decoded paths can
+    // differ even when the decoded spelling is shared).
+    let by_clip = resolve_otio_clips(&mut project, &doc, &remap, base)?;
 
     let fps = match (append, project.fps, fps_arg) {
         // As with EDL append, the existing sequence's grid wins; a
@@ -214,15 +233,15 @@ pub(crate) fn import_otio_work(args: OtioImport<'_>) -> Result<CommandReport> {
         .filter(|t| t.kind == TrackKind::Video)
         .flat_map(|t| &t.items)
         .find_map(|item| match item {
-            OtioItem::Clip(c) => by_path
-                .get(&c.path)
+            OtioItem::Clip(c) => by_clip
+                .get(&clip_key(c))
                 .and_then(|id| project.asset(*id))
                 .and_then(|a| a.video_size()),
             OtioItem::Gap(_) | OtioItem::Transition(_) => None,
         });
     settle_video_size(&mut project, append, size_arg, size)?;
 
-    let timeline = otio::build(&doc, &|p| by_path.get(p).copied())
+    let timeline = otio::build_resolved(&doc, &|c| by_clip.get(&clip_key(c)).copied())
         .with_context(|| format!("building timeline from {}", otio_path.display()))?;
     let marker_offset = if append {
         project.timeline.end()

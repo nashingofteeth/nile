@@ -172,4 +172,23 @@ fn detect_edits_non_utf8_path_lists_but_refuses_rebuild() {
     let text = String::from_utf8_lossy(&out.stderr);
     assert!(text.contains("not valid UTF-8"), "{text}");
     assert!(!s.file(P).exists(), "no project file was written");
+
+#[test]
+fn detect_track_requires_append_and_force_conflicts_with_append() {
+    let s = Sandbox::new();
+    let out = s.run(&["detect-edits", "red.mp4", "--track", "2", "--fps", "30"]);
+    let text = merged(&out);
+    assert!(!out.status.success(), "{text}");
+    assert!(text.contains("--append"), "{text}");
+    let out = s.run(&[
+        "detect-edits",
+        "red.mp4",
+        "--append",
+        "--force",
+        "--fps",
+        "30",
+    ]);
+    let text = merged(&out);
+    assert!(!out.status.success(), "{text}");
+    assert!(text.contains("cannot be used with"), "{text}");
 }

@@ -6,6 +6,7 @@ mod common;
 use std::fs;
 
 use common::*;
+use serde_json::Value;
 
 #[test]
 fn import_group_creates_one_undoable_recording() {
@@ -739,4 +740,54 @@ fn import_append_refuses_a_conflicting_size() {
         "{text}"
     );
     assert_eq!(s.read(P), before, "the refusal wrote the project");
+}
+
+#[test]
+fn round_trip_keeps_raw_and_decoded_same_basename_distinct() {
+    let s = Sandbox::new();
+    std::fs::copy(s.file("red.mp4"), s.file("clip name.mp4")).unwrap();
+    std::fs::copy(s.file("green.mp4"), s.file("clip%20name.mp4")).unwrap();
+    s.ok(&["init", "--force"]);
+    s.ok(&["import", "clip name.mp4", "clip%20name.mp4"]);
+    s.ok(&["add", "clip name.mp4", "--in", "0", "--out", "1"]);
+    s.ok(&[
+        "add",
+        "clip%20name.mp4",
+        "--at",
+        "1",
+        "--in",
+        "0",
+        "--out",
+        "1",
+    ]);
+    s.ok(&["export-otio", "out.otio"]);
+    s.ok_on("round.json", &["import-otio", "out.otio", "--fps", "30"]);
+
+    let project: Value =
+        serde_json::from_str(&s.ok_on("round.json", &["show", "--json"])).expect("round JSON");
+    let media = project["media"].as_array().expect("media");
+    assert_eq!(
+        media.len(),
+        2,
+        "both spellings stay separate assets: {project}"
+    );
+    let name_of = |asset_id: u64| -> String {
+        media
+            .iter()
+            .find(|a| a["id"].as_u64() == Some(asset_id))
+            .and_then(|a| a["path"].as_str())
+            .and_then(|p| p.rsplit('/').next())
+            .unwrap_or_default()
+            .to_string()
+    };
+    let segments = project["sequences"][0]["timeline"]["tracks"][0]["segments"]
+        .as_array()
+        .expect("segments");
+    let clips: Vec<&Value> = segments.iter().filter_map(|s| s.get("Clip")).collect();
+    assert_eq!(clips.len(), 2, "{project}");
+    let first = clips[0]["asset"].as_u64().expect("asset");
+    let second = clips[1]["asset"].as_u64().expect("asset");
+    assert_ne!(first, second, "clips bind different assets");
+    assert_eq!(name_of(first), "clip name.mp4");
+    assert_eq!(name_of(second), "clip%20name.mp4");
 }

@@ -70,6 +70,10 @@ pub enum LossyKind {
     /// A marker annotation without a sequence point anchor (range or source
     /// anchored), so it cannot become a timeline marker.
     Marker,
+    /// A track with `sync` disabled; OTIO has no sync flag to carry it.
+    TrackSync,
+    /// A clip in a linked group; OTIO has no link group to carry it.
+    Link,
 }
 
 impl std::fmt::Display for LossyFeature {
@@ -113,6 +117,14 @@ impl std::fmt::Display for LossyFeature {
                     write!(f, "{where_}marker annotation #{id} not exported")
                 } else {
                     write!(f, "{where_}marker annotation not exported")
+                }
+            }
+            LossyKind::TrackSync => write!(f, "{where_}track sync off not exported"),
+            LossyKind::Link => {
+                if let Some(id) = self.segment {
+                    write!(f, "{where_}clip #{id} link group not exported")
+                } else {
+                    write!(f, "{where_}clip link group not exported")
                 }
             }
         }
@@ -222,6 +234,13 @@ pub fn export_with_origins(
                 format!("A{audio_no}")
             }
         };
+        if !track.sync {
+            lossy.push(LossyFeature {
+                track: Some(ti),
+                segment: None,
+                kind: LossyKind::TrackSync,
+            });
+        }
         let items = track_items(
             project,
             ti,
@@ -338,6 +357,13 @@ fn track_items(
             }
             Segment::Clip(clip) => {
                 *clip_count += 1;
+                if clip.link.is_some() {
+                    lossy.push(LossyFeature {
+                        track: Some(ti),
+                        segment: Some(clip.id),
+                        kind: LossyKind::Link,
+                    });
+                }
                 for effect in &clip.effects {
                     lossy.push(LossyFeature {
                         track: Some(ti),

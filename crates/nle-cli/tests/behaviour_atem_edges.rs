@@ -120,3 +120,40 @@ fn import_atem_open_tail_dve_stops_at_clamped_program_tail_with_manifest() {
         "open-tail DVE follows the clamped program tail, not manifest length"
     );
 }
+
+#[test]
+fn import_atem_missing_index_keeps_part_files() {
+    let s = Sandbox::new();
+    fs::copy(s.file("red.mp4"), s.file("cam_a.mp4")).unwrap();
+    fs::copy(s.file("green.mp4"), s.file("cam_b.mp4")).unwrap();
+    s.write(
+        "show.jsonl",
+        "{\"version\":1,\"masterTimecode\":\"00:00:00:00\",\"mixEffectBlocks\":[{\"source\":0,\"onAir\":true}],\"sources\":[{\"name\":\"Camera 1\",\"file\":\"cam_a.mp4\",\"startTimecode\":\"00:00:00:00\"}]}\n\
+         {\"masterTimecode\":\"00:00:02:00\",\"mixEffectBlocks\":[{\"source\":0,\"onAir\":false}]}\n\
+         {\"version\":1,\"masterTimecode\":\"00:00:04:00\",\"mixEffectBlocks\":[{\"source\":0,\"onAir\":true}],\"sources\":[{\"name\":\"Camera 1\",\"file\":\"cam_b.mp4\",\"startTimecode\":\"00:00:04:00\"}]}\n\
+         {\"masterTimecode\":\"00:00:06:00\",\"mixEffectBlocks\":[{\"source\":0,\"onAir\":false}]}\n",
+    );
+    s.ok(&["import-atem", "show.jsonl", "--media", ".", "--fps", "30"]);
+    let project: serde_json::Value =
+        serde_json::from_str(&s.ok(&["show", "--json"])).expect("project JSON");
+    let media = project["media"].as_array().expect("media");
+    let name_of = |asset_id: u64| -> String {
+        media
+            .iter()
+            .find(|a| a["id"].as_u64() == Some(asset_id))
+            .and_then(|a| a["path"].as_str())
+            .and_then(|p| p.rsplit('/').next())
+            .unwrap_or_default()
+            .to_string()
+    };
+    let clips: Vec<&serde_json::Value> =
+        project["sequences"][0]["timeline"]["tracks"][0]["segments"]
+            .as_array()
+            .expect("segments")
+            .iter()
+            .filter_map(|s| s.get("Clip"))
+            .collect();
+    assert_eq!(clips.len(), 2, "{project}");
+    assert_eq!(name_of(clips[0]["asset"].as_u64().unwrap()), "cam_a.mp4");
+    assert_eq!(name_of(clips[1]["asset"].as_u64().unwrap()), "cam_b.mp4");
+}

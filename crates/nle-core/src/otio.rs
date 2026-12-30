@@ -621,6 +621,11 @@ fn media_reference(ch: &Value, name: &str) -> Result<MediaRef, OtioError> {
             let start_declared = ar.get("start_time").and_then(|s| s.get("rate")).is_some();
             let dur = ar.get("duration").and_then(time_rate);
             let start = ar.get("start_time").and_then(time_rate);
+            if (dur_declared && dur.is_none()) || (start_declared && start.is_none()) {
+                return Err(OtioError::BadRate {
+                    name: name.to_string(),
+                });
+            }
             if let (Some(d), Some(st)) = (
                 ar.get("duration").and_then(time_seconds),
                 ar.get("start_time").and_then(time_seconds),
@@ -636,22 +641,7 @@ fn media_reference(ch: &Value, name: &str) -> Result<MediaRef, OtioError> {
             }
             match dur {
                 Some(rate) => Some(rate),
-                // A declared-but-invalid duration rate is refused even when the
-                // start rate is valid; `range_rate` would otherwise hide it.
-                None if dur_declared => {
-                    return Err(OtioError::BadRate {
-                        name: name.to_string(),
-                    });
-                }
-                None => match (start, start_declared) {
-                    (Some(rate), _) => Some(rate),
-                    (None, true) => {
-                        return Err(OtioError::BadRate {
-                            name: name.to_string(),
-                        });
-                    }
-                    (None, false) => None,
-                },
+                None => start,
             }
         }
         None => None,
@@ -802,10 +792,19 @@ pub enum BuildError {
 }
 
 /// Turn a parsed document into a [`Timeline`]. `resolve` maps a clip's
-/// source path to a pooled asset id (the caller owns the pool).
+/// decoded source path to a pooled asset id (the caller owns the pool).
 pub fn build(
     doc: &OtioDoc,
     resolve: &dyn Fn(&Path) -> Option<u32>,
+) -> Result<Timeline, BuildError> {
+    build_resolved(doc, &|clip| resolve(&clip.path))
+}
+
+/// [`build`] with the whole [`OtioClip`] passed to the resolver, so callers
+/// can distinguish a raw `%XX` spelling from its percent-decoded variant.
+pub fn build_resolved(
+    doc: &OtioDoc,
+    resolve: &dyn Fn(&OtioClip) -> Option<u32>,
 ) -> Result<Timeline, BuildError> {
     let mut next_id = 1u32;
     let mut take_id = || {
@@ -824,7 +823,7 @@ pub fn build(
                     i += 1;
                 }
                 OtioItem::Clip(c) => {
-                    let asset = resolve(&c.path).ok_or_else(|| BuildError::Unresolved {
+                    let asset = resolve(c).ok_or_else(|| BuildError::Unresolved {
                         name: c.name.clone(),
                     })?;
                     let video = t.kind == TrackKind::Video;
@@ -878,10 +877,9 @@ pub fn build(
                         _ => None,
                     };
                     if let Some((right, m)) = mapped {
-                        let right_asset =
-                            resolve(&right.path).ok_or_else(|| BuildError::Unresolved {
-                                name: right.name.clone(),
-                            })?;
+                        let right_asset = resolve(right).ok_or_else(|| BuildError::Unresolved {
+                            name: right.name.clone(),
+                        })?;
                         let tr_id = take_id();
                         segments.push(Segment::Transition(Transition {
                             id: tr_id,

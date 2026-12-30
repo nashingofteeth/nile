@@ -342,7 +342,8 @@ pub(crate) fn export_command(app: &mut App, f: &mut action::Flags) -> Option<Str
 /// [--force]` — the CLI's `detect-edits`, in a worker (it can chew
 /// through minutes of footage). The project reloads when it lands.
 pub(crate) fn detect_command(app: &mut App, f: &mut action::Flags) -> Option<String> {
-    const USAGE: &str = "usage: :detect FILE [--append] [--list] [--threshold T] [--force]";
+    const USAGE: &str = "usage: :detect FILE [--threshold T] [--min-shot S] [--black-min S] \
+[--no-gaps] [--fps R] [--video-only] [--list] [--append] [--track N] [--force]";
     let file = match f.positional() {
         Some(p) => PathBuf::from(p),
         None => return Some(USAGE.to_string()),

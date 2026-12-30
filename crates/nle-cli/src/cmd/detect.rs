@@ -46,6 +46,28 @@ fn validated_detect_input(file: &Path, list: bool) -> Result<std::path::PathBuf>
         super::import::validate_import_path(&canonical)?;
     }
     Ok(canonical)
+
+fn validate_detect_args(
+    threshold: f32,
+    append: bool,
+    track: Option<usize>,
+    force: bool,
+) -> Result<()> {
+    if track.is_some() && !append {
+        bail!("--track needs --append");
+    }
+    if append && force {
+        bail!("--append and --force are mutually exclusive");
+    }
+    // `select='gt(scene,T)'`: T is a frame-difference score in 0..1. A typo
+    // like `-1` or `40` otherwise yields a degenerate-but-"successful" run
+    // (every frame a cut, or none).
+    if !(threshold > 0.0 && threshold < 1.0) {
+        bail!(
+            "--threshold must be strictly between 0 and 1 (got {threshold}; the scene score is 0..1)"
+        );
+    }
+    Ok(())
 }
 
 pub(crate) fn cmd_detect_edits(args: DetectArgs) -> Result<()> {
@@ -70,18 +92,11 @@ pub(crate) fn detect_edits_work(args: DetectArgs) -> Result<CommandReport> {
         track,
         force,
     } = args;
+    validate_detect_args(threshold, append, track, force)?;
     let min_shot =
         parse_time(min_shot).with_context(|| format!("invalid --min-shot {min_shot:?}"))?;
     let black_min =
         parse_time(black_min).with_context(|| format!("invalid --black-min {black_min:?}"))?;
-    // `select='gt(scene,T)'`: T is a frame-difference score in 0..1. A typo
-    // like `-1` or `40` otherwise yields a degenerate-but-"successful" run
-    // (every frame a cut, or none).
-    if !(threshold > 0.0 && threshold < 1.0) {
-        bail!(
-            "--threshold must be strictly between 0 and 1 (got {threshold}; the scene score is 0..1)"
-        );
-    }
 
     let canonical = validated_detect_input(file, list)?;
     let report = probe(&canonical).with_context(|| format!("probing {}", file.display()))?;
@@ -378,4 +393,54 @@ fn append_snap_fps(
         )
     });
     Ok((snap_fps, note))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args<'a>(
+        project: &'a Path,
+        file: &'a Path,
+        append: bool,
+        track: Option<usize>,
+        force: bool,
+    ) -> DetectArgs<'a> {
+        DetectArgs {
+            project,
+            file,
+            threshold: 0.4,
+            min_shot: "0.5",
+            black_min: "0.1",
+            no_gaps: false,
+            fps: Some("30"),
+            video_only: false,
+            list: false,
+            append,
+            track,
+            force,
+        }
+    }
+
+    #[test]
+    fn detect_work_refuses_unpaired_track_and_force_without_clap() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let project = dir.path().join("nile.json");
+        let file = dir.path().join("missing.mp4");
+        let err = detect_edits_work(args(&project, &file, false, Some(1), false))
+            .map(|_| ())
+            .expect_err("--track without --append must be refused");
+        assert!(err.to_string().contains("--track needs --append"), "{err}");
+        assert!(!project.exists(), "refusal must not write a project");
+
+        let err = detect_edits_work(args(&project, &file, true, None, true))
+            .map(|_| ())
+            .expect_err("--append with --force must be refused");
+        assert!(
+            err.to_string()
+                .contains("--append and --force are mutually exclusive"),
+            "{err}"
+        );
+        assert!(!project.exists(), "refusal must not write a project");
+    }
 }

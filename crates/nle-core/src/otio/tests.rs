@@ -694,3 +694,75 @@ fn short_clip_drops_transition_not_clip_and_warning_says_so() {
             .all(|s| !matches!(s, Segment::Transition(_)))
     }));
 }
+
+#[test]
+fn refuses_invalid_available_start_rate_when_duration_rate_is_valid() {
+    let bad = CUTS.replacen(
+        "\"available_range\": {\n                \"OTIO_SCHEMA\": \"TimeRange.1\",\n                \"start_time\": { \"OTIO_SCHEMA\": \"RationalTime.1\", \"rate\": 24.0, \"value\": 0.0 }",
+        "\"available_range\": {\n                \"OTIO_SCHEMA\": \"TimeRange.1\",\n                \"start_time\": { \"OTIO_SCHEMA\": \"RationalTime.1\", \"rate\": 0.0, \"value\": 0.0 }",
+        1,
+    );
+    assert_eq!(
+        parse(&bad),
+        Err(OtioError::BadRate {
+            name: "a.mp4".into()
+        })
+    );
+}
+
+#[test]
+fn build_resolved_distinguishes_raw_and_decoded_paths() {
+    let rt = |value: i64| {
+        serde_json::json!({
+            "OTIO_SCHEMA": "RationalTime.1",
+            "rate": 24.0,
+            "value": value,
+        })
+    };
+    let clip = |name: &str, url: &str| {
+        serde_json::json!({
+            "OTIO_SCHEMA": "Clip.1",
+            "name": name,
+            "source_range": {
+                "OTIO_SCHEMA": "TimeRange.1",
+                "start_time": rt(0),
+                "duration": rt(24),
+            },
+            "media_reference": {
+                "OTIO_SCHEMA": "ExternalReference.1",
+                "target_url": url,
+            },
+        })
+    };
+    let raw = serde_json::json!({
+        "OTIO_SCHEMA": "Timeline.1",
+        "name": "raw",
+        "tracks": {
+            "OTIO_SCHEMA": "Stack.1",
+            "children": [{
+                "OTIO_SCHEMA": "Track.1",
+                "kind": "Video",
+                "children": [
+                    clip("encoded", "file:///media/clip%20name.mp4"),
+                    clip("decoded", "file:///media/clip name.mp4"),
+                ],
+            }],
+        },
+    });
+    let doc = parse(&raw.to_string()).unwrap();
+    let timeline = build_resolved(&doc, &|c| match c.raw_path.to_str() {
+        Some("/media/clip%20name.mp4") => Some(1),
+        Some("/media/clip name.mp4") => Some(2),
+        _ => None,
+    })
+    .unwrap();
+    let assets: Vec<u32> = timeline.tracks[0]
+        .segments
+        .iter()
+        .map(|s| match s {
+            Segment::Clip(c) => c.asset,
+            _ => panic!("expected clip"),
+        })
+        .collect();
+    assert_eq!(assets, vec![1, 2]);
+}
