@@ -65,6 +65,11 @@ incoming clip (`edit/clip/insert.rs`).
   transitions guard list), and fixed ticket plan path drift. Full gate: 4,911
   passed, 0 failed, 0 ignored (3,915 default + 996 headless), release build and
   demo pass; docs gate passes after this update.
+- Second review follow-up (`a80da864`): owned trailing fades now return
+  `TransitionOnlySpan` from `reanchor_trailing_blend` too (matching all other
+  owned re-anchor refusals and the docs); guard updated. Full gate: 4,911
+  passed, 0 failed, 0 ignored (3,915 default + 996 headless), release build and
+  demo pass; docs gate passes after this update.
 - Residual risk: the reanchor needs one blend-duration of source pre-roll on
   the appended clip; without it the add refuses `BlendNoHandle` and the user
   must trim/choose an in-point with pre-roll.
