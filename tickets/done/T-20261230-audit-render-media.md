@@ -29,7 +29,8 @@ cards were mapped to `FrameSource::Black` in reports (S17 F05.1).
 
 ## Plan
 - Use `nle_ffmpeg::paths`/`local_path_arg` for image-matte movie paths and
-  `local_path_arg_os` in detect; validate UTF-8 before detect building args.
+  `local_path_arg_os` in detect; validate UTF-8 before a detect rebuild saves a
+  project asset (the `--list` path preserves raw bytes).
 - Extend `has_material` and stream transition snapping loops.
 - Bump `RENDER_VERSION` with a history comment and add `exact=1` in static
   crop filter.
@@ -48,6 +49,12 @@ cards were mapped to `FrameSource::Black` in reports (S17 F05.1).
   argv bytes and local colon routing, audio-only and muted `has_material`,
   overlapping transition stream snap, render version and report pins, static
   odd crop graph check, report/expect text-card checks.
+- Review follow-ups: README render pin bumped; `REPORT_VERSION` bump to 3 with
+  version-probed store load; `has_material` requires fps/canvas so audio-only
+  projects without settings do not start a failing preview; detect refuses
+  non-UTF-8 paths on rebuild/append while `--list` keeps raw bytes; apply and
+  report doc comments corrected; standards registry remapped image-matte path
+  and added the opaque text-card rule.
 - Docs/PLAN/ticket updated (`docs/pitfalls/crop-keyframes.md`,
   `docs/pitfalls/mpv-ffmpeg.md`, `docs/pitfalls/render-report.md`,
   `docs/standards.toml`).

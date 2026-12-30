@@ -142,3 +142,34 @@ fn detect_edits_append_refuses_a_conflicting_fps() {
         "conflicting --fps is refused like other imports: {text}"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn detect_edits_non_utf8_path_lists_but_refuses_rebuild() {
+    use std::ffi::{OsStr, OsString};
+    use std::os::unix::ffi::OsStringExt;
+    let s = Sandbox::new();
+    let raw = OsString::from_vec(b"clip-\xff.mp4".to_vec());
+    let path = s.path().join(&raw);
+    std::fs::rename(s.path().join("red.mp4"), &path).unwrap();
+    let out = s.run_os(&[
+        OsStr::new("detect-edits"),
+        path.as_os_str(),
+        OsStr::new("--list"),
+    ]);
+    assert!(
+        out.status.success(),
+        "--list keeps raw bytes: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let out = s.run_os(&[
+        OsStr::new("detect-edits"),
+        path.as_os_str(),
+        OsStr::new("--fps"),
+        OsStr::new("30"),
+    ]);
+    assert!(!out.status.success(), "a rebuild must refuse the path");
+    let text = String::from_utf8_lossy(&out.stderr);
+    assert!(text.contains("not valid UTF-8"), "{text}");
+    assert!(!s.file(P).exists(), "no project file was written");
+}

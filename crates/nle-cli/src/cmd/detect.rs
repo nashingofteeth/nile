@@ -36,6 +36,18 @@ pub(crate) struct DetectArgs<'a> {
     pub(crate) force: bool,
 }
 
+/// Resolve the clip path and refuse a non-UTF-8 one before a rebuild/append
+/// stores it in nile.json; `--list` keeps the raw path.
+fn validated_detect_input(file: &Path, list: bool) -> Result<std::path::PathBuf> {
+    let canonical = file
+        .canonicalize()
+        .with_context(|| format!("{} not found", file.display()))?;
+    if !list {
+        super::import::validate_import_path(&canonical)?;
+    }
+    Ok(canonical)
+}
+
 pub(crate) fn cmd_detect_edits(args: DetectArgs) -> Result<()> {
     detect_edits_work(args).map(|r| r.print())
 }
@@ -71,9 +83,7 @@ pub(crate) fn detect_edits_work(args: DetectArgs) -> Result<CommandReport> {
         );
     }
 
-    let canonical = file
-        .canonicalize()
-        .with_context(|| format!("{} not found", file.display()))?;
+    let canonical = validated_detect_input(file, list)?;
     let report = probe(&canonical).with_context(|| format!("probing {}", file.display()))?;
     let duration = report
         .duration()

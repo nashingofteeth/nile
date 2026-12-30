@@ -66,3 +66,18 @@ fn the_sidecar_round_trips_and_rejects_an_old_version() {
         Err(ReportError::Invalid(_))
     ));
 }
+
+#[test]
+fn a_newer_report_version_is_rejected_before_unknown_variants() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("out.mp4.report.json");
+    let raw = format!(
+        "{{\"version\":{},\"sequence\":1,\"output\":\"out.mp4\",\"fps\":30,\"frame_count\":1,\"windows\":[],\"frame_map\":[{{\"from\":0,\"to\":1,\"source\":{{\"kind\":\"future\"}}}}]}}\n",
+        REPORT_VERSION + 1
+    );
+    std::fs::write(&path, raw).unwrap();
+    assert!(matches!(
+        RenderReport::load(&path),
+        Err(ReportError::Version(v)) if v == REPORT_VERSION + 1
+    ));
+}

@@ -80,6 +80,11 @@ pub enum PreviewError {
 /// gaps, has nothing to load yet.
 #[cfg(any(test, feature = "tui"))]
 pub fn has_material(project: &Project) -> bool {
+    // Audio-only timelines still need a canvas/fps to build the composite
+    // black+audio preview; without a video format there is nothing to render.
+    if project.fps.is_none() || project.video.is_none() {
+        return false;
+    }
     project
         .timeline
         .tracks

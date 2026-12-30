@@ -37,10 +37,18 @@ impl RenderReportStore for RenderReport {
             }
             Err(e) => return Err(e.into()),
         };
-        let report: Self = serde_json::from_str(&text)?;
-        if report.version != REPORT_VERSION {
-            return Err(ReportError::Version(report.version));
+        // Probe the version before the body: a newer schema may add enum
+        // variants this build cannot deserialize, and the refusal must name the
+        // version rather than a schema error.
+        #[derive(serde::Deserialize)]
+        struct VersionProbe {
+            version: u32,
         }
+        let probe: VersionProbe = serde_json::from_str(&text)?;
+        if probe.version != REPORT_VERSION {
+            return Err(ReportError::Version(probe.version));
+        }
+        let report: Self = serde_json::from_str(&text)?;
         report.validate()?;
         Ok(report)
     }

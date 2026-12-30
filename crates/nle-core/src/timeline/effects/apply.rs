@@ -34,10 +34,10 @@ impl Effect {
         chain_impl(effects, canvas, false, tag)
     }
 
-    /// Like [`Effect::chain`], but marks every `crop` filter `exact=1` so an
+    /// Like [`Effect::chain`]; every crop filter already emits `exact=1` so an
     /// odd-sized window renders at the pixel size `Effect::geometry` tracks
-    /// (ffmpeg otherwise floors odd crop sizes to the chroma subsampling).
-    /// Used by the keyed stack passes; the static chain stays byte-identical.
+    /// (ffmpeg otherwise floors odd crop sizes to the chroma subsampling). Kept
+    /// for keyed stack callers that historically needed the exact form.
     pub fn chain_exact(effects: &[Effect], canvas: (u32, u32)) -> String {
         chain_impl(effects, canvas, true, "fx")
     }
@@ -213,13 +213,6 @@ impl Effect {
     }
 }
 
-/// Escape a file path for a filter option inside a quoted filtergraph value.
-///
-/// The path crosses two parsers, so it takes two escapes in this order: the
-/// option parser reads `\` as an escape (so `\`, `:` and `'` each need one),
-/// then the graph parser needs the whole value quoted, where a literal `'` is
-/// `'\''`. Escaping the graph level first would let it eat the option-level
-/// backslashes.
 /// Make a relative image-matte path local for ffmpeg's URL parser: a first
 /// component containing `:` (other than `file:`/`pipe:` or a real `scheme://`)
 /// gets `./`, matching `nle-ffmpeg`'s path policy without adding a dependency.
@@ -250,6 +243,13 @@ fn local_movie_path(path: &str) -> String {
     }
 }
 
+/// Escape a file path for a filter option inside a quoted filtergraph value.
+///
+/// The path crosses two parsers, so it takes two escapes in this order: the
+/// option parser reads `\` as an escape (so `\`, `:` and `'` each need one),
+/// then the graph parser needs the whole value quoted, where a literal `'` is
+/// `'\''`. Escaping the graph level first would let it eat the option-level
+/// backslashes.
 fn escape_filter_path(path: &str) -> String {
     let mut option = String::with_capacity(path.len() + 4);
     for ch in path.chars() {
@@ -261,8 +261,9 @@ fn escape_filter_path(path: &str) -> String {
     option.replace('\'', r"'\''")
 }
 
-/// Shared chain builder: `exact` adds `:exact=1` to every crop filter, and
-/// `tag` namespaces labels when an image matte needs a labelled subgraph.
+/// Shared chain builder: every crop filter emits `:exact=1`; `exact` pins
+/// `scale` `threads=1` for keyed passes, and `tag` namespaces labels when an
+/// image matte needs a labelled subgraph.
 fn chain_impl(effects: &[Effect], canvas: (u32, u32), exact: bool, tag: &str) -> String {
     let mut picture = Picture::full(canvas);
     let mut segments: Vec<String> = Vec::new();

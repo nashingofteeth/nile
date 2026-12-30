@@ -21,7 +21,7 @@ use crate::timeline::{Segment, TransitionSource, checked_source_time};
 /// v2 records the render's `fit` and `canvas`, so a CV check maps the source
 /// through what was actually rendered instead of a project that may have been
 /// hand-edited since.
-pub const REPORT_VERSION: u32 = 2;
+pub const REPORT_VERSION: u32 = 3;
 
 /// Why a render report could not be read or written.
 #[derive(Debug, Error)]
@@ -247,7 +247,7 @@ pub struct FrameSpan {
     pub source: FrameSource,
 }
 
-/// What a run of output frames shows: a clip, a blend, or black.
+/// What a run of output frames shows: a clip, a blend, a text card, or black.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum FrameSource {

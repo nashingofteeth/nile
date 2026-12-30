@@ -91,6 +91,11 @@ fn composite_project() -> Project {
 fn has_material_counts_clips_and_text_but_not_gaps() {
     let mut p = Project::new();
     assert!(!has_material(&p), "a fresh project has nothing to preview");
+    p.fps = Some(Seconds::from_integer(30));
+    p.video = Some(nle_core::VideoSettings {
+        width: 320,
+        height: 240,
+    });
     p.timeline.video_track_mut().unwrap().segments = vec![TimelineSegment::Gap(TimelineGap {
         duration: Seconds::from_integer(1),
     })];
@@ -119,15 +124,27 @@ fn has_material_counts_clips_and_text_but_not_gaps() {
     p.timeline.video_track_mut().unwrap().segments = vec![seg_clip(1, 0, 1)];
     assert!(has_material(&p), "a clip is picture material");
 
-    // Audio-only material still builds a monitor preview (black + sound).
+    // Audio-only material still builds a monitor preview (black + sound) once
+    // a canvas/fps exists; without settings the preview worker would fail.
     p.timeline.video_track_mut().unwrap().segments = vec![TimelineSegment::Gap(TimelineGap {
         duration: Seconds::from_integer(1),
     })];
     let audio = p.timeline.add_track(nle_core::timeline::TrackKind::Audio);
     p.timeline.tracks[audio].segments = vec![seg_clip(2, 0, 1)];
+    p.fps = None;
+    p.video = None;
+    assert!(
+        !has_material(&p),
+        "audio-only material without fps/canvas cannot build a preview"
+    );
+    p.fps = Some(Seconds::from_integer(30));
+    p.video = Some(nle_core::VideoSettings {
+        width: 320,
+        height: 240,
+    });
     assert!(
         has_material(&p),
-        "an unmuted audio clip is playable material"
+        "an unmuted audio clip is playable material with settings"
     );
     p.timeline.tracks[audio].muted = true;
     assert!(!has_material(&p), "muted audio only is not material");
