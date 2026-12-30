@@ -10,7 +10,7 @@ use super::super::util::{
     at_least_a_frame, merge_pair, replace_with_many, secs_f64, snap, split_sides, stamp, track_at,
 };
 use super::super::{Batch, EditError, EditOp, planned};
-use super::paste::reanchor_pasted_blend;
+use super::paste::{reanchor_pasted_blend, reanchor_trailing_blend};
 
 /// Insert a gap of `dur` on every track except `except`, so a ripple insert
 /// keeps the timeline in sync. A track with nothing at or after `at` has
@@ -487,6 +487,9 @@ fn blend_boundary_ops(
     t: &Seconds,
     payload: &[Segment],
 ) -> Result<Vec<EditOp>, EditError> {
+    if *t == tr.end() {
+        return reanchor_trailing_blend(project, tr, track, *t, payload.first());
+    }
     let mut ops = Vec::new();
     let Some(si) = tr.index_at(*t) else {
         return Ok(ops);
