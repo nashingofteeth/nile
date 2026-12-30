@@ -40,8 +40,8 @@ the fade (S05 F03.1).
 - Check the fade's far side before applying the `insert_gap_on` far-edge rule.
 
 ## Outcome
-- Branch `fix/audit-edit-transition-edges`, commits `d87ea82b`..`204d7f6c`
-  (including review follow-up `d25fa5d9`, `204d7f6c`).
+- Branch `fix/audit-edit-transition-edges`, commits `d87ea82b`..`69533f19`
+  (including review follow-ups `d25fa5d9`, `97d28db0`, `69533f19`).
 - Gap and transition trims dispatch through exact `Seconds` entry points
   (`ripple_gap_in_at`/`ripple_gap_out_at`, `trim_blend_on(t: Seconds)`) with no
   f64 re-snap.
@@ -82,5 +82,4 @@ the fade (S05 F03.1).
   `docs/pitfalls/transitions.md` notes the owner requirement.
 - Focused core tests (full `nle-core` lib run): 1,100 passed, 0 failed, 0
   ignored.
-- Quick gate (`scripts/check.sh --quick`): pending rerun (primary will rerun
-  and update).
+- Quick gate (`scripts/check.sh --quick`): 4,944 passed, 0 failed, 0 ignored.
