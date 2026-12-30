@@ -71,6 +71,16 @@ the fade (S05 F03.1).
   structs (`SpanRemoval`, `BoundaryReconcile`, `AbsorbOutward`); and the
   complexity ratchet dropped stale `absorb_outward_on` (plus lowered stale CLI
   entries).
-- Focused core tests (full `nle-core` lib run): 1,097 passed, 0 failed, 0
+- Final review fix F01.1 in `97d28db0`: transition-only/owner validation
+  lives in one shared `check_transition_owner` helper used by both
+  `Project::validate` and `check_transition_at`/splice checks; an unowned
+  full-fade span left by a sync removal skips with a notice instead of
+  planning an invalid batch. Guards:
+  `a_sync_removal_leaving_a_leading_black_fade_skips_with_a_notice`,
+  `remove_span_on_refuses_transition_only_span_without_owner`, and
+  `replace_range_refuses_a_transition_only_span_left_without_owner`;
+  `docs/pitfalls/transitions.md` notes the owner requirement.
+- Focused core tests (full `nle-core` lib run): 1,100 passed, 0 failed, 0
   ignored.
-- Quick gate (`scripts/check.sh --quick`): 4,941 passed, 0 failed, 0 ignored.
+- Quick gate (`scripts/check.sh --quick`): pending rerun (primary will rerun
+  and update).
