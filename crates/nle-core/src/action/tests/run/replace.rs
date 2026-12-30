@@ -570,6 +570,81 @@ fn replace_range_refuses_a_range_that_overlaps_a_transition() {
 }
 
 #[test]
+fn replace_range_reanchors_a_trailing_blend_at_the_splice() {
+    let mut p = fixture();
+    let a = p.media[0].id;
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        Segment::Clip(Clip::new(
+            1,
+            a,
+            Seconds::from_integer(0),
+            Seconds::from_integer(4),
+        )),
+        Segment::Clip(Clip::new(
+            2,
+            a,
+            Seconds::from_integer(4),
+            Seconds::from_integer(8),
+        )),
+    ];
+    let mut h = History::default();
+    let blend = edit::add_transition(
+        &p,
+        0,
+        4.0,
+        TransitionKind::Dissolve,
+        Seconds::from_integer(1),
+    )
+    .unwrap();
+    h.apply(&mut p, blend, 0).unwrap();
+    let splice = p.timeline.video_track().unwrap().start_of(2);
+    let end = p.timeline.video_track().unwrap().end();
+    let payload = Segment::Clip(Clip::new(
+        0,
+        a,
+        Seconds::from_integer(5),
+        Seconds::from_integer(7),
+    ));
+    let depth = h.depth();
+    let out = run_action(
+        &mut p,
+        &mut h,
+        &mut None,
+        &Action::ReplaceRange {
+            track: 0,
+            start: crate::time::secs_f64(&splice),
+            end: crate::time::secs_f64(&end),
+            segments: vec![payload],
+        },
+        0.0,
+    )
+    .expect("the replacement re-anchors the trailing blend");
+    assert!(out.changed, "{}", out.desc);
+    assert_eq!(h.depth(), depth + 1, "replace range is one undo entry");
+    let segs = &p.timeline.video_track().unwrap().segments;
+    assert!(
+        matches!(&segs[..], [Segment::Clip(left), Segment::Transition(blend), Segment::Clip(right)]
+            if left.id == 1
+                && matches!(&blend.b, TransitionSource::Clip {
+                    asset,
+                    src_in,
+                    src_out,
+                    ..
+                } if *asset == a
+                    && *src_in == Seconds::from_integer(4)
+                    && *src_out == Seconds::from_integer(5))
+                && right.asset_in == Seconds::from_integer(5)
+                && right.asset_out == Seconds::from_integer(7)),
+        "the trailing blend re-anchors its b side to the payload's pre-roll: {segs:?}"
+    );
+    assert_eq!(
+        p.timeline.video_track().unwrap().end(),
+        Seconds::from_integer(6)
+    );
+    assert!(p.invariants().is_ok(), "{:?}", p.invariants());
+}
+
+#[test]
 fn a_retarget_before_the_edit_cannot_reference_a_new_clip_id() {
     let mut doc = Document::new(fixture());
     let note = Anchor::Timeline {

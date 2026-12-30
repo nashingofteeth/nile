@@ -381,3 +381,68 @@ fn a_sync_gap_at_a_black_fade_far_edge_stays_after_the_fade() {
     );
     assert!(p.invariants().is_ok(), "{:?}", p.invariants());
 }
+
+#[test]
+fn a_sync_removal_leaving_a_trailing_black_fade_applies() {
+    use crate::timeline::{TransitionKind, TransitionSource};
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (a, _) = p
+        .add_asset("/media/a.mp4".into(), probe_report("20"))
+        .expect("asset a");
+    p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(Clip::new(
+        1,
+        a,
+        Seconds::from_integer(0),
+        Seconds::from_integer(4),
+    ))];
+    let vi = p.timeline.add_track(TrackKind::Video);
+    p.timeline.track_mut(vi).unwrap().segments = vec![
+        Segment::Clip(Clip::new(
+            10,
+            a,
+            Seconds::from_integer(0),
+            Seconds::from_integer(5),
+        )),
+        Segment::Transition(crate::timeline::Transition {
+            id: 11,
+            dur: Seconds::from_integer(1),
+            kind: TransitionKind::FadeBlack,
+            a: TransitionSource::Clip {
+                asset: a,
+                src_in: Seconds::from_integer(5),
+                src_out: Seconds::from_integer(6),
+                effects: Vec::new(),
+                owner: None,
+            },
+            b: TransitionSource::Black,
+        }),
+    ];
+    assert!(p.invariants().is_ok(), "{:?}", p.invariants());
+    let mut next = Some(20);
+    let batch = edit::remove_span_on(
+        &p,
+        vi,
+        Seconds::from_integer(0),
+        Seconds::from_integer(1),
+        &mut next,
+    )
+    .expect("removing the clip head leaves the trailing black fade valid");
+    let mut h = History::default();
+    h.apply(&mut p, batch, 0).unwrap();
+    let follower = &p.timeline.track(vi).unwrap().segments;
+    assert!(
+        matches!(&follower[..], [Segment::Clip(c), Segment::Transition(t)]
+        if c.asset_in == Seconds::from_integer(1)
+            && c.asset_out == Seconds::from_integer(5)
+            && t.a == TransitionSource::Clip {
+                asset: a,
+                src_in: Seconds::from_integer(5),
+                src_out: Seconds::from_integer(6),
+                effects: Vec::new(),
+                owner: None,
+            }),
+        "the shortened clip and trailing black fade survive: {follower:?}"
+    );
+    assert!(p.invariants().is_ok(), "{:?}", p.invariants());
+}
