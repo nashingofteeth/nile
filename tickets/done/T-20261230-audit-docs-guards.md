@@ -30,4 +30,4 @@ delete and positive playhead handling.
 - `docs/standards.toml` citations fixed; maintenance contract tests assert citations, PLAN totals against `scripts/standards.sh --report`, README cache tree/refusals, render worktree policy and text validation wording; expert-kit/protocol doc tests pin direct-apply wording.
 - `crates/nle-cli/src/tests/grammar/flags.rs` scans `parse/linked.rs`; `scripts/parity.sh` runs `tests::grammar` and `tests::actions`; `scripts/standards-boundaries.sh` scans each generic `run_ffmpeg*` caller with bash self-tests.
 - `hostile_audit_coverage.rs` covers sub-frame CLI durations, zero-byte detect/EDL, absurd fps OTIO/ATEM/frames, non-UTF-8 still/default, and delete-by-id after split.
-- Quick gate: pending (`scripts/check.sh --quick`).
+- Quick gate (`scripts/check.sh --quick`): 4,941 passed, 0 failed, 0 ignored.
