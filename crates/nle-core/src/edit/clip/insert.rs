@@ -113,7 +113,15 @@ pub fn remove_span_on_reserving(
     next_id: &mut Option<u32>,
     reserved: &HashSet<u32>,
 ) -> Result<Batch, EditError> {
-    remove_span_on_with(project, track, start, end, next_id, reserved, true)
+    remove_span_on_with(SpanRemoval {
+        project,
+        track,
+        start,
+        end,
+        next_id,
+        reserved,
+        validate_splice: true,
+    })
 }
 
 /// The removal half of a range replacement: the payload inserted immediately
@@ -127,19 +135,37 @@ pub(crate) fn remove_span_on_reserving_lenient(
     next_id: &mut Option<u32>,
     reserved: &HashSet<u32>,
 ) -> Result<Batch, EditError> {
-    remove_span_on_with(project, track, start, end, next_id, reserved, false)
+    remove_span_on_with(SpanRemoval {
+        project,
+        track,
+        start,
+        end,
+        next_id,
+        reserved,
+        validate_splice: false,
+    })
 }
 
-#[allow(clippy::too_many_arguments)]
-fn remove_span_on_with(
-    project: &Project,
+struct SpanRemoval<'a> {
+    project: &'a Project,
     track: usize,
     start: Seconds,
     end: Seconds,
-    next_id: &mut Option<u32>,
-    reserved: &HashSet<u32>,
+    next_id: &'a mut Option<u32>,
+    reserved: &'a HashSet<u32>,
     validate_splice: bool,
-) -> Result<Batch, EditError> {
+}
+
+fn remove_span_on_with(args: SpanRemoval<'_>) -> Result<Batch, EditError> {
+    let SpanRemoval {
+        project,
+        track,
+        start,
+        end,
+        next_id,
+        reserved,
+        validate_splice,
+    } = args;
     let tr = track_at(project, track)?;
     let total = tr.end();
     let zero = Seconds::from_integer(0);
@@ -203,21 +229,17 @@ fn remove_span_on_with(
     let right_index = right_splice.then_some(after.len());
     after.extend(suffix);
     if validate_splice {
-        // A surviving blend at the splice lost the neighbour it borrowed its
-        // side from; check only the blends actually touching the splice so a
-        // black-sided fade or a gap-crossing blend with its own neighbour is
-        // not over-refused.
-        for index in [left_index, right_index].into_iter().flatten() {
+        // A surviving blend at the splice or at a new track end may have lost
+        // the neighbour it borrowed its side from; validate only those blends
+        // so a black-sided fade or a gap-crossing blend with its own neighbour
+        // is not over-refused.
+        for index in [left_index, right_index, Some(0), after.len().checked_sub(1)]
+            .into_iter()
+            .flatten()
+        {
             if crate::project::check_transition_at(&after, index).is_err() {
                 return Err(EditError::Transition);
             }
-        }
-        // A track cannot start or end with a blend: the removed span may have
-        // taken away the clip the transition borrowed its picture from.
-        if matches!(after.first(), Some(Segment::Transition(_)))
-            || matches!(after.last(), Some(Segment::Transition(_)))
-        {
-            return Err(EditError::Transition);
         }
     }
     Ok(super::replace_track_batch(

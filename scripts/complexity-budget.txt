@@ -11,11 +11,10 @@ crates/nle-cli/src/preview/mod.rs allow 1
 crates/nle-cli/src/serve/analysis.rs fn:prepare_analysis 152
 crates/nle-cli/src/serve/mod.rs fn:handle 157
 crates/nle-cli/src/tui/panels/info.rs fn:render_info 136
-crates/nle-cli/src/tui/panels/timeline/mod.rs fn:render_timeline 135
-crates/nle-cli/src/tui/run.rs fn:run 138
+crates/nle-cli/src/tui/panels/timeline/mod.rs fn:render_timeline 130
+crates/nle-cli/src/tui/run.rs fn:run 135
 crates/nle-cli/tests/common/mod.rs allow 1
 crates/nle-core/src/action/parse/annotation.rs fn:parse 180
-crates/nle-core/src/edit/extend.rs fn:absorb_outward_on 125
 crates/nle-core/src/edl.rs fn:build 135
 crates/nle-core/src/expect/evaluate.rs fn:evaluate_with 121
 crates/nle-ffmpeg/src/graph/track.rs fn:compile_multi_track 170

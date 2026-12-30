@@ -251,17 +251,28 @@ pub fn extend_gap_end_on(
 
 /// Reconcile a surviving blend whose side now touches the grower after a
 /// destructive grow landed on its edge.
-#[allow(clippy::too_many_arguments)]
-fn push_boundary_reconcile(
-    track: &Track,
+struct BoundaryReconcile<'a> {
+    track: &'a Track,
     ti: usize,
-    m: usize,
+    index: usize,
     left_side: bool,
-    neighbour: &Segment,
-    other: Option<&Segment>,
+    neighbour: &'a Segment,
+    other: Option<&'a Segment>,
     replace_index: usize,
-    ops: &mut Vec<EditOp>,
-) -> Result<(), EditError> {
+    ops: &'a mut Vec<EditOp>,
+}
+
+fn push_boundary_reconcile(args: BoundaryReconcile<'_>) -> Result<(), EditError> {
+    let BoundaryReconcile {
+        track,
+        ti,
+        index: m,
+        left_side,
+        neighbour,
+        other,
+        replace_index,
+        ops,
+    } = args;
     let before = track.segments[m].clone();
     let Segment::Transition(tr) = &before else {
         unreachable!("boundary is a transition")
@@ -276,6 +287,27 @@ fn push_boundary_reconcile(
         });
     }
     Ok(())
+}
+
+/// Reconcile a gap head that grew exactly onto a surviving blend's edge.
+fn reconcile_gap_head_boundary(
+    track: &Track,
+    ti: usize,
+    index: usize,
+    neighbour: &Segment,
+    ops: &mut Vec<EditOp>,
+) -> Result<(), EditError> {
+    let other = index.checked_sub(1).and_then(|i| track.segments.get(i));
+    push_boundary_reconcile(BoundaryReconcile {
+        track,
+        ti,
+        index,
+        left_side: false,
+        neighbour,
+        other,
+        replace_index: index,
+        ops,
+    })
 }
 
 /// Move a gap's tail (right edge) to `playhead`, for ANY gap — not just
@@ -372,16 +404,16 @@ pub fn extend_gap_tail_on(
         });
     }
     if let Some(m) = boundary {
-        push_boundary_reconcile(
+        push_boundary_reconcile(BoundaryReconcile {
             track,
             ti,
-            m,
-            true,
-            &gap_after,
-            track.segments.get(m + 1),
-            index + 1,
-            &mut ops,
-        )?;
+            index: m,
+            left_side: true,
+            neighbour: &gap_after,
+            other: track.segments.get(m + 1),
+            replace_index: index + 1,
+            ops: &mut ops,
+        })?;
     }
     if let Some(m) = straddler {
         // All covered followers sat between `index` and `m`, so it lands
@@ -515,8 +547,7 @@ pub fn extend_gap_head_on(
         });
     }
     if let Some(m) = boundary {
-        let other = m.checked_sub(1).and_then(|i| track.segments.get(i));
-        push_boundary_reconcile(track, ti, m, false, &gap_after, other, m, &mut ops)?;
+        reconcile_gap_head_boundary(track, ti, m, &gap_after, &mut ops)?;
     }
     if let Some(m) = straddler {
         let seg = track.segments[m].clone();
@@ -601,18 +632,30 @@ fn extended_clip(
     })
 }
 
-#[allow(clippy::too_many_arguments)]
-fn absorb_outward_head(
-    project: &Project,
+struct AbsorbOutward<'a> {
+    project: &'a Project,
     ti: usize,
-    track: &Track,
+    track: &'a Track,
     si: usize,
     t: Seconds,
-    start: Seconds,
-    grower: &Segment,
-    ops: &mut Vec<EditOp>,
-    absorbed: &mut Vec<String>,
-) -> Result<(), EditError> {
+    clip_edge: Seconds,
+    grower: &'a Segment,
+    ops: &'a mut Vec<EditOp>,
+    absorbed: &'a mut Vec<String>,
+}
+
+fn absorb_outward_head(args: AbsorbOutward<'_>) -> Result<(), EditError> {
+    let AbsorbOutward {
+        project,
+        ti,
+        track,
+        si,
+        t,
+        clip_edge: start,
+        grower,
+        ops,
+        absorbed,
+    } = args;
     // Covered predecessors, descending (higher indices first so
     // lower ones stay valid), then the straddled one (if any).
     let mut straddler: Option<usize> = None;
@@ -645,7 +688,16 @@ fn absorb_outward_head(
     }
     if let Some(m) = boundary {
         let other = m.checked_sub(1).and_then(|i| track.segments.get(i));
-        push_boundary_reconcile(track, ti, m, false, grower, other, m, ops)?;
+        push_boundary_reconcile(BoundaryReconcile {
+            track,
+            ti,
+            index: m,
+            left_side: false,
+            neighbour: grower,
+            other,
+            replace_index: m,
+            ops,
+        })?;
     }
     if let Some(m) = straddler {
         trim_or_absorb_tail(
@@ -665,18 +717,18 @@ fn absorb_outward_head(
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
-fn absorb_outward_tail(
-    project: &Project,
-    ti: usize,
-    track: &Track,
-    si: usize,
-    t: Seconds,
-    edge: Seconds,
-    grower: &Segment,
-    ops: &mut Vec<EditOp>,
-    absorbed: &mut Vec<String>,
-) -> Result<(), EditError> {
+fn absorb_outward_tail(args: AbsorbOutward<'_>) -> Result<(), EditError> {
+    let AbsorbOutward {
+        project,
+        ti,
+        track,
+        si,
+        t,
+        clip_edge: edge,
+        grower,
+        ops,
+        absorbed,
+    } = args;
     // Covered followers, descending, then the straddled one (if any).
     // NOTE: after the removals the straddler sits at si+1, so its
     // pre-state content is passed explicitly with the adjusted index.
@@ -709,16 +761,16 @@ fn absorb_outward_tail(
         });
     }
     if let Some(m) = boundary {
-        push_boundary_reconcile(
+        push_boundary_reconcile(BoundaryReconcile {
             track,
             ti,
-            m,
-            true,
-            grower,
-            track.segments.get(m + 1),
-            si + 1,
+            index: m,
+            left_side: true,
+            neighbour: grower,
+            other: track.segments.get(m + 1),
+            replace_index: si + 1,
             ops,
-        )?;
+        })?;
     }
     if let Some(m) = straddler {
         trim_or_absorb_head(
@@ -779,29 +831,29 @@ pub fn absorb_outward_on(
     let mut absorbed: Vec<String> = Vec::new();
 
     if head {
-        absorb_outward_head(
+        absorb_outward_head(AbsorbOutward {
             project,
             ti,
             track,
             si,
             t,
-            start,
-            &grower,
-            &mut ops,
-            &mut absorbed,
-        )?;
+            clip_edge: start,
+            grower: &grower,
+            ops: &mut ops,
+            absorbed: &mut absorbed,
+        })?;
     } else {
-        absorb_outward_tail(
+        absorb_outward_tail(AbsorbOutward {
             project,
             ti,
             track,
             si,
             t,
-            edge,
-            &grower,
-            &mut ops,
-            &mut absorbed,
-        )?;
+            clip_edge: edge,
+            grower: &grower,
+            ops: &mut ops,
+            absorbed: &mut absorbed,
+        })?;
     }
 
     let side = if head { "head" } else { "tail" };
