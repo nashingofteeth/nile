@@ -486,6 +486,36 @@ EOF
   restore
 
   cat > "$tmp/crates/nle-cli/src/bad_call.rs" <<'EOF'
+fn bad() {
+    let mut args = vec!["--".to_string(), local_path_arg(output)];
+    args.resize(0, String::new());
+    let _ = nle_ffmpeg::trim::run_ffmpeg(&args);
+}
+EOF
+  expect_fail "resized run_ffmpeg caller argv loses its guard"
+  restore
+
+  cat > "$tmp/crates/nle-cli/src/bad_call.rs" <<'EOF'
+fn bad() {
+    let mut args = vec!["--".to_string(), local_path_arg(output)];
+    let _tail = args.split_off(0);
+    let _ = nle_ffmpeg::trim::run_ffmpeg(&args);
+}
+EOF
+  expect_fail "split-off run_ffmpeg caller argv loses its guard"
+  restore
+
+  cat > "$tmp/crates/nle-cli/src/bad_call.rs" <<'EOF'
+fn bad() {
+    let mut args = vec!["--".to_string(), local_path_arg(output)];
+    args[0] = "-y".to_string();
+    let _ = nle_ffmpeg::trim::run_ffmpeg(&args);
+}
+EOF
+  expect_fail "indexed-assigned run_ffmpeg caller argv loses its guard"
+  restore
+
+  cat > "$tmp/crates/nle-cli/src/bad_call.rs" <<'EOF'
 fn wipe(args: &mut Vec<String>) {
     args.clear();
 }
@@ -1657,9 +1687,16 @@ def local_argv_binding(text: str, fn, var: str, pos: int):
     return best
 
 
-ARGV_APPENDS = {"push", "extend", "insert", "append"}
-ARGV_RESETS = {
-    "clear", "truncate", "retain", "drain", "remove", "pop", "swap_remove", "splice",
+# Only known non-destructive operations keep an argv binding's guards: appends
+# add their argument's guards, and a few immutable reads leave the value alone.
+# Every other method call is treated as a possible mutation (default-deny), so
+# new destructive Vec/String methods cannot silently bypass the guard.
+ARGV_APPENDS = {
+    "push", "extend", "insert", "append", "extend_from_slice", "extend_from_within",
+}
+ARGV_READS = {
+    "join", "len", "is_empty", "capacity", "iter", "as_slice", "first", "last",
+    "get", "contains", "clone", "to_vec",
 }
 
 
@@ -1689,11 +1726,11 @@ def argv_var_guarded(text: str, fn, body: str, var: str, pos: int) -> bool:
     """Dataflow-check the effective argv value at one runner call.
 
     Start from the last `let` binding before the call and walk later
-    reassignments/mutations in source order. `push`/`extend`/`insert`/`append`
-    only add their argument's guards; assignments, destructive methods and
-    `&mut` helper calls replace or may clear the value, so lost markers must
-    be re-established before the call. This rejects guarded bindings later
-    assigned or cleared.
+    reassignments/mutations in source order. Only known safe appends add their
+    argument's guards and known immutable reads leave the value alone; every
+    other method call, indexed assignment, plain assignment and `&mut` helper
+    call is default-deny, because it replaces or may clear the value. Lost
+    markers must be re-established before the call.
     """
     binding = local_argv_binding(text, fn, var, pos)
     if binding is None:
@@ -1713,22 +1750,31 @@ def argv_var_guarded(text: str, fn, body: str, var: str, pos: int) -> bool:
         rf"{var_pat}\s*\.\s*([A-Za-z_]\w*)\s*\(", tail
     ):
         method = m.group(1)
-        if method not in ARGV_APPENDS and method not in ARGV_RESETS:
+        if method in ARGV_READS:
             continue
         open_idx = tail.find("(", m.end() - 1)
         close = matching_delim(tail, open_idx, "(", ")")
-        events.append((m.start(), method, open_idx + 1, close))
+        kind = "append" if method in ARGV_APPENDS else "reset"
+        events.append((m.start(), kind, open_idx + 1, close))
     for m in re.finditer(rf"&\s*mut\s+{re.escape(var)}\b", tail):
-        events.append((m.start(), "borrow", m.end(), m.end()))
+        events.append((m.start(), "reset", m.end(), m.end()))
+    for m in re.finditer(rf"{var_pat}\s*\[", tail):
+        open_idx = m.end() - 1
+        close = matching_delim(tail, open_idx, "[", "]")
+        rest = tail[close + 1 :]
+        if re.match(r"\s*(?:\+|-|\*|/|%|\^|&|\|)?=(?!=)", rest) or re.match(
+            r"\s*\.\s*[A-Za-z_]\w*\s*\(", rest
+        ):
+            events.append((m.start(), "reset", 0, 0))
     for _, kind, arg_start, arg_end in sorted(events):
         fragment = tail[arg_start:arg_end]
         if kind == "assign":
             has_dash, has_marker = expr_guard_flags(text, fragment)
-        elif kind in ARGV_APPENDS:
+        elif kind == "append":
             f_dash, f_marker = expr_guard_flags(text, fragment)
             has_dash = has_dash or f_dash
             has_marker = has_marker or f_marker
-        else:
+        elif kind == "reset":
             has_dash, has_marker = False, False
     return has_dash and has_marker
 
