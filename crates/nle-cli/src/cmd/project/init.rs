@@ -8,26 +8,39 @@ use std::path::PathBuf;
 use crate::session::WriteGuard;
 
 /// Snapshot every history sidecar the reset will remove, so a failed project
-/// save can restore the old undo history with the untouched project.
-fn snapshot_history_files(path: &Path) -> Vec<(PathBuf, Vec<u8>)> {
-    [
+/// save can restore the old undo history with the untouched project. An
+/// unreadable existing sidecar aborts the reset before any mutation instead
+/// of being omitted from the snapshot and lost.
+fn snapshot_history_files(path: &Path) -> Result<Vec<(PathBuf, Vec<u8>)>> {
+    let mut files = Vec::new();
+    for file in [
         Histories::sidecar_path(path),
         state::legacy_history_path(path),
         state::legacy_stem_history_path(path),
-    ]
-    .into_iter()
-    .filter_map(|file| std::fs::read(&file).ok().map(|bytes| (file, bytes)))
-    .collect()
+    ] {
+        match state::snapshot_file(&file)
+            .with_context(|| format!("read history sidecar {}", file.display()))?
+        {
+            Some(bytes) => files.push((file, bytes)),
+            None => {}
+        }
+    }
+    Ok(files)
 }
 
 fn restore_history_files(files: &[(PathBuf, Vec<u8>)]) -> std::io::Result<()> {
+    let mut first_error = None;
     for (file, bytes) in files {
-        if let Some(parent) = file.parent() {
-            std::fs::create_dir_all(parent)?;
+        if let Err(error) = state::restore_private_file(file, bytes)
+            && first_error.is_none()
+        {
+            first_error = Some(std::io::Error::new(
+                error.kind(),
+                format!("{}: {error}", file.display()),
+            ));
         }
-        std::fs::write(file, bytes)?;
     }
-    Ok(())
+    first_error.map_or(Ok(()), Err)
 }
 
 pub(crate) fn resolve_default_project(cwd: &Path) -> Result<std::path::PathBuf> {
@@ -93,7 +106,7 @@ pub(crate) fn save_and_reset_history(
         project.revision = project.revision.max(existing.revision);
     }
     let (mut doc, _) = Document::rebuild(project);
-    let history_files = snapshot_history_files(path);
+    let history_files = snapshot_history_files(path)?;
     // Drop the old stack before replacing the project: a failed sidecar removal
     // aborts without pairing the new project with stale undo entries.
     doc.reset_history(path)?;
@@ -124,5 +137,53 @@ mod tests {
         std::fs::write(&sidecar, bytes).unwrap();
         assert!(save_and_reset_history(&Project::new(), &path, None).is_err());
         assert_eq!(std::fs::read(&sidecar).unwrap(), bytes);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn init_restores_history_sidecar_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("nile.json");
+        std::fs::create_dir(&path).unwrap();
+        let sidecar = Histories::sidecar_path(&path);
+        std::fs::create_dir_all(sidecar.parent().unwrap()).unwrap();
+        let bytes = b"{\"version\":40,\"stacks\":{}}\n";
+        std::fs::write(&sidecar, bytes).unwrap();
+        std::fs::set_permissions(&sidecar, std::fs::Permissions::from_mode(0o644)).unwrap();
+
+        assert!(save_and_reset_history(&Project::new(), &path, None).is_err());
+        assert_eq!(std::fs::read(&sidecar).unwrap(), bytes);
+        let mode = std::fs::metadata(&sidecar).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600, "the restored sidecar is owner-only");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn init_refuses_reset_when_history_sidecar_is_unreadable() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("nile.json");
+        let sidecar = Histories::sidecar_path(&path);
+        std::fs::create_dir_all(sidecar.parent().unwrap()).unwrap();
+        let bytes = b"{\"version\":40,\"stacks\":{}}\n";
+        std::fs::write(&sidecar, bytes).unwrap();
+        std::fs::set_permissions(&sidecar, std::fs::Permissions::from_mode(0o000)).unwrap();
+
+        let error = save_and_reset_history(&Project::new(), &path, None)
+            .expect_err("an unreadable sidecar aborts init before mutation");
+        std::fs::set_permissions(&sidecar, std::fs::Permissions::from_mode(0o600)).unwrap();
+        assert!(
+            format!("{error:#}").contains("history sidecar"),
+            "{error:#}"
+        );
+        assert!(!path.exists(), "no project file was written");
+        assert_eq!(
+            std::fs::read(&sidecar).unwrap(),
+            bytes,
+            "the unreadable sidecar was not removed"
+        );
     }
 }
