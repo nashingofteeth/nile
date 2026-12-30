@@ -64,4 +64,4 @@ cards were mapped to `FrameSource::Black` in reports (S17 F05.1).
 - Docs/PLAN/ticket updated (`docs/pitfalls/crop-keyframes.md`,
   `docs/pitfalls/mpv-ffmpeg.md`, `docs/pitfalls/render-report.md`,
   `docs/standards.toml`).
-- Quick gate (`scripts/check.sh --quick`): 4,939 passed, 0 failed, 0 ignored before the final review doc/test-only cleanup; focused tests/checks reran after (19 effects, 12 report passed); then after second-round fixes: 102 `expect::`, 20 `timeline::tests::effects`, 13 `graph::tests::effects` passed, plus standards/doc-budget/line-budget/complexity/tickets/diff checks. Quick gate pending rerun (primary runs); full gate runs on merged `main`.
+- Quick gate (`scripts/check.sh --quick`): 4,941 passed, 0 failed, 0 ignored.
