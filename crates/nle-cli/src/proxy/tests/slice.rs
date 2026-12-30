@@ -1,0 +1,31 @@
+use super::*;
+
+#[test]
+fn slice_tracks_refuses_keyed_origin_overflow() {
+    let secs = Seconds::from_integer;
+    let mut p = Project::new();
+    p.fps = Some(secs(30));
+    p.video = Some(nle_core::VideoSettings {
+        width: 320,
+        height: 240,
+    });
+    let (a, _) = p
+        .add_asset("/media/red.mp4".into(), probe_size(320, 240))
+        .expect("asset");
+    let mut c = Clip::new(1, a, secs(0), secs(3));
+    c.effects = vec![Effect::Crop {
+        x: 0.0,
+        y: 0.0,
+        w: 50.0,
+        h: 50.0,
+        keys: vec![CropKey::of(secs(1), 0.0, 0.0, 50.0, 50.0, Ease::Linear)],
+        origin: Seconds::new(1, i64::MAX),
+    }];
+    p.timeline.tracks[0].segments = vec![Segment::Clip(c)];
+    assert!(matches!(
+        slice_tracks(&p, secs(1), secs(2)),
+        Err(crate::proxy::ProxyError::Edit(
+            nle_core::edit::EditError::TooLong(_)
+        ))
+    ));
+}

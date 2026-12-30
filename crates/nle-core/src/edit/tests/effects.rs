@@ -760,3 +760,43 @@ fn effects_can_be_removed_and_cleared() {
         Err(EditError::EffectNotFound(1, 5))
     ));
 }
+
+#[test]
+fn split_trim_and_paste_refuse_overflowing_keyed_origin() {
+    let mut p = clip_pair(); // Clip #1 [0..3), Clip #2 [3..6)
+    let keyed = Effect::Crop {
+        x: 0.0,
+        y: 0.0,
+        w: 100.0,
+        h: 100.0,
+        keys: vec![CropKey::of(
+            Seconds::from_integer(1),
+            0.0,
+            0.0,
+            100.0,
+            100.0,
+            Ease::Linear,
+        )],
+        origin: Seconds::new(1, i64::MAX),
+    };
+    if let Segment::Clip(c) = &mut p.timeline.video_track_mut().unwrap().segments[0] {
+        c.effects = vec![keyed.clone()];
+    }
+    let before = p.clone();
+    assert!(matches!(split_on(&p, 0, 1.5), Err(EditError::TooLong(_))));
+    assert!(matches!(trim_in_on(&p, 0, 1.5), Err(EditError::TooLong(_))));
+    let payload = Segment::Clip(Clip {
+        id: 99,
+        asset: 1,
+        asset_in: Seconds::from_integer(0),
+        asset_out: Seconds::new(1, 2),
+        speed: Seconds::from_integer(1),
+        effects: Vec::new(),
+        link: None,
+    });
+    assert!(matches!(
+        paste_on(&p, 0, &payload, 1.5),
+        Err(EditError::TooLong(_))
+    ));
+    assert_eq!(p, before, "refused edits leave the project untouched");
+}
