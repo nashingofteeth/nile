@@ -271,7 +271,6 @@ class StandardsMaintenanceContract(unittest.TestCase):
             self.assertIn("nle-core must not import process command", result.stderr)
             self.assertIn("nle-protocol must not do filesystem I/O", result.stderr)
 
-
     def test_boundary_guard_enforces_dependencies_under_review_path(self):
         with tempfile.TemporaryDirectory() as td:
             repo = Path(td) / ".review" / "repo"
@@ -319,13 +318,13 @@ class StandardsMaintenanceContract(unittest.TestCase):
             (evil / "src").mkdir(parents=True)
             (evil / "src" / "lib.rs").write_text("pub fn ok() {}\n")
             (evil / "Cargo.toml").write_text(
-                '[package]\nname = "nle-cli"\n\n[dependencies]\n'
+                '[package]\nname = "nile"\n\n[dependencies]\n'
                 'serde.workspace = true\n'
                 'nle-ffmpeg = { path = "../nle-ffmpeg" }\n'
             )
             result = run_boundaries(repo)
             self.assertNotEqual(result.returncode, 0, result.stdout)
-            self.assertIn("dependency 'nle-ffmpeg' is not allowed for nle-cli", result.stderr)
+            self.assertIn("dependency 'nle-ffmpeg' is not allowed for nile", result.stderr)
 
     def test_boundary_guard_rejects_renamed_internal_dependency(self):
         with tempfile.TemporaryDirectory() as td:

@@ -380,7 +380,7 @@ EOF
   mkdir -p "$tmp/crates/evil/src"
   cat > "$tmp/crates/evil/Cargo.toml" <<'EOF'
 [package]
-name = "nle-cli"
+name = "nile"
 
 [dependencies]
 serde.workspace = true
