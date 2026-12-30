@@ -24,7 +24,7 @@ delete and positive playhead handling.
 - [x] Focused tests/guard checks and quick gate pass; docs/PLAN/ticket current.
 
 ## Outcome
-- Branch `fix/audit-docs-guards`, commits `26a64a90`..`3fe24802` (review follow-ups `43516a4d`, `11a354f0`, `f5d2f57d`, `67e010ed`, `531cb724`, `92024239`, `3fe24802`, `7297879e`; line-budget split `cb5f9c2b`).
+- Branch `fix/audit-docs-guards`, commit range `f36650d9..HEAD` (implementation `26a64a90`; review follow-ups `43516a4d`, `11a354f0`, `f5d2f57d`, `67e010ed`, `531cb724`, `92024239`, `3fe24802`, `7297879e`; line-budget split `cb5f9c2b`).
 - README speed `<ID> <PERCENT>`, perception cache tree, legacy history copy-on-save wording and text extend refusal corrected; PLAN standards total corrected.
 - Pitfall/drift comments updated across text, render-report, otio, playhead, protocol, history, annotations, experts, clip reports, expert-kit/protocol intent wording, crop rebase, jobs render and schedule argv path guards.
 - `docs/standards.toml` citations fixed; maintenance contract tests assert citations, PLAN totals against `scripts/standards.sh --report`, README cache tree/refusals, render worktree policy and text validation wording; expert-kit/protocol doc tests pin direct-apply wording.
