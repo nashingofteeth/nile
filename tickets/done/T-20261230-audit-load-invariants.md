@@ -35,7 +35,12 @@ edits. `crop_stable` also silently inspected only the first `Crop` effect.
 - Add a duplicate-crop guard to `expect/crop_stable.rs` and regression tests.
 
 ## Outcome
-- Branch `fix/audit-load-invariants`, commits `800ad98c` and `01f68b94`.
+- Branch `fix/audit-load-invariants`, commit range `f36650d9..HEAD`:
+  `800ad98c` (load/save invariants), `01f68b94` (dip round-trip fixture),
+  `d7a03bea` (ticket close), `21674852` (clamp output invariant-safe),
+  `5b56fba8` (split clamp helpers), `777c9f28` (align clamped transition
+  sides), `1ce920d8` (leave owned full-fade spans alone during clamp), plus
+  this ticket update.
 - `Project::load` and raw `Project::save` now enforce `Project::invariants`
   through `ProjectError::Invariant`; `Document::save` surfaces the invariant
   error instead of only a debug assertion. `Track::validate` rejects duplicate
@@ -52,8 +57,15 @@ edits. `crop_stable` also silently inspected only the first `Crop` effect.
   contiguous with grid-snapped neighbouring clips (including across a gap and
   after transition duration snap, or drops the transition when its side no
   longer fits the media), with store save/load guards; stale duplicate-effect
-  comment corrected in `tui/tests/fx.rs`.
+  comment corrected in `tui/tests/fx.rs`. Re-review follow-up: owned full-fade
+  spans (owner id + black side) are exempt from clamp side alignment/drop so a
+  snapped or dropped neighbour cannot rewrite or delete the consumed clip's
+  span and strand its annotation; `check_source_bounds` doc now describes the
+  actual clamp paths; core clamp and store save/load guards added.
 - Quick gate (`scripts/check.sh --quick`): 4,944 passed, 0 failed, 0 ignored.
 - Residual risk: full release/demo integration gate runs once on merged main
-  for the audit batch. `AGENTS.md` still says `Document::save` debug-asserts
-  invariants; updating it needs approval.
+  for the audit batch.
+- Open approval item (F02.1): `AGENTS.md:68` still says `Document::save`
+  debug-asserts invariants although it now returns `ProjectError::Invariant`.
+  Editing `AGENTS.md` requires approval, so this stays a documented residual
+  until approved.
