@@ -53,21 +53,37 @@ fn old_layout_error(path: &Path) -> std::io::Error {
 
 impl HistoriesStore for Histories {
     fn remove_sidecar(project_path: &Path) -> std::io::Result<()> {
-        let mut failure = None;
-        for path in [
-            Self::sidecar_path(project_path),
-            state::legacy_history_path(project_path),
+        // Current sidecar last: if a legacy path refuses removal the stack
+        // this build reads is still intact. Snapshot removed files so a later
+        // refusal rolls the earlier removals back too.
+        let paths = [
             state::legacy_stem_history_path(project_path),
-        ] {
-            match std::fs::remove_file(path) {
-                Ok(()) => {}
+            state::legacy_history_path(project_path),
+            Self::sidecar_path(project_path),
+        ];
+        let mut snapshots: Vec<(PathBuf, Vec<u8>)> = Vec::new();
+        let mut removed: Vec<PathBuf> = Vec::new();
+        for path in paths {
+            if let Ok(bytes) = std::fs::read(&path) {
+                snapshots.push((path.clone(), bytes));
+            }
+            match std::fs::remove_file(&path) {
+                Ok(()) => removed.push(path),
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
                 Err(error) => {
-                    failure.get_or_insert(error);
+                    for (path, bytes) in snapshots {
+                        if removed.contains(&path) {
+                            if let Some(parent) = path.parent() {
+                                let _ = std::fs::create_dir_all(parent);
+                            }
+                            let _ = std::fs::write(&path, bytes);
+                        }
+                    }
+                    return Err(error);
                 }
             }
         }
-        failure.map_or(Ok(()), Err)
+        Ok(())
     }
 
     fn sidecar_path(project_path: &Path) -> PathBuf {

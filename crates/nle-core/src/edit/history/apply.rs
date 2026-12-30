@@ -529,12 +529,7 @@ impl History {
             defer,
         );
         project.replace_annotations(sequence, annotations_after.clone());
-        let validation = if defer {
-            project.validate_without_annotations()
-        } else {
-            project.validate()
-        };
-        if let Err(e) = validation {
+        if let Err(e) = validate_history(project, defer) {
             project.timeline.tracks = before;
             project.replace_annotations(sequence, before_annotations);
             return Err(e.into());

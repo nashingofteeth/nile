@@ -179,9 +179,9 @@ pub fn save_project_and_history_with_guard(
     guard.check(path)?;
     let before = state::snapshot_project(path)?;
     let old_project_stamp = guard.project;
-    let old_history_stamp = guard.history;
     doc.save(path)?;
-    guard.project = file_stamp(path);
+    let saved_project = file_stamp(path);
+    guard.project = saved_project;
     let history_result = (|| -> Result<(), SessionError> {
         guard.check(path)?;
         doc.save_history(path)?;
@@ -193,9 +193,12 @@ pub fn save_project_and_history_with_guard(
             Ok(())
         }
         Err(error) => {
-            let restored = state::restore_project(path, &before);
-            guard.project = old_project_stamp;
-            guard.history = old_history_stamp;
+            let restored = restore_project_if_unchanged(path, saved_project, &before);
+            guard.project = file_stamp(path);
+            guard.history = file_stamp(&Histories::sidecar_path(path));
+            if restored.is_ok() && guard.project == old_project_stamp {
+                guard.project = old_project_stamp;
+            }
             match restored {
                 Ok(()) => Err(error),
                 Err(rollback) => Err(SessionError::Io(std::io::Error::other(format!(
@@ -205,6 +208,19 @@ pub fn save_project_and_history_with_guard(
             }
         }
     }
+}
+
+/// Restore pre-command project bytes only while the file still has the stamp
+/// our own save produced; a foreign writer's newer file must survive rollback.
+fn restore_project_if_unchanged(
+    path: &Path,
+    saved: Option<FileStamp>,
+    before: &state::ProjectSnapshot,
+) -> std::io::Result<()> {
+    if file_stamp(path) == saved {
+        state::restore_project(path, before)?;
+    }
+    Ok(())
 }
 
 /// A loaded project plus the state that travels with it across commands.

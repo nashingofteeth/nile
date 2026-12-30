@@ -1114,7 +1114,7 @@ id = "PITFALLS.annotations.003"
 statement = "A sequence anchor follows the edit's timeline span."
 kind = "enforced"
 doc = "docs/pitfalls/annotations.md#annotations"
-enforced_by = ["test:crates/nle-core/src/edit/tests/history/annotations.rs", "test:crates/nle-core/src/edit/tests/history/sequence_markers.rs", "test:crates/nle-core/src/document/tests/editing.rs", "test:crates/nle-core/src/document/tests/sequence.rs", "test:crates/nle-core/src/edit/tests/history/edits.rs", "test:crates/nle-core/src/action/tests/run/purge.rs"]
+enforced_by = ["test:crates/nle-core/src/edit/tests/history/annotations.rs", "test:crates/nle-core/src/edit/tests/history/sequence_markers.rs", "test:crates/nle-core/src/document/tests/editing.rs", "test:crates/nle-core/src/document/tests/sequence.rs"]
 
 [[rule]]
 id = "PITFALLS.annotations.004"
@@ -1149,7 +1149,7 @@ id = "PITFALLS.annotations.008"
 statement = "Action batches defer dropping until the end."
 kind = "enforced"
 doc = "docs/pitfalls/annotations.md#annotations"
-enforced_by = ["test:crates/nle-core/src/edit/tests/history/annotations.rs", "test:crates/nle-core/src/edit/tests/history/sequence_markers.rs", "test:crates/nle-core/src/document/tests/editing.rs", "test:crates/nle-core/src/document/tests/sequence.rs"]
+enforced_by = ["test:crates/nle-core/src/edit/tests/history/annotations.rs", "test:crates/nle-core/src/edit/tests/history/sequence_markers.rs", "test:crates/nle-core/src/document/tests/editing.rs", "test:crates/nle-core/src/document/tests/sequence.rs", "test:crates/nle-core/src/edit/tests/history/edits.rs", "test:crates/nle-core/src/action/tests/run/purge.rs"]
 
 [[rule]]
 id = "PITFALLS.annotations.009"

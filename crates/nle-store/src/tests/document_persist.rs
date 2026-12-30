@@ -589,3 +589,31 @@ fn reset_history_propagates_a_sidecar_removal_failure() {
     );
     assert_eq!(doc.depth(), 1, "a failed reset leaves the stacks untouched");
 }
+
+#[test]
+fn reset_history_removes_current_sidecar_atomically_on_legacy_failure() {
+    let mut doc = document();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nile.json");
+    doc.save(&path).unwrap();
+    doc.edit(&Action::Split { track: 0, at: 1.0 }, 0.0, &mut None)
+        .unwrap();
+    doc.save_history(&path).unwrap();
+    let current = nle_core::edit::Histories::sidecar_path(&path);
+    let before = std::fs::read(&current).unwrap();
+    let legacy = super::state::legacy_history_path(&path);
+    std::fs::create_dir_all(&legacy).unwrap();
+    let err = doc
+        .reset_history(&path)
+        .expect_err("legacy directory blocks reset");
+    assert!(
+        err.kind() == std::io::ErrorKind::IsADirectory || err.raw_os_error().is_some(),
+        "{err}"
+    );
+    assert_eq!(
+        std::fs::read(&current).unwrap(),
+        before,
+        "the current sidecar is untouched when a legacy path fails"
+    );
+    assert_eq!(doc.depth(), 1, "the stacks stay untouched");
+}

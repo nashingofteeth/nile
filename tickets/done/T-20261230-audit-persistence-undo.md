@@ -61,6 +61,12 @@ invalid params, skipped poisoning, and saved twice (S09 F01.1).
 - Tests: store reset rollback/paired save/default unset/permission refusal,
   core deferred annotation no-op and sync-repair undo recording, CLI paired
   save and serve `sequence.audio` poison tests.
+- Review follow-ups: init snapshots/restores history sidecars if the project
+  save fails after reset; paired-save rollback only restores while the project
+  stamp is still ours; `remove_sidecar` removes the current sidecar last and
+  rolls back earlier removals on a legacy failure; deferred-validation test
+  files moved to `PITFALLS.annotations.008`; `apply_multi_track` uses the
+  shared `validate_history` helper.
 - Docs/PLAN/ticket updated (`docs/pitfalls/protocol.md`,
   `docs/pitfalls/sequences.md`, `docs/standards.toml`).
-- Quick gate: pending (`scripts/check.sh --quick`).
+- Quick gate (`scripts/check.sh --quick`): 4,945 passed, 0 failed, 0 ignored.

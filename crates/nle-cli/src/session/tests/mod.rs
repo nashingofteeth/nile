@@ -857,3 +857,17 @@ fn raw_paired_save_refuses_a_stale_history_before_writing_the_project() {
         "history unchanged"
     );
 }
+
+#[test]
+fn raw_paired_save_does_not_overwrite_a_foreign_project_write() {
+    let (_dir, path) = seeded();
+    let before = state::snapshot_project(&path).unwrap();
+    let saved = file_stamp(&path);
+    std::fs::write(&path, b"foreign project\n").unwrap();
+    restore_project_if_unchanged(&path, saved, &before).unwrap();
+    assert_eq!(
+        std::fs::read(&path).unwrap(),
+        b"foreign project\n",
+        "a foreign writer's project survives rollback"
+    );
+}

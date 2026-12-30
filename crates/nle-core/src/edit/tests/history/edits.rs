@@ -532,10 +532,9 @@ fn deferred_empty_batch_validates_without_annotations() {
     });
     let mut h = History::default();
     h.set_defer_annotations(true);
-    assert_eq!(
-        h.apply(&mut p, Batch::default(), 0)
-            .expect("deferred no-op"),
-        false
+    assert!(
+        !h.apply(&mut p, Batch::default(), 0)
+            .expect("deferred no-op")
     );
     h.set_defer_annotations(false);
     assert!(
