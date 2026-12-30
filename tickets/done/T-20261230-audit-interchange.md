@@ -39,7 +39,7 @@ append/track/force flags (S18 F18.7).
   return, and clap/work flag validation; update docs/PLAN/ticket.
 
 ## Outcome
-- Branch `fix/audit-interchange`.
+- Branch `fix/audit-interchange`, commit `8281e595`.
 - `otio::build_resolved` + clip `(raw_path, path)` keys in import;
   `ATEM` source/header fallback uses list position; `media_reference` checks
   both start and duration declared rates; `otio_export` adds `TrackSync` and
@@ -50,4 +50,4 @@ append/track/force flags (S18 F18.7).
   raw/decoded `build_resolved`, OTIO export typed lossy/strict; CLI OTIO
   raw/decoded round-trip, ATEM missing-index import, ambiguous exact import
   match, detect-edits flag refusal.
-- Quick gate: pending (`scripts/check.sh --quick`).
+- Quick gate (`scripts/check.sh --quick`): 4,941 passed, 0 failed, 0 ignored.
