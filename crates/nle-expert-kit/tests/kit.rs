@@ -645,11 +645,17 @@ fn expert_kit_docs_do_not_describe_an_approval_gate() {
         ("lib.rs", include_str!("../src/lib.rs")),
         ("fake.rs", include_str!("../src/fake.rs")),
         ("intent.rs", include_str!("../src/intent.rs")),
+        ("store.rs", include_str!("../src/store.rs")),
+        ("context.rs", include_str!("../src/context.rs")),
+        ("run.rs", include_str!("../src/run.rs")),
     ] {
         for needle in [
             "human gate",
             "human-approval gate",
             "apply approved intents",
+            "asking nile to render",
+            "nile to render",
+            "deliverable",
         ] {
             assert!(
                 !text.to_ascii_lowercase().contains(needle),

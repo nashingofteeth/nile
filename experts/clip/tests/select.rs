@@ -206,7 +206,7 @@ fn jsonl_ingest_and_a_fixture_miner_produce_a_selection() {
     assert_eq!(
         selection["clips"][0]["approved"],
         Value::Bool(false),
-        "a selection is never pre-approved"
+        "a selection is data, never an approval gate"
     );
 
     // A second run reuses the cached chunk reply; the fixture would still

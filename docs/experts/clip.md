@@ -41,7 +41,7 @@ run picker only when no selection exists or `--no-selection` is passed.
   it reuses); a composite wholly inside a single is still dropped. A
   composite moment keeps its model end when the containing transcript line is
   more than 10 s away, so a 50 s line cannot swallow the rest of the lesson.
-  A selection is never pre-approved.
+  A selection is data, not an approval gate (`approved` is always `false`).
 - A failed chunk is recorded in `failed_chunks` and the others survive; if every
   chunk fails the command errors with each chunk's failure. A partial run is
   still written, so the failure stays visible.

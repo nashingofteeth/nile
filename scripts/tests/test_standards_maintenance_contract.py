@@ -87,6 +87,8 @@ class StandardsMaintenanceContract(unittest.TestCase):
     def test_annotations_doc_matches_work_in_frame_rule(self):
         doc = read("docs/pitfalls/annotations.md")
         self.assertNotIn("for cover centring", doc)
+        self.assertNotIn("checks model `cover`", doc)
+        self.assertIn("checks resolve `stretch`/`contain`/`cover` fit geometry", doc)
         self.assertIn("contain adds the letterbox padding", doc)
         self.assertIn("stretch needs no canvas", doc)
         rule = next(r for r in rules() if r["id"] == "PITFALLS.annotations.035")

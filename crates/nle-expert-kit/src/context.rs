@@ -378,7 +378,7 @@ impl ExpertContext {
         }
     }
 
-    /// Render a bounded contact sheet at exact times and/or cut points.
+    /// Request a bounded contact sheet from nile at exact times and/or cut points.
     pub fn look_sheet(
         &mut self,
         sequence: Option<u32>,

@@ -153,6 +153,7 @@ fn comments_do_not_name_removed_deliver_or_approval_gate() {
                 "for approval",
                 "awaiting approval",
                 "approval happens",
+                "pre-approved",
             ] {
                 assert!(
                     !lower.contains(needle),
@@ -164,6 +165,31 @@ fn comments_do_not_name_removed_deliver_or_approval_gate() {
         }
     }
     assert!(files.len() >= 6 && comments > 0, "scanned clip comments");
+
+    for (name, text) in [
+        (
+            "docs/experts/clip.md",
+            include_str!("../../../docs/experts/clip.md"),
+        ),
+        ("skill/SKILL.md", include_str!("../skill/SKILL.md")),
+    ] {
+        let lower = text.to_ascii_lowercase();
+        for needle in [
+            "pre-approved",
+            "human approval",
+            "approved intent",
+            "requires approval",
+            "needs approval",
+            "for approval",
+            "awaiting approval",
+            "approval happens",
+        ] {
+            assert!(
+                !lower.contains(needle),
+                "{name} names stale approval flow: {needle}"
+            );
+        }
+    }
 }
 
 #[test]

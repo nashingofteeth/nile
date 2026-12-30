@@ -329,6 +329,7 @@ fn intent_wire_docs_do_not_require_prior_approval() {
             "human approves",
             "waiting for approval",
             "requires approval by default",
+            "requires approval/skip before apply",
         ] {
             assert!(
                 !lower.contains(needle),

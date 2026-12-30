@@ -247,7 +247,7 @@ pub enum IntentState {
 /// Who allowed (or skipped) the intent, and why.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Approval {
-    /// Whether the policy requires approval/skip before apply.
+    /// Whether an approval or skip was recorded (legacy metadata; apply never requires it).
     pub required: bool,
     /// Whether a skip was used instead of an approval.
     pub skipped: bool,
