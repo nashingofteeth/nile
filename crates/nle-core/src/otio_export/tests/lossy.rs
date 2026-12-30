@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn track_sync_and_clip_link_are_typed_lossy_and_strict_refuses() {
     let mut p = fixture(seconds(30));
-    p.timeline.tracks[0].sync = false;
+    p.timeline.tracks[1].sync = false;
     if let Segment::Clip(c) = &mut p.timeline.tracks[0].segments[1] {
         c.link = crate::project::LinkId::new(7);
     }
@@ -11,7 +11,7 @@ fn track_sync_and_clip_link_are_typed_lossy_and_strict_refuses() {
         .expect("default export keeps shape with warnings");
     assert!(
         out.lossy.iter().any(|f| {
-            f.track == Some(0) && f.segment.is_none() && f.kind == LossyKind::TrackSync
+            f.track == Some(1) && f.segment.is_none() && f.kind == LossyKind::TrackSync
         }),
         "{:?}",
         out.lossy
@@ -34,7 +34,7 @@ fn track_sync_and_clip_link_are_typed_lossy_and_strict_refuses() {
         panic!("expected strict refusal, got {err:?}");
     };
     assert!(items.contains(&LossyFeature {
-        track: Some(0),
+        track: Some(1),
         segment: None,
         kind: LossyKind::TrackSync,
     }));
