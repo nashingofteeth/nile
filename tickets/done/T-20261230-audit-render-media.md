@@ -65,3 +65,4 @@ cards were mapped to `FrameSource::Black` in reports (S17 F05.1).
   `docs/pitfalls/mpv-ffmpeg.md`, `docs/pitfalls/render-report.md`,
   `docs/standards.toml`).
 - Quick gate (`scripts/check.sh --quick`): 4,941 passed, 0 failed, 0 ignored.
+- Second re-review fixes (`6744e57c`): `chain_exact` now pins the image-matte mask `scale` to `threads=1` as well, with a test covering both static and keyed matte chains.
