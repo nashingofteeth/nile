@@ -645,6 +645,47 @@ fn replace_range_reanchors_a_trailing_blend_at_the_splice() {
 }
 
 #[test]
+fn replace_range_refuses_a_transition_only_span_left_without_owner() {
+    let mut p = fixture();
+    let a = p.media[0].id;
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        Segment::Transition(Transition {
+            id: 2,
+            dur: Seconds::from_integer(1),
+            kind: TransitionKind::FadeBlack,
+            a: TransitionSource::Black,
+            b: TransitionSource::Clip {
+                asset: a,
+                src_in: Seconds::from_integer(0),
+                src_out: Seconds::from_integer(1),
+                effects: Vec::new(),
+                owner: None,
+            },
+        }),
+        crate::testing::clip(1, a, 1, 4),
+    ];
+    assert!(p.invariants().is_ok(), "{:?}", p.invariants());
+    let before = p.clone();
+    let mut h = History::default();
+    let err = run_action(
+        &mut p,
+        &mut h,
+        &mut None,
+        &Action::ReplaceRange {
+            track: 0,
+            start: 1.0,
+            end: 4.0,
+            segments: Vec::new(),
+        },
+        0.0,
+    )
+    .unwrap_err();
+    assert!(matches!(err, EditError::Transition), "{err}");
+    assert_eq!(p, before, "the fade and its neighbour are untouched");
+    assert_eq!(h.depth(), 0, "no history entry for the refusal");
+}
+
+#[test]
 fn a_retarget_before_the_edit_cannot_reference_a_new_clip_id() {
     let mut doc = Document::new(fixture());
     let note = Anchor::Timeline {

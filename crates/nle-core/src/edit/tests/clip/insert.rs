@@ -632,6 +632,45 @@ fn insert_gap_at_a_fade_far_edge_with_gap_after_keeps_gap_after_the_fade() {
 }
 
 #[test]
+fn remove_span_on_refuses_transition_only_span_without_owner() {
+    use crate::timeline::{TransitionKind, TransitionSource};
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (a, _) = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset");
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        Segment::Transition(crate::timeline::Transition {
+            id: 2,
+            dur: Seconds::from_integer(1),
+            kind: TransitionKind::FadeBlack,
+            a: TransitionSource::Black,
+            b: TransitionSource::Clip {
+                asset: a,
+                src_in: Seconds::from_integer(0),
+                src_out: Seconds::from_integer(1),
+                effects: Vec::new(),
+                owner: None,
+            },
+        }),
+        crate::testing::clip(1, a, 1, 4),
+    ];
+    assert!(p.invariants().is_ok(), "{:?}", p.invariants());
+    let before = p.timeline.video_track().unwrap().segments.clone();
+    let mut next = Some(20);
+    let err = remove_span_on(
+        &p,
+        0,
+        Seconds::from_integer(1),
+        Seconds::from_integer(4),
+        &mut next,
+    )
+    .unwrap_err();
+    assert!(matches!(err, EditError::Transition), "{err:?}");
+    assert_eq!(p.timeline.video_track().unwrap().segments, before);
+}
+
+#[test]
 fn insert_gap_at_a_gap_after_a_clip_blend_keeps_the_blend_valid() {
     use crate::timeline::{Transition, TransitionKind, TransitionSource};
     let mut p = Project::new();

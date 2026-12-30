@@ -8,6 +8,7 @@
 use std::collections::{BTreeMap, HashSet};
 
 use super::id::id_has_room;
+use super::invariants::check_transition_owner;
 use super::{Asset, Project, ProjectError, SequenceOrigin, check_sequence_fps};
 use crate::annotation::{Anchor, Annotation, AnnotationKind, SourceRef};
 use crate::expect::Expectation;
@@ -193,7 +194,8 @@ impl Project {
         if !segment_ids.insert(tr.id) {
             return Err(ProjectError::SegmentDuplicate(sequence_id, tr.id));
         }
-        let transition_only = tr.is_transition_only(prev, next);
+        check_transition_owner(tr, prev, next)
+            .map_err(|message| ProjectError::Timeline(TimelineError::Corrupt(message)))?;
         for side in [&tr.a, &tr.b] {
             let TransitionSource::Clip {
                 asset: asset_id,
@@ -203,26 +205,11 @@ impl Project {
             else {
                 continue;
             };
-            match (transition_only, owner) {
-                (true, Some(owner)) => {
-                    id_has_room("clip", *owner)?;
-                    if !segment_ids.insert(*owner) {
-                        return Err(ProjectError::SegmentDuplicate(sequence_id, *owner));
-                    }
+            if let Some(owner) = owner {
+                id_has_room("clip", *owner)?;
+                if !segment_ids.insert(*owner) {
+                    return Err(ProjectError::SegmentDuplicate(sequence_id, *owner));
                 }
-                (true, None) => {
-                    return Err(ProjectError::Timeline(TimelineError::Corrupt(format!(
-                        "transition #{}: full-fade span is missing the consumed clip id",
-                        tr.id
-                    ))));
-                }
-                (false, Some(_)) => {
-                    return Err(ProjectError::Timeline(TimelineError::Corrupt(format!(
-                        "transition #{}: only a full-fade span may own a clip id",
-                        tr.id
-                    ))));
-                }
-                (false, None) => {}
             }
             let asset = self.pooled(*asset_id)?;
             if asset.wrong_kind(TrackKind::Video).is_some() {

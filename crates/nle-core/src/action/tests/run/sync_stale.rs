@@ -383,6 +383,68 @@ fn a_sync_gap_at_a_black_fade_far_edge_stays_after_the_fade() {
 }
 
 #[test]
+fn a_sync_removal_leaving_a_leading_black_fade_skips_with_a_notice() {
+    use crate::timeline::{TransitionKind, TransitionSource};
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (a, _) = p
+        .add_asset("/media/a.mp4".into(), probe_report("20"))
+        .expect("asset a");
+    let clip = |id, ain, aout| {
+        Segment::Clip(Clip {
+            id,
+            asset: a,
+            asset_in: Seconds::from_integer(ain),
+            asset_out: Seconds::from_integer(aout),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+            link: None,
+        })
+    };
+    p.timeline.video_track_mut().unwrap().segments = vec![clip(1, 0, 1), clip(2, 1, 4)];
+    let vi = p.timeline.add_track(TrackKind::Video);
+    p.timeline.track_mut(vi).unwrap().segments = vec![
+        Segment::Transition(crate::timeline::Transition {
+            id: 12,
+            dur: Seconds::from_integer(1),
+            kind: TransitionKind::FadeBlack,
+            a: TransitionSource::Black,
+            b: TransitionSource::Clip {
+                asset: a,
+                src_in: Seconds::from_integer(0),
+                src_out: Seconds::from_integer(1),
+                effects: Vec::new(),
+                owner: None,
+            },
+        }),
+        clip(11, 1, 4),
+    ];
+    assert!(p.invariants().is_ok(), "{:?}", p.invariants());
+    let before = p.timeline.track(vi).unwrap().segments.clone();
+    let mut h = History::default();
+    let mut reg = None;
+    let out = run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::Delete {
+            track: 0,
+            target: Target::Clip(2),
+            ripple: true,
+        },
+        0.0,
+    )
+    .unwrap();
+    assert!(out.desc.contains("sync skipped"), "{}", out.desc);
+    assert_eq!(
+        p.timeline.track(vi).unwrap().segments,
+        before,
+        "the follower keeps its leading black fade and clip"
+    );
+    assert!(p.invariants().is_ok(), "{:?}", p.invariants());
+}
+
+#[test]
 fn a_sync_removal_leaving_a_trailing_black_fade_applies() {
     use crate::timeline::{TransitionKind, TransitionSource};
     let mut p = Project::new();
