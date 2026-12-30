@@ -57,7 +57,8 @@ invalid params, skipped poisoning, and saved twice (S09 F01.1).
   `History::apply` empty path); neighbour repair compares whole tracks and
   records `Change::Tracks` for master-sync repairs; `sequence.audio`
   classifies edit errors as invalid params and save failures as poison without
-  a second save; `create_private_dir` refuses `PermissionDenied` chmod.
+  a second save; `create_private_dir` reconciles mount EPERM with the privacy
+  rule (see re-review below).
 - Tests: store reset rollback/paired save/default unset/permission refusal,
   core deferred annotation no-op and sync-repair undo recording, CLI paired
   save and serve `sequence.audio` poison tests.
@@ -70,3 +71,36 @@ invalid params, skipped poisoning, and saved twice (S09 F01.1).
 - Docs/PLAN/ticket updated (`docs/pitfalls/protocol.md`,
   `docs/pitfalls/sequences.md`, `docs/standards.toml`).
 - Quick gate (`scripts/check.sh --quick`): 4,945 passed, 0 failed, 0 ignored.
+- Re-review fixes on `fix/audit-persistence-undo` (`6886085f..11628cd6`):
+  history sidecar restores snapshot every existing path before mutation and
+  propagate read errors, so mode-000/unreadable sidecars abort init/reset
+  instead of being unlinked and lost; restored sidecars use an atomic
+  owner-only 0600 temp file and restore failures are reported with the
+  original error (`init.rs`, `history.rs`, `state::snapshot_file`/
+  `restore_private_file`). Guards: CLI
+  `init_restores_history_sidecar_owner_only`,
+  `init_refuses_reset_when_history_sidecar_is_unreadable`; store
+  `reset_history_rollback_keeps_sidecar_private`,
+  `reset_history_reports_unreadable_sidecar`.
+- F02.3 decision: `create_private_dir` stays strict for an existing
+  pre-owned/permissive directory. A fresh directory is created through
+  `DirBuilderExt::mode(0o700)`; a chmod `Unsupported` or `PermissionDenied`
+  on that fresh directory is tolerated (mounts like FAT/exFAT/SMB reject
+  chmod with EPERM and ignore POSIX modes). For an existing directory, chmod
+  `PermissionDenied` is tolerated only when a probe file created inside also
+  refuses chmod, proving the filesystem has no POSIX chmod; if the probe can
+  chmod, the existing permissive directory is refused, preserving S09 F03.3
+  for socket/lock state. Guards:
+  `create_private_dir_tolerates_mount_chmod_eperm`,
+  `create_private_dir_refuses_existing_permissive_dir_when_chmod_is_denied`,
+  plus the Unsupported/Other chmod test.
+- F02.4: `AudioSettings` fades deserialize as signed rationals so a negative
+  fade reaches `Project::validate` and `sequence.audio` returns `-32602`
+  without poisoning; guard
+  `serve_sequence::sequence_audio_validation_error_is_invalid_params_not_poison`.
+- F02.5: `docs/pitfalls/sequences.md` guard pointer now cites
+  `crates/nle-store/src/state.rs` for default/config tests.
+- Focused tests: nle-store state 13, document_persist 26; CLI init 3;
+  serve_sequence 17; nle-core project::tests 92; wire_sequence_call 1; all
+  passed. `./scripts/standards.sh`, `./scripts/doc-budget.sh`,
+  `./scripts/tickets.sh check`, `git diff --check` clean.
