@@ -52,6 +52,10 @@ fn asset_project() -> Project {
     // asset 1 is 10s long: headroom on both sides.
     let mut p = Project::new();
     p.fps = Some(Seconds::new(30, 1));
+    p.video = Some(nle_core::VideoSettings {
+        width: 320,
+        height: 240,
+    });
     let probe = nle_core::testing::probe_video("10");
     let (a, _) = p.add_asset("/media/red.mp4".into(), probe).expect("asset");
     p.timeline = Timeline {
