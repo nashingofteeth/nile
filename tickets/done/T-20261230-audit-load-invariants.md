@@ -39,15 +39,18 @@ edits. `crop_stable` also silently inspected only the first `Crop` effect.
   `800ad98c` (load/save invariants), `01f68b94` (dip round-trip fixture),
   `d7a03bea` (ticket close), `21674852` (clamp output invariant-safe),
   `5b56fba8` (split clamp helpers), `777c9f28` (align clamped transition
-  sides), `1ce920d8` (leave owned full-fade spans alone during clamp), plus
-  this ticket update.
+  sides), `1ce920d8` (leave owned full-fade spans alone during clamp),
+  `3eb0bf87` (re-review clamp fix and AGENTS approval item),
+  `816b7441` (quick gate total), plus the follow-up transition-side mismatch
+  store guard and ticket update commits.
 - `Project::load` and raw `Project::save` now enforce `Project::invariants`
   through `ProjectError::Invariant`; `Document::save` surfaces the invariant
   error instead of only a debug assertion. `Track::validate` rejects duplicate
   effect kinds on clips, adjustment layers and transition sides, and
   `crop_stable` fails duplicate crop effects.
 - Tests: store invariant load/save refusal (adjacent gaps, out-of-range
-  playhead, duplicate effect kinds), core duplicate-effect validation,
+  playhead, transition-side mismatch, duplicate effect kinds), core
+  duplicate-effect validation,
   duplicate-crop expectation refusal, and CLI hostile load-invariants tests;
   the dip round-trip fixture now satisfies transition invariants.
 - Docs: sequences/playhead/crop-keyframes pitfalls and registry guards updated;
