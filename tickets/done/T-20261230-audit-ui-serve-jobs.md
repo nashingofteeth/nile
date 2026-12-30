@@ -54,5 +54,5 @@ finish writes (S20 F20.1) and mark-running failures blocking later queued jobs
   and still starts the next queued job; `ArtifactStore::open` refuses
   symlinked ancestors; added the TUI applied-intent approval-label guard; and
   corrected playhead, text-split PLAN wording and paste helper docs.
-- Quick gate (`scripts/check.sh --quick`): 4,946 passed, 0 failed, 0 ignored
+- Quick gate (`scripts/check.sh --quick`): 4,953 passed, 0 failed, 0 ignored.
   (last run before review fixes; rerun pending).
