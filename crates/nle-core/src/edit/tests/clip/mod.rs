@@ -13,6 +13,7 @@ fn set_first_clip_id(project: &mut Project, id: u32) {
     }
 }
 
+mod blend_edge;
 mod delete;
 mod insert;
 mod lift;

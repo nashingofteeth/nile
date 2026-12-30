@@ -202,6 +202,65 @@ pub(super) fn reanchor_pasted_blend(
     Ok(next)
 }
 
+/// A clip appended exactly at a trailing clip-to-black fade re-anchors the
+/// blend's `b` side to the new clip's pre-roll, keeping the fade contiguous
+/// instead of leaving a black side beside a clip. Past-the-end gaps or
+/// non-clip payloads leave the blend untouched and remain valid neighbours.
+pub(super) fn reanchor_trailing_blend(
+    project: &Project,
+    track: &crate::timeline::Track,
+    ti: usize,
+    at: Seconds,
+    first: Option<&Segment>,
+) -> Result<Vec<EditOp>, EditError> {
+    if at != track.end() {
+        return Ok(Vec::new());
+    }
+    let Some(Segment::Transition(blend)) = track.segments.last() else {
+        return Ok(Vec::new());
+    };
+    let Some(Segment::Clip(piece)) = first else {
+        return Ok(Vec::new());
+    };
+    if !matches!(blend.b, TransitionSource::Black) {
+        return Ok(Vec::new());
+    }
+    let prev = track
+        .segments
+        .len()
+        .checked_sub(2)
+        .and_then(|i| track.segments.get(i));
+    if blend.is_transition_only(prev, None) {
+        return Err(EditError::Transition);
+    }
+    let next = reanchor_pasted_blend(project, blend, false, piece)?;
+    let index = track.segments.len() - 1;
+    Ok(vec![EditOp::Replace {
+        track: ti,
+        index,
+        before: Segment::Transition(blend.clone()),
+        after: Segment::Transition(next),
+    }])
+}
+
+fn append_at_end_with_blend(
+    project: &Project,
+    track: &crate::timeline::Track,
+    ti: usize,
+    t: Seconds,
+    pasted: Segment,
+) -> Result<Vec<EditOp>, EditError> {
+    let end = track.end();
+    let void = checked_sub(&t, &end).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+    let mut ops = if t == end {
+        reanchor_trailing_blend(project, track, ti, t, Some(&pasted))?
+    } else {
+        Vec::new()
+    };
+    ops.extend(append_at_end(ti, track, void, pasted)?);
+    Ok(ops)
+}
+
 /// An overwrite starting inside a blend: the surviving left clip gives up the
 /// handle the blend borrowed, so extend its visible span up to the pasted
 /// start. A black side (or a stale neighbour) has nothing to extend: refuse
@@ -450,10 +509,8 @@ fn paste_on_mode(
     // At/past the end (or an empty track): nothing to overwrite — append,
     // bridging the void with a gap when there's distance to cover.
     if track.segments.is_empty() || t >= track.end() {
-        let end = track.end();
-        let void = checked_sub(&t, &end).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
         let batch = Batch {
-            ops: append_at_end(ti, track, void, pasted.clone())?,
+            ops: append_at_end_with_blend(project, track, ti, t, pasted.clone())?,
             desc: format!("paste at {}", stamp(project, &t)),
             ..Batch::default()
         };
@@ -656,12 +713,10 @@ fn paste_ripple_on_mode(
     // At or past the track end: the void becomes a gap (coalesced with the
     // payload when it is itself a gap), then the payload lands on the playhead.
     if t >= track.end() {
-        let end = track.end();
-        let void = checked_sub(&t, &end).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
         let mut ids = id_cursor(project, explicit_ids);
         let (pasted, payload_id) = pasted_with_id(&mut ids, snapshot)?;
         let batch = Batch {
-            ops: append_at_end(ti, track, void, pasted)?,
+            ops: append_at_end_with_blend(project, track, ti, t, pasted)?,
             desc: format!(
                 "ripple paste at {} — {}",
                 stamp(project, &t),
