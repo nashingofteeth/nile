@@ -40,7 +40,7 @@ incoming clip (`edit/clip/insert.rs`).
   clip-to-black fade reanchors the `b` side to the payload pre-roll and appends
   after the blend; a clip without pre-roll refuses with typed
   `BlendNoHandle`, an owned full-fade transition-only span refuses with
-  `Transition`, and gaps/non-clip payloads remain after the black side. Wired
+  `TransitionOnlySpan`, and gaps/non-clip payloads remain after the black side. Wired
   into `insert_segments_on` blend boundaries, ripple paste and overwrite paste
   end paths; past-the-end payloads still bridge the void with a gap.
 - Rust concept: the blend's side source span is an invariant with its live

@@ -228,6 +228,9 @@ pub(super) fn reanchor_trailing_blend(
     if !matches!(blend.b, TransitionSource::Black) {
         return Ok(Vec::new());
     }
+    if blend.a.owner().is_some() || blend.b.owner().is_some() {
+        return Err(EditError::TransitionOnlySpan);
+    }
     let prev = track
         .segments
         .len()

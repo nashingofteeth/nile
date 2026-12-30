@@ -116,7 +116,7 @@ fn insert_at_an_owned_trailing_fade_end_refuses() {
     h.apply(&mut p, batch, 0).unwrap();
     assert!(matches!(
         insert_segments_on(&p, 0, 2.0, &[payload]),
-        Err(EditError::Transition)
+        Err(EditError::TransitionOnlySpan)
     ));
 }
 
