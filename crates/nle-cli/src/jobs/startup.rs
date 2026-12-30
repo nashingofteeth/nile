@@ -129,6 +129,22 @@ impl JobQueue {
     /// a cancel cannot slip between "queued" and "running".
     pub(super) fn begin_next(&self) -> Option<(JobRecord, Arc<AtomicBool>, u64)> {
         let mut state = self.lock();
+        if let Some(pending) = state.pending_finish.clone() {
+            match self.store.update(&pending) {
+                Ok(()) => {
+                    state.pending_finish = None;
+                    self.bus.emit(Event::JobChanged {
+                        id: pending.id,
+                        state: pending.state,
+                        report: pending.report.clone(),
+                    });
+                }
+                Err(e) => {
+                    log::line(&format!("job queue: finish #{}: {e}", pending.id));
+                    return None;
+                }
+            }
+        }
         if state.active.is_some() {
             return None;
         }
@@ -164,7 +180,7 @@ impl JobQueue {
             job.error = None;
             if let Err(e) = self.store.update(&job) {
                 log::line(&format!("job queue: mark running: {e}"));
-                return None;
+                continue;
             }
             let cancel = Arc::new(AtomicBool::new(false));
             state.active = Some(ActiveJob {
@@ -189,7 +205,6 @@ impl JobQueue {
         result: Result<Option<PathBuf>, JobRunError>,
     ) {
         let mut state = self.lock();
-        state.active = None;
         job.finished_at = Some(now_secs());
         // The total computed from the job's own snapshot sequence is the only
         // one finish may report; a stale record value would drift from the
@@ -213,8 +228,11 @@ impl JobQueue {
         }
         if let Err(e) = self.store.update(&job) {
             log::line(&format!("job queue: finish #{}: {e}", job.id));
+            state.active = None;
+            state.pending_finish = Some(job);
             return;
         }
+        state.active = None;
         // Emit while the state lock is still held: a `job.get` that sees the
         // terminal record therefore cannot race ahead of this connection's
         // event, and a no-connection buffer is complete before the caller

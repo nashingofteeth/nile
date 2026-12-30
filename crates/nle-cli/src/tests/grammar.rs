@@ -521,6 +521,7 @@ fn conflicting_and_incomplete_flags_refuse_in_both_front_ends() {
         &["trim-in", "--at", "1", "--clip", "1", "--seg", "2"],
         &["effect", "crop", "--clip", "1", "--x", "100"],
         &["delete", "--at", "1", "--clip", "2"],
+        &["unlink", "1"],
         &[
             "annotation",
             "add",

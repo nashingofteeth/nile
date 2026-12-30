@@ -31,7 +31,12 @@ pub(super) fn is_base_video_track(project: &Project, track: usize) -> bool {
 /// already committed to a split, so skipping it would land a half-synced
 /// timeline. Any other unrepresentable boundary just leaves that track local.
 fn sync_error(error: EditError, skip: impl FnOnce(&EditError) -> String) -> SyncError {
-    if matches!(&error, EditError::Project(ProjectError::IdExhausted(..))) {
+    // An unsplittable follower text cannot be silently left behind: refuse
+    // the base edit before it lands so the tracks stay aligned.
+    if matches!(
+        &error,
+        EditError::Project(ProjectError::IdExhausted(..)) | EditError::TextSplit
+    ) {
         SyncError::Fatal(error)
     } else {
         SyncError::Skip(skip(&error))

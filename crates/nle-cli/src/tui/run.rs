@@ -38,6 +38,34 @@ use super::{
 /// where the cursor is shortly after it stops moving.
 const PLAYHEAD_FLUSH_IDLE: Duration = Duration::from_millis(1000);
 
+/// Advance the idle-flush clock for one loop tick. A live cursor change
+/// restamps the timer; once the live cursor has been still for `idle` and the
+/// stored one differs, return true so the caller persists it. While extend
+/// mode previews an out-of-range cursor, hold the flush until the mode exits.
+pub(crate) fn playhead_flush_due(
+    app: &App,
+    last_live: &mut f64,
+    moving: &mut Option<Instant>,
+    now: Instant,
+    idle: Duration,
+) -> bool {
+    let fps = app.project.fps.as_ref();
+    let changed = frame_of(fps, app.playhead) != frame_of(fps, *last_live);
+    *last_live = app.playhead;
+    if changed {
+        *moving = Some(now);
+        return false;
+    }
+    if matches!(app.mode, Mode::Extend(_)) {
+        return false;
+    }
+    if moving.is_some_and(|since| now.duration_since(since) >= idle) {
+        *moving = None;
+        return playhead_moved(app);
+    }
+    false
+}
+
 /// A monitor that does nothing: the `--dump` path renders state, it never
 /// plays, so the handlers get a no-op player.
 struct NullMpv;
@@ -409,6 +437,7 @@ pub(crate) fn run<P: Mpv>(
     let mut last_media_title: Option<String> = None;
     // When the playhead was last seen moving, for the idle flush below.
     let mut playhead_moving: Option<Instant> = None;
+    let mut last_live_playhead = app.playhead;
 
     loop {
         if let Ok((width, _)) = crossterm::terminal::size() {
@@ -469,12 +498,13 @@ pub(crate) fn run<P: Mpv>(
         // stillness, write where the cursor landed (`nile seek` reads it).
         // Diffing here catches every mover — keys, mpv playback, undo —
         // without instrumenting each handler.
-        if playhead_moved(&app) {
-            playhead_moving = Some(Instant::now());
-        } else if let Some(since) = playhead_moving
-            && since.elapsed() >= PLAYHEAD_FLUSH_IDLE
-        {
-            playhead_moving = None; // one shot; a failure retries on the next move
+        if playhead_flush_due(
+            &app,
+            &mut last_live_playhead,
+            &mut playhead_moving,
+            Instant::now(),
+            PLAYHEAD_FLUSH_IDLE,
+        ) {
             match persist_playhead(&mut app) {
                 Ok(true) => {}
                 // A shell write landed mid-flight: adopt it next tick.

@@ -261,7 +261,7 @@ pub(crate) fn enter_extend_side(app: &mut App, player: &dyn Mpv, side: Side) {
             app.follow_timeline();
             apply_extend_plan(app, player, plan, false);
             if let Some(note) = note {
-                app.message.push_str(&format!(" — {note}"));
+                app.append_message(&format!(" — {note}"));
             }
         }
         Err(m) => app.fail(&m),

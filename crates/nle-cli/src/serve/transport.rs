@@ -34,6 +34,12 @@ pub(super) const PARTIAL_FRAME_DEADLINE: Duration = Duration::from_secs(5);
 /// deadline; it is not an idle timeout.
 pub(super) const FRAME_POLL: Duration = Duration::from_millis(100);
 
+/// A socket peer that stops draining replies eventually fills the write
+/// queue and kernel buffer; without a write deadline its writer thread (and
+/// then the connection thread blocked on the full channel) would wedge
+/// forever. Time out the blocked write and close this connection instead.
+pub(super) const SOCKET_WRITE_TIMEOUT: Duration = Duration::from_secs(2);
+
 /// A `Read` adapter that leaves idle connections alone but gives up on a
 /// half-received frame.
 ///
@@ -301,6 +307,10 @@ fn spawn_connection(
     // the connection is idle and enforces the partial-frame deadline itself.
     if let Err(e) = reader.set_read_timeout(Some(FRAME_POLL)) {
         log::line(&format!("project socket timeout setup failed: {e}"));
+        return;
+    }
+    if let Err(e) = writer.set_write_timeout(Some(SOCKET_WRITE_TIMEOUT)) {
+        log::line(&format!("project socket write timeout setup failed: {e}"));
         return;
     }
     thread::spawn(move || {

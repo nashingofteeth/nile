@@ -152,3 +152,82 @@ fn failed_job_writes_do_not_emit_unpersisted_events() {
         "durable state is unchanged"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn a_failed_finish_write_does_not_orphan_the_running_record() {
+    use std::os::unix::fs::PermissionsExt;
+    let (_dir, path) = seeded();
+    let store = JobStore::at(&path);
+    let project = Project::load(&path).unwrap();
+    let mut job = store
+        .create(
+            &project,
+            1,
+            path.with_file_name("out.mp4"),
+            JobExport::default(),
+        )
+        .unwrap();
+    job.state = JobState::Running;
+    store.update(&job).unwrap();
+    let queue = JobQueue::read_only_on(&path, crate::serve::new_bus()).unwrap();
+    queue.state.lock().unwrap().active = Some(super::super::queue::ActiveJob {
+        id: job.id,
+        cancel: Arc::new(AtomicBool::new(false)),
+        progress: job.progress,
+    });
+    let dir = store.job_dir(job.id);
+    let original = std::fs::metadata(&dir).unwrap().permissions();
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o500)).unwrap();
+    if std::fs::write(dir.join("probe"), b"x").is_ok() {
+        std::fs::set_permissions(&dir, original).unwrap();
+        return;
+    }
+    queue.finish(job.clone(), 0, Ok(None));
+    assert_eq!(
+        queue.get(job.id).unwrap().state,
+        JobState::Done,
+        "readers see the completed state, not an orphan running record"
+    );
+    std::fs::set_permissions(&dir, original).unwrap();
+    // The dispatcher retries the pending write on its next wake.
+    assert!(queue.begin_next().is_none());
+    assert_eq!(store.get(job.id).unwrap().unwrap().state, JobState::Done);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_failed_mark_running_still_attempts_the_next_queued_job() {
+    use std::os::unix::fs::PermissionsExt;
+    let (_dir, path) = seeded();
+    let store = JobStore::at(&path);
+    let project = Project::load(&path).unwrap();
+    let first = store
+        .create(
+            &project,
+            1,
+            path.with_file_name("one.mp4"),
+            JobExport::default(),
+        )
+        .unwrap();
+    let second = store
+        .create(
+            &project,
+            1,
+            path.with_file_name("two.mp4"),
+            JobExport::default(),
+        )
+        .unwrap();
+    let dir = store.job_dir(first.id);
+    let original = std::fs::metadata(&dir).unwrap().permissions();
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o500)).unwrap();
+    if std::fs::write(dir.join("probe"), b"x").is_ok() {
+        std::fs::set_permissions(&dir, original).unwrap();
+        return;
+    }
+    let queue = JobQueue::read_only_on(&path, crate::serve::new_bus()).unwrap();
+    let next = queue.begin_next();
+    std::fs::set_permissions(&dir, original).unwrap();
+    let (job, _, _) = next.expect("the healthy second queued job starts");
+    assert_eq!(job.id, second.id, "the failed first job is skipped");
+}

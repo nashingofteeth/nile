@@ -116,6 +116,17 @@ fn mode_hint_cases() -> Vec<(&'static str, App)> {
             });
             a
         }),
+        ("transcript", {
+            let mut a = App::new(asset_project(), temp_project_path("t"));
+            a.mode = Mode::Transcript(TranscriptState {
+                hash: String::new(),
+                transcript: nle_core::Transcript::new(1, Vec::new()),
+                cursor: 0,
+                anchor: None,
+                track: 0,
+            });
+            a
+        }),
         ("history", {
             let mut a = App::new(asset_project(), temp_project_path("t"));
             a.mode = Mode::History(HistoryState {

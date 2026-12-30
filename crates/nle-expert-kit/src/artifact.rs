@@ -20,10 +20,19 @@ pub struct ArtifactStore {
 }
 
 impl ArtifactStore {
-    /// Open (creating if needed) an artifact store at `workspace`.
+    /// Open (creating if needed) an artifact store at `workspace`. A
+    /// symlinked workspace root is refused: the canonical target would
+    /// escape the expert-owned directory tree.
     pub fn open(workspace: impl AsRef<Path>) -> Result<Self, StoreError> {
+        let workspace = workspace.as_ref();
+        if std::fs::symlink_metadata(workspace).is_ok_and(|meta| meta.file_type().is_symlink()) {
+            return Err(StoreError::Invalid(format!(
+                "artifact workspace {} is a symlink",
+                workspace.display()
+            )));
+        }
         Ok(Self {
-            root: ensure_dir(workspace.as_ref())?,
+            root: ensure_dir(workspace)?,
         })
     }
 

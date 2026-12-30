@@ -644,6 +644,15 @@ fn paste_on_mode(
 /// Split an adjustment layer around a ripple paste at `head_len`, returning
 /// the pieces and the pasted id; the right half keeps the original id only
 /// when no left piece was kept.
+fn paste_before_text(
+    ids: &mut IdCursor<'_>,
+    snapshot: &Segment,
+    text: &Segment,
+) -> Result<(Vec<Segment>, Option<u32>), EditError> {
+    let (pasted, payload_id) = pasted_with_id(ids, snapshot)?;
+    Ok((vec![pasted, text.clone()], payload_id))
+}
+
 fn split_adjustment_for_paste(
     project: &Project,
     a: &crate::timeline::AdjustmentSegment,
@@ -756,6 +765,7 @@ fn paste_ripple_on_mode(
         // so an insert at/over one is refused (as `_` does) rather than
         // consuming it — a ripple paste would have to cut it in two.
         Segment::Transition(_) => return Err(EditError::Transition),
+        Segment::Text(_) if t == seg_start => paste_before_text(&mut ids, snapshot, &seg)?,
         Segment::Text(_) => return Err(EditError::TextSplit),
         Segment::Clip(c) => {
             let head_len =

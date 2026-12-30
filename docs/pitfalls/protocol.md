@@ -38,7 +38,7 @@ Read before touching `crates/nle-protocol`, `crates/nle-cli/src/serve/`, `crates
 
 ## Jobs
 
-Job calls manage server-owned durable records (`JobRecord` v2 adds an optional validated `BatchId`; `job.submit` validates/clamps the snapshot and records `batch` when grouped, `job.prune` can restrict its retention plan to one batch, one render at a time, no overwrite/resume of running, terminal-only remove/prune, hidden-temp sweep); `nile job batch` stamps one generated or explicit id on every submit, while `job ls/cancel/prune --batch` list/cancel/prune that group and name it in partial failures/output; events stream to subscribers; MCP exposes read-only `job_list`/`job_get` opening the store without recovery/dispatcher so agent sessions cannot start renders. Guards: `crates/nle-store/src/tests/jobs/`, `crates/nle-cli/src/jobs/tests/**`, `crates/nle-cli/tests/serve_jobs.rs`, `crates/nle-protocol/tests/wire_call.rs`.
+Job calls manage server-owned durable records (`JobRecord` v2 adds an optional validated `BatchId`; `job.submit` validates/clamps the snapshot and records `batch` when grouped, `job.prune` can restrict its retention plan to one batch, one render at a time, no overwrite/resume of running, terminal-only remove/prune, hidden-temp sweep); `nile job batch` stamps one generated or explicit id on every submit, while `job ls/cancel/prune --batch` list/cancel/prune that group and name it in partial failures/output; events stream to subscribers; MCP exposes read-only `job_list`/`job_get` opening the store without recovery/dispatcher so agent sessions cannot start renders. Guards: `crates/nle-store/src/tests/jobs/`, `crates/nle-cli/src/jobs/tests/**`, `crates/nle-cli/tests/serve_jobs.rs` (and pending terminal-write retry / skipped queued mark-running failures: `jobs::tests::startup`), `crates/nle-protocol/tests/wire_call.rs`.
 
 ## Time
 
@@ -54,7 +54,7 @@ The catalog's serde action form is the wire DTO (no parallel request type); `nil
 
 ## Transport
 
-Transport is blocking NDJSON with capped line length (`MAX_LINE`; over-cap, invalid UTF-8 and malformed JSON are typed errors/notifications, disconnect semantics tested). Request ids are preserved, notifications have no reply, concurrent readers/writers are bounded by timeouts owned by the transport. Guard: `crates/nle-protocol/tests/wire_transport.rs`, `transport.rs` line-cap unit tests.
+Transport is blocking NDJSON with capped line length (`MAX_LINE`; over-cap, invalid UTF-8 and malformed JSON are typed errors/notifications, disconnect semantics tested). Request ids are preserved, notifications have no reply, concurrent readers/writers are bounded by timeouts owned by the transport (socket reads poll the partial-frame deadline and blocked writes time out and close that connection). Guard: `crates/nle-protocol/tests/wire_transport.rs`, `transport.rs` line-cap unit tests.
 
 ## Serve
 

@@ -376,7 +376,7 @@ pub(crate) fn hints_for(app: &App) -> Vec<&'static str> {
     if is_transcript(app) {
         return vec![
             "transcript — j/k or ↑↓ word · g/G ends · v anchor/extend selection",
-            "enter seek to mapped start · d cut selected · K keep only selected · q/esc close",
+            "enter seek mapped · d cut · K keep only · q/esc close",
         ];
     }
     if matches!(app.mode, Mode::Visual(_)) {

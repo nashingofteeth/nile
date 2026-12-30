@@ -97,6 +97,34 @@ pub struct RunRecord {
     pub evidence: Vec<RunEvidence>,
 }
 
+/// A restricted mutable view of a run record that cannot change its ledger
+/// identity (`schema`, `id`, `expert`, `expert_version`, revisions).
+pub struct RunDetailsMut<'a> {
+    record: &'a mut RunRecord,
+}
+
+impl RunDetailsMut<'_> {
+    /// The caller's instructions.
+    pub fn prompt_mut(&mut self) -> &mut String {
+        &mut self.record.prompt
+    }
+
+    /// Source sequence when one was named.
+    pub fn source_sequence_mut(&mut self) -> &mut Option<u32> {
+        &mut self.record.source_sequence
+    }
+
+    /// Produced intents/sequences in order.
+    pub fn outputs_mut(&mut self) -> &mut Vec<RunOutput> {
+        &mut self.record.outputs
+    }
+
+    /// Reviewed evidence bundles.
+    pub fn evidence_mut(&mut self) -> &mut Vec<RunEvidence> {
+        &mut self.record.evidence
+    }
+}
+
 /// An open run record rooted in the expert workspace.
 #[derive(Debug, Clone)]
 pub struct Run {
@@ -120,9 +148,13 @@ impl Run {
         &self.record
     }
 
-    /// Mutable access for expert-specific fields; call [`Run::finish`] to save.
-    pub fn record_mut(&mut self) -> &mut RunRecord {
-        &mut self.record
+    /// Mutable access to expert-specific details (prompt, source sequence,
+    /// outputs, evidence); ledger identity stays fixed in [`Run::id`] and the
+    /// record fields `finish` writes.
+    pub fn record_mut(&mut self) -> RunDetailsMut<'_> {
+        let record = &mut self.record;
+        record.updated = now_ms();
+        RunDetailsMut { record }
     }
 
     /// The workspace-relative path (`runs/<id>.json`).
@@ -144,6 +176,8 @@ impl Run {
 
     /// Persist the record with its final status/revision.
     pub fn finish(&mut self, status: RunStatus, final_revision: u64) -> Result<(), StoreError> {
+        self.record.schema = RUN_SCHEMA.into();
+        self.record.id = self.id;
         self.record.status = status;
         self.record.final_revision = final_revision;
         self.record.updated = now_ms();

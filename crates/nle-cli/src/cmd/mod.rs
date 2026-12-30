@@ -6,7 +6,9 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 
-use nle_core::{Action, Asset, Target, format_seconds, frame_of, parse_signed_time, secs_f64};
+use nle_core::{
+    Action, Asset, Target, TrackKind, format_seconds, frame_of, parse_signed_time, secs_f64,
+};
 
 use crate::session::{Session, playhead};
 use crate::{edit_message, log, say, say_err};
@@ -105,15 +107,30 @@ pub(crate) fn run_cli_action(project_path: &Path, action: &Action) -> Result<()>
         },
         _ => stored,
     };
+    // One-shot CLI actions use the same base-video anchor policy as serve/TUI:
+    // a normal edit follows the media frame and a ripple delete lands on the
+    // seam.
+    let (current, track, anchor) = {
+        let project = session.project();
+        let current = secs_f64(&project.playhead);
+        let track = project
+            .timeline
+            .tracks
+            .iter()
+            .position(|track| track.kind == TrackKind::Video)
+            .unwrap_or(0);
+        (
+            current,
+            track,
+            playhead::edit_anchor(project, current, track),
+        )
+    };
     let outcome = session
         .apply_action(action, from)
         .map_err(|e| anyhow::Error::msg(edit_message(&e)))?;
     // Store where the playhead landed, so the next command and the TUI open on
     // it — a length-changing edit must not leave the cursor past the new end.
-    // A one-shot command has no active track, so there is no media anchor to
-    // re-find: the policy clamps instead (see `playhead::land`).
-    let current = secs_f64(&session.project().playhead);
-    if let Some(at) = playhead::land(session.project(), current, 0, None, action, &outcome) {
+    if let Some(at) = playhead::land(session.project(), current, track, anchor, action, &outcome) {
         session.set_playhead(at);
     }
     session.persist()?;

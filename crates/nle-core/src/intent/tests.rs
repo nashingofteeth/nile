@@ -169,3 +169,27 @@ fn alternate_work_caps_and_absolute_artifacts_are_refused() {
     }];
     assert!(intent.validate().is_err(), "absolute artifact path");
 }
+
+#[test]
+fn reject_refuses_terminal_states() {
+    for state in [
+        IntentState::Draft,
+        IntentState::Applied,
+        IntentState::Rejected,
+        IntentState::Superseded,
+    ] {
+        let mut intent = proposed();
+        intent.state = state;
+        assert!(
+            intent.reject(&Actor::Human, "no").is_err(),
+            "{state:?} must not transition to rejected"
+        );
+        assert_eq!(intent.state, state, "state stays untouched");
+    }
+    for state in [IntentState::Proposed, IntentState::Approved] {
+        let mut intent = proposed();
+        intent.state = state;
+        intent.reject(&Actor::Human, "no").unwrap();
+        assert_eq!(intent.state, IntentState::Rejected);
+    }
+}

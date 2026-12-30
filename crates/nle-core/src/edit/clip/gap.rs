@@ -216,6 +216,10 @@ pub fn insert_gap_on(
     match &seg {
         // `_` on a transition would split it; refuse (phase 1).
         Segment::Transition(_) => Err(EditError::Transition),
+        // At the exact text start nothing splits: insert before it.
+        Segment::Text(_) if off == Seconds::from_integer(0) => {
+            insert_gap_before_text(project, ti, si, &seg, gap, &t)
+        }
         // A gap inside a text would need to split the text (v1 refuses).
         Segment::Text(_) => Err(EditError::TextSplit),
         Segment::Adjustment(a) => split_adjustment_for_gap(project, ti, si, &seg, gap, a, off, t),
@@ -275,6 +279,25 @@ pub fn insert_gap_on(
             planned(project, ti, batch)
         }
     }
+}
+
+fn insert_gap_before_text(
+    project: &Project,
+    ti: usize,
+    si: usize,
+    seg: &Segment,
+    gap: Segment,
+    t: &Seconds,
+) -> Result<Batch, EditError> {
+    planned(
+        project,
+        ti,
+        Batch {
+            ops: replace_with_many(ti, si, seg, vec![gap, seg.clone()]),
+            desc: format!("insert gap at {}", stamp(project, t)),
+            ..Batch::default()
+        },
+    )
 }
 
 /// Insert `gap` inside an adjustment layer: split around the cut, giving the

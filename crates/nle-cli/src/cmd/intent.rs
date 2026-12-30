@@ -251,10 +251,10 @@ fn approval_label(approval: &nle_core::Approval, state: IntentState) -> String {
                 .map(|policy| format!(" ({policy})"))
                 .unwrap_or_default()
         )
-    } else if state == IntentState::Approved || state == IntentState::Applied {
-        format!("approved by {}", actor_label(&approval.by))
     } else if !approval.required {
         "not required".to_string()
+    } else if state == IntentState::Approved || state == IntentState::Applied {
+        format!("approved by {}", actor_label(&approval.by))
     } else {
         "needs approval".to_string()
     }

@@ -457,10 +457,10 @@ fn state_label(state: IntentState) -> &'static str {
 fn approval_label(intent: &IntentSummary) -> String {
     if intent.approval.skipped {
         "skipped".to_string()
-    } else if matches!(intent.state, IntentState::Approved | IntentState::Applied) {
-        "approved".to_string()
     } else if !intent.approval.required {
         "approval not required".to_string()
+    } else if matches!(intent.state, IntentState::Approved | IntentState::Applied) {
+        "approved".to_string()
     } else {
         "needs approval".to_string()
     }

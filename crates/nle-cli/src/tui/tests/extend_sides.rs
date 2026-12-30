@@ -672,6 +672,7 @@ fn extend_mode_hops_over_a_blend() {
     app.loaded = true;
     app.playhead = 2.0; // the blend's start
     let fake = FakeMpv::new();
+    app.notice_writes = 0;
     handle_key(&mut app, &fake, key('}')); // C1 tail: hop to 3.0
     assert!(
         matches!(&app.mode, Mode::Extend(st) if st.edge_pos == 3.0),
@@ -679,6 +680,10 @@ fn extend_mode_hops_over_a_blend() {
         app.message
     );
     assert!(app.message.contains("blend"), "{}", app.message);
+    assert!(
+        app.notice_writes > 0,
+        "the appended hop notice used set_message"
+    );
 }
 
 // `]` / `[` on a text's edge refuses typed: extend is a source operation, so
