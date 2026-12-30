@@ -675,7 +675,7 @@ fn run_record_mut_cannot_change_identity() {
     assert_eq!(record.expert, "clip");
     assert_eq!(record.prompt, "prompt edited");
     assert_eq!(record.outputs.len(), 1);
-    let bytes = context.artifacts().read(&run.path()).expect("read run");
+    let bytes = context.artifacts().read(run.path()).expect("read run");
     let stored: RunRecord = serde_json::from_slice(&bytes).expect("parse");
     assert_eq!(stored.id, run.id());
     assert_eq!(stored.schema, nle_expert_kit::RUN_SCHEMA);
