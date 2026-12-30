@@ -17,7 +17,7 @@ root=$(cd "${BOUNDARY_ROOT:-$self_dir/..}" && pwd -P)
 
 if [ "${1:-}" = "--self-test" ]; then
   tmp=$(mktemp -d)
-  trap 'rm -rf "$tmp" "$tmp.keep"' EXIT
+  trap 'rm -rf "$tmp" "$tmp.keep" "$tmp.review"' EXIT
   mkdir -p "$tmp/scripts" "$tmp/crates/nle-core/src" "$tmp/crates/nle-store/src" "$tmp/crates/nle-protocol/src" \
     "$tmp/crates/nle-expert-kit/src" "$tmp/crates/nle-ffmpeg/src/graph" \
     "$tmp/crates/nle-ffmpeg/src/sampling" "$tmp/crates/nle-cli/src/cmd" \
@@ -52,7 +52,9 @@ linker = "clang"
 rustflags = ["-C", "target-cpu=native", "-C", "link-arg=-fuse-ld=lld"]
 EOF
   for crate in nle-core nle-store nle-protocol nle-expert-kit nle-ffmpeg nle-cli; do
-    printf '[package]\nname = "%s"\n\n[dependencies]\nserde.workspace = true\n' "$crate" \
+    name=$crate
+    [ "$crate" = nle-cli ] && name=nile
+    printf '[package]\nname = "%s"\n\n[dependencies]\nserde.workspace = true\n' "$name" \
       > "$tmp/crates/$crate/Cargo.toml"
     printf 'pub fn ok() {}\n' > "$tmp/crates/$crate/src/lib.rs"
   done
@@ -288,6 +290,62 @@ tempfile = "3"
 EOF
   expect_fail "nle-core filesystem runtime dependency"
   restore
+
+  cat > "$tmp/crates/nle-core/Cargo.toml" <<'EOF'
+[package]
+name = "nle-core"
+
+[dependencies]
+serde.workspace = true
+nle-store = { path = "../nle-store" }
+EOF
+  expect_fail "nle-core depends on nle-store"
+  restore
+
+  cat > "$tmp/crates/nle-protocol/Cargo.toml" <<'EOF'
+[package]
+name = "nle-protocol"
+
+[dependencies]
+serde.workspace = true
+nle-ffmpeg = { path = "../nle-ffmpeg" }
+EOF
+  expect_fail "nle-protocol depends on nle-ffmpeg"
+  restore
+
+  mkdir -p "$tmp.review"
+  cp -R "$tmp" "$tmp.review/repo"
+  cat > "$tmp.review/repo/crates/nle-core/Cargo.toml" <<'EOF'
+[package]
+name = "nle-core"
+
+[dependencies]
+serde.workspace = true
+evil = "1"
+EOF
+  if BOUNDARY_ROOT="$tmp.review/repo" "$self" >/dev/null 2>"$tmp.review/err"; then
+    echo "standards-boundaries: self-test missed: dependency allowlist under .review path" >&2
+    exit 1
+  fi
+  grep -q "not on the frozen allowlist" "$tmp.review/err" || {
+    echo "standards-boundaries: self-test: .review fixture failed for the wrong reason" >&2
+    cat "$tmp.review/err" >&2
+    exit 1
+  }
+  rm -rf "$tmp.review"
+
+  mkdir -p "$tmp/crates/evil/src"
+  cat > "$tmp/crates/evil/Cargo.toml" <<'EOF'
+[package]
+name = "nle-cli"
+
+[dependencies]
+serde.workspace = true
+nle-ffmpeg = { path = "../nle-ffmpeg" }
+EOF
+  printf 'pub fn ok() {}\n' > "$tmp/crates/evil/src/lib.rs"
+  expect_fail "fake CLI package name must not inherit the internal allowlist"
+  rm -rf "$tmp/crates/evil"
 
   printf 'use std::fs;\n' > "$tmp/crates/nle-protocol/src/bad.rs"
   expect_fail "nle-protocol file I/O"
@@ -1337,6 +1395,17 @@ ALLOWED_EXTERNAL = {
     "ratatui", "crossterm",
 }
 ALLOWED_INTERNAL = {"nle-core", "nle-store", "nle-ffmpeg", "nle-protocol", "nle-expert-kit"}
+ALLOWED_INTERNAL_BY_DIR = {
+    "crates/nle-core": ("nle-core", set()),
+    "crates/nle-protocol": ("nle-protocol", {"nle-core"}),
+    "crates/nle-ffmpeg": ("nle-ffmpeg", {"nle-core"}),
+    "crates/nle-store": ("nle-store", {"nle-core"}),
+    "crates/nle-expert-kit": ("nle-expert-kit", {"nle-core", "nle-protocol"}),
+    "crates/nle-cli": ("nile", {"nle-core", "nle-store", "nle-ffmpeg", "nle-protocol"}),
+    "crates/nile-mcp": ("nile-mcp", {"nle-core", "nle-store", "nle-protocol"}),
+}
+EXPERT_INTERNAL = {"nle-core", "nle-protocol", "nle-expert-kit"}
+EXPERT_DEV_INTERNAL = EXPERT_INTERNAL | {"nle-store"}
 ALLOWED_WORKSPACE = ALLOWED_EXTERNAL
 
 
@@ -1371,7 +1440,7 @@ if workspace.is_file():
                     f"workspace dependency {key!r} is not on the frozen allowlist",
                 )
     for cargo in sorted(root.glob("**/Cargo.toml")):
-        if any(part in {"target", ".git", ".worktrees", ".review"} for part in cargo.parts):
+        if any(part in {"target", ".git", ".worktrees", ".review"} for part in cargo.relative_to(root).parts):
             continue
         if cargo == workspace:
             continue
@@ -1381,6 +1450,20 @@ if workspace.is_file():
         except tomllib.TOMLDecodeError as exc:
             add(rel, 1, f"invalid TOML: {exc}")
             continue
+        package = data.get("package", {}).get("name")
+        is_expert = rel.startswith("experts/")
+        crate_dir = cargo.parent.relative_to(root).as_posix()
+        entry = None if is_expert else ALLOWED_INTERNAL_BY_DIR.get(crate_dir)
+        if entry is not None:
+            expected, allowed_internal = entry
+            if package != expected:
+                add(
+                    rel,
+                    1,
+                    f"package name {package!r} does not match workspace crate {expected!r}",
+                )
+        else:
+            allowed_internal = set()
         for table, deps in dependency_tables(data):
             for key in deps:
                 if (
@@ -1394,7 +1477,22 @@ if workspace.is_file():
                     "nile-mcp",
                 }:
                     add(rel, 1, f"nile crate must not depend on experts: {key}")
-                if key in ALLOWED_INTERNAL or key in ALLOWED_EXTERNAL:
+                if key in ALLOWED_EXTERNAL:
+                    continue
+                if key in ALLOWED_INTERNAL:
+                    if is_expert and table.endswith("dev-dependencies"):
+                        allowed = EXPERT_DEV_INTERNAL
+                    elif is_expert:
+                        allowed = EXPERT_INTERNAL
+                    else:
+                        allowed = allowed_internal
+                    if key in allowed:
+                        continue
+                    add(
+                        rel,
+                        1,
+                        f"{table} dependency {key!r} is not allowed for {package or rel}",
+                    )
                     continue
                 add(
                     rel,

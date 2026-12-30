@@ -272,6 +272,62 @@ class StandardsMaintenanceContract(unittest.TestCase):
             self.assertIn("nle-protocol must not do filesystem I/O", result.stderr)
 
 
+    def test_boundary_guard_enforces_dependencies_under_review_path(self):
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td) / ".review" / "repo"
+            copy_repo(repo)
+            cargo = repo / "crates" / "nle-core" / "Cargo.toml"
+            cargo.write_text(
+                cargo.read_text().replace(
+                    "[dependencies]\n", '[dependencies]\nevil = "1"\n', 1
+                )
+            )
+            result = run_boundaries(repo)
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertIn("not on the frozen allowlist", result.stderr)
+
+    def test_boundary_guard_rejects_io_crate_dependencies_for_pure_crates(self):
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td) / "repo"
+            copy_repo(repo)
+            core = repo / "crates" / "nle-core" / "Cargo.toml"
+            core.write_text(
+                core.read_text().replace(
+                    "[dependencies]\n",
+                    '[dependencies]\nnle-store = { path = "../nle-store" }\n',
+                    1,
+                )
+            )
+            protocol = repo / "crates" / "nle-protocol" / "Cargo.toml"
+            protocol.write_text(
+                protocol.read_text().replace(
+                    "[dependencies]\n",
+                    '[dependencies]\nnle-ffmpeg = { path = "../nle-ffmpeg" }\n',
+                    1,
+                )
+            )
+            result = run_boundaries(repo)
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertIn("nle-store", result.stderr)
+            self.assertIn("nle-ffmpeg", result.stderr)
+
+    def test_boundary_guard_rejects_cli_allowlist_for_non_cli_path(self):
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td) / "repo"
+            copy_repo(repo)
+            evil = repo / "crates" / "evil"
+            (evil / "src").mkdir(parents=True)
+            (evil / "src" / "lib.rs").write_text("pub fn ok() {}\n")
+            (evil / "Cargo.toml").write_text(
+                '[package]\nname = "nle-cli"\n\n[dependencies]\n'
+                'serde.workspace = true\n'
+                'nle-ffmpeg = { path = "../nle-ffmpeg" }\n'
+            )
+            result = run_boundaries(repo)
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertIn("dependency 'nle-ffmpeg' is not allowed for nle-cli", result.stderr)
+
+
 def copy_repo(dst: Path) -> None:
     shutil.copytree(
         ROOT,
