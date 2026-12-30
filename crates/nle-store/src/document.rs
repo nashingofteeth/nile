@@ -21,8 +21,10 @@ pub trait DocumentStore {
     /// (writing `.nile/project-<name>/history.json`, never the project file).
     fn save_history(&self, project_path: &Path) -> std::io::Result<()>;
 
-    /// Drop every stack and remove the sidecar (a rebuild re-baselines).
-    fn reset_history(&mut self, project_path: &Path);
+    /// Drop every stack and remove the sidecar (a rebuild re-baselines). A
+    /// sidecar removal failure leaves the stacks untouched and returns the
+    /// error, so callers cannot pair a rebuilt project with an old stack.
+    fn reset_history(&mut self, project_path: &Path) -> std::io::Result<()>;
 }
 
 impl DocumentStore for Document {
@@ -53,10 +55,11 @@ impl DocumentStore for Document {
             .save(&<Histories as HistoriesStore>::sidecar_path(project_path))
     }
 
-    fn reset_history(&mut self, project_path: &Path) {
+    fn reset_history(&mut self, project_path: &Path) -> std::io::Result<()> {
+        <Histories as HistoriesStore>::remove_sidecar(project_path)?;
         let mut histories = Histories::default();
         histories.ensure(self.project().active_id());
         self.set_histories(histories);
-        <Histories as HistoriesStore>::remove_sidecar(project_path);
+        Ok(())
     }
 }

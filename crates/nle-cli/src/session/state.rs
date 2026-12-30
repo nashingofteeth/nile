@@ -11,13 +11,13 @@ use super::{Backend, DocumentSnapshot, Session, SessionError, file_stamp};
 
 /// The project file bytes and mtime before a paired save, so a failed history
 /// write can restore the project in place (keeping the same inode/stamp).
-struct ProjectSnapshot {
+pub(super) struct ProjectSnapshot {
     existed: bool,
     bytes: Vec<u8>,
     modified: Option<std::time::SystemTime>,
 }
 
-fn snapshot_project(path: &Path) -> std::io::Result<ProjectSnapshot> {
+pub(super) fn snapshot_project(path: &Path) -> std::io::Result<ProjectSnapshot> {
     match std::fs::read(path) {
         Ok(bytes) => Ok(ProjectSnapshot {
             existed: true,
@@ -33,7 +33,7 @@ fn snapshot_project(path: &Path) -> std::io::Result<ProjectSnapshot> {
     }
 }
 
-fn restore_project(path: &Path, snapshot: &ProjectSnapshot) -> std::io::Result<()> {
+pub(super) fn restore_project(path: &Path, snapshot: &ProjectSnapshot) -> std::io::Result<()> {
     if !snapshot.existed {
         return match std::fs::remove_file(path) {
             Ok(()) => Ok(()),
@@ -315,7 +315,9 @@ impl Session {
     #[cfg(all(test, feature = "tui"))]
     pub fn reset_history(&mut self) {
         if let Backend::Direct { document, .. } = &mut self.backend {
-            document.reset_history(&self.path);
+            document
+                .reset_history(&self.path)
+                .expect("reset history in test helper");
             self.history_stamp = None;
         }
         self.refresh_baseline();

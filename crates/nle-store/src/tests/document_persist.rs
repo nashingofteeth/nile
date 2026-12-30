@@ -523,7 +523,7 @@ fn reset_history_drops_persisted_stacks_and_sidecar() {
     doc.save_history(&path).unwrap();
     let sidecar = nle_core::edit::Histories::sidecar_path(&path);
     assert!(sidecar.is_file());
-    doc.reset_history(&path);
+    doc.reset_history(&path).expect("reset history");
     assert!(!sidecar.exists(), "reset_history removes the sidecar");
     assert_eq!(doc.depth(), 0, "re-baselined to an empty stack");
 }
@@ -565,4 +565,27 @@ fn a_playhead_only_save_leaves_the_revision_alone() {
     doc.save(&path).unwrap();
     assert_eq!(doc.revision(), 0);
     assert_eq!(Project::load(&path).unwrap().revision, 0);
+}
+
+#[test]
+fn reset_history_propagates_a_sidecar_removal_failure() {
+    let mut doc = document();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nile.json");
+    doc.save(&path).unwrap();
+    doc.edit(&Action::Split { track: 0, at: 1.0 }, 0.0, &mut None)
+        .unwrap();
+    doc.save_history(&path).unwrap();
+    assert_eq!(doc.depth(), 1);
+    let sidecar = nle_core::edit::Histories::sidecar_path(&path);
+    std::fs::remove_file(&sidecar).unwrap();
+    std::fs::create_dir_all(&sidecar).unwrap();
+    let err = doc
+        .reset_history(&path)
+        .expect_err("directory blocks removal");
+    assert!(
+        err.kind() == std::io::ErrorKind::IsADirectory || err.raw_os_error().is_some(),
+        "{err}"
+    );
+    assert_eq!(doc.depth(), 1, "a failed reset leaves the stacks untouched");
 }

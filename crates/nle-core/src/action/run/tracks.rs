@@ -57,8 +57,13 @@ pub(super) fn purge_stumps(
     }
     if repairs.is_empty() {
         // Same backstop as `History::apply`'s empty batch: a no-op still
-        // refuses a project that does not validate.
-        project.validate()?;
+        // refuses a project that does not validate, but an open batch may
+        // have a deferred annotation for a later retarget.
+        if history.defers_annotations() {
+            project.validate_without_annotations()?;
+        } else {
+            project.validate()?;
+        }
         return Ok(Outcome {
             desc: "purged 0 sub-frame segment(s), adjusted 0 clip(s)".to_string(),
             changed: false,

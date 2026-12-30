@@ -146,7 +146,7 @@ id = "AGENTS.21"
 statement = "Writes through History record; whole-project rebuilds re-baseline via save_and_reset_history; Change::Tracks covers track/sync changes by exact equality; stacks persist."
 kind = "enforced"
 doc = "AGENTS.md#model-invariants"
-enforced_by = ["test:crates/nle-store/src/tests/document_persist.rs", "test:crates/nle-store/src/tests/history_sidecar.rs", "test:crates/nle-core/src/document/tests/sequence.rs", "test:crates/nle-core/src/action/tests/run/tracks.rs", "test:crates/nle-core/src/document/tests/editing.rs"]
+enforced_by = ["test:crates/nle-store/src/tests/document_persist.rs", "test:crates/nle-store/src/tests/history_sidecar.rs", "test:crates/nle-core/src/document/tests/sequence.rs", "test:crates/nle-core/src/action/tests/run/tracks.rs", "test:crates/nle-core/src/document/tests/editing.rs", "test:crates/nle-cli/src/session/tests/mod.rs", "test:crates/nle-cli/tests/behaviour_project.rs", "test:crates/nle-core/src/edit/tests/history/edits.rs"]
 
 [[rule]]
 id = "AGENTS.22"
@@ -1114,7 +1114,7 @@ id = "PITFALLS.annotations.003"
 statement = "A sequence anchor follows the edit's timeline span."
 kind = "enforced"
 doc = "docs/pitfalls/annotations.md#annotations"
-enforced_by = ["test:crates/nle-core/src/edit/tests/history/annotations.rs", "test:crates/nle-core/src/edit/tests/history/sequence_markers.rs", "test:crates/nle-core/src/document/tests/editing.rs", "test:crates/nle-core/src/document/tests/sequence.rs"]
+enforced_by = ["test:crates/nle-core/src/edit/tests/history/annotations.rs", "test:crates/nle-core/src/edit/tests/history/sequence_markers.rs", "test:crates/nle-core/src/document/tests/editing.rs", "test:crates/nle-core/src/document/tests/sequence.rs", "test:crates/nle-core/src/edit/tests/history/edits.rs", "test:crates/nle-core/src/action/tests/run/purge.rs"]
 
 [[rule]]
 id = "PITFALLS.annotations.004"

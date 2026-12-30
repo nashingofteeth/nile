@@ -68,8 +68,10 @@ pub(crate) fn save_and_reset_history(
         project.revision = project.revision.max(existing.revision);
     }
     let (mut doc, _) = Document::rebuild(project);
+    // Drop the old stack before replacing the project: a failed sidecar removal
+    // aborts without pairing the new project with stale undo entries.
+    doc.reset_history(path)?;
     doc.save(path)?;
-    doc.reset_history(path);
     log::line(&format!("saved {} (undo history reset)", path.display()));
     Ok(())
 }

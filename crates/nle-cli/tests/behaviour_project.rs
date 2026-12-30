@@ -78,6 +78,22 @@ fn a_forced_rebuild_keeps_the_revision_advancing() {
 }
 
 #[test]
+fn init_refuses_when_resetting_history_fails_and_leaves_project() {
+    let s = Sandbox::new();
+    s.base();
+    let before = s.read(P);
+    let sidecar = nle_store::state::history_path(&s.file(P));
+    if sidecar.exists() {
+        std::fs::remove_dir_all(&sidecar).unwrap();
+    }
+    std::fs::create_dir_all(&sidecar).unwrap();
+    let out = s.run(&["init", "--force"]);
+    assert!(!out.status.success(), "a blocked sidecar reset must refuse");
+    assert_eq!(s.read(P), before, "the old project file is unchanged");
+    assert!(sidecar.is_dir(), "the blocking sidecar path stays");
+}
+
+#[test]
 fn undoable_track_rm_media_rm_imports() {
     let s = Sandbox::new();
     s.base();

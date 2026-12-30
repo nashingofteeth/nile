@@ -114,7 +114,7 @@ fn a_late_audio_save_failure_is_not_adopted_after_refusal() {
             "audio": {"normalize": true, "fade_in": "0/1", "fade_out": "0/1"}
         })),
     );
-    assert_eq!(refused["error"]["code"], -32602, "{refused}");
+    assert_eq!(refused["error"]["code"], -32603, "{refused}");
 
     // Clear the blocker before reading: a failed write left on disk would be
     // adopted by the next refresh, while the rolled-back project still has
@@ -125,6 +125,19 @@ fn a_late_audio_save_failure_is_not_adopted_after_refusal() {
         active(&show["result"])["audio"]["normalize"],
         false,
         "the failed audio change was not adopted: {show}"
+    );
+    let poisoned = call(
+        &mut serve,
+        4,
+        "sequence.audio_source",
+        Some(json!({"base_revision": revision, "id": 1, "source": "tracks"})),
+    );
+    assert_eq!(poisoned["error"]["code"], -32603, "{poisoned}");
+    assert!(
+        poisoned["error"]["message"]
+            .as_str()
+            .is_some_and(|m| m.contains("read-only")),
+        "the failed save poisons later mutations: {poisoned}"
     );
     assert!(serve.finish().success(), "serve exits cleanly");
 }

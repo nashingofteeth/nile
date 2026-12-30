@@ -110,3 +110,32 @@ fn purge_stumps_records_a_bare_grid_snap() {
         "the bare snap is undoable, not re-baselined"
     );
 }
+
+#[test]
+fn purge_stumps_noop_respects_deferred_annotations() {
+    let mut p = fixture();
+    p.annotations.push(crate::annotation::Annotation {
+        id: 1,
+        sequence: p.active_id(),
+        kind: crate::annotation::AnnotationKind::Note {
+            text: String::new(),
+        },
+        anchor: crate::annotation::Anchor::Sequence {
+            time: Seconds::from_integer(0),
+        },
+        provenance: crate::provenance::Provenance::now(&crate::provenance::Actor::Human),
+        status: crate::annotation::AnnotationStatus::Open,
+    });
+    let mut reg = None;
+    let mut h = History::default();
+    h.set_defer_annotations(true);
+    let out = run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::PurgeStumps { track: None },
+        0.0,
+    )
+    .expect("deferred annotation does not refuse a no-op purge");
+    assert!(!out.changed);
+}

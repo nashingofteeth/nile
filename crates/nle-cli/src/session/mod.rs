@@ -168,15 +168,43 @@ pub fn save_with_guard(
     Ok(())
 }
 
-/// Check the guard, then save the undo sidecar.
-pub fn save_history_with_guard(
-    doc: &Document,
+/// Save the project and its undo sidecar as one guarded pair for raw CLI
+/// documents: check both stamps before writing either, then restore the old
+/// project bytes if the sidecar write or its guard refuses.
+pub fn save_project_and_history_with_guard(
+    doc: &mut Document,
     path: &Path,
-    guard: &WriteGuard,
+    guard: &mut WriteGuard,
 ) -> Result<(), SessionError> {
     guard.check(path)?;
-    doc.save_history(path)?;
-    Ok(())
+    let before = state::snapshot_project(path)?;
+    let old_project_stamp = guard.project;
+    let old_history_stamp = guard.history;
+    doc.save(path)?;
+    guard.project = file_stamp(path);
+    let history_result = (|| -> Result<(), SessionError> {
+        guard.check(path)?;
+        doc.save_history(path)?;
+        Ok(())
+    })();
+    match history_result {
+        Ok(()) => {
+            guard.history = file_stamp(&Histories::sidecar_path(path));
+            Ok(())
+        }
+        Err(error) => {
+            let restored = state::restore_project(path, &before);
+            guard.project = old_project_stamp;
+            guard.history = old_history_stamp;
+            match restored {
+                Ok(()) => Err(error),
+                Err(rollback) => Err(SessionError::Io(std::io::Error::other(format!(
+                    "{error}; restoring project {} failed: {rollback}",
+                    path.display()
+                )))),
+            }
+        }
+    }
 }
 
 /// A loaded project plus the state that travels with it across commands.

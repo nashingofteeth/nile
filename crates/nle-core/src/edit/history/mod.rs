@@ -509,6 +509,11 @@ impl History {
         self.defer_annotations = defer;
     }
 
+    /// Whether a multi-action batch is deferring annotation validation.
+    pub(crate) fn defers_annotations(&self) -> bool {
+        self.defer_annotations
+    }
+
     pub(crate) fn clear_warnings(&mut self) {
         self.warnings.clear();
     }

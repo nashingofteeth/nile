@@ -160,8 +160,11 @@ pub fn load_default_project(cwd: &Path) -> std::io::Result<Option<PathBuf>> {
 pub fn save_default_project(cwd: &Path, project: Option<&Path>) -> std::io::Result<()> {
     let path = config_path(cwd);
     let Some(project) = project else {
-        let _ = std::fs::remove_file(path);
-        return Ok(());
+        return match std::fs::remove_file(path) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(error),
+        };
     };
     let dir = path
         .parent()
@@ -181,10 +184,10 @@ pub fn save_default_project(cwd: &Path, project: Option<&Path>) -> std::io::Resu
 
 /// Create a state directory owner-only. History, clipboard and analysis are
 /// private; a permissive umask must not expose the directory even for a
-/// one-shot CLI write that never acquires a session lock. The chmod is
-/// best-effort: exFAT/FAT/SMB have no POSIX ownership and reject it
-/// (`Unsupported`/`PermissionDenied`), which must not block the session lock
-/// the way the hard-link fallback no longer does.
+/// one-shot CLI write that never acquires a session lock. Only `Unsupported`
+/// (filesystems with no POSIX ownership such as exFAT/FAT/SMB) is
+/// best-effort; `PermissionDenied` must refuse because the socket/sidecar
+/// privacy guarantee cannot be met.
 pub fn create_private_dir(dir: &Path) -> std::io::Result<()> {
     create_private_dir_with(dir, |dir| {
         #[cfg(unix)]
@@ -209,15 +212,8 @@ fn create_private_dir_with(
     std::fs::create_dir_all(dir)?;
     match chmod(dir) {
         Ok(()) => Ok(()),
-        // No POSIX ownership to restrict: the lock must still be placed.
-        Err(error)
-            if matches!(
-                error.kind(),
-                std::io::ErrorKind::Unsupported | std::io::ErrorKind::PermissionDenied
-            ) =>
-        {
-            Ok(())
-        }
+        // No POSIX ownership to restrict: the lock/path must still work.
+        Err(error) if error.kind() == std::io::ErrorKind::Unsupported => Ok(()),
         Err(error) => Err(error),
     }
 }
@@ -400,19 +396,27 @@ mod tests {
     }
 
     #[test]
-    fn create_private_dir_treats_chmod_refusal_as_best_effort() {
+    fn create_private_dir_treats_unsupported_chmod_as_best_effort_only() {
         use std::io::{Error, ErrorKind};
 
-        for kind in [ErrorKind::Unsupported, ErrorKind::PermissionDenied] {
-            let dir = tempfile::tempdir().unwrap().path().join("state");
-            create_private_dir_with(&dir, |_| Err(Error::from(kind)))
-                .unwrap_or_else(|e| panic!("{kind:?} must be best-effort: {e}"));
-            assert!(dir.is_dir(), "{kind:?}: the directory is still created");
-        }
         let dir = tempfile::tempdir().unwrap().path().join("state");
-        assert!(
-            create_private_dir_with(&dir, |_| Err(Error::from(ErrorKind::Other))).is_err(),
-            "a real chmod failure still propagates"
-        );
+        create_private_dir_with(&dir, |_| Err(Error::from(ErrorKind::Unsupported)))
+            .expect("Unsupported chmod is best-effort");
+        assert!(dir.is_dir(), "the directory is still created");
+        for kind in [ErrorKind::PermissionDenied, ErrorKind::Other] {
+            let dir = tempfile::tempdir().unwrap().path().join("state");
+            assert!(
+                create_private_dir_with(&dir, |_| Err(Error::from(kind))).is_err(),
+                "{kind:?} must not pretend the directory is private"
+            );
+        }
+    }
+
+    #[test]
+    fn unsetting_default_reports_a_config_removal_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        // A directory at the config path makes remove_file fail (EISDIR).
+        std::fs::create_dir_all(config_path(dir.path())).unwrap();
+        assert!(save_default_project(dir.path(), None).is_err());
     }
 }

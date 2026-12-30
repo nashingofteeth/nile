@@ -10,7 +10,7 @@ use crate::state;
 /// Load, save and remove the history sidecar for a project.
 pub trait HistoriesStore: Sized {
     /// Drop every stack and remove the sidecar (a rebuild re-baselines).
-    fn remove_sidecar(project_path: &Path);
+    fn remove_sidecar(project_path: &Path) -> std::io::Result<()>;
 
     /// Sidecar path for a project file (`nile.json` →
     /// `.nile/project-nile.json/history.json`).
@@ -52,10 +52,22 @@ fn old_layout_error(path: &Path) -> std::io::Error {
 }
 
 impl HistoriesStore for Histories {
-    fn remove_sidecar(project_path: &Path) {
-        let _ = std::fs::remove_file(Self::sidecar_path(project_path));
-        let _ = std::fs::remove_file(state::legacy_history_path(project_path));
-        let _ = std::fs::remove_file(state::legacy_stem_history_path(project_path));
+    fn remove_sidecar(project_path: &Path) -> std::io::Result<()> {
+        let mut failure = None;
+        for path in [
+            Self::sidecar_path(project_path),
+            state::legacy_history_path(project_path),
+            state::legacy_stem_history_path(project_path),
+        ] {
+            match std::fs::remove_file(path) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => {
+                    failure.get_or_insert(error);
+                }
+            }
+        }
+        failure.map_or(Ok(()), Err)
     }
 
     fn sidecar_path(project_path: &Path) -> PathBuf {
