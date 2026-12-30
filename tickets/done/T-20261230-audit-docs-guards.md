@@ -24,11 +24,11 @@ delete and positive playhead handling.
 - [x] Focused tests/guard checks and quick gate pass; docs/PLAN/ticket current.
 
 ## Outcome
-- Branch `fix/audit-docs-guards`.
+- Branch `fix/audit-docs-guards`, commits `26a64a90`..`cb5f9c2b` (review follow-up `43516a4d`, line-budget split `cb5f9c2b`).
 - README speed `<ID> <PERCENT>`, perception cache tree, legacy history copy-on-save wording and text extend refusal corrected; PLAN standards total corrected.
 - Pitfall/drift comments updated across text, render-report, otio, playhead, protocol, history, annotations, experts, clip reports, expert-kit/protocol intent wording, crop rebase, jobs render and schedule argv path guards.
 - `docs/standards.toml` citations fixed; maintenance contract tests assert citations, PLAN totals against `scripts/standards.sh --report`, README cache tree/refusals, render worktree policy and text validation wording; expert-kit/protocol doc tests pin direct-apply wording.
 - `crates/nle-cli/src/tests/grammar/flags.rs` scans `parse/linked.rs`; `scripts/parity.sh` runs `tests::grammar` and `tests::actions`; `scripts/standards-boundaries.sh` scans each generic `run_ffmpeg*` caller with bash self-tests.
 - `hostile_audit_coverage.rs` covers sub-frame CLI durations, zero-byte detect/EDL, absurd fps OTIO/ATEM/frames, non-UTF-8 still/default, and delete-by-id after split.
 - Review follow-up (`43516a4d`): removed the sibling-only OTIO track-sync/link and CLI one-shot playhead claims from this branch's docs; narrowed the `run_ffmpeg*` caller guard to the actual argv expression/binding/helper with unrelated-marker self-tests; tightened absurd-fps tests to observed OTIO accept/load and ATEM/frames refusals; aligned intent direct-apply wording with doc scans; and cited `crates/nle-core/src/expect/tests/words.rs` for `PITFALLS.annotations.035`.
-- Quick gate: pending (primary reruns `scripts/check.sh --quick`).
+- Quick gate (`scripts/check.sh --quick`): 4,941 passed, 0 failed, 0 ignored.
