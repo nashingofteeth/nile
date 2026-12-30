@@ -465,6 +465,60 @@ EOF
   expect_pass "guarded run_ffmpeg caller"
   restore
 
+  cat > "$tmp/crates/nle-cli/src/bad_call.rs" <<'EOF'
+fn bad() {
+    let mut args = vec!["--".to_string(), local_path_arg(output)];
+    args = vec!["-y".to_string()];
+    let _ = nle_ffmpeg::trim::run_ffmpeg(&args);
+}
+EOF
+  expect_fail "reassigned run_ffmpeg caller argv loses its guard"
+  restore
+
+  cat > "$tmp/crates/nle-cli/src/bad_call.rs" <<'EOF'
+fn bad() {
+    let mut args = vec!["--".to_string(), local_path_arg(output)];
+    args.clear();
+    let _ = nle_ffmpeg::trim::run_ffmpeg(&args);
+}
+EOF
+  expect_fail "cleared run_ffmpeg caller argv loses its guard"
+  restore
+
+  cat > "$tmp/crates/nle-cli/src/bad_call.rs" <<'EOF'
+fn wipe(args: &mut Vec<String>) {
+    args.clear();
+}
+fn bad() {
+    let mut args = vec!["--".to_string(), local_path_arg(output)];
+    wipe(&mut args);
+    let _ = nle_ffmpeg::trim::run_ffmpeg(&args);
+}
+EOF
+  expect_fail "mutably borrowed run_ffmpeg caller argv may have lost its guard"
+  restore
+
+  cat > "$tmp/crates/nle-cli/src/bad_call.rs" <<'EOF'
+fn ok() {
+    let mut args = vec!["--".to_string(), local_path_arg(output)];
+    args.push("-y".to_string());
+    let _ = nle_ffmpeg::trim::run_ffmpeg(&args);
+}
+EOF
+  expect_pass "guarded run_ffmpeg caller may append flags"
+  restore
+
+  cat > "$tmp/crates/nle-cli/src/bad_call.rs" <<'EOF'
+fn ok() {
+    let mut args = vec!["-y".to_string()];
+    args.push("--".to_string());
+    args.push(local_path_arg(output));
+    let _ = nle_ffmpeg::trim::run_ffmpeg(&args);
+}
+EOF
+  expect_pass "run_ffmpeg caller may build its guard with pushes"
+  restore
+
   printf 'fn bad() { let _ = Command::new("sh").arg("-c").arg("x"); }\n' \
     > "$tmp/crates/nle-cli/src/bad_shell.rs"
   expect_fail "shell spawn"
@@ -1603,27 +1657,80 @@ def local_argv_binding(text: str, fn, var: str, pos: int):
     return best
 
 
+ARGV_APPENDS = {"push", "extend", "insert", "append"}
+ARGV_RESETS = {
+    "clear", "truncate", "retain", "drain", "remove", "pop", "swap_remove", "splice",
+}
+
+
+def expr_guard_flags(
+    text: str, expr: str, seen: set[str] | None = None
+) -> tuple[bool, bool]:
+    """Return whether `expr` reaches `--` and a local-path marker."""
+    has_dash = '"--"' in expr
+    has_marker = MARKER.search(expr) is not None
+    if seen is None:
+        seen = set()
+    for m in re.finditer(r"\b([A-Za-z_]\w*)\s*\(", expr):
+        name = m.group(1)
+        if name in seen:
+            continue
+        seen.add(name)
+        helper = find_fn_body(text, name)
+        if helper is None:
+            continue
+        h_dash, h_marker = expr_guard_flags(text, helper, seen)
+        has_dash = has_dash or h_dash
+        has_marker = has_marker or h_marker
+    return has_dash, has_marker
+
+
 def argv_var_guarded(text: str, fn, body: str, var: str, pos: int) -> bool:
+    """Dataflow-check the effective argv value at one runner call.
+
+    Start from the last `let` binding before the call and walk later
+    reassignments/mutations in source order. `push`/`extend`/`insert`/`append`
+    only add their argument's guards; assignments, destructive methods and
+    `&mut` helper calls replace or may clear the value, so lost markers must
+    be re-established before the call. This rejects guarded bindings later
+    assigned or cleared.
+    """
     binding = local_argv_binding(text, fn, var, pos)
     if binding is None:
         return False
     start, end = binding
+    has_dash, has_marker = expr_guard_flags(text, body[start:end])
     tail = body[end : pos - fn[2]]
-    parts = [body[start:end]]
+    var_pat = rf"(?<![A-Za-z0-9_.]){re.escape(var)}"
+    events: list[tuple[int, str, int, int]] = []
+    for m in re.finditer(rf"{var_pat}\s*=(?!=)", tail):
+        stmt = statement_span(tail, m.end())
+        expr_end = m.end() + len(stmt)
+        if expr_end > 0 and tail[expr_end - 1 : expr_end] == ";":
+            expr_end -= 1
+        events.append((m.start(), "assign", m.end(), expr_end))
     for m in re.finditer(
-        rf"(?<![A-Za-z0-9_.]){re.escape(var)}\s*\.\s*"
-        rf"(?:push|extend|insert|append)\s*\(",
-        tail,
+        rf"{var_pat}\s*\.\s*([A-Za-z_]\w*)\s*\(", tail
     ):
-        open_idx = tail.find("(", m.start())
+        method = m.group(1)
+        if method not in ARGV_APPENDS and method not in ARGV_RESETS:
+            continue
+        open_idx = tail.find("(", m.end() - 1)
         close = matching_delim(tail, open_idx, "(", ")")
-        parts.append(tail[m.start() : close + 1])
-    for m in re.finditer(
-        rf"(?<![A-Za-z0-9_.]){re.escape(var)}\s*=(?!=)\s*",
-        tail,
-    ):
-        parts.append(statement_span(tail[m.end() :], 0))
-    return guarded_expr(text, "\n".join(parts))
+        events.append((m.start(), method, open_idx + 1, close))
+    for m in re.finditer(rf"&\s*mut\s+{re.escape(var)}\b", tail):
+        events.append((m.start(), "borrow", m.end(), m.end()))
+    for _, kind, arg_start, arg_end in sorted(events):
+        fragment = tail[arg_start:arg_end]
+        if kind == "assign":
+            has_dash, has_marker = expr_guard_flags(text, fragment)
+        elif kind in ARGV_APPENDS:
+            f_dash, f_marker = expr_guard_flags(text, fragment)
+            has_dash = has_dash or f_dash
+            has_marker = has_marker or f_marker
+        else:
+            has_dash, has_marker = False, False
+    return has_dash and has_marker
 
 
 def runner_call_guarded(text: str, pos: int) -> bool:
