@@ -51,6 +51,43 @@ pub(crate) fn ensure_dir(path: &Path) -> Result<PathBuf, StoreError> {
     fs::canonicalize(path).map_err(|error| io(path, error))
 }
 
+/// Create `dir` only after proving neither it nor any ancestor on its path is
+/// a symlink; returns the canonical directory. This closes the gap left by
+/// checking only the final leaf: `root/link/nested` with `link -> outside`
+/// would otherwise let `create_dir_all` make directories outside the tree.
+pub(crate) fn ensure_plain_dir(dir: &Path) -> Result<PathBuf, StoreError> {
+    let absolute = if dir.is_absolute() {
+        dir.to_path_buf()
+    } else {
+        std::env::current_dir()
+            .map_err(|error| io(dir, error))?
+            .join(dir)
+    };
+    let mut prefix = PathBuf::new();
+    for component in absolute.components() {
+        match component {
+            Component::CurDir => continue,
+            Component::ParentDir => {
+                prefix.pop();
+            }
+            other => prefix.push(other.as_os_str()),
+        }
+        match fs::symlink_metadata(&prefix) {
+            Ok(metadata) if metadata.file_type().is_symlink() => {
+                return Err(StoreError::Invalid(format!(
+                    "state path {} has a symlinked ancestor {}",
+                    dir.display(),
+                    prefix.display()
+                )));
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(io(&prefix, error)),
+        }
+    }
+    ensure_dir(&absolute)
+}
+
 /// FNV-1a 64 as 16 lowercase hex digits.
 ///
 /// The address names local content; it is not a cryptographic digest. The

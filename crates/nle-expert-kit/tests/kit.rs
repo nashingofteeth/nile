@@ -652,6 +652,14 @@ fn artifact_store_open_refuses_symlinked_root() {
         !outside.path().join("x.json").exists(),
         "nothing was created outside"
     );
+
+    let nested = link.join("nested");
+    let error = ArtifactStore::open(&nested).expect_err("symlinked ancestor must refuse");
+    assert!(matches!(error, StoreError::Invalid(_)), "{error:?}");
+    assert!(
+        !outside.path().join("nested").exists(),
+        "a symlinked ancestor must not create directories outside"
+    );
 }
 
 #[test]
