@@ -42,8 +42,8 @@ finish writes (S20 F20.1) and mark-running failures blocking later queued jobs
   update PLAN/ticket and run quick gate.
 
 ## Outcome
-- Branch `fix/audit-ui-serve-jobs`.
+- Branch `fix/audit-ui-serve-jobs`, commits `f50dbf83`, `a5afe4f3`, `f4c27aa3`.
 - Implemented all acceptance items; added guards in core actions/parse/text/
   intent, CLI playhead/grammar/backpressure, TUI hints/extend/idle flush,
   expert-kit artifact/run, and job startup tests.
-- Quick gate: pending (`scripts/check.sh --quick`).
+- Quick gate (`scripts/check.sh --quick`): 4,946 passed, 0 failed, 0 ignored.
