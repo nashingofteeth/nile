@@ -8,8 +8,8 @@ use crate::time::{
     format_seconds, whole_frames,
 };
 use crate::timeline::{
-    Clip, Gap, Segment, Track, TransitionSource, checked_offset_of_source, checked_source_time,
-    source_time,
+    Clip, Gap, Segment, Track, Transition, TransitionSource, checked_offset_of_source,
+    checked_source_time, source_time,
 };
 
 /// Snap one clip's media-clamped out-point onto the frame grid, keeping the
@@ -276,6 +276,117 @@ fn align_transition_sources(
 /// to the project grid. Either way a clip would read past EOF (the export falls
 /// short) and leave a fractional boundary for `snap` to land on the wrong side
 /// of.
+fn clamp_clip_segment(
+    c: &mut Clip,
+    media: &dyn Fn(u32) -> Option<Seconds>,
+    fps: Seconds,
+    zero: Seconds,
+    notes: &mut Vec<String>,
+) -> bool {
+    let Some(d) = media(c.asset) else {
+        return true;
+    };
+    // Keep the source range inside [0, media]: a negative in-point (an EDL
+    // source TC before its offset, say) reads before the file start.
+    let in_ = c.asset_in.max(zero);
+    let out = c.asset_out.min(d);
+    let (frames, new_out) = clamp_clip_out(in_, c.speed, out, d, fps);
+    if !frames.map_or(out > in_, |frames| frames >= 1) {
+        notes.push(format!("clip #{}: holds no whole frame — dropped", c.id));
+        return false;
+    }
+    if in_ != c.asset_in {
+        notes.push(format!(
+            "clip #{}: in {} → {}",
+            c.id,
+            format_seconds(&c.asset_in),
+            format_seconds(&in_)
+        ));
+    }
+    if new_out != c.asset_out {
+        notes.push(format!(
+            "clip #{}: out {} → {}",
+            c.id,
+            format_seconds(&c.asset_out),
+            format_seconds(&new_out)
+        ));
+    }
+    c.asset_in = in_;
+    c.asset_out = new_out;
+    true
+}
+
+fn clamp_transition_segment(
+    t: &mut Transition,
+    media: &dyn Fn(u32) -> Option<Seconds>,
+    fps: Seconds,
+    frame_secs: &dyn Fn(i64) -> Option<Seconds>,
+    notes: &mut Vec<String>,
+) -> bool {
+    let id = t.id;
+    let old_dur = t.dur;
+    // The duration lands on the frame grid; each source span stays inside its
+    // media at the same rate.
+    match whole_frames(t.dur, fps) {
+        Some(frames) if frames < 1 => {
+            notes.push(format!("transition #{id}: holds no whole frame — dropped"));
+            return false;
+        }
+        Some(frames) => {
+            if let Some(dur) = frame_secs(frames) {
+                if dur != t.dur {
+                    notes.push(format!(
+                        "transition #{id}: dur {} → {}",
+                        format_seconds(&t.dur),
+                        format_seconds(&dur)
+                    ));
+                }
+                t.dur = dur;
+            }
+        }
+        // A frame below the `Rational64` grid: `t.dur` is already the closest
+        // expressible duration.
+        None => {}
+    }
+    let mut outside = false;
+    let mut clamped = false;
+    for (keep_out, side) in [(true, &mut t.a), (false, &mut t.b)] {
+        match clamp_transition_side(side, old_dur, t.dur, media, keep_out) {
+            SideClamp::Outside => {
+                outside = true;
+                break;
+            }
+            SideClamp::Clamped => clamped = true,
+            SideClamp::Kept => {}
+        }
+    }
+    if outside {
+        notes.push(format!(
+            "transition #{id}: source span outside the media — dropped"
+        ));
+        return false;
+    }
+    if clamped {
+        notes.push(format!(
+            "transition #{id}: source span clamped inside the media"
+        ));
+    }
+    true
+}
+
+/// Keep one track's clips inside their media and on the frame grid. The
+/// source range is clamped to `[0, media]` (in-point ≥ 0, out-point ≤ the
+/// media's duration), then the timeline duration is snapped to whole frames
+/// (rounded, falling back to the floor when rounding would run past the media
+/// end). A clip shorter than one frame is dropped.
+/// `media` maps an asset id to its duration; `fps` is the timeline's frame
+/// rate. Returns one note per adjusted or dropped clip.
+///
+/// Every write path needs this: a Kdenlive rate conform can round an out-point
+/// a hair past the file's end, and `reconstruct` snaps a rendered file's end up
+/// to the project grid. Either way a clip would read past EOF (the export falls
+/// short) and leave a fractional boundary for `snap` to land on the wrong side
+/// of.
 pub fn clamp_to_media(
     track: &mut Track,
     media: &dyn Fn(u32) -> Option<Seconds>,
@@ -299,115 +410,29 @@ pub fn clamp_to_media(
         .collect();
     let mut drop = vec![false; track.segments.len()];
     for (index, segment) in track.segments.iter_mut().enumerate() {
-        match segment {
+        let keep = match segment {
             // A non-positive speed has no sane clamp — leave it for
             // `validate()` to reject rather than dividing by zero here.
-            Segment::Clip(c) if c.speed <= zero => {}
-            Segment::Clip(c) => {
-                let Some(d) = media(c.asset) else {
-                    continue;
-                };
-                // Keep the source range inside [0, media]: a negative in-point
-                // (an EDL source TC before its offset, say) reads before the
-                // file start.
-                let in_ = c.asset_in.max(zero);
-                let out = c.asset_out.min(d);
-                let (frames, new_out) = clamp_clip_out(in_, c.speed, out, d, fps);
-                if !frames.map_or(out > in_, |frames| frames >= 1) {
-                    notes.push(format!("clip #{}: holds no whole frame — dropped", c.id));
-                    drop[index] = true;
-                    continue;
-                }
-                if in_ != c.asset_in {
-                    notes.push(format!(
-                        "clip #{}: in {} → {}",
-                        c.id,
-                        format_seconds(&c.asset_in),
-                        format_seconds(&in_)
-                    ));
-                }
-                if new_out != c.asset_out {
-                    notes.push(format!(
-                        "clip #{}: out {} → {}",
-                        c.id,
-                        format_seconds(&c.asset_out),
-                        format_seconds(&new_out)
-                    ));
-                }
-                c.asset_in = in_;
-                c.asset_out = new_out;
-            }
+            Segment::Clip(c) if c.speed <= zero => true,
+            Segment::Clip(c) => clamp_clip_segment(c, media, fps, zero, &mut notes),
             Segment::Transition(t) => {
-                let id = t.id;
-                let old_dur = t.dur;
-                // The duration lands on the frame grid; each source span stays
-                // inside its media at the same rate.
-                match whole_frames(t.dur, fps) {
-                    Some(frames) if frames < 1 => {
-                        notes.push(format!("transition #{id}: holds no whole frame — dropped"));
-                        drop[index] = true;
-                        continue;
-                    }
-                    Some(frames) => {
-                        if let Some(dur) = frame_secs(frames) {
-                            if dur != t.dur {
-                                notes.push(format!(
-                                    "transition #{id}: dur {} → {}",
-                                    format_seconds(&t.dur),
-                                    format_seconds(&dur)
-                                ));
-                            }
-                            t.dur = dur;
-                        }
-                    }
-                    // A frame below the `Rational64` grid: `t.dur` is already
-                    // the closest expressible duration.
-                    None => {}
-                }
-                let mut outside = false;
-                let mut clamped = false;
-                for (keep_out, side) in [(true, &mut t.a), (false, &mut t.b)] {
-                    match clamp_transition_side(side, old_dur, t.dur, media, keep_out) {
-                        SideClamp::Outside => {
-                            outside = true;
-                            break;
-                        }
-                        SideClamp::Clamped => clamped = true,
-                        SideClamp::Kept => {}
-                    }
-                }
-                if outside {
-                    notes.push(format!(
-                        "transition #{id}: source span outside the media — dropped"
-                    ));
-                    drop[index] = true;
-                    continue;
-                }
-                if clamped {
-                    notes.push(format!(
-                        "transition #{id}: source span clamped inside the media"
-                    ));
-                }
+                clamp_transition_segment(t, media, fps, &frame_secs, &mut notes)
             }
             Segment::Text(t) => {
-                if !snap_named_duration(&mut t.duration, "text", t.id, fps, &frame_secs, &mut notes)
-                {
-                    drop[index] = true;
-                }
+                snap_named_duration(&mut t.duration, "text", t.id, fps, &frame_secs, &mut notes)
             }
-            Segment::Adjustment(a) => {
-                if !snap_named_duration(
-                    &mut a.duration,
-                    "adjustment",
-                    a.id,
-                    fps,
-                    &frame_secs,
-                    &mut notes,
-                ) {
-                    drop[index] = true;
-                }
-            }
-            Segment::Gap(_) => {}
+            Segment::Adjustment(a) => snap_named_duration(
+                &mut a.duration,
+                "adjustment",
+                a.id,
+                fps,
+                &frame_secs,
+                &mut notes,
+            ),
+            Segment::Gap(_) => true,
+        };
+        if !keep {
+            drop[index] = true;
         }
     }
     align_transition_sources(track, &old_clips, &mut drop, media, &mut notes);
