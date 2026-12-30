@@ -50,6 +50,7 @@ impl ProjectStore for Project {
         let project: Project = serde_json::from_str(&text)?;
         project.validate()?;
         project.check_source_bounds()?;
+        project.invariants()?;
         Ok(project)
     }
 
@@ -68,6 +69,7 @@ impl ProjectStore for Project {
         }
         self.validate()?;
         self.check_source_bounds()?;
+        self.invariants()?;
         let real = std::fs::canonicalize(path).ok();
         let path = real.as_deref().unwrap_or(path);
         let mut json = serde_json::to_string_pretty(self)?;

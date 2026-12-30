@@ -28,13 +28,16 @@ pub(super) fn check_crop_stable(
             out.detail = Some(format!("clip #{id} is not in sequence #{}", ctx.sequence));
             return out;
         };
-        let Some(crop) = clip
+        let mut crops = clip
             .effects
             .iter()
-            .find(|effect| matches!(effect, Effect::Crop { .. }))
-        else {
+            .filter(|effect| matches!(effect, Effect::Crop { .. }));
+        let Some(crop) = crops.next() else {
             continue; // no crop: nothing to stabilise
         };
+        if crops.next().is_some() {
+            return failed(out, format!("clip #{id} has multiple crop effects"));
+        }
         let Some((from, to)) = run_window(&run, ctx.span, start) else {
             continue;
         };

@@ -37,11 +37,7 @@ impl DocumentStore for Document {
             project.bump_revision();
         }
         project.validate()?;
-        debug_assert!(
-            project.invariants().is_ok(),
-            "model invariants after save clamp: {:?}",
-            project.invariants()
-        );
+        project.invariants()?;
         project.save(path)?;
         let (_, histories) = std::mem::take(self).into_parts();
         *self = Document::with_histories(project, histories);
