@@ -832,6 +832,7 @@ fn hostile_frame_fields() {
     let mut project: serde_json::Value =
         serde_json::from_str(&s.read(P)).expect("the base project");
     project["sequences"][0]["fps"] = json!("1/9223372036854775807");
+    project["sequences"][0]["playhead"] = json!("0/1");
     s.write(P, &serde_json::to_string_pretty(&project).expect("json"));
     for argv in [
         &["speed", "1", "200"][..],

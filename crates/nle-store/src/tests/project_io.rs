@@ -466,6 +466,10 @@ fn a_persisted_base_track_cannot_opt_out_of_sync() {
 fn a_dip_transition_round_trips_and_a_malformed_color_refuses_load() {
     let mut p = sample_project();
     let id = p.next_clip_id().unwrap();
+    let asset = match p.timeline.video_track().unwrap().segments.last() {
+        Some(Segment::Clip(clip)) => clip.asset,
+        other => panic!("expected trailing clip, got {other:?}"),
+    };
     p.timeline
         .video_track_mut()
         .unwrap()
@@ -481,9 +485,9 @@ fn a_dip_transition_round_trips_and_a_malformed_color_refuses_load() {
                 },
             },
             a: TransitionSource::Clip {
-                asset: 1,
-                src_in: Seconds::from_integer(0),
-                src_out: Seconds::from_integer(1),
+                asset,
+                src_in: Seconds::from_integer(5),
+                src_out: Seconds::from_integer(6),
                 effects: Vec::new(),
                 owner: None,
             },
@@ -599,4 +603,73 @@ fn validate_refuses_a_negative_playhead_even_when_saving() {
         Err(ProjectError::NegativePlayhead(1))
     ));
     assert!(!path.exists(), "a refused save writes nothing");
+}
+
+#[test]
+fn load_and_save_refuse_model_invariant_violations() {
+    let dir = tempfile::tempdir().unwrap();
+
+    let mut gaps = sample_project();
+    gaps.timeline.video_track_mut().unwrap().segments = vec![
+        Segment::Gap(Gap {
+            duration: Seconds::from_integer(1),
+        }),
+        Segment::Gap(Gap {
+            duration: Seconds::from_integer(1),
+        }),
+    ];
+    assert!(
+        gaps.validate().is_ok(),
+        "structural validation still accepts gaps"
+    );
+    let err = gaps
+        .invariants()
+        .expect_err("adjacent gaps violate invariants");
+    assert!(err.to_string().contains("adjacent gaps"), "{err}");
+    let gap_save = dir.path().join("gaps-save.json");
+    assert!(matches!(
+        gaps.save(&gap_save),
+        Err(ProjectError::Invariant(_))
+    ));
+    assert!(!gap_save.exists(), "a refused save writes nothing");
+    let gap_load = dir.path().join("gaps-load.json");
+    std::fs::write(
+        &gap_load,
+        serde_json::to_string_pretty(&gaps).expect("json"),
+    )
+    .unwrap();
+    let err = Project::load(&gap_load).expect_err("adjacent gaps refuse load");
+    assert!(err.to_string().contains("adjacent gaps"), "{err}");
+
+    let mut playhead = sample_project();
+    playhead.playhead = Seconds::from_integer(999);
+    assert!(
+        playhead.validate().is_ok(),
+        "negative check passes positive"
+    );
+    let err = playhead.invariants().expect_err("playhead past end");
+    assert!(err.to_string().contains("playhead"), "{err}");
+    let ph_save = dir.path().join("ph-save.json");
+    assert!(matches!(
+        playhead.save(&ph_save),
+        Err(ProjectError::Invariant(_))
+    ));
+    assert!(!ph_save.exists(), "a refused playhead save writes nothing");
+    let ph_load = dir.path().join("ph-load.json");
+    std::fs::write(
+        &ph_load,
+        serde_json::to_string_pretty(&playhead).expect("json"),
+    )
+    .unwrap();
+    let err = Project::load(&ph_load).expect_err("out-of-range playhead refuses load");
+    assert!(err.to_string().contains("playhead"), "{err}");
+
+    let mut dup = sample_project();
+    if let Segment::Clip(c) = &mut dup.timeline.video_track_mut().unwrap().segments[0] {
+        c.effects = vec![Effect::eq(0.1, 1.0, 1.0), Effect::eq(0.2, 1.0, 1.0)];
+    }
+    let dup_path = dir.path().join("dup.json");
+    std::fs::write(&dup_path, serde_json::to_string_pretty(&dup).unwrap()).unwrap();
+    let err = Project::load(&dup_path).expect_err("duplicate effect kinds refuse load");
+    assert!(err.to_string().contains("duplicate eq effect"), "{err}");
 }

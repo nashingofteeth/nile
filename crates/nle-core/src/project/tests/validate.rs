@@ -443,3 +443,49 @@ fn validate_checks_full_fade_owner_identity() {
         ordinary.validate()
     );
 }
+
+#[test]
+fn duplicate_effect_kinds_are_refused_on_load_validation() {
+    use crate::timeline::{AdjustmentSegment, Effect};
+
+    let mut p = sample_project();
+    if let Segment::Clip(c) = &mut p.timeline.video_track_mut().unwrap().segments[0] {
+        c.effects = vec![Effect::eq(0.1, 1.0, 1.0), Effect::eq(0.2, 1.0, 1.0)];
+    }
+    let err = p.validate().expect_err("duplicate clip effects");
+    assert!(err.to_string().contains("duplicate eq effect"), "{err}");
+
+    let mut p = sample_project();
+    p.timeline
+        .video_track_mut()
+        .unwrap()
+        .segments
+        .push(Segment::Adjustment(AdjustmentSegment {
+            id: 9,
+            duration: Seconds::from_integer(1),
+            effects: vec![Effect::eq(0.1, 1.0, 1.0), Effect::eq(0.2, 1.0, 1.0)],
+        }));
+    let err = p.validate().expect_err("duplicate adjustment effects");
+    assert!(err.to_string().contains("duplicate eq effect"), "{err}");
+
+    let mut p = sample_project();
+    p.timeline
+        .video_track_mut()
+        .unwrap()
+        .segments
+        .push(Segment::Transition(Transition {
+            id: 9,
+            dur: Seconds::from_integer(1),
+            kind: TransitionKind::Dissolve,
+            a: TransitionSource::Clip {
+                asset: 1,
+                src_in: Seconds::from_integer(0),
+                src_out: Seconds::from_integer(1),
+                effects: vec![Effect::eq(0.1, 1.0, 1.0), Effect::eq(0.2, 1.0, 1.0)],
+                owner: None,
+            },
+            b: TransitionSource::Black,
+        }));
+    let err = p.validate().expect_err("duplicate transition side effects");
+    assert!(err.to_string().contains("duplicate eq effect"), "{err}");
+}
