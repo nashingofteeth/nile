@@ -39,21 +39,25 @@ append/track/force flags (S18 F18.7).
   return, and clap/work flag validation; update docs/PLAN/ticket.
 
 ## Outcome
-- Branch `fix/audit-interchange`, commit `8281e595`; review follow-ups
-  `25e42c56` (legal non-base sync state in OTIO lossy test) and `651c7860`
-  (detect work-function flag unit guard, corrected pitfall citation and
-  contract test).
+- Branch `fix/audit-interchange`, commit range `8281e595..HEAD`; review
+  follow-ups `25e42c56` (legal non-base sync state in OTIO lossy test),
+  `651c7860` (detect work-function flag unit guard, corrected pitfall
+  citation and contract test), and `c8f45f95` (ATEM unindexed partial
+  re-declaration keeps existing sources; contract test cites a detect test
+  symbol).
 - `otio::build_resolved` + clip `(raw_path, path)` keys in import;
   `ATEM` source/header fallback uses list position; `media_reference` checks
   both start and duration declared rates; `otio_export` adds `TrackSync` and
   `Link` lossy kinds; `match_asset` stops at the first non-empty tier;
   `detect-edits` clap attributes and `validate_detect_args` enforce append
   pairing and force conflict.
-- Tests: core ATEM header file map, OTIO bad available start rate, OTIO
-  raw/decoded `build_resolved`, OTIO export typed lossy/strict; CLI OTIO
-  raw/decoded round-trip, ATEM missing-index import, ambiguous exact import
-  match, detect-edits flag refusal plus direct `detect_edits_work` unit
-  refusal and pitfall-guard contract.
-- Quick gate (`scripts/check.sh --quick`): 4,943 passed, 0 failed, 0 ignored.
-  at `8281e595`; pending rerun after these test/doc-only follow-up commits
-  (primary runs it).
+- Tests: core ATEM header file map, ATEM unindexed partial re-declaration,
+  OTIO bad available start rate, OTIO raw/decoded `build_resolved`, OTIO
+  export typed lossy/strict; CLI OTIO raw/decoded round-trip, ATEM
+  missing-index import, ambiguous exact import match, detect-edits flag
+  refusal plus direct `detect_edits_work` unit refusal and pitfall-guard
+  contract.
+- Quick gate (`scripts/check.sh --quick`): 4,943 passed, 0 failed, 0 ignored
+  on the branch after review follow-ups `25e42c56` and `651c7860` (4,941
+  before them); this review-fix commit adds one ATEM test and the primary
+  reruns the gate.

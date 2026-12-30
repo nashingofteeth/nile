@@ -149,7 +149,7 @@ class ReviewLoopContract(unittest.TestCase):
         doc = read("docs/pitfalls/detect-edits.md")
         guards = doc.split("Guards:", 1)[1]
         for path, symbol in [
-            ("crates/nle-core/src/detect.rs", "fn reconstruct"),
+            ("crates/nle-core/src/detect.rs", "fn no_cuts_is_one_shot"),
             (
                 "crates/nle-cli/tests/behaviour_detect.rs",
                 "fn detect_edits_append_snaps_to_the_project_grid",
