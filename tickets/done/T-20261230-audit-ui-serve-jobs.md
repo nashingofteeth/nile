@@ -58,5 +58,4 @@ finish writes (S20 F20.1) and mark-running failures blocking later queued jobs
   failed terminal writes both stay terminal and retry deterministically;
   ArtifactStore allows contained system symlink ancestors while still
   refusing escaping ancestor links and leaf symlinks.
-- Quick gate (`scripts/check.sh --quick`): 4,953 passed, 0 failed, 0 ignored;
-  rerun pending after second-round review fixes (primary reruns).
+- Quick gate (`scripts/check.sh --quick`): 4,956 passed, 0 failed, 0 ignored.
