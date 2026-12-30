@@ -57,14 +57,42 @@ fn absurd_fps_import_otio_and_atem() {
         "{\"version\":1,\"masterTimecode\":\"00:00:00:00\",\"mixEffectBlocks\":[{\"source\":0,\"onAir\":true}],\"sources\":[{\"_index_\":0,\"name\":\"Camera 1\",\"file\":\"red.mp4\",\"startTimecode\":\"00:00:00:00\"}]}\n\
          {\"masterTimecode\":\"00:00:01:00\",\"mixEffectBlocks\":[{\"source\":0,\"onAir\":false}]}\n",
     );
-    for argv in [
+
+    // OTIO accepts the extreme rate on this branch and keeps the timeline
+    // shape; the project must load and still carry the imported assets.
+    let otio = s.run_on(
+        "otio-fps.json",
         &[
             "import-otio",
             "one.otio",
             "--fps",
             "9223372036854775807/86400",
             "--force",
-        ][..],
+        ],
+    );
+    let text = merged(&otio);
+    assert!(!text.contains("panicked"), "{text}");
+    assert_eq!(otio.status.code(), Some(0), "{text}");
+    s.assert_loads_on("absurd fps OTIO import", "otio-fps.json", &text);
+    let shown: Value =
+        serde_json::from_str(&s.ok_on("otio-fps.json", &["show", "--json"])).expect("show json");
+    assert_eq!(shown["sequences"][0]["fps"], "9223372036854775807/86400");
+    let paths: Vec<&str> = shown["media"]
+        .as_array()
+        .expect("media")
+        .iter()
+        .filter_map(|media| media["path"].as_str())
+        .collect();
+    for name in ["red.mp4", "green.mp4", "blue.mp4"] {
+        assert!(
+            paths.iter().any(|path| path.ends_with(name)),
+            "{name} missing from imported project: {paths:?}"
+        );
+    }
+
+    // ATEM refuses the extreme rate while deriving frame times.
+    let atem = s.run_on(
+        "atem-fps.json",
         &[
             "import-atem",
             "one.jsonl",
@@ -73,16 +101,23 @@ fn absurd_fps_import_otio_and_atem() {
             "--fps",
             "9223372036854775807/86400",
             "--force",
-        ][..],
-    ] {
-        let out = s.run_on("fps.json", argv);
-        let text = merged(&out);
-        assert!(!text.contains("panicked"), "{argv:?}: {text}");
-        assert!(matches!(out.status.code(), Some(0 | 1)), "{argv:?}: {text}");
-        if s.file("fps.json").exists() {
-            let _ = s.insist("absurd fps import", "fps.json", &["show", "--json"]);
-        }
+        ],
+    );
+    let text = merged(&atem);
+    assert!(!text.contains("panicked"), "{text}");
+    assert_eq!(atem.status.code(), Some(1), "{text}");
+    let lower = text.to_ascii_lowercase();
+    assert!(
+        ["frame", "rate", "fps"]
+            .iter()
+            .any(|word| lower.contains(word)),
+        "refusal must name the frame rate: {text}"
+    );
+    if s.file("atem-fps.json").exists() {
+        s.assert_loads_on("absurd fps ATEM refusal", "atem-fps.json", &text);
     }
+
+    // `frames` refuses before rendering an absurd number of frames.
     let out = s.run(&[
         "frames",
         "--asset",
@@ -100,7 +135,14 @@ fn absurd_fps_import_otio_and_atem() {
     ]);
     let text = merged(&out);
     assert!(!text.contains("panicked"), "{text}");
-    assert!(matches!(out.status.code(), Some(0 | 1)), "{text}");
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    let lower = text.to_ascii_lowercase();
+    assert!(lower.contains("frames would be written"), "{text}");
+    assert!(
+        lower.contains("limit 1000") && lower.contains("fps"),
+        "{text}"
+    );
+    assert!(!s.file("frout").exists(), "refused frames wrote {text}");
     s.assert_loads("absurd fps frames", &text);
 }
 

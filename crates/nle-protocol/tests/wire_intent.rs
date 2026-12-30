@@ -308,6 +308,14 @@ fn intent_wire_docs_do_not_require_prior_approval() {
         ("call/mod.rs", include_str!("../src/call/mod.rs")),
         ("intent_client.rs", include_str!("../src/intent_client.rs")),
         ("rpc.rs", include_str!("../src/rpc.rs")),
+        (
+            "core intent mod",
+            include_str!("../../nle-core/src/intent/mod.rs"),
+        ),
+        (
+            "cli intent",
+            include_str!("../../nle-cli/src/cli/intent.rs"),
+        ),
     ] {
         let lower = text.to_ascii_lowercase();
         for needle in [

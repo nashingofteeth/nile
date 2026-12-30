@@ -53,7 +53,7 @@ pub(crate) enum IntentCmd {
         #[arg(long, default_value = "")]
         reason: String,
     },
-    /// Apply an approved/skipped intent as one undoable edit
+    /// Apply a proposed, approved or skipped intent as one undoable edit
     Apply {
         /// Intent id to apply
         id: u64,

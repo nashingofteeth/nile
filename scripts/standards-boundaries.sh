@@ -434,6 +434,29 @@ EOF
   restore
 
   cat > "$tmp/crates/nle-cli/src/bad_call.rs" <<'EOF'
+fn bad() {
+    let args = vec!["-y".to_string()];
+    let _unrelated = vec!["--".to_string(), local_path_arg("x")];
+    let _ = nle_ffmpeg::trim::run_ffmpeg(&args);
+}
+EOF
+  expect_fail "unrelated guarded vec cannot guard run_ffmpeg caller"
+  restore
+
+  cat > "$tmp/crates/nle-cli/src/bad_call.rs" <<'EOF'
+fn guarded_elsewhere() -> Vec<String> {
+    vec!["--".to_string(), local_path_arg("x")]
+}
+fn bad() {
+    let args = vec!["-y".to_string()];
+    let _other = guarded_elsewhere();
+    let _ = nle_ffmpeg::trim::run_ffmpeg(&args);
+}
+EOF
+  expect_fail "unrelated guarded helper cannot guard run_ffmpeg caller"
+  restore
+
+  cat > "$tmp/crates/nle-cli/src/bad_call.rs" <<'EOF'
 fn ok() {
     let args = vec!["--".to_string(), local_path_arg(output)];
     let _ = nle_ffmpeg::trim::run_ffmpeg(&args);
@@ -1481,42 +1504,144 @@ RUNNER_CALL = re.compile(
 )
 
 
+def body_has_marker(text: str, body: str, seen: set[str] | None = None) -> bool:
+    if MARKER.search(body):
+        return True
+    if seen is None:
+        seen = set()
+    for m in re.finditer(r"\b([A-Za-z_]\w*)\s*\(", body):
+        name = m.group(1)
+        if name in seen:
+            continue
+        seen.add(name)
+        helper = find_fn_body(text, name)
+        if helper is not None and body_has_marker(text, helper, seen):
+            return True
+    return False
+
+
 def body_has_guarded_argv(text: str, body: str) -> bool:
     if builder_has_markers(body):
         return True
     if '"--"' not in body:
         return False
-    for m in re.finditer(r"\b([A-Za-z_]\w*)\s*\(", body):
+    return body_has_marker(text, body)
+
+
+def split_first_arg(call_args: str) -> str:
+    depth = 0
+    i = 0
+    while i < len(call_args):
+        literal = skip_literal(call_args, i)
+        if literal is not None:
+            i = literal
+            continue
+        ch = call_args[i]
+        if ch in "({[":
+            depth += 1
+        elif ch in ")}]":
+            depth = max(0, depth - 1)
+        elif ch == "," and depth == 0:
+            return call_args[:i]
+        i += 1
+    return call_args
+
+
+def guarded_expr(text: str, expr: str) -> bool:
+    if builder_has_markers(expr):
+        return True
+    for m in re.finditer(r"\b([A-Za-z_]\w*)\s*\(", expr):
         helper = find_fn_body(text, m.group(1))
-        if helper is not None and MARKER.search(helper):
+        if helper is not None and body_has_guarded_argv(text, helper):
             return True
     return False
+
+
+def local_argv_binding(text: str, fn, var: str, pos: int):
+    body_start = fn[2]
+    body = text[body_start : fn[3]]
+    rel_pos = pos - body_start
+    pattern = re.compile(rf"\blet\s+(?:mut\s+)?{re.escape(var)}\b")
+    best = None
+    for m in pattern.finditer(body[:rel_pos]):
+        i = m.end()
+        depth = 0
+        while i < rel_pos:
+            literal = skip_literal(body, i)
+            if literal is not None:
+                i = literal
+                continue
+            ch = body[i]
+            if ch in "([{":
+                depth += 1
+            elif ch in ")]}":
+                depth = max(0, depth - 1)
+            elif ch in "=;" and depth == 0:
+                break
+            i += 1
+        if i >= rel_pos or body[i] != "=":
+            continue
+        if i + 1 < len(body) and body[i + 1] in "=>":
+            continue
+        start = i + 1
+        end = start
+        depth = 0
+        while end < len(body):
+            literal = skip_literal(body, end)
+            if literal is not None:
+                end = literal
+                continue
+            ch = body[end]
+            if ch in "([{":
+                depth += 1
+            elif ch in ")]}":
+                depth = max(0, depth - 1)
+            elif ch == ";" and depth == 0:
+                break
+            end += 1
+        best = (start, end)
+    return best
+
+
+def argv_var_guarded(text: str, fn, body: str, var: str, pos: int) -> bool:
+    binding = local_argv_binding(text, fn, var, pos)
+    if binding is None:
+        return False
+    start, end = binding
+    tail = body[end : pos - fn[2]]
+    parts = [body[start:end]]
+    for m in re.finditer(
+        rf"(?<![A-Za-z0-9_.]){re.escape(var)}\s*\.\s*"
+        rf"(?:push|extend|insert|append)\s*\(",
+        tail,
+    ):
+        open_idx = tail.find("(", m.start())
+        close = matching_delim(tail, open_idx, "(", ")")
+        parts.append(tail[m.start() : close + 1])
+    for m in re.finditer(
+        rf"(?<![A-Za-z0-9_.]){re.escape(var)}\s*=(?!=)\s*",
+        tail,
+    ):
+        parts.append(statement_span(tail[m.end() :], 0))
+    return guarded_expr(text, "\n".join(parts))
 
 
 def runner_call_guarded(text: str, pos: int) -> bool:
     fn = enclosing_fn(text, pos)
     if fn is None or fn[0] in RUNNER_DEFS:
         return True
-    body = text[fn[2] : fn[3]]
-    if body_has_guarded_argv(text, body):
-        return True
     open_idx = text.find("(", pos)
     if open_idx < 0:
         return False
     call_args = balanced_call_args(text, open_idx)
-    for m in re.finditer(
-        r"\blet\s+(?:mut\s+)?([A-Za-z_]\w*)[^=;]*=\s*([A-Za-z_]\w*)\s*\(",
-        body,
-    ):
-        helper = find_fn_body(text, m.group(2))
-        if helper is not None and body_has_guarded_argv(text, helper):
-            return True
+    arg = split_first_arg(call_args).strip()
+    ident = re.fullmatch(r"&?\s*(?:mut\s+)?([A-Za-z_]\w*)(?:\[\.\.\])?", arg)
+    if ident:
+        var = ident.group(1)
+        body = text[fn[2] : fn[3]]
+        return argv_var_guarded(text, fn, body, var, pos)
     # Inline helper argument such as `run_ffmpeg(&frame_args(spec))`.
-    for m in re.finditer(r"\b([A-Za-z_]\w*)\s*\(", call_args):
-        helper = find_fn_body(text, m.group(1))
-        if helper is not None and body_has_guarded_argv(text, helper):
-            return True
-    return False
+    return guarded_expr(text, arg)
 
 
 for path in files_under("crates"):

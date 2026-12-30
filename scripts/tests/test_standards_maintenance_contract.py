@@ -77,6 +77,13 @@ class StandardsMaintenanceContract(unittest.TestCase):
         rule = next(r for r in rules() if r["id"] == "AGENTS.28")
         self.assertIn("test:crates/nle-core/src/document/tests/sequence.rs", rule["enforced_by"])
 
+    def test_annotations_035_cites_source_word_guards(self):
+        rule = next(r for r in rules() if r["id"] == "PITFALLS.annotations.035")
+        self.assertIn(
+            "test:crates/nle-core/src/expect/tests/words.rs",
+            rule["enforced_by"],
+        )
+
     def test_plan_registry_totals_match_report(self):
         report = subprocess.run(
             [str(ROOT / "scripts/standards.sh"), "--report"],

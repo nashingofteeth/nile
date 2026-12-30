@@ -628,7 +628,11 @@ impl Sandbox {
     }
 
     pub fn assert_loads(&self, label: &str, context: &str) {
-        let project = <nle_core::Project as nle_store::ProjectStore>::load(&self.file(P))
+        self.assert_loads_on(label, P, context);
+    }
+
+    pub fn assert_loads_on(&self, label: &str, project: &str, context: &str) {
+        let project = <nle_core::Project as nle_store::ProjectStore>::load(&self.file(project))
             .unwrap_or_else(|e| panic!("[{label}] bad project: {e}\n{context}"));
         let secs = nle_core::secs_f64(&project.timeline.end());
         assert!(
