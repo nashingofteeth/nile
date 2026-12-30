@@ -145,6 +145,29 @@ class ReviewLoopContract(unittest.TestCase):
                 stale.search(text), f"stale /review in {path.relative_to(ROOT)}"
             )
 
+    def test_pitfall_guards_resolve(self):
+        doc = read("docs/pitfalls/detect-edits.md")
+        guards = doc.split("Guards:", 1)[1]
+        for path, symbol in [
+            ("crates/nle-core/src/detect.rs", "fn reconstruct"),
+            (
+                "crates/nle-cli/tests/behaviour_detect.rs",
+                "fn detect_edits_append_snaps_to_the_project_grid",
+            ),
+            (
+                "crates/nle-cli/src/cmd/detect.rs",
+                "fn detect_work_refuses_unpaired_track_and_force_without_clap",
+            ),
+        ]:
+            self.assertIn(path, guards, f"detect-edits guard citation missing {path}")
+            target = ROOT / path
+            self.assertTrue(target.is_file(), f"pitfall guard path missing: {path}")
+            self.assertIn(
+                symbol,
+                target.read_text(),
+                f"pitfall guard citation {path} no longer names the test",
+            )
+
     def test_queue_covers_new_surfaces_and_the_registry(self):
         queue = read("scripts/review/queue.md")
         for needle in [

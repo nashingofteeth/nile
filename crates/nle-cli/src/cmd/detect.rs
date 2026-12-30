@@ -385,3 +385,53 @@ fn append_snap_fps(
     });
     Ok((snap_fps, note))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args<'a>(
+        project: &'a Path,
+        file: &'a Path,
+        append: bool,
+        track: Option<usize>,
+        force: bool,
+    ) -> DetectArgs<'a> {
+        DetectArgs {
+            project,
+            file,
+            threshold: 0.4,
+            min_shot: "0.5",
+            black_min: "0.1",
+            no_gaps: false,
+            fps: Some("30"),
+            video_only: false,
+            list: false,
+            append,
+            track,
+            force,
+        }
+    }
+
+    #[test]
+    fn detect_work_refuses_unpaired_track_and_force_without_clap() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let project = dir.path().join("nile.json");
+        let file = dir.path().join("missing.mp4");
+        let err = detect_edits_work(args(&project, &file, false, Some(1), false))
+            .map(|_| ())
+            .expect_err("--track without --append must be refused");
+        assert!(err.to_string().contains("--track needs --append"), "{err}");
+        assert!(!project.exists(), "refusal must not write a project");
+
+        let err = detect_edits_work(args(&project, &file, true, None, true))
+            .map(|_| ())
+            .expect_err("--append with --force must be refused");
+        assert!(
+            err.to_string()
+                .contains("--append and --force are mutually exclusive"),
+            "{err}"
+        );
+        assert!(!project.exists(), "refusal must not write a project");
+    }
+}
