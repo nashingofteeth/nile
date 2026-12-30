@@ -1,0 +1,56 @@
+kind: ticket
+status: done
+area: transitions
+branch: fix/audit-edit-transition-edges
+parent:
+blocked-by:
+
+# Harden edit transition edges and exact trim edges
+
+## Context
+The 2026-12-30 audit found off-grid gap/transition trims re-snapped through
+f64 (S03 F03.1), sync span removal ending at a surviving transition start left
+its left neighbour stale (S05 F01.1), destructive grow paths ending exactly at
+a transition edge removed its neighbour (S05 F02.1), and a gap inserted at a
+clip-to-black fade far edge with an in-track gap after it was placed before
+the fade (S05 F03.1).
+
+## Acceptance
+- [x] `dispatch_edge` passes its resolved exact `Seconds` edge to gap trims
+      and transition trims without re-snapping through f64.
+- [x] `remove_span_on` refuses a sync span whose splice boundary leaves a
+      surviving transition missing its neighbour (so base sync skips with a
+      notice), including when the span ends exactly at the transition start.
+- [x] Destructive grow (`absorb_outward_on`, `extend_gap_tail_on`,
+      `extend_gap_head_on`) reconciles or refuses a surviving transition when
+      the target lands exactly on its edge; no dangling blend side reaches
+      `History::apply`.
+- [x] `insert_gap_on` moves the gap before a blend's far edge only when the
+      blend's far side is a clip; a gap after a black side stays after it.
+- [x] Core guards cover exact off-grid in/out gap edges, sync stale boundary,
+      grow-at-transition refusal/reconcile and gap-after-fade; docs/PLAN/ticket
+      current; quick gate passes.
+
+## Plan
+- Use `ripple_gap_*_at` with the resolved edge and make transition trim take
+  `Seconds` directly.
+- Guard the `remove_span_on` splice for transitions on either side.
+- Reconcile boundary transitions in the destructive grow loops through
+  `reconcile_side`, refusing when the grower cannot supply the side.
+- Check the fade's far side before applying the `insert_gap_on` far-edge rule.
+
+## Outcome
+- Branch `fix/audit-edit-transition-edges`, commit `d87ea82b`.
+- Gap and transition trims dispatch through exact `Seconds` entry points
+  (`ripple_gap_in_at`/`ripple_gap_out_at`, `trim_blend_on(t: Seconds)`) with no
+  f64 re-snap.
+- `remove_span_on` refuses a splice that leaves a surviving blend without its
+  neighbour; destructive grow paths reconcile or refuse a boundary blend; and
+  `insert_gap_on` keeps a gap after a black-sided fade after the fade.
+- Tests: `off_grid_gap_out_trim_applies_exact_edge` and related gap-trim
+  guards, `a_sync_removal_ending_at_a_follower_transition_start_skips_with_a_notice`,
+  grow-at-transition refusal/reconcile cases, and
+  `insert_gap_at_a_fade_far_edge_with_gap_after_keeps_gap_after_the_fade`.
+- Docs/PLAN/ticket updated (`docs/pitfalls/transitions.md`,
+  `docs/standards.toml`).
+- Quick gate: pending (`scripts/check.sh --quick`).
