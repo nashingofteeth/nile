@@ -385,6 +385,27 @@ fn effect_geometry_agrees_with_the_chain_it_renders() {
 }
 
 #[test]
+fn chain_exact_pins_scale_threads_for_keyed_passes() {
+    let effects = [Effect::scale(50.0, 50.0)];
+    let canvas = (1920, 1080);
+    let chain = Effect::chain(&effects, canvas);
+    assert!(chain.contains("scale=960:540,"), "{chain}");
+    assert!(!chain.contains("threads=1"), "{chain}");
+    let exact = Effect::chain_exact(&effects, canvas);
+    assert!(exact.contains("scale=960:540:threads=1"), "{exact}");
+
+    let matte = [Effect::image_matte("m.png".into())];
+    let matte_chain = Effect::chain(&matte, canvas);
+    assert!(matte_chain.contains("scale=1920:1080,"), "{matte_chain}");
+    assert!(!matte_chain.contains("threads=1"), "{matte_chain}");
+    let matte_exact = Effect::chain_exact(&matte, canvas);
+    assert!(
+        matte_exact.contains("scale=1920:1080:threads=1,"),
+        "{matte_exact}"
+    );
+}
+
+#[test]
 fn keyed_crop_geometry_is_only_its_static_base() {
     // `Effect::geometry` models the static chain; `Effect::chain` itself
     // does not refuse keys (the exporter's `effect_chain` does). Pin that
@@ -708,6 +729,11 @@ fn an_image_matte_is_a_discrete_validated_alpha_subgraph() {
         chain.contains("movie=filename='/masks/it\\'\\''s.png'[v0_im0_raw]"),
         "{chain}"
     );
+    let relative = Effect::chain_tagged(&[Effect::image_matte("a:b.png".into())], (320, 240), "v0");
+    assert!(
+        relative.contains("movie=filename='./a\\:b.png'[v0_im0_raw]"),
+        "a relative colon mask must be forced local: {relative}"
+    );
     assert!(
         chain.contains("[v0_im0_raw]format=gray,scale=320:240,setpts=PTS-STARTPTS[v0_im0_mask]"),
         "{chain}"
@@ -761,5 +787,29 @@ fn an_image_matte_is_a_discrete_validated_alpha_subgraph() {
             Some("image matte path must not be empty"),
             "{bad:?}"
         );
+    }
+}
+
+#[test]
+fn an_image_matte_keeps_protocol_and_nested_paths() {
+    // Mirror nle-ffmpeg's path policy: a first component with a colon but no
+    // real URL scheme (or file:/pipe: escape) gets `./`; everything else keeps
+    // its exact spelling. Colons are escaped for ffmpeg's filter option parser.
+    for (path, expected) in [
+        ("https://host/m.png", "https\\://host/m.png"),
+        ("rtmp://host/m.png", "rtmp\\://host/m.png"),
+        ("file:/masks/m.png", "file\\:/masks/m.png"),
+        ("pipe:3", "pipe\\:3"),
+        ("ab:cd.png", "./ab\\:cd.png"),
+        ("./ab:cd.png", "./ab\\:cd.png"),
+        ("/abs/m:a.png", "/abs/m\\:a.png"),
+        ("../m:a.png", "../m\\:a.png"),
+        ("files:m.png", "./files\\:m.png"),
+        ("sub/m.png", "sub/m.png"),
+        ("sub/a:b.png", "sub/a\\:b.png"),
+    ] {
+        let chain = Effect::chain_tagged(&[Effect::image_matte(path.into())], (320, 240), "v0");
+        let needle = format!("movie=filename='{expected}'[v0_im0_raw]");
+        assert!(chain.contains(&needle), "{path}: {chain}");
     }
 }

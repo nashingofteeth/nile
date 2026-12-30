@@ -126,7 +126,7 @@ checked-in QA fixtures record `clipgen@212d1c6`. Check
 | Packed sample format | **2** |
 | Analyzer product (`a1-…`) | **2** |
 | Job record | **2** |
-| Render report | **2** |
+| Render report | **3** |
 
 The project file is `nile.json` (or the directory default in
 `.nile/config.json`); state and caches live under `.nile/<project-id>/`:

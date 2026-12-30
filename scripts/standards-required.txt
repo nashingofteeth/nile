@@ -361,6 +361,7 @@ PITFALLS.render-report.010
 PITFALLS.render-report.011
 PITFALLS.render-report.012
 PITFALLS.render-report.013
+PITFALLS.render-report.014
 PITFALLS.sequences.001
 PITFALLS.sequences.002
 PITFALLS.sequences.003

@@ -18,10 +18,10 @@ use crate::timeline::{Segment, TransitionSource, checked_source_time};
 
 /// The report schema version, independent of `nile.json`/history versions.
 ///
-/// v2 records the render's `fit` and `canvas`, so a CV check maps the source
+/// v3 records the render's `fit` and `canvas`, so a CV check maps the source
 /// through what was actually rendered instead of a project that may have been
 /// hand-edited since.
-pub const REPORT_VERSION: u32 = 2;
+pub const REPORT_VERSION: u32 = 3;
 
 /// Why a render report could not be read or written.
 #[derive(Debug, Error)]
@@ -54,7 +54,7 @@ pub struct RenderReport {
     pub revision: u64,
     /// The output path as the caller named it.
     pub output: String,
-    /// How the render fitted each clip layer to the canvas. A v2 report must
+    /// How the render fitted each clip layer to the canvas. A v3 report must
     /// say; a missing field is a malformed report, never a guessed `stretch`.
     pub fit: Fit,
     /// The canvas the render fitted clips into. Absent on a report written
@@ -198,6 +198,7 @@ impl RenderReport {
                 source: checked_source_time(*source_start, *speed, offset)?,
             },
             FrameSource::Blend { id, .. } => FrameLocation::Blend { timeline, id: *id },
+            FrameSource::Text { id } => FrameLocation::Text { timeline, id: *id },
             FrameSource::Black => FrameLocation::Black { timeline },
         })
     }
@@ -246,7 +247,7 @@ pub struct FrameSpan {
     pub source: FrameSource,
 }
 
-/// What a run of output frames shows: a clip, a blend, or black.
+/// What a run of output frames shows: a clip, a blend, a text card, or black.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum FrameSource {
@@ -276,6 +277,11 @@ pub enum FrameSource {
         /// Incoming side's asset, if it has one.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         b: Option<SourceSide>,
+    },
+    /// An opaque rendered text card (a full-frame picture, not black).
+    Text {
+        /// Text segment id.
+        id: u32,
     },
     /// Black (a gap, or no video at this point).
     Black,
@@ -313,6 +319,13 @@ pub enum FrameLocation {
         /// Timeline time of the output frame.
         timeline: Seconds,
         /// Transition (segment) id.
+        id: u32,
+    },
+    /// An opaque text card.
+    Text {
+        /// Timeline time of the output frame.
+        timeline: Seconds,
+        /// Text segment id.
         id: u32,
     },
     /// Black.
@@ -392,7 +405,7 @@ fn topmost_source(project: &Project, at: Seconds, until: Seconds) -> Option<Fram
             // title card is its own full-frame picture.
             Segment::Text(text) => {
                 if text.style.background.is_some() {
-                    return Some(FrameSource::Black);
+                    return Some(FrameSource::Text { id: text.id });
                 }
                 continue;
             }
@@ -637,6 +650,30 @@ mod tests {
     }
 
     #[test]
+    fn an_opaque_text_card_is_its_own_source_not_black() {
+        let text = Segment::Text(crate::timeline::TextSegment {
+            id: 9,
+            duration: Seconds::from_integer(1),
+            text: "Card".into(),
+            style: crate::timeline::TextStyle {
+                background: Some(crate::timeline::Rgb::WHITE),
+                ..Default::default()
+            },
+        });
+        let project = project(vec![track(vec![text])]);
+        let report = RenderReport::build(&project, Path::new("out.mp4"), 30, None);
+        assert_eq!(report.frame_map.len(), 1);
+        assert_eq!(report.frame_map[0].source, FrameSource::Text { id: 9 });
+        assert_eq!(
+            report.locate(0),
+            Some(FrameLocation::Text {
+                timeline: Seconds::from_integer(0),
+                id: 9,
+            })
+        );
+    }
+
+    #[test]
     fn the_report_records_the_fit_and_canvas() {
         let mut project = project(vec![track(vec![clip(1, 1, 0, 2)])]);
         project.fit = Fit::Contain;
@@ -656,9 +693,9 @@ mod tests {
     }
 
     #[test]
-    fn a_v2_report_without_a_fit_is_refused() {
-        // v2 always writes `fit`; a sidecar that lacks it is malformed, not a
-        // silent `stretch` that could flip a CV verdict.
+    fn a_report_without_a_fit_is_refused() {
+        // Every report writes `fit`; a sidecar that lacks it is malformed, not
+        // a silent `stretch` that could flip a CV verdict.
         let project = project(vec![track(vec![clip(1, 1, 0, 2)])]);
         let report = RenderReport::build(&project, Path::new("out.mp4"), 60, None);
         let mut value = serde_json::to_value(&report).unwrap();

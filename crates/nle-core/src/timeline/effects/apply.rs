@@ -34,10 +34,13 @@ impl Effect {
         chain_impl(effects, canvas, false, tag)
     }
 
-    /// Like [`Effect::chain`], but marks every `crop` filter `exact=1` so an
-    /// odd-sized window renders at the pixel size `Effect::geometry` tracks
+    /// Like [`Effect::chain`], but pins every `scale` filter to one thread
+    /// (`:threads=1`). Keyed passes run one frame per branch, so thousands of
+    /// default-threaded swscale contexts would exhaust the per-user thread
+    /// limit before a real clip finishes (ffmpeg's "Failed initializing
+    /// scaling graph"). Crops already emit `exact=1` in both forms so an
+    /// odd-sized window renders at the pixel size [`Effect::geometry`] tracks
     /// (ffmpeg otherwise floors odd crop sizes to the chroma subsampling).
-    /// Used by the keyed stack passes; the static chain stays byte-identical.
     pub fn chain_exact(effects: &[Effect], canvas: (u32, u32)) -> String {
         chain_impl(effects, canvas, true, "fx")
     }
@@ -113,11 +116,9 @@ impl Effect {
                 let (x, y) = (next.x, next.y);
                 (
                     format!(
-                        "format=yuva420p,crop={}:{}:{x}:{y}{exact},\
+                        "format=yuva420p,crop={}:{}:{x}:{y}:exact=1,\
                          pad={fw}:{fh}:{x}:{y}:color=black@0",
-                        next.w,
-                        next.h,
-                        exact = if exact { ":exact=1" } else { "" },
+                        next.w, next.h,
                     ),
                     Picture {
                         content: next,
@@ -133,7 +134,7 @@ impl Effect {
                     scale_content(*w, *h, canvas, picture, exact)
                 }
             }
-            Effect::Offset { x, y, .. } => offset_content(*x, *y, canvas, picture, exact),
+            Effect::Offset { x, y, .. } => offset_content(*x, *y, canvas, picture),
             Effect::Matte {
                 x,
                 y,
@@ -215,6 +216,36 @@ impl Effect {
     }
 }
 
+/// Make a relative image-matte path local for ffmpeg's URL parser: a first
+/// component containing `:` (other than `file:`/`pipe:` or a real `scheme://`)
+/// gets `./`, matching `nle-ffmpeg`'s path policy without adding a dependency.
+fn local_movie_path(path: &str) -> String {
+    let p = std::path::Path::new(path);
+    let real_scheme = path.split_once("://").is_some_and(|(scheme, _)| {
+        !scheme.is_empty()
+            && scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+            && scheme
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+    });
+    let local_colon = !real_scheme
+        && matches!(
+            p.components().next(),
+            Some(std::path::Component::Normal(first))
+                if {
+                    let first = first.to_string_lossy();
+                    first.contains(':')
+                        && !first.starts_with("file:")
+                        && !first.starts_with("pipe:")
+                }
+        );
+    if local_colon {
+        format!("./{path}")
+    } else {
+        path.to_string()
+    }
+}
+
 /// Escape a file path for a filter option inside a quoted filtergraph value.
 ///
 /// The path crosses two parsers, so it takes two escapes in this order: the
@@ -233,8 +264,9 @@ fn escape_filter_path(path: &str) -> String {
     option.replace('\'', r"'\''")
 }
 
-/// Shared chain builder: `exact` adds `:exact=1` to every crop filter, and
-/// `tag` namespaces labels when an image matte needs a labelled subgraph.
+/// Shared chain builder: every crop filter emits `:exact=1`; `exact` pins
+/// `scale` `threads=1` for keyed passes, and `tag` namespaces labels when an
+/// image matte needs a labelled subgraph.
 fn chain_impl(effects: &[Effect], canvas: (u32, u32), exact: bool, tag: &str) -> String {
     let mut picture = Picture::full(canvas);
     let mut segments: Vec<String> = Vec::new();
@@ -270,15 +302,16 @@ fn chain_impl(effects: &[Effect], canvas: (u32, u32), exact: bool, tag: &str) ->
             segments.push(format!("{pre}[{pre_label}]"));
             segments.push(format!(
                 "movie=filename='{}'[{raw}]",
-                escape_filter_path(path)
+                escape_filter_path(&local_movie_path(path))
             ));
             let source = match channel {
                 ImageMatteChannel::Luma => "format=gray",
                 ImageMatteChannel::Alpha => "format=rgba,alphaextract",
             };
             let invert = if *invert { ",negate" } else { "" };
+            let threads = if exact { ":threads=1" } else { "" };
             segments.push(format!(
-                "[{raw}]{source},scale={}:{}{invert},setpts=PTS-STARTPTS[{mask}]",
+                "[{raw}]{source},scale={}:{}{threads}{invert},setpts=PTS-STARTPTS[{mask}]",
                 canvas.0, canvas.1
             ));
             segments.push(format!("[{pre_label}]split=2[{base}][{alpha_src}]"));

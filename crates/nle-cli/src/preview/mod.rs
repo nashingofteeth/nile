@@ -75,22 +75,32 @@ pub enum PreviewError {
     Cancelled,
 }
 
-/// Whether any video track holds picture material (a clip or rendered text):
+/// Whether any unmuted track holds playable material (picture or audio):
 /// the monitor has something to build. An empty timeline, or one with only
-/// gaps and audio, has nothing to load yet.
+/// gaps, has nothing to load yet.
 #[cfg(any(test, feature = "tui"))]
 pub fn has_material(project: &Project) -> bool {
-    project.timeline.video_tracks().any(|track| {
-        track.segments.iter().any(|segment| {
-            matches!(
-                segment,
-                TimelineSegment::Clip(_)
-                    | TimelineSegment::Transition(_)
-                    | TimelineSegment::Text(_)
-                    | TimelineSegment::Adjustment(_)
-            )
+    // Audio-only timelines still need a canvas/fps to build the composite
+    // black+audio preview; without a video format there is nothing to render.
+    if project.fps.is_none() || project.video.is_none() {
+        return false;
+    }
+    project
+        .timeline
+        .tracks
+        .iter()
+        .filter(|track| !track.muted)
+        .any(|track| {
+            track.segments.iter().any(|segment| {
+                matches!(
+                    segment,
+                    TimelineSegment::Clip(_)
+                        | TimelineSegment::Transition(_)
+                        | TimelineSegment::Text(_)
+                        | TimelineSegment::Adjustment(_)
+                )
+            })
         })
-    })
 }
 
 /// Is `at` inside a blend? A one-frame slice cannot express a partial

@@ -398,6 +398,27 @@ fn a_missing_image_matte_file_refuses_export() {
 }
 
 #[test]
+fn an_image_matte_relative_colon_path_exports() {
+    let s = Sandbox::new();
+    box_mask(&s, "./m:a.png", (80, 60, 160, 120));
+    s.ok(&["init", "--force"]);
+    s.ok(&["import", "red.mp4"]);
+    s.ok(&["add", "red.mp4", "--in", "0", "--out", "1"]);
+    s.ok(&["effect", "image-matte", "--clip", "1", "--path", "m:a.png"]);
+    s.ok(&["export", "-o", "out.mp4"]);
+    assert!(s.path().join("out.mp4").is_file());
+    assert_near(
+        &s,
+        "out.mp4",
+        0.2,
+        160,
+        120,
+        RED,
+        "the colon mask keeps the centre",
+    );
+}
+
+#[test]
 fn image_matte_channel_and_invert_options_render_and_show() {
     let s = Sandbox::new();
     alpha_box_mask(&s, "alpha.png", (80, 60, 160, 120));

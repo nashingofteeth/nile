@@ -29,9 +29,9 @@ fn effects_run_before_the_geometry_normalize() {
     // box (the 960×540 picture), not on the transparent canvas.
     assert!(
         g.contains(
-            "format=yuva420p,crop=960:540:480:270,\
+            "format=yuva420p,crop=960:540:480:270:exact=1,\
                  pad=1920:1080:480:270:color=black@0,\
-                 format=yuva420p,crop=960:540:480:270,\
+                 format=yuva420p,crop=960:540:480:270:exact=1,\
                  scale=480:540,pad=1920:1080:720:270:color=black@0,\
                  scale=1920:1080"
         ),
@@ -56,7 +56,7 @@ fn an_offset_resolves_against_the_assets_frame() {
     // Half of the 1280-wide frame: the picture's on-canvas part moves
     // right, leaving transparent canvas on the left.
     assert!(
-        g.contains("crop=640:720:0:0,pad=1280:720:640:0:color=black@0"),
+        g.contains("crop=640:720:0:0:exact=1,pad=1280:720:640:0:color=black@0"),
         "{g}"
     );
     // The output's 960×1080 half-geometry must not leak into the chain.
@@ -178,7 +178,8 @@ fn a_keyed_crop_composes_with_keyed_eq_and_scale() {
     // Preview quality renders at 1x (base canvas 320x180, no 640x360 base).
     let preview = compile_export_with_quality(&p, None, true).unwrap();
     assert!(
-        preview.graph.contains("crop=160:90:32:18") && !preview.graph.contains("scale=640:360"),
+        preview.graph.contains("crop=160:90:32:18:exact=1")
+            && !preview.graph.contains("scale=640:360"),
         "{}",
         preview.graph
     );
@@ -323,10 +324,12 @@ fn odd_crop_window_uses_exact_size_to_match_the_geometry_tracker() {
         )),
         "the keyed preview renders the tracked odd window exactly: {preview}"
     );
-    // The static chain stays byte-identical: no exact flag there.
+    // The static chain renders the same exact odd window as the tracker.
     let static_chain = Effect::chain(std::slice::from_ref(&effect), (321, 241));
-    assert!(static_chain.contains("crop=161:121:0:0,"), "{static_chain}");
-    assert!(!static_chain.contains("exact=1"), "{static_chain}");
+    assert!(
+        static_chain.contains("crop=161:121:0:0:exact=1,"),
+        "{static_chain}"
+    );
 }
 
 #[test]

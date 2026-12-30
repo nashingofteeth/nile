@@ -28,7 +28,7 @@ The compiled hidden child and external allowlisted executables share the same pr
 
 ## Media probes (`verify`/`audit`)
 
-Crop stability is in-tree (`Expectation::CropStable`, `crop-stable`); duplicate frames, pumping and rendered-vs-source checks are owned externally by `clipgen audit --rendered`. The report schema v2 carries fit/canvas so checks read render geometry rather than guessing from a hand-edited project; missing canvas makes `contain`/`cover` checks unverifiable ("re-export"). Guards: `crates/nle-core/src/expect/tests/crop.rs`, `behaviour_analysis.rs`.
+Crop stability is in-tree (`Expectation::CropStable`, `crop-stable`); duplicate frames, pumping and rendered-vs-source checks are owned externally by `clipgen audit --rendered`. The report schema v3 carries fit/canvas so checks read render geometry rather than guessing from a hand-edited project; missing canvas makes `contain`/`cover` checks unverifiable ("re-export"). Guards: `crates/nle-core/src/expect/tests/crop.rs`, `behaviour_analysis.rs`.
 
 ## Security and failure rules
 
