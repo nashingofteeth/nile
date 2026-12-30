@@ -5,6 +5,16 @@ mod common;
 use common::*;
 use serde_json::Value;
 
+fn assert_loads_on(s: &Sandbox, label: &str, project: &str, context: &str) {
+    let loaded = <nle_core::Project as nle_store::ProjectStore>::load(&s.file(project))
+        .unwrap_or_else(|e| panic!("[{label}] bad project: {e}\n{context}"));
+    let secs = nle_core::secs_f64(&loaded.timeline.end());
+    assert!(
+        (0.0..1e9).contains(&secs),
+        "[{label}] left a corrupt length {secs}"
+    );
+}
+
 #[test]
 fn sub_frame_cli_durations_refuse() {
     let s = Sandbox::new();
@@ -73,7 +83,7 @@ fn absurd_fps_import_otio_and_atem() {
     let text = merged(&otio);
     assert!(!text.contains("panicked"), "{text}");
     assert_eq!(otio.status.code(), Some(0), "{text}");
-    s.assert_loads_on("absurd fps OTIO import", "otio-fps.json", &text);
+    assert_loads_on(&s, "absurd fps OTIO import", "otio-fps.json", &text);
     let shown: Value =
         serde_json::from_str(&s.ok_on("otio-fps.json", &["show", "--json"])).expect("show json");
     assert_eq!(shown["sequences"][0]["fps"], "9223372036854775807/86400");
@@ -114,7 +124,7 @@ fn absurd_fps_import_otio_and_atem() {
         "refusal must name the frame rate: {text}"
     );
     if s.file("atem-fps.json").exists() {
-        s.assert_loads_on("absurd fps ATEM refusal", "atem-fps.json", &text);
+        assert_loads_on(&s, "absurd fps ATEM refusal", "atem-fps.json", &text);
     }
 
     // `frames` refuses before rendering an absurd number of frames.
