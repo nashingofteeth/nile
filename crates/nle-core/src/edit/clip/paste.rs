@@ -641,9 +641,8 @@ fn paste_on_mode(
     planned(project, ti, batch)
 }
 
-/// Split an adjustment layer around a ripple paste at `head_len`, returning
-/// the pieces and the pasted id; the right half keeps the original id only
-/// when no left piece was kept.
+/// Insert the clipboard immediately before an unsplit text segment: the
+/// pasted payload gets a fresh id and the text keeps its own id and span.
 fn paste_before_text(
     ids: &mut IdCursor<'_>,
     snapshot: &Segment,
@@ -653,6 +652,9 @@ fn paste_before_text(
     Ok((vec![pasted, text.clone()], payload_id))
 }
 
+/// Split an adjustment layer around a ripple paste at `head_len`, returning
+/// the pieces and the pasted id; the right half keeps the original id only
+/// when no left piece was kept.
 fn split_adjustment_for_paste(
     project: &Project,
     a: &crate::timeline::AdjustmentSegment,
