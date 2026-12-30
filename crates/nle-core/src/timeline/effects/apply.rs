@@ -309,8 +309,9 @@ fn chain_impl(effects: &[Effect], canvas: (u32, u32), exact: bool, tag: &str) ->
                 ImageMatteChannel::Alpha => "format=rgba,alphaextract",
             };
             let invert = if *invert { ",negate" } else { "" };
+            let threads = if exact { ":threads=1" } else { "" };
             segments.push(format!(
-                "[{raw}]{source},scale={}:{}{invert},setpts=PTS-STARTPTS[{mask}]",
+                "[{raw}]{source},scale={}:{}{threads}{invert},setpts=PTS-STARTPTS[{mask}]",
                 canvas.0, canvas.1
             ));
             segments.push(format!("[{pre_label}]split=2[{base}][{alpha_src}]"));

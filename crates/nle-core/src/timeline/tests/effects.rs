@@ -393,6 +393,16 @@ fn chain_exact_pins_scale_threads_for_keyed_passes() {
     assert!(!chain.contains("threads=1"), "{chain}");
     let exact = Effect::chain_exact(&effects, canvas);
     assert!(exact.contains("scale=960:540:threads=1"), "{exact}");
+
+    let matte = [Effect::image_matte("m.png".into())];
+    let matte_chain = Effect::chain(&matte, canvas);
+    assert!(matte_chain.contains("scale=1920:1080,"), "{matte_chain}");
+    assert!(!matte_chain.contains("threads=1"), "{matte_chain}");
+    let matte_exact = Effect::chain_exact(&matte, canvas);
+    assert!(
+        matte_exact.contains("scale=1920:1080:threads=1,"),
+        "{matte_exact}"
+    );
 }
 
 #[test]
