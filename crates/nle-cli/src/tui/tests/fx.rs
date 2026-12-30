@@ -610,8 +610,8 @@ fn adding_an_existing_kind_opens_it_for_editing() {
     );
 }
 
-// A legacy duplicate (the demo's `crop, crop`) is not stacked further:
-// the add key edits the row under the cursor.
+// An existing effect kind is not stacked again: the add key edits the row
+// under the cursor instead of appending a duplicate.
 #[test]
 fn an_existing_kind_edits_its_row_instead_of_stacking_a_duplicate() {
     let fake = FakeMpv::new();

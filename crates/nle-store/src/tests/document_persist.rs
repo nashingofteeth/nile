@@ -566,3 +566,89 @@ fn a_playhead_only_save_leaves_the_revision_alone() {
     assert_eq!(doc.revision(), 0);
     assert_eq!(Project::load(&path).unwrap().revision, 0);
 }
+
+#[test]
+fn save_survives_clamp_dropping_a_subframe_clip_between_gaps() {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::new(30, 1));
+    let (asset, _) = p
+        .add_asset("/media/red.mp4".into(), probe("10"))
+        .expect("asset");
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        Segment::Gap(Gap {
+            duration: Seconds::from_integer(1),
+        }),
+        Segment::Clip(Clip::new(
+            asset,
+            asset,
+            Seconds::from_integer(0),
+            Seconds::new(1, 100),
+        )),
+        Segment::Gap(Gap {
+            duration: Seconds::from_integer(1),
+        }),
+    ];
+    let mut doc = Document::new(p);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nle.json");
+    doc.save(&path).unwrap();
+    let loaded = Project::load(&path).unwrap();
+    let segments = &loaded.timeline.video_track().unwrap().segments;
+    assert_eq!(
+        segments.len(),
+        1,
+        "the sub-frame clip dropped and gaps folded"
+    );
+    assert!(matches!(
+        &segments[0],
+        Segment::Gap(gap) if gap.duration == Seconds::from_integer(2)
+    ));
+}
+
+#[test]
+fn save_survives_clamp_snapping_a_clip_beside_a_transition() {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::new(30, 1));
+    let (asset, _) = p
+        .add_asset("/media/red.mp4".into(), probe("10"))
+        .expect("asset");
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        Segment::Clip(Clip {
+            id: 1,
+            asset,
+            asset_in: Seconds::from_integer(0),
+            asset_out: Seconds::new(301, 100),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+            link: None,
+        }),
+        Segment::Transition(Transition {
+            id: 2,
+            dur: Seconds::from_integer(1),
+            kind: TransitionKind::FadeBlack,
+            a: TransitionSource::Clip {
+                asset,
+                src_in: Seconds::new(301, 100),
+                src_out: Seconds::new(401, 100),
+                effects: Vec::new(),
+                owner: None,
+            },
+            b: TransitionSource::Black,
+        }),
+    ];
+    let mut doc = Document::new(p);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nle.json");
+    doc.save(&path).unwrap();
+    let loaded = Project::load(&path).unwrap();
+    let segments = &loaded.timeline.video_track().unwrap().segments;
+    let (Segment::Clip(clip), Segment::Transition(tr)) = (&segments[0], &segments[1]) else {
+        panic!("expected clip + transition: {segments:?}");
+    };
+    assert_eq!(clip.asset_out, Seconds::from_integer(3));
+    assert!(matches!(
+        &tr.a,
+        TransitionSource::Clip { src_in, src_out, .. }
+            if *src_in == Seconds::from_integer(3) && *src_out == Seconds::from_integer(4)
+    ));
+}

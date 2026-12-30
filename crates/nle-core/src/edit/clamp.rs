@@ -126,6 +126,143 @@ fn clamp_transition_side(
     }
 }
 
+/// Coalesce adjacent gaps left behind when a clamp dropped a segment between
+/// them.
+fn fold_adjacent_gaps(track: &mut Track) {
+    let mut out: Vec<Segment> = Vec::with_capacity(track.segments.len());
+    for segment in track.segments.drain(..) {
+        if let (Segment::Gap(gap), Some(Segment::Gap(prev))) = (&segment, out.last_mut()) {
+            prev.duration += gap.duration;
+        } else {
+            out.push(segment);
+        }
+    }
+    track.segments = out;
+}
+
+/// Keep each transition clip side anchored to the adjacent clip boundary
+/// after clip source snapping. The grid snap can move `asset_out`/`asset_in`
+/// while the transition side kept its old anchor; shift the side's whole
+/// source window (preserving its rate) to match, or drop the transition when
+/// the shifted window would leave the source bounds / media.
+fn align_transition_sources(
+    track: &mut Track,
+    old_clips: &[Option<(u32, Seconds, Seconds)>],
+    drop: &mut [bool],
+    media: &dyn Fn(u32) -> Option<Seconds>,
+    notes: &mut Vec<String>,
+) {
+    for i in 0..track.segments.len() {
+        if drop[i] {
+            continue;
+        }
+        let old_prev = i
+            .checked_sub(1)
+            .and_then(|j| old_clips.get(j).copied().flatten());
+        let old_next = old_clips.get(i + 1).copied().flatten();
+        let prev_dropped = i.checked_sub(1).is_some_and(|j| drop[j]);
+        let next_dropped = drop.get(i + 1).copied().unwrap_or(false);
+        let current_prev = i.checked_sub(1).and_then(|j| {
+            (!drop[j])
+                .then_some(())
+                .and_then(|()| match &track.segments[j] {
+                    Segment::Clip(c) => Some((c.asset, c.asset_out)),
+                    _ => None,
+                })
+        });
+        let current_next = if next_dropped {
+            None
+        } else {
+            match track.segments.get(i + 1) {
+                Some(Segment::Clip(c)) => Some((c.asset, c.asset_in)),
+                _ => None,
+            }
+        };
+        let Some(Segment::Transition(tr)) = track.segments.get_mut(i) else {
+            continue;
+        };
+        let id = tr.id;
+        let zero = Seconds::from_integer(0);
+        let mut side = |is_out: bool,
+                        old_neighbour: Option<(u32, Seconds, Seconds)>,
+                        current: Option<(u32, Seconds)>,
+                        neighbour_dropped: bool|
+         -> bool {
+            let Some((clip_asset, old_in, old_out)) = old_neighbour else {
+                return false;
+            };
+            let s = if is_out { &mut tr.a } else { &mut tr.b };
+            let TransitionSource::Clip {
+                asset,
+                src_in,
+                src_out,
+                ..
+            } = s
+            else {
+                return false;
+            };
+            if *asset != clip_asset {
+                return false;
+            }
+            let old_anchor = if is_out { old_out } else { old_in };
+            let anchor = if is_out { *src_in } else { *src_out };
+            if anchor != old_anchor {
+                // The side was not contiguous before clamping; leave the
+                // invalid input for validation instead of inventing a seam.
+                return false;
+            }
+            if neighbour_dropped {
+                notes.push(format!(
+                    "transition #{id}: clip side lost its neighbour — dropped"
+                ));
+                return true;
+            }
+            let Some((current_asset, seam)) = current else {
+                return false;
+            };
+            if current_asset != *asset {
+                return false;
+            }
+            let Some(span) = checked_sub(src_out, src_in) else {
+                notes.push(format!(
+                    "transition #{id}: source span overflowed — dropped"
+                ));
+                return true;
+            };
+            let (new_in, new_out) = if is_out {
+                (Some(seam), checked_add(&seam, &span))
+            } else {
+                (checked_sub(&seam, &span), Some(seam))
+            };
+            let (Some(new_in), Some(new_out)) = (new_in, new_out) else {
+                notes.push(format!(
+                    "transition #{id}: source span overflowed — dropped"
+                ));
+                return true;
+            };
+            let too_early = new_in < zero;
+            let past_media = media(*asset).is_some_and(|d| new_out > d);
+            if too_early || past_media {
+                notes.push(format!(
+                    "transition #{id}: source span outside the media — dropped"
+                ));
+                return true;
+            }
+            if new_in != *src_in || new_out != *src_out {
+                *src_in = new_in;
+                *src_out = new_out;
+                notes.push(format!("transition #{id}: source span aligned to its clip"));
+            }
+            false
+        };
+        let drop_a = side(true, old_prev, current_prev, prev_dropped);
+        let drop_b = side(false, old_next, current_next, next_dropped);
+        if drop_a || drop_b {
+            drop[i] = true;
+        }
+    }
+}
+
 /// Keep one track's clips inside their media and on the frame grid. The
 /// source range is clamped to `[0, media]` (in-point ≥ 0, out-point ≤ the
 /// media's duration), then the timeline duration is snapped to whole frames
@@ -152,107 +289,137 @@ pub fn clamp_to_media(
     // None when the frame grid is finer than `Ratio<i64>` can encode; the
     // caller keeps the media-clamped value, the closest expressible one.
     let frame_secs = |n: i64| checked_frames_to_seconds(n, fps);
-    track.segments.retain_mut(|seg| match seg {
-        // A non-positive speed has no sane clamp — leave it for `validate()`
-        // to reject rather than dividing by zero here.
-        Segment::Clip(c) if c.speed <= zero => true,
-        Segment::Clip(c) => {
-            let Some(d) = media(c.asset) else {
-                return true;
-            };
-            // Keep the source range inside [0, media]: a negative in-point (an
-            // EDL source TC before its offset, say) reads before the file start.
-            let in_ = c.asset_in.max(zero);
-            let out = c.asset_out.min(d);
-            let (frames, new_out) = clamp_clip_out(in_, c.speed, out, d, fps);
-            if !frames.map_or(out > in_, |frames| frames >= 1) {
-                notes.push(format!("clip #{}: holds no whole frame — dropped", c.id));
-                return false;
-            }
-            if in_ != c.asset_in {
-                notes.push(format!(
-                    "clip #{}: in {} → {}",
-                    c.id,
-                    format_seconds(&c.asset_in),
-                    format_seconds(&in_)
-                ));
-            }
-            if new_out != c.asset_out {
-                notes.push(format!(
-                    "clip #{}: out {} → {}",
-                    c.id,
-                    format_seconds(&c.asset_out),
-                    format_seconds(&new_out)
-                ));
-            }
-            c.asset_in = in_;
-            c.asset_out = new_out;
-            true
-        }
-        Segment::Transition(t) => {
-            let id = t.id;
-            let old_dur = t.dur;
-            // The duration lands on the frame grid; each source span stays
-            // inside its media at the same rate.
-            match whole_frames(t.dur, fps) {
-                Some(frames) if frames < 1 => {
-                    notes.push(format!("transition #{id}: holds no whole frame — dropped"));
-                    return false;
+    let old_clips: Vec<Option<(u32, Seconds, Seconds)>> = track
+        .segments
+        .iter()
+        .map(|segment| match segment {
+            Segment::Clip(c) => Some((c.asset, c.asset_in, c.asset_out)),
+            _ => None,
+        })
+        .collect();
+    let mut drop = vec![false; track.segments.len()];
+    for (index, segment) in track.segments.iter_mut().enumerate() {
+        match segment {
+            // A non-positive speed has no sane clamp — leave it for
+            // `validate()` to reject rather than dividing by zero here.
+            Segment::Clip(c) if c.speed <= zero => {}
+            Segment::Clip(c) => {
+                let Some(d) = media(c.asset) else {
+                    continue;
+                };
+                // Keep the source range inside [0, media]: a negative in-point
+                // (an EDL source TC before its offset, say) reads before the
+                // file start.
+                let in_ = c.asset_in.max(zero);
+                let out = c.asset_out.min(d);
+                let (frames, new_out) = clamp_clip_out(in_, c.speed, out, d, fps);
+                if !frames.map_or(out > in_, |frames| frames >= 1) {
+                    notes.push(format!("clip #{}: holds no whole frame — dropped", c.id));
+                    drop[index] = true;
+                    continue;
                 }
-                Some(frames) => {
-                    if let Some(dur) = frame_secs(frames) {
-                        if dur != t.dur {
-                            notes.push(format!(
-                                "transition #{id}: dur {} → {}",
-                                format_seconds(&t.dur),
-                                format_seconds(&dur)
-                            ));
+                if in_ != c.asset_in {
+                    notes.push(format!(
+                        "clip #{}: in {} → {}",
+                        c.id,
+                        format_seconds(&c.asset_in),
+                        format_seconds(&in_)
+                    ));
+                }
+                if new_out != c.asset_out {
+                    notes.push(format!(
+                        "clip #{}: out {} → {}",
+                        c.id,
+                        format_seconds(&c.asset_out),
+                        format_seconds(&new_out)
+                    ));
+                }
+                c.asset_in = in_;
+                c.asset_out = new_out;
+            }
+            Segment::Transition(t) => {
+                let id = t.id;
+                let old_dur = t.dur;
+                // The duration lands on the frame grid; each source span stays
+                // inside its media at the same rate.
+                match whole_frames(t.dur, fps) {
+                    Some(frames) if frames < 1 => {
+                        notes.push(format!("transition #{id}: holds no whole frame — dropped"));
+                        drop[index] = true;
+                        continue;
+                    }
+                    Some(frames) => {
+                        if let Some(dur) = frame_secs(frames) {
+                            if dur != t.dur {
+                                notes.push(format!(
+                                    "transition #{id}: dur {} → {}",
+                                    format_seconds(&t.dur),
+                                    format_seconds(&dur)
+                                ));
+                            }
+                            t.dur = dur;
                         }
-                        t.dur = dur;
+                    }
+                    // A frame below the `Rational64` grid: `t.dur` is already
+                    // the closest expressible duration.
+                    None => {}
+                }
+                let mut outside = false;
+                let mut clamped = false;
+                for (keep_out, side) in [(true, &mut t.a), (false, &mut t.b)] {
+                    match clamp_transition_side(side, old_dur, t.dur, media, keep_out) {
+                        SideClamp::Outside => {
+                            outside = true;
+                            break;
+                        }
+                        SideClamp::Clamped => clamped = true,
+                        SideClamp::Kept => {}
                     }
                 }
-                // A frame below the `Rational64` grid: `t.dur` is already the
-                // closest expressible duration.
-                None => {}
-            }
-            let mut outside = false;
-            let mut clamped = false;
-            for (keep_out, side) in [(true, &mut t.a), (false, &mut t.b)] {
-                match clamp_transition_side(side, old_dur, t.dur, media, keep_out) {
-                    SideClamp::Outside => {
-                        outside = true;
-                        break;
-                    }
-                    SideClamp::Clamped => clamped = true,
-                    SideClamp::Kept => {}
+                if outside {
+                    notes.push(format!(
+                        "transition #{id}: source span outside the media — dropped"
+                    ));
+                    drop[index] = true;
+                    continue;
+                }
+                if clamped {
+                    notes.push(format!(
+                        "transition #{id}: source span clamped inside the media"
+                    ));
                 }
             }
-            if outside {
-                notes.push(format!(
-                    "transition #{id}: source span outside the media — dropped"
-                ));
-                return false;
+            Segment::Text(t) => {
+                if !snap_named_duration(&mut t.duration, "text", t.id, fps, &frame_secs, &mut notes)
+                {
+                    drop[index] = true;
+                }
             }
-            if clamped {
-                notes.push(format!(
-                    "transition #{id}: source span clamped inside the media"
-                ));
+            Segment::Adjustment(a) => {
+                if !snap_named_duration(
+                    &mut a.duration,
+                    "adjustment",
+                    a.id,
+                    fps,
+                    &frame_secs,
+                    &mut notes,
+                ) {
+                    drop[index] = true;
+                }
             }
-            true
+            Segment::Gap(_) => {}
         }
-        Segment::Text(t) => {
-            snap_named_duration(&mut t.duration, "text", t.id, fps, &frame_secs, &mut notes)
-        }
-        Segment::Adjustment(a) => snap_named_duration(
-            &mut a.duration,
-            "adjustment",
-            a.id,
-            fps,
-            &frame_secs,
-            &mut notes,
-        ),
-        Segment::Gap(_) => true,
-    });
+    }
+    align_transition_sources(track, &old_clips, &mut drop, media, &mut notes);
+    if drop.iter().any(|&d| d) {
+        let mut i = 0;
+        track.segments.retain(|_| {
+            let keep = !drop[i];
+            i += 1;
+            keep
+        });
+    }
+    fold_adjacent_gaps(track);
     notes
 }
 
@@ -381,6 +548,7 @@ fn clamp_sources_to_media(
         Segment::Adjustment(_) => true,
         Segment::Gap(_) => true,
     });
+    fold_adjacent_gaps(track);
     notes
 }
 

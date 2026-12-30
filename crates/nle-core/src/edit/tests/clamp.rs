@@ -450,3 +450,88 @@ fn clamp_to_media_drops_a_clip_whose_in_point_is_past_the_media_end() {
     assert_eq!(notes.len(), 1, "{notes:?}");
     assert!(notes[0].contains("holds no whole frame"), "{notes:?}");
 }
+
+#[test]
+fn clamp_to_media_dropping_a_clip_between_gaps_folds_them() {
+    let fps = Seconds::from_integer(30);
+    let mut t = Track {
+        kind: TrackKind::Video,
+        muted: false,
+        sync: true,
+        segments: vec![
+            Segment::Gap(Gap {
+                duration: Seconds::from_integer(1),
+            }),
+            Segment::Clip(Clip::new(
+                1,
+                1,
+                Seconds::from_integer(0),
+                Seconds::new(1, 100),
+            )),
+            Segment::Gap(Gap {
+                duration: Seconds::from_integer(1),
+            }),
+        ],
+    };
+    let notes = clamp_to_media(&mut t, &|_| Some(Seconds::from_integer(10)), fps);
+    assert!(notes.iter().any(|n| n.contains("dropped")), "{notes:?}");
+    assert_eq!(t.segments.len(), 1, "the dropped clip leaves one gap");
+    let Segment::Gap(gap) = &t.segments[0] else {
+        panic!("expected a gap")
+    };
+    assert_eq!(gap.duration, Seconds::from_integer(2), "gaps folded");
+}
+
+#[test]
+fn clamp_to_media_keeps_a_transition_contiguous_with_its_clamped_clip() {
+    let fps = Seconds::from_integer(30);
+    let mut t = Track {
+        kind: TrackKind::Video,
+        muted: false,
+        sync: true,
+        segments: vec![
+            Segment::Clip(Clip {
+                id: 1,
+                asset: 1,
+                asset_in: Seconds::from_integer(0),
+                asset_out: Seconds::new(301, 100),
+                speed: Seconds::from_integer(1),
+                effects: Vec::new(),
+                link: None,
+            }),
+            Segment::Transition(Transition {
+                id: 2,
+                dur: Seconds::from_integer(1),
+                kind: TransitionKind::FadeBlack,
+                a: TransitionSource::Clip {
+                    asset: 1,
+                    src_in: Seconds::new(301, 100),
+                    src_out: Seconds::new(401, 100),
+                    effects: Vec::new(),
+                    owner: None,
+                },
+                b: TransitionSource::Black,
+            }),
+        ],
+    };
+    let notes = clamp_to_media(&mut t, &|_| Some(Seconds::from_integer(10)), fps);
+    let Segment::Clip(c) = &t.segments[0] else {
+        panic!("expected a clip")
+    };
+    assert_eq!(c.asset_out, Seconds::from_integer(3), "clip snapped");
+    let Segment::Transition(tr) = &t.segments[1] else {
+        panic!("expected a transition")
+    };
+    let TransitionSource::Clip {
+        src_in, src_out, ..
+    } = &tr.a
+    else {
+        panic!("expected clip side")
+    };
+    assert_eq!(*src_in, c.asset_out, "outgoing side stays contiguous");
+    assert_eq!(*src_out, Seconds::from_integer(4), "span preserved");
+    assert!(
+        notes.iter().any(|n| n.contains("aligned to its clip")),
+        "{notes:?}"
+    );
+}
