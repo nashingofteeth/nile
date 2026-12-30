@@ -20,9 +20,10 @@ pub struct ArtifactStore {
 }
 
 impl ArtifactStore {
-    /// Open (creating if needed) an artifact store at `workspace`. A
-    /// symlinked workspace root or ancestor is refused before anything is
-    /// created: the canonical target would escape the expert-owned tree.
+    /// Open (creating if needed) an artifact store at `workspace`. A leaf
+    /// symlink or an ancestor link that escapes its parent is refused before
+    /// anything is created; a contained system ancestor (for example
+    /// `/var -> private/var`) is allowed.
     pub fn open(workspace: impl AsRef<Path>) -> Result<Self, StoreError> {
         Ok(Self {
             root: ensure_plain_dir(workspace.as_ref())?,
