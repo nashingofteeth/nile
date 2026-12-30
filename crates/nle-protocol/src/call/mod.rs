@@ -615,7 +615,7 @@ wire_catalog! {
             /// The intent id, from `intent.list` (never an array index).
             id: u64,
         } = "intent.get";
-        /// Store an expert's proposal for human approval. Not a project
+        /// Store an expert's proposal (which may apply directly). Not a project
         /// write: the revision, history and playhead are untouched.
         IntentPropose {
             /// Expert name (`clip`, `course`, …).
@@ -701,8 +701,8 @@ wire_catalog! {
             #[serde(default)]
             note: String,
         } = "intent.annotate";
-        /// Apply an approved/skipped intent as one undo batch. The only
-        /// intent call that writes the project, guarded by CAS.
+        /// Apply a proposed, approved or skipped intent as one undo batch. The
+        /// only intent call that writes the project, guarded by CAS.
         IntentApply {
             /// The intent to apply.
             id: u64,

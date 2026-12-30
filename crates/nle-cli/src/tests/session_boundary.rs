@@ -22,6 +22,10 @@ const ALLOWED: &[(&str, &str)] = &[
     ),
     ("tui/run.rs", "scratch dump copy"),
     ("tui/persist.rs", "reload into Session::from_histories"),
+    (
+        "cmd/project/migrate.rs",
+        "whole-project migration with backup/rollback",
+    ),
 ];
 
 fn production_sources(dir: &Path, root: &Path, out: &mut Vec<(String, String)>) {
@@ -60,6 +64,7 @@ fn edits_and_saves_stay_behind_the_session_boundary() {
         "Document::rebuild(",
         "Document::with_histories(",
         "Document::new(",
+        ".save(project_path",
     ];
     for (rel, text) in &sources {
         let allowed = ALLOWED.iter().find(|(path, _)| path == rel);

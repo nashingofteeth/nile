@@ -301,3 +301,24 @@ fn annotate_round_trips_and_refuses_agents() {
     let (reply, _) = exchange(&mut Fake::new(7), agent);
     assert!(reply.is_err(), "an agent must not annotate");
 }
+
+#[test]
+fn intent_wire_docs_do_not_require_prior_approval() {
+    for (name, text) in [
+        ("call/mod.rs", include_str!("../src/call/mod.rs")),
+        ("intent_client.rs", include_str!("../src/intent_client.rs")),
+        ("rpc.rs", include_str!("../src/rpc.rs")),
+    ] {
+        let lower = text.to_ascii_lowercase();
+        for needle in [
+            "for human approval",
+            "apply an approved/skipped intent",
+            "re-propose and re-approve",
+        ] {
+            assert!(
+                !lower.contains(needle),
+                "{name} still requires approval: {needle}"
+            );
+        }
+    }
+}

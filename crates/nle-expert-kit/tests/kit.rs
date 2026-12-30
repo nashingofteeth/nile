@@ -638,3 +638,23 @@ fn a_context_reads_perception_slices_and_the_catalog() {
     assert_eq!(verdict.name, "duration");
     assert_eq!(verdict.result, nle_core::expect::CheckResult::Pass);
 }
+
+#[test]
+fn expert_kit_docs_do_not_describe_an_approval_gate() {
+    for (name, text) in [
+        ("lib.rs", include_str!("../src/lib.rs")),
+        ("fake.rs", include_str!("../src/fake.rs")),
+        ("intent.rs", include_str!("../src/intent.rs")),
+    ] {
+        for needle in [
+            "human gate",
+            "human-approval gate",
+            "apply approved intents",
+        ] {
+            assert!(
+                !text.to_ascii_lowercase().contains(needle),
+                "{name} still describes an approval gate: {needle}"
+            );
+        }
+    }
+}

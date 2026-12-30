@@ -425,6 +425,23 @@ EOF
   expect_fail "sampling rawvideo flag"
   restore
 
+  cat > "$tmp/crates/nle-cli/src/bad_call.rs" <<'EOF'
+fn bad(args: &[String]) {
+    let _ = nle_ffmpeg::trim::run_ffmpeg(args);
+}
+EOF
+  expect_fail "unguarded run_ffmpeg caller"
+  restore
+
+  cat > "$tmp/crates/nle-cli/src/bad_call.rs" <<'EOF'
+fn ok() {
+    let args = vec!["--".to_string(), local_path_arg(output)];
+    let _ = nle_ffmpeg::trim::run_ffmpeg(&args);
+}
+EOF
+  expect_pass "guarded run_ffmpeg caller"
+  restore
+
   printf 'fn bad() { let _ = Command::new("sh").arg("-c").arg("x"); }\n' \
     > "$tmp/crates/nle-cli/src/bad_shell.rs"
   expect_fail "shell spawn"
@@ -1448,6 +1465,74 @@ if sampling_path.is_file():
     ]:
         if token not in sampling_text:
             add(sampling_rel, 1, why)
+
+# Callers of the generic ffmpeg runner must pass an argv that carries the
+# same `--` and local-path markers; the runner definition itself is checked
+# above, but CLI callers build their own argv and must not bypass it.
+RUNNER_DEFS = {
+    "run_ffmpeg",
+    "run_ffmpeg_opt",
+    "run_ffmpeg_progress",
+    "run_ffmpeg_progress_cancel",
+    "run_ffmpeg_inner",
+}
+RUNNER_CALL = re.compile(
+    r"\b(?:run_ffmpeg(?:_opt|_progress(?:_cancel)?)?)\s*\("
+)
+
+
+def body_has_guarded_argv(text: str, body: str) -> bool:
+    if builder_has_markers(body):
+        return True
+    if '"--"' not in body:
+        return False
+    for m in re.finditer(r"\b([A-Za-z_]\w*)\s*\(", body):
+        helper = find_fn_body(text, m.group(1))
+        if helper is not None and MARKER.search(helper):
+            return True
+    return False
+
+
+def runner_call_guarded(text: str, pos: int) -> bool:
+    fn = enclosing_fn(text, pos)
+    if fn is None or fn[0] in RUNNER_DEFS:
+        return True
+    body = text[fn[2] : fn[3]]
+    if body_has_guarded_argv(text, body):
+        return True
+    open_idx = text.find("(", pos)
+    if open_idx < 0:
+        return False
+    call_args = balanced_call_args(text, open_idx)
+    for m in re.finditer(
+        r"\blet\s+(?:mut\s+)?([A-Za-z_]\w*)[^=;]*=\s*([A-Za-z_]\w*)\s*\(",
+        body,
+    ):
+        helper = find_fn_body(text, m.group(2))
+        if helper is not None and body_has_guarded_argv(text, helper):
+            return True
+    # Inline helper argument such as `run_ffmpeg(&frame_args(spec))`.
+    for m in re.finditer(r"\b([A-Za-z_]\w*)\s*\(", call_args):
+        helper = find_fn_body(text, m.group(1))
+        if helper is not None and body_has_guarded_argv(text, helper):
+            return True
+    return False
+
+
+for path in files_under("crates"):
+    if is_test_path(path):
+        continue
+    text = production_text(path)
+    rel = path.relative_to(root).as_posix()
+    for m in RUNNER_CALL.finditer(text):
+        if not runner_call_guarded(text, m.start()):
+            line = text.count("\n", 0, m.start()) + 1
+            add(
+                rel,
+                line,
+                "run_ffmpeg caller argv must include -- and a local_path_arg/input_args path guard",
+            )
+            break
 
 # Every production ffmpeg/ffprobe/mpv spawn site is scanned, including
 # nonliteral programs reached through const/static/let aliases; the maps are

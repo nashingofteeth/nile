@@ -68,6 +68,61 @@ class StandardsMaintenanceContract(unittest.TestCase):
                 f"report group {ticket} is not an open ticket",
             )
 
+    def test_agents_11_cites_round_trip_guards(self):
+        rule = next(r for r in rules() if r["id"] == "AGENTS.11")
+        self.assertIn("test:crates/nle-store/src/tests/project_io.rs", rule["enforced_by"])
+        self.assertIn("test:crates/nle-core/src/time.rs", rule["enforced_by"])
+
+    def test_agents_28_cites_settings_write_guard(self):
+        rule = next(r for r in rules() if r["id"] == "AGENTS.28")
+        self.assertIn("test:crates/nle-core/src/document/tests/sequence.rs", rule["enforced_by"])
+
+    def test_plan_registry_totals_match_report(self):
+        report = subprocess.run(
+            [str(ROOT / "scripts/standards.sh"), "--report"],
+            cwd=ROOT,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
+        match = re.search(r"standards: (\d+) rules \((\d+) enforced, (\d+) enforceable, (\d+) code-shape, (\d+) rationale\)", report)
+        self.assertIsNotNone(match, report[:300])
+        total, enforced, enforceable, code, rationale = match.groups()
+        plan = read("PLAN.md")
+        for text in (f"({total} rules: {enforced} enforced", f"{enforceable} enforceable", f"{code} code-shape", f"{rationale} rationale"):
+            self.assertIn(text, plan, f"PLAN.md standards summary is stale: missing {text!r}")
+        self.assertNotIn("401 enforced", plan)
+
+    def test_readme_cache_tree_lists_every_pruned_cache_dir(self):
+        readme = read("README.md")
+        source = read("crates/nle-cli/src/cache_prune.rs")
+        names = set(re.findall(r'cache_subdir\(project_path, "([^"]+)"\)', source))
+        self.assertGreaterEqual(len(names), 6, names)
+        for name in names:
+            self.assertIn(f"{name}/", readme, f"README cache tree omits {name}/")
+
+    def test_readme_text_refusals_include_extend(self):
+        line = next(l for l in read("README.md").splitlines() if l.startswith("**Text titles.**"))
+        self.assertIn("extend", line)
+
+    def test_readme_does_not_claim_legacy_history_copies_on_load(self):
+        readme = read("README.md")
+        self.assertNotIn("Legacy adjacent\n`*.history.json` files are copied in on first load", readme)
+        self.assertIn("read without writing until the first history save", readme)
+
+    def test_render_report_worktree_concurrency_matches_policy(self):
+        doc = read("docs/pitfalls/render-report.md")
+        self.assertNotIn("Split agents stay at 2–3 because `CARGO_BUILD_JOBS=4`", doc)
+        self.assertIn("usable = nproc/2", doc)
+        self.assertIn("CARGO_BUILD_JOBS=usable/agents", doc)
+
+    def test_text_doc_matches_trim_and_validation_rules(self):
+        doc = read("docs/pitfalls/text.md")
+        self.assertNotIn("trim clamps to one frame and ripples", doc)
+        self.assertIn("plain (`i`/`o`) text trims clamp to one frame and leave/grow a gap", doc)
+        self.assertIn("control characters other than newline/tab", doc)
+        self.assertIn("`CompileError::MissingFont` at compile", doc)
+
     def test_agents_registry_ranges_resolve(self):
         ids = {r["id"] for r in rules()}
         text = read("AGENTS.md")

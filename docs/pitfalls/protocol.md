@@ -38,7 +38,7 @@ Read before touching `crates/nle-protocol`, `crates/nle-cli/src/serve/`, `crates
 
 ## Jobs
 
-Job calls manage server-owned durable records (`JobRecord` v2 adds an optional validated `BatchId`; `job.submit` validates/clamps the snapshot and records `batch` when grouped, `job.prune` can restrict its retention plan to one batch, one render at a time, no overwrite/resume of running, terminal-only remove/prune, hidden-temp sweep); `nile job batch` stamps one generated or explicit id on every submit, while `job ls/cancel/prune --batch` list/cancel/prune that group and name it in partial failures/output; events stream to subscribers; MCP exposes read-only `job_list`/`job_get` opening the store without recovery/dispatcher so agent sessions cannot start renders. Guards: `crates/nle-store/src/tests/jobs/`, `crates/nle-cli/src/jobs/tests/**`, `crates/nle-cli/tests/serve_jobs.rs`, `crates/nle-protocol/tests/wire_call.rs`.
+Job calls manage server-owned durable records (`JobRecord` v2 adds an optional validated `BatchId`; `job.submit` validates/clamps the snapshot and records `batch` when grouped, `job.prune` can restrict its retention plan to one batch, one render at a time, no overwrite/resume of running, terminal-only remove/prune, hidden-temp sweep); `nile job batch` stamps one generated or explicit id on every submit, while `job ls/cancel/prune --batch` list/cancel/prune that group and name it in partial failures/output; events stream to subscribers; MCP exposes read-only `job_list`/`job_get` opening the store without recovery/dispatcher so agent sessions cannot start renders. Guards: `crates/nle-store/src/tests/jobs/`, `crates/nle-cli/src/jobs/tests/**`, `crates/nle-cli/tests/serve_jobs.rs`, `crates/nle-cli/tests/job_batch_cli.rs`, `crates/nle-cli/tests/serve_job_events.rs`, `crates/nle-cli/tests/serve_job_presets.rs`, `crates/nle-protocol/tests/wire_call.rs`.
 
 ## Time
 
@@ -46,7 +46,7 @@ Wire times are exact rationals (`"n/d"` strings) or documented seconds at entry 
 
 ## Action vocabulary
 
-The catalog's serde action form is the wire DTO (no parallel request type); `nile action catalog --json` emits canonical samples from `sample_actions()` and `crates/nle-core/src/action/tests/wire.rs` pins every slot. `--at`/`--track`/`--clip` defaults and range p rules live in the shared grammar (`docs/pitfalls/playhead.md`, `AGENTS.md`). Guards: both action parity tests and CLI grammar tests.
+The catalog's serde action form is the wire DTO (no parallel request type); `nile action catalog --json` emits canonical samples from `sample_actions()` and `crates/nle-core/src/action/tests/wire.rs` pins every slot. `--at`/`--track`/`--clip` defaults and range p rules live in the shared grammar (`AGENTS.md`, `docs/history.md`, `crates/nle-core/src/action/parse/`). Guards: both action parity tests and CLI grammar tests.
 
 ## Events
 

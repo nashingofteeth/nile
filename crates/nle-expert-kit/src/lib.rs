@@ -8,8 +8,8 @@
 //!
 //! nile itself never reads an expert manifest; the kit refuses to start on a
 //! mismatch before the expert touches a project. The expert may propose,
-//! preview and apply approved intents, but it has no API to approve, skip or
-//! reject one: that is the human gate.
+//! preview and apply intents directly by default (approval/skip remain optional
+//! legacy review states), but it has no API to approve, skip or reject one.
 //!
 //! ```no_run
 //! use nle_expert_kit::{ExpertContext, Manifest};

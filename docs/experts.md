@@ -144,7 +144,7 @@ typed revision conflict (re-planning against the new revision).
 
 `begin_run(context, prompt, source_sequence)` writes `runs/<id>.json` (`nile.expert-run/1`)
 with prompt, expert identity, base/final revision, status (`running`, `applied`, `proposed`, `failed`),
-`RunOutput` rows (label, intent id, optional sequence id, state, detail) and `RunEvidence` reviewed bundles.
+`RunOutput` rows (label, intent id, optional sequence id, state, opaque `data`) and `RunEvidence` reviewed bundles.
 Run ids reserve from `runs/.next-id` under `runs/.lock`, never recycle, and concurrent starts cannot collide;
 `Run::finish` updates the record. `CertificationReport` (`nile.expert-certification/1`) validates stages/evidence/run/failure,
 and `save_certification`/`load_certification` persist reports under `certifications/<run id>.json`.

@@ -196,7 +196,7 @@ editing (`i/o`, `I/O`, `s`, `_`, `dd/D`, `yy/p/P`, `u`), and extend
   repro guard against the current tree. The 2026-12-30 ledger's first slice (`T-20261230-audit-keyed-rationals`) landed checked keyed-effect retime/scale/origin arithmetic (origin bound included), `split_left_at`/proxy source checks and typed refusals through core edits, previews and OTIO baking.
 - Old fixture-cache keys are never pruned (only `*.tmp-*` debris); `cargo
   clean` is the escape hatch.
-- `AGENTS.md` is capped at 131 lines by `scripts/line-budget.txt`; `docs/standards.toml` + `scripts/standards.sh`/`doc-budget.sh` guard rules and docs ceilings; standards plan `T-20261217-standards-as-checks` closed after Slices 0–4, agent feedback, boundary/invariant follow-ups and a rationale audit (401 enforced, 0 enforceable, 0 code-shape, 26 rationale); ongoing rationale owners are `T-20261217-standards-manual-rationale` (8) and `T-20261217-standards-rationale-maintenance` (18).
+- `AGENTS.md` is capped at 131 lines by `scripts/line-budget.txt`; `docs/standards.toml` + `scripts/standards.sh`/`doc-budget.sh` guard rules and docs ceilings; standards plan `T-20261217-standards-as-checks` closed after Slices 0–4, agent feedback, boundary/invariant follow-ups and a rationale audit (433 rules: 407 enforced, 0 enforceable, 0 code-shape, 26 rationale); ongoing rationale owners are `T-20261217-standards-manual-rationale` (8) and `T-20261217-standards-rationale-maintenance` (18).
 
 ## Open decisions (non-blocking)
 
