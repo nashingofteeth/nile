@@ -37,7 +37,7 @@ cards were mapped to `FrameSource::Black` in reports (S17 F05.1).
 - Map text cards to a report source that is not black.
 
 ## Outcome
-- Branch `fix/audit-render-media`, commits `d8db30c3`, `eb1e47c9`, `c1d27e3a`, `2b3b99a4`, `115d3301` plus this close.
+- Branch `fix/audit-render-media`, commits `d8db30c3`, `eb1e47c9`, `c1d27e3a`, `2b3b99a4`, `115d3301`, `8b42a1a7`, `84c0e65b` plus this close.
 - `Effect::ImageMatte` movie paths apply the local `./` guard before ffmpeg
   URL parsing; `detect::build_args` returns `OsString` argv through
   `local_path_arg_os` so non-UTF-8 paths keep their bytes; `has_material`
@@ -55,7 +55,13 @@ cards were mapped to `FrameSource::Black` in reports (S17 F05.1).
   non-UTF-8 paths on rebuild/append while `--list` keeps raw bytes; apply and
   report doc comments corrected; standards registry remapped image-matte path
   and added the opaque text-card rule.
+- Second-round review follow-ups (`84c0e65b`): `absent --black` no longer
+  fails opaque text cards (they are neither the named asset nor black), the
+  `chain_exact` doc names the keyed-pass `scale` `threads=1` rationale with a
+  focused chain/chain_exact test, matte path rows cover absolute/parent and
+  `files:` prefix-lookalike paths, and `offset_content` drops its unused
+  `exact` parameter.
 - Docs/PLAN/ticket updated (`docs/pitfalls/crop-keyframes.md`,
   `docs/pitfalls/mpv-ffmpeg.md`, `docs/pitfalls/render-report.md`,
   `docs/standards.toml`).
-- Quick gate (`scripts/check.sh --quick`): 4,939 passed, 0 failed, 0 ignored before the final review doc/test-only cleanup; focused tests/checks reran after (19 effects, 12 report passed); full gate runs on merged `main`.
+- Quick gate (`scripts/check.sh --quick`): 4,939 passed, 0 failed, 0 ignored before the final review doc/test-only cleanup; focused tests/checks reran after (19 effects, 12 report passed); then after second-round fixes: 102 `expect::`, 20 `timeline::tests::effects`, 13 `graph::tests::effects` passed, plus standards/doc-budget/line-budget/complexity/tickets/diff checks. Quick gate pending rerun (primary runs); full gate runs on merged `main`.
