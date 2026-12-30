@@ -41,7 +41,7 @@ from paths without `.review`.
 - Extend the bash self-tests and `test_standards_maintenance_contract.py`.
 
 ## Outcome
-- Branch `fix/audit-boundary-guards`, commits `3fb9ed44` and `612c0379`.
+- Branch `fix/audit-boundary-guards`, commits `3fb9ed44`..`50549c94` (implementation commits `3fb9ed44`, `612c0379`).
 - `scripts/standards-boundaries.sh` filters ignored path components relative to
   the workspace root, so checkouts under `.review`/`.worktrees` still enforce
   the dependency allowlist. Internal dependencies are checked per crate
