@@ -40,7 +40,8 @@ the fade (S05 F03.1).
 - Check the fade's far side before applying the `insert_gap_on` far-edge rule.
 
 ## Outcome
-- Branch `fix/audit-edit-transition-edges`, commit `d87ea82b`.
+- Branch `fix/audit-edit-transition-edges`, commits `d87ea82b`, `79abd76e`,
+  `fc9520d0`, `141732d5`.
 - Gap and transition trims dispatch through exact `Seconds` entry points
   (`ripple_gap_in_at`/`ripple_gap_out_at`, `trim_blend_on(t: Seconds)`) with no
   f64 re-snap.
@@ -58,4 +59,4 @@ the fade (S05 F03.1).
   sides dangling; off-grid transition trim has its own guard.
 - Docs/PLAN/ticket updated (`docs/pitfalls/transitions.md`,
   `docs/standards.toml`).
-- Quick gate: pending (`scripts/check.sh --quick`).
+- Quick gate (`scripts/check.sh --quick`): 4,939 passed, 0 failed, 0 ignored.
