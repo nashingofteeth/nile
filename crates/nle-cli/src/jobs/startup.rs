@@ -141,7 +141,9 @@ impl JobQueue {
                 }
                 Err(e) => {
                     log::line(&format!("job queue: finish #{}: {e}", pending.id));
-                    return None;
+                    // Keep the pending record for the next retry, but still
+                    // scan the queue: one finished job's failed write must not
+                    // block a healthy queued job behind it.
                 }
             }
         }
@@ -155,7 +157,11 @@ impl JobQueue {
                 return None;
             }
         };
-        for mut job in jobs.into_iter().filter(|j| j.state == JobState::Queued) {
+        let pending_id = state.pending_finish.as_ref().map(|pending| pending.id);
+        for mut job in jobs
+            .into_iter()
+            .filter(|j| j.state == JobState::Queued && Some(j.id) != pending_id)
+        {
             let mut snapshot = match self.store.load_snapshot(&job) {
                 Ok(project) => project,
                 Err(e) => {

@@ -87,9 +87,16 @@ impl JobQueue {
     ) -> Result<JobRecord, QueueError> {
         let state = self.lock();
         let identity = output_identity(&output);
-        if let Some(live) = self
-            .store
-            .list()?
+        // A finished job whose terminal write failed reads as its pending
+        // terminal state everywhere else (`list`/`get`/`cancel`); overlay it
+        // here too so its old `running` record does not block a resubmit.
+        let mut jobs = self.store.list()?;
+        if let Some(pending) = &state.pending_finish
+            && let Some(job) = jobs.iter_mut().find(|job| job.id == pending.id)
+        {
+            *job = pending.clone();
+        }
+        if let Some(live) = jobs
             .into_iter()
             .find(|job| !job.state.is_terminal() && output_identity(&job.output) == identity)
         {
@@ -282,7 +289,7 @@ impl JobQueue {
     ) -> Result<PruneReport, QueueError> {
         // Hold the queue lock so `begin_next` cannot promote a queued job
         // between the plan and the deletions.
-        let guard = self.lock();
+        let mut guard = self.lock();
         let mut jobs = self.store.list()?;
         if let Some(pending) = &guard.pending_finish
             && let Some(job) = jobs.iter_mut().find(|job| job.id == pending.id)
@@ -302,6 +309,17 @@ impl JobQueue {
             match self.store.remove(id) {
                 Ok(()) => {
                     report.removed.push(id);
+                    // Drop the in-memory overlay with the record it shadows:
+                    // otherwise `begin_next` would retry its terminal write,
+                    // recreating the deleted job directory and emitting an
+                    // event for a job that no longer exists.
+                    if guard
+                        .pending_finish
+                        .as_ref()
+                        .is_some_and(|pending| pending.id == id)
+                    {
+                        guard.pending_finish = None;
+                    }
                     self.bus.discard_buffered_job(id);
                 }
                 Err(error) => report.failed.push((id, error.to_string())),
