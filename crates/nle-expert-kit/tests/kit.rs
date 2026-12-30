@@ -662,6 +662,23 @@ fn artifact_store_open_refuses_symlinked_root() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn artifact_store_opens_under_system_temp_dir() {
+    let dir = TempDir::new();
+    let real = dir.path().join("real");
+    fs::create_dir(&real).expect("real dir");
+    let system_link = dir.path().join("system-link");
+    std::os::unix::fs::symlink(&real, &system_link).expect("symlink");
+    let store = ArtifactStore::open(system_link.join("workspace"))
+        .expect("a contained symlinked ancestor above the root is allowed");
+    let artifact = store
+        .put("frame", "artifacts/frame.ppm", b"ok")
+        .expect("put");
+    assert!(real.join("workspace/artifacts/frame.ppm").exists());
+    assert!(store.verify(&artifact).expect("verify"));
+}
+
 #[test]
 fn run_record_mut_cannot_change_identity() {
     let dir = TempDir::new();
