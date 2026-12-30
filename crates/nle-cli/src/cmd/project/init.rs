@@ -18,11 +18,10 @@ fn snapshot_history_files(path: &Path) -> Result<Vec<(PathBuf, Vec<u8>)>> {
         state::legacy_history_path(path),
         state::legacy_stem_history_path(path),
     ] {
-        match state::snapshot_file(&file)
+        if let Some(bytes) = state::snapshot_file(&file)
             .with_context(|| format!("read history sidecar {}", file.display()))?
         {
-            Some(bytes) => files.push((file, bytes)),
-            None => {}
+            files.push((file, bytes));
         }
     }
     Ok(files)
