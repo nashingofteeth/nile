@@ -39,7 +39,10 @@ append/track/force flags (S18 F18.7).
   return, and clap/work flag validation; update docs/PLAN/ticket.
 
 ## Outcome
-- Branch `fix/audit-interchange`, commit `8281e595`.
+- Branch `fix/audit-interchange`, commit `8281e595`; review follow-ups
+  `25e42c56` (legal non-base sync state in OTIO lossy test) and `651c7860`
+  (detect work-function flag unit guard, corrected pitfall citation and
+  contract test).
 - `otio::build_resolved` + clip `(raw_path, path)` keys in import;
   `ATEM` source/header fallback uses list position; `media_reference` checks
   both start and duration declared rates; `otio_export` adds `TrackSync` and
@@ -49,5 +52,8 @@ append/track/force flags (S18 F18.7).
 - Tests: core ATEM header file map, OTIO bad available start rate, OTIO
   raw/decoded `build_resolved`, OTIO export typed lossy/strict; CLI OTIO
   raw/decoded round-trip, ATEM missing-index import, ambiguous exact import
-  match, detect-edits flag refusal.
-- Quick gate (`scripts/check.sh --quick`): 4,941 passed, 0 failed, 0 ignored.
+  match, detect-edits flag refusal plus direct `detect_edits_work` unit
+  refusal and pitfall-guard contract.
+- Quick gate (`scripts/check.sh --quick`): 4,941 passed, 0 failed, 0 ignored
+  at `8281e595`; pending rerun after these test/doc-only follow-up commits
+  (primary runs it).
