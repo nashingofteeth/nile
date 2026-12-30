@@ -432,7 +432,7 @@ fn compose_pasted_pieces(
             Segment::Transition(_) => {}
             Segment::Gap(_) => pieces.push(Segment::Gap(Gap { duration: left_len })),
             Segment::Text(_) => return Err(EditError::TextSplit),
-            Segment::Clip(c) => pieces.push(Segment::Clip(c.split_left_at(left_len))),
+            Segment::Clip(c) => pieces.push(Segment::Clip(c.split_left_at(left_len)?)),
             Segment::Adjustment(a) => pieces.push(Segment::Adjustment(a.split_left_at(left_len))),
         }
     }
@@ -763,7 +763,7 @@ fn paste_ripple_on_mode(
             let (head_ok, tail_ok) = split_sides(project, c.duration(), head_len);
             let mut pieces = Vec::new();
             if head_ok {
-                pieces.push(Segment::Clip(c.split_left_at(head_len)));
+                pieces.push(Segment::Clip(c.split_left_at(head_len)?));
             }
             let (pasted, payload_id) = pasted_with_id(&mut ids, snapshot)?;
             pieces.push(pasted);

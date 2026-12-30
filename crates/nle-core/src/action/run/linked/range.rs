@@ -195,7 +195,7 @@ fn triggered_count(project: &Project, start: usize, end: usize, track: usize) ->
 
 fn slice_clip(c: &Clip, from: Seconds, to: Seconds, id: u32) -> Result<Clip, EditError> {
     let mut piece = c.split_right_at(from)?;
-    piece.asset_out = c.split_left_at(to).asset_out;
+    piece.asset_out = c.split_left_at(to)?.asset_out;
     piece.id = id;
     Ok(piece)
 }

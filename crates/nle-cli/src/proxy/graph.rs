@@ -2,8 +2,11 @@ use std::path::{Path, PathBuf};
 
 use nle_core::Project;
 use nle_core::Seconds;
-use nle_core::time::secs_f64;
-use nle_core::timeline::{Clip, Gap, Segment, Track, TrackKind};
+use nle_core::edit::EditError;
+use nle_core::time::{checked_add, secs_f64};
+use nle_core::timeline::{
+    Clip, Gap, MAX_TIMELINE_SECONDS, Segment, Track, TrackKind, checked_source_time,
+};
 
 use super::ProxyError;
 use super::key::span_hash;
@@ -114,9 +117,11 @@ pub(crate) fn trim_segment(
     Ok(match seg {
         Segment::Gap(_) => Segment::Gap(Gap { duration: len }),
         Segment::Clip(c) => {
+            let too_long = || EditError::TooLong(MAX_TIMELINE_SECONDS);
+            let end = checked_add(&offset, &len).ok_or_else(too_long)?;
             let mut piece = Clip {
-                asset_in: c.source_at(offset),
-                asset_out: c.source_at(offset + len),
+                asset_in: checked_source_time(c.asset_in, c.speed, offset).ok_or_else(too_long)?,
+                asset_out: checked_source_time(c.asset_in, c.speed, end).ok_or_else(too_long)?,
                 ..c.clone()
             };
             // The slice's head is clip-relative timeline `offset`, so advance

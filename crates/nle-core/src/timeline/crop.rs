@@ -733,11 +733,13 @@ impl Clip {
     /// left half is frame-identical to the un-cut clip for every pre-cut
     /// frame — including half-integer authored x/y, because the expressions
     /// are identical rather than sampled into new keys.
-    pub(crate) fn split_left_at(&self, cut: Seconds) -> Clip {
-        Clip {
-            asset_out: self.source_at(cut),
+    pub(crate) fn split_left_at(&self, cut: Seconds) -> Result<Clip, crate::edit::EditError> {
+        let asset_out = checked_source_time(self.asset_in, self.speed, cut)
+            .ok_or(crate::edit::EditError::TooLong(super::MAX_TIMELINE_SECONDS))?;
+        Ok(Clip {
+            asset_out,
             ..self.clone()
-        }
+        })
     }
 
     /// The right half of a cut at clip-relative `cut`: same id and effects,

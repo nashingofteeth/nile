@@ -216,7 +216,7 @@ fn split_segment_at(
         Segment::Clip(c) => {
             at_least_a_frame(project, &offset)?;
             at_least_a_frame(project, &(c.duration() - offset))?;
-            let left = c.split_left_at(offset);
+            let left = c.split_left_at(offset)?;
             let mut right = c.split_right_at(offset)?;
             right.id = take_id_avoiding(next_id, reserved)?;
             right.link = None;
@@ -458,7 +458,7 @@ fn insert_inside_segment(
                     seg_start + c.duration(),
                 ));
             }
-            let left = Segment::Clip(c.split_left_at(offset));
+            let left = Segment::Clip(c.split_left_at(offset)?);
             let mut right = c.split_right_at(offset)?;
             right.id = take_id(next)?;
             right.link = None;

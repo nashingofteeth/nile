@@ -788,7 +788,12 @@ impl Effect {
             Effect::Lut { keys, origin, .. } if !keys.is_empty() => origin,
             _ => return Ok(()),
         };
-        *origin = checked_add(origin, &removed).ok_or_else(too_long)?;
+        let next = checked_add(origin, &removed).ok_or_else(too_long)?;
+        let limit = Seconds::from_integer(MAX_TIMELINE_SECONDS);
+        if !(-limit..=limit).contains(&next) {
+            return Err(too_long());
+        }
+        *origin = next;
         Ok(())
     }
 

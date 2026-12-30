@@ -3,6 +3,12 @@
 
 use super::super::keyframe::Keyframe;
 use crate::time::{Seconds, checked_add, checked_div, checked_mul, checked_sub};
+use crate::timeline::MAX_TIMELINE_SECONDS;
+
+fn origin_in_bounds(origin: &Seconds) -> bool {
+    let limit = Seconds::from_integer(MAX_TIMELINE_SECONDS);
+    *origin >= -limit && *origin <= limit
+}
 
 /// Retime one key list and its origin onto the same source frames.
 ///
@@ -42,6 +48,9 @@ pub(super) fn retime_list<P>(
         next_keys.push(checked_add(&shifted, &shift)?);
     }
     let next_origin = checked_add(&checked_add(&checked_mul(origin, &ratio)?, &delta)?, &shift)?;
+    if !origin_in_bounds(&next_origin) {
+        return None;
+    }
     for (key, at) in keys.iter_mut().zip(next_keys) {
         key.at = at;
     }
@@ -63,6 +72,9 @@ pub(super) fn scale_list<P>(
         next_keys.push(checked_mul(&key.at, &ratio)?);
     }
     let next_origin = checked_mul(origin, &ratio)?;
+    if !origin_in_bounds(&next_origin) {
+        return None;
+    }
     for (key, at) in keys.iter_mut().zip(next_keys) {
         key.at = at;
     }
