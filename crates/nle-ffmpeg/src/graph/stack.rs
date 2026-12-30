@@ -1,13 +1,16 @@
 //! General keyed-effect stack compiler.
 //!
-//! A clip with no keyframes keeps the byte-identical static chain
-//! (`Effect::chain` + trailing comma). A clip carrying any keyed effect is
-//! compiled as frame-aligned passes: the source is resampled once to the
-//! project lattice and at the clip's pixel canvas (2× for deliverables, 1× for
-//! previews), split, and each pass selects one frame, resolves the whole stack
-//! at that clip-local time with `Effect::resolved_stack` (honoring each
-//! effect's origin/ease), and applies the resolved static chain plus the
-//! sequence fit. The passes are concatenated and renumbered onto the project
+//! A clip with no keyframes keeps the static single chain
+//! (`Effect::chain` + trailing comma): static crops `exact=1` so odd windows
+//! match `Effect::geometry`, and keyed passes (`chain_exact`) also pin
+//! `scale` to one thread. Static chains stay single filters rather than
+//! byte-frozen filter text; `RENDER_VERSION` tracks proxy hash changes. A clip
+//! carrying any keyed effect is compiled as frame-aligned passes: the source
+//! is resampled once to the project lattice and at the clip's pixel canvas (2×
+//! for deliverables, 1× for previews), split, and each pass selects one frame,
+//! resolves the whole stack at that clip-local time with
+//! `Effect::resolved_stack` (honoring each effect's origin/ease), and applies
+//! the resolved static chain plus the sequence fit. The passes are concatenated and renumbered onto the project
 //! frame lattice, so frame count, size and PTS stay contiguous and a cut keeps
 //! the same resolved line on both halves.
 

@@ -385,8 +385,8 @@ fn work_in_frame_reads_the_fit_from_the_report_not_the_project() {
 
 #[test]
 fn work_in_frame_geometry_without_a_canvas_is_unverifiable() {
-    // The report is the render's own account; a hand-built v2 with a fit that
-    // needs the canvas but no canvas must not fall back to the project's
+    // The report is the render's own account; a hand-built report with a fit
+    // that needs the canvas but no canvas must not fall back to the project's
     // (possibly edited) size. Both static and keyed crops are canvas-space
     // windows now, so both refuse without a canvas under contain/cover.
     let expect = range(Expectation::WorkInFrame { margin_pct: 5.0 }, 0, 5);

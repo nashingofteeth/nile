@@ -768,3 +768,24 @@ fn an_image_matte_is_a_discrete_validated_alpha_subgraph() {
         );
     }
 }
+
+#[test]
+fn an_image_matte_keeps_protocol_and_nested_paths() {
+    // Mirror nle-ffmpeg's path policy: a first component with a colon but no
+    // real URL scheme (or file:/pipe: escape) gets `./`; everything else keeps
+    // its exact spelling. Colons are escaped for ffmpeg's filter option parser.
+    for (path, expected) in [
+        ("https://host/m.png", "https\\://host/m.png"),
+        ("rtmp://host/m.png", "rtmp\\://host/m.png"),
+        ("file:/masks/m.png", "file\\:/masks/m.png"),
+        ("pipe:3", "pipe\\:3"),
+        ("ab:cd.png", "./ab\\:cd.png"),
+        ("./ab:cd.png", "./ab\\:cd.png"),
+        ("sub/m.png", "sub/m.png"),
+        ("sub/a:b.png", "sub/a\\:b.png"),
+    ] {
+        let chain = Effect::chain_tagged(&[Effect::image_matte(path.into())], (320, 240), "v0");
+        let needle = format!("movie=filename='{expected}'[v0_im0_raw]");
+        assert!(chain.contains(&needle), "{path}: {chain}");
+    }
+}

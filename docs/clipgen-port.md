@@ -88,7 +88,7 @@ Port status:
   workspace inputs and `--no-steps` is structural (`steps-run`).
 
 Baseline: `main` at `a7a0848` (Berry run, CV recipe and cut-crossing audio) — project
-**25** / history **28**, protocol **6**, render report **3**, analysis sidecar
+**25** / history **28**, protocol **6**, render report **2**, analysis sidecar
 **4**, product **2**, job **1**. Clipgen reference is `e590b41`; the local
 checkout is `212d1c6`, and `clipgen/edl.js` is unchanged between them. The
 checked-in QA fixtures record `clipgen@212d1c6`. Check
