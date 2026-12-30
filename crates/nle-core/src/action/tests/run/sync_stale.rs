@@ -189,3 +189,322 @@ fn a_stale_left_restored_right_leave_gap_delete_removes_the_stale_transition_spa
         follower.segments
     );
 }
+
+#[test]
+fn a_sync_removal_ending_at_a_follower_transition_start_skips_with_a_notice() {
+    use crate::timeline::{TransitionKind, TransitionSource};
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (a, _) = p
+        .add_asset("/media/a.mp4".into(), probe_report("20"))
+        .expect("asset a");
+    let clip = |id, ain, aout| {
+        Segment::Clip(Clip {
+            id,
+            asset: a,
+            asset_in: Seconds::from_integer(ain),
+            asset_out: Seconds::from_integer(aout),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+            link: None,
+        })
+    };
+    p.timeline.video_track_mut().unwrap().segments =
+        vec![clip(1, 0, 1), clip(2, 1, 2), clip(3, 2, 3)];
+    let vi = p.timeline.add_track(TrackKind::Video);
+    p.timeline.track_mut(vi).unwrap().segments = vec![
+        clip(10, 0, 2),
+        Segment::Transition(crate::timeline::Transition {
+            id: 12,
+            dur: Seconds::from_integer(1),
+            kind: TransitionKind::Dissolve,
+            a: TransitionSource::Clip {
+                asset: a,
+                src_in: Seconds::from_integer(2),
+                src_out: Seconds::from_integer(3),
+                effects: Vec::new(),
+                owner: None,
+            },
+            b: TransitionSource::Clip {
+                asset: a,
+                src_in: Seconds::from_integer(0),
+                src_out: Seconds::from_integer(1),
+                effects: Vec::new(),
+                owner: None,
+            },
+        }),
+        clip(11, 1, 2),
+    ];
+    let before = p.timeline.track(vi).unwrap().segments.clone();
+    let mut h = History::default();
+    let mut reg = None;
+    let out = run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::Delete {
+            track: 0,
+            target: Target::Clip(2),
+            ripple: true,
+        },
+        0.0,
+    )
+    .unwrap();
+    assert!(out.desc.contains("sync skipped"), "{}", out.desc);
+    assert_eq!(
+        p.timeline.track(vi).unwrap().segments,
+        before,
+        "the follower track stays local with its transition intact"
+    );
+    assert!(p.invariants().is_ok(), "{:?}", p.invariants());
+}
+
+#[test]
+fn a_sync_removal_at_a_black_fade_edge_shortens_the_gap() {
+    use crate::timeline::{TransitionKind, TransitionSource};
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (a, _) = p
+        .add_asset("/media/a.mp4".into(), probe_report("20"))
+        .expect("asset a");
+    let vi = p.timeline.add_track(TrackKind::Video);
+    p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(Clip::new(
+        1,
+        a,
+        Seconds::from_integer(0),
+        Seconds::from_integer(4),
+    ))];
+    p.timeline.track_mut(vi).unwrap().segments = vec![
+        Segment::Clip(Clip::new(
+            10,
+            a,
+            Seconds::from_integer(0),
+            Seconds::from_integer(1),
+        )),
+        Segment::Transition(crate::timeline::Transition {
+            id: 11,
+            dur: Seconds::from_integer(1),
+            kind: TransitionKind::FadeBlack,
+            a: TransitionSource::Clip {
+                asset: a,
+                src_in: Seconds::from_integer(1),
+                src_out: Seconds::from_integer(2),
+                effects: Vec::new(),
+                owner: None,
+            },
+            b: TransitionSource::Black,
+        }),
+        Segment::Gap(Gap {
+            duration: Seconds::from_integer(1),
+        }),
+    ];
+    assert!(p.invariants().is_ok(), "{:?}", p.invariants());
+    let mut next = None;
+    let batch = edit::remove_span_on(
+        &p,
+        vi,
+        Seconds::from_integer(2),
+        Seconds::new(5, 2),
+        &mut next,
+    )
+    .expect("removing part of the gap after a black-sided fade survives");
+    let mut h = History::default();
+    h.apply(&mut p, batch, 0).unwrap();
+    let follower = &p.timeline.track(vi).unwrap().segments;
+    assert!(
+        matches!(&follower[..], [Segment::Clip(_), Segment::Transition(_), Segment::Gap(g)]
+            if g.duration == Seconds::new(1, 2)),
+        "the fade stays and the gap shortens: {follower:?}"
+    );
+    assert!(p.invariants().is_ok(), "{:?}", p.invariants());
+}
+
+#[test]
+fn a_sync_gap_at_a_black_fade_far_edge_stays_after_the_fade() {
+    use crate::timeline::{Transition, TransitionSource};
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (a, _) = p
+        .add_asset("/media/red.mp4".into(), probe_report("20"))
+        .expect("asset");
+    p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(Clip::new(
+        1,
+        a,
+        Seconds::from_integer(0),
+        Seconds::from_integer(6),
+    ))];
+    let vi = p.timeline.add_track(TrackKind::Video);
+    p.timeline.track_mut(vi).unwrap().segments = vec![
+        Segment::Clip(Clip::new(
+            10,
+            a,
+            Seconds::from_integer(0),
+            Seconds::from_integer(1),
+        )),
+        Segment::Transition(Transition {
+            id: 11,
+            dur: Seconds::from_integer(1),
+            kind: TransitionKind::FadeBlack,
+            a: TransitionSource::Clip {
+                asset: a,
+                src_in: Seconds::from_integer(1),
+                src_out: Seconds::from_integer(2),
+                effects: Vec::new(),
+                owner: None,
+            },
+            b: TransitionSource::Black,
+        }),
+        Segment::Gap(Gap {
+            duration: Seconds::from_integer(1),
+        }),
+    ];
+    assert!(p.invariants().is_ok(), "{:?}", p.invariants());
+    let mut h = History::default();
+    let mut reg = None;
+    run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::InsertGap {
+            track: 0,
+            at: 2.0,
+            len: GapLen::Frames(30),
+        },
+        2.0,
+    )
+    .expect("insert gap on the base");
+    let follower = &p.timeline.track(vi).unwrap().segments;
+    assert!(
+        matches!(&follower[..], [Segment::Clip(_), Segment::Transition(_), Segment::Gap(g)]
+            if g.duration == Seconds::from_integer(2)),
+        "the sync gap stays after the black-sided fade: {follower:?}"
+    );
+    assert!(p.invariants().is_ok(), "{:?}", p.invariants());
+}
+
+#[test]
+fn a_sync_removal_leaving_a_leading_black_fade_skips_with_a_notice() {
+    use crate::timeline::{TransitionKind, TransitionSource};
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (a, _) = p
+        .add_asset("/media/a.mp4".into(), probe_report("20"))
+        .expect("asset a");
+    let clip = |id, ain, aout| {
+        Segment::Clip(Clip {
+            id,
+            asset: a,
+            asset_in: Seconds::from_integer(ain),
+            asset_out: Seconds::from_integer(aout),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+            link: None,
+        })
+    };
+    p.timeline.video_track_mut().unwrap().segments = vec![clip(1, 0, 1), clip(2, 1, 4)];
+    let vi = p.timeline.add_track(TrackKind::Video);
+    p.timeline.track_mut(vi).unwrap().segments = vec![
+        Segment::Transition(crate::timeline::Transition {
+            id: 12,
+            dur: Seconds::from_integer(1),
+            kind: TransitionKind::FadeBlack,
+            a: TransitionSource::Black,
+            b: TransitionSource::Clip {
+                asset: a,
+                src_in: Seconds::from_integer(0),
+                src_out: Seconds::from_integer(1),
+                effects: Vec::new(),
+                owner: None,
+            },
+        }),
+        clip(11, 1, 4),
+    ];
+    assert!(p.invariants().is_ok(), "{:?}", p.invariants());
+    let before = p.timeline.track(vi).unwrap().segments.clone();
+    let mut h = History::default();
+    let mut reg = None;
+    let out = run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::Delete {
+            track: 0,
+            target: Target::Clip(2),
+            ripple: true,
+        },
+        0.0,
+    )
+    .unwrap();
+    assert!(out.desc.contains("sync skipped"), "{}", out.desc);
+    assert_eq!(
+        p.timeline.track(vi).unwrap().segments,
+        before,
+        "the follower keeps its leading black fade and clip"
+    );
+    assert!(p.invariants().is_ok(), "{:?}", p.invariants());
+}
+
+#[test]
+fn a_sync_removal_leaving_a_trailing_black_fade_applies() {
+    use crate::timeline::{TransitionKind, TransitionSource};
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (a, _) = p
+        .add_asset("/media/a.mp4".into(), probe_report("20"))
+        .expect("asset a");
+    p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(Clip::new(
+        1,
+        a,
+        Seconds::from_integer(0),
+        Seconds::from_integer(4),
+    ))];
+    let vi = p.timeline.add_track(TrackKind::Video);
+    p.timeline.track_mut(vi).unwrap().segments = vec![
+        Segment::Clip(Clip::new(
+            10,
+            a,
+            Seconds::from_integer(0),
+            Seconds::from_integer(5),
+        )),
+        Segment::Transition(crate::timeline::Transition {
+            id: 11,
+            dur: Seconds::from_integer(1),
+            kind: TransitionKind::FadeBlack,
+            a: TransitionSource::Clip {
+                asset: a,
+                src_in: Seconds::from_integer(5),
+                src_out: Seconds::from_integer(6),
+                effects: Vec::new(),
+                owner: None,
+            },
+            b: TransitionSource::Black,
+        }),
+    ];
+    assert!(p.invariants().is_ok(), "{:?}", p.invariants());
+    let mut next = Some(20);
+    let batch = edit::remove_span_on(
+        &p,
+        vi,
+        Seconds::from_integer(0),
+        Seconds::from_integer(1),
+        &mut next,
+    )
+    .expect("removing the clip head leaves the trailing black fade valid");
+    let mut h = History::default();
+    h.apply(&mut p, batch, 0).unwrap();
+    let follower = &p.timeline.track(vi).unwrap().segments;
+    assert!(
+        matches!(&follower[..], [Segment::Clip(c), Segment::Transition(t)]
+        if c.asset_in == Seconds::from_integer(1)
+            && c.asset_out == Seconds::from_integer(5)
+            && t.a == TransitionSource::Clip {
+                asset: a,
+                src_in: Seconds::from_integer(5),
+                src_out: Seconds::from_integer(6),
+                effects: Vec::new(),
+                owner: None,
+            }),
+        "the shortened clip and trailing black fade survive: {follower:?}"
+    );
+    assert!(p.invariants().is_ok(), "{:?}", p.invariants());
+}

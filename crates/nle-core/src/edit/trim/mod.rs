@@ -21,7 +21,7 @@ mod target;
 
 use super::{Batch, EditError, RemovedSpan, planned_removal};
 
-pub(super) use absorb::{trim_or_absorb_head, trim_or_absorb_tail};
+pub(super) use absorb::{reconcile_boundary_side, trim_or_absorb_head, trim_or_absorb_tail};
 pub use blend::trim_at_on;
 pub use edge::{trim_in, trim_in_on, trim_out, trim_out_on};
 pub(crate) use edge::{trim_in_at_on, trim_out_at_on};

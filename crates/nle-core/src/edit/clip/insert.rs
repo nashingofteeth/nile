@@ -61,7 +61,12 @@ pub fn ripple_other_tracks_skipping(
             Some(si)
                 if tr.start_of(si) == at
                     && si > 0
-                    && matches!(tr.segments[si - 1], Segment::Transition(_)) =>
+                    && matches!(tr.segments[si], Segment::Clip(_))
+                    && matches!(
+                        &tr.segments[si - 1],
+                        Segment::Transition(t)
+                            if matches!(t.b, TransitionSource::Clip { .. })
+                    ) =>
             {
                 tr.start_of(si - 1)
             }
@@ -108,6 +113,59 @@ pub fn remove_span_on_reserving(
     next_id: &mut Option<u32>,
     reserved: &HashSet<u32>,
 ) -> Result<Batch, EditError> {
+    remove_span_on_with(SpanRemoval {
+        project,
+        track,
+        start,
+        end,
+        next_id,
+        reserved,
+        validate_splice: true,
+    })
+}
+
+/// The removal half of a range replacement: the payload inserted immediately
+/// after can re-anchor a splice-boundary blend, so the caller validates the
+/// combined result instead of refusing the interim transition state.
+pub(crate) fn remove_span_on_reserving_lenient(
+    project: &Project,
+    track: usize,
+    start: Seconds,
+    end: Seconds,
+    next_id: &mut Option<u32>,
+    reserved: &HashSet<u32>,
+) -> Result<Batch, EditError> {
+    remove_span_on_with(SpanRemoval {
+        project,
+        track,
+        start,
+        end,
+        next_id,
+        reserved,
+        validate_splice: false,
+    })
+}
+
+struct SpanRemoval<'a> {
+    project: &'a Project,
+    track: usize,
+    start: Seconds,
+    end: Seconds,
+    next_id: &'a mut Option<u32>,
+    reserved: &'a HashSet<u32>,
+    validate_splice: bool,
+}
+
+fn remove_span_on_with(args: SpanRemoval<'_>) -> Result<Batch, EditError> {
+    let SpanRemoval {
+        project,
+        track,
+        start,
+        end,
+        next_id,
+        reserved,
+        validate_splice,
+    } = args;
     let tr = track_at(project, track)?;
     let total = tr.end();
     let zero = Seconds::from_integer(0);
@@ -158,6 +216,9 @@ pub fn remove_span_on_reserving(
     } else {
         suffix.extend_from_slice(&before[ei..]);
     }
+    let left_splice = matches!(after.last(), Some(Segment::Transition(_)));
+    let right_splice = matches!(suffix.first(), Some(Segment::Transition(_)));
+    let left_index = left_splice.then(|| after.len() - 1);
     if let (Some(left), Some(right)) = (after.last(), suffix.first())
         && let Some(merged) = merge_pair(left, right)
     {
@@ -165,13 +226,21 @@ pub fn remove_span_on_reserving(
         after.push(merged);
         suffix.remove(0);
     }
+    let right_index = right_splice.then_some(after.len());
     after.extend(suffix);
-    // A track cannot start or end with a blend: the removed span may have
-    // taken away the clip the transition borrowed its picture from.
-    if matches!(after.first(), Some(Segment::Transition(_)))
-        || matches!(after.last(), Some(Segment::Transition(_)))
-    {
-        return Err(EditError::Transition);
+    if validate_splice {
+        // A surviving blend at the splice or at a new track end may have lost
+        // the neighbour it borrowed its side from; validate only those blends
+        // so a black-sided fade or a gap-crossing blend with its own neighbour
+        // is not over-refused.
+        for index in [left_index, right_index, Some(0), after.len().checked_sub(1)]
+            .into_iter()
+            .flatten()
+        {
+            if crate::project::check_transition_at(&after, index).is_err() {
+                return Err(EditError::Transition);
+            }
+        }
     }
     Ok(super::replace_track_batch(
         track,

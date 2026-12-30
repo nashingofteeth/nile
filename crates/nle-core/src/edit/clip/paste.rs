@@ -205,10 +205,11 @@ pub(super) fn reanchor_pasted_blend(
     Ok(next)
 }
 
-/// A clip appended exactly at a trailing clip-to-black fade re-anchors the
-/// blend's `b` side to the new clip's pre-roll, keeping the fade contiguous
-/// instead of leaving a black side beside a clip. Past-the-end gaps or
-/// non-clip payloads leave the blend untouched and remain valid neighbours.
+/// A clip appended exactly at the end of a trailing blend re-anchors the
+/// blend's `b` side to the new clip's pre-roll, keeping the blend contiguous
+/// across a clip-to-black fade or an orphaned clip-to-clip splice. A
+/// black-to-clip trailing span keeps its current side; past-the-end gaps or
+/// non-clip payloads leave the blend untouched.
 pub(super) fn reanchor_trailing_blend(
     project: &Project,
     track: &crate::timeline::Track,
@@ -225,7 +226,7 @@ pub(super) fn reanchor_trailing_blend(
     let Some(Segment::Clip(piece)) = first else {
         return Ok(Vec::new());
     };
-    if !matches!(blend.b, TransitionSource::Black) {
+    if matches!(blend.a, TransitionSource::Black) {
         return Ok(Vec::new());
     }
     if blend.a.owner().is_some() || blend.b.owner().is_some() {

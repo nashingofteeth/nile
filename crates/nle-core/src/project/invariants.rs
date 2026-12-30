@@ -94,12 +94,73 @@ struct SideCheck<'a> {
     segments: &'a [Segment],
 }
 
+/// Enforce the transition-only/owner rule shared by project validation and
+/// edit planners: a full-fade span whose clip side has no live neighbour must
+/// carry the consumed clip's id, and only such a span may carry one.
+pub(crate) fn check_transition_owner(
+    tr: &crate::timeline::Transition,
+    prev: Option<&Segment>,
+    next: Option<&Segment>,
+) -> Result<(), String> {
+    let transition_only = tr.is_transition_only(prev, next);
+    for side in [&tr.a, &tr.b] {
+        let TransitionSource::Clip { owner, .. } = side else {
+            continue;
+        };
+        match (transition_only, owner) {
+            (true, Some(_)) | (false, None) => {}
+            (true, None) => {
+                return Err(format!(
+                    "transition #{}: full-fade span is missing the consumed clip id",
+                    tr.id
+                ));
+            }
+            (false, Some(_)) => {
+                return Err(format!(
+                    "transition #{}: only a full-fade span may own a clip id",
+                    tr.id
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Check one transition index against its current track segments. Used by
+/// edit planners that splice a track and need to refuse only a surviving
+/// blend whose neighbour or full-fade ownership requirement is broken.
+pub(crate) fn check_transition_at(
+    segments: &[crate::timeline::Segment],
+    si: usize,
+) -> Result<(), InvariantError> {
+    match segments.get(si) {
+        Some(crate::timeline::Segment::Transition(tr)) => check_transition("", tr, si, segments),
+        _ => Ok(()),
+    }
+}
+
+/// Check every transition on one track slice.
+pub(crate) fn check_track_transitions(
+    segments: &[crate::timeline::Segment],
+) -> Result<(), InvariantError> {
+    for si in 0..segments.len() {
+        if matches!(segments[si], crate::timeline::Segment::Transition(_)) {
+            check_transition_at(segments, si)?;
+        }
+    }
+    Ok(())
+}
+
 fn check_transition(
     where_: &str,
     tr: &crate::timeline::Transition,
     si: usize,
     segments: &[Segment],
 ) -> Result<(), InvariantError> {
+    let prev = si.checked_sub(1).and_then(|i| segments.get(i));
+    let next = segments.get(si + 1);
+    check_transition_owner(tr, prev, next)
+        .map_err(|message| InvariantError(format!("{where_}: {message}")))?;
     SideCheck {
         where_,
         name: "a",

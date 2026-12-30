@@ -87,7 +87,9 @@ pub fn is_gap_at_on(project: &Project, track: usize, playhead: f64) -> bool {
 
 /// `i`/`I` on a gap: ripple-trim the region's in-edge. Unlike `trim_in`,
 /// no neighbouring clip grows into the gap — it simply loses `delta` and
-/// the followers slide left. `t` is already snapped to the frame grid.
+/// the followers slide left. `t` is the resolved edge for this trim (from
+/// `dispatch_edge` it is the exact clamped route edge, possibly off the
+/// frame grid), not a re-snapped playhead.
 pub(super) fn ripple_gap_in_at(
     project: &Project,
     track: usize,
@@ -108,7 +110,9 @@ pub(super) fn ripple_gap_in_at(
 }
 
 /// `o`/`O` on a gap: ripple-trim the region's out-edge, the mirror of
-/// `ripple_gap_in`. `t` is already snapped to the frame grid.
+/// `ripple_gap_in`. `t` is the resolved edge for this trim (from
+/// `dispatch_edge` it is the exact clamped route edge, possibly off the
+/// frame grid), not a re-snapped playhead.
 pub(super) fn ripple_gap_out_at(
     project: &Project,
     track: usize,

@@ -55,7 +55,7 @@ pub(super) fn run(
     let mut simulated = project.clone();
     if start < remove_end {
         let mut next = simulated.next_clip_id().ok();
-        let removal = edit::remove_span_on_reserving(
+        let removal = edit::remove_span_on_reserving_lenient(
             &simulated, track, start, remove_end, &mut next, &reserved,
         )?;
         for op in &removal.ops {
@@ -68,6 +68,11 @@ pub(super) fn run(
         for op in &insertion.ops {
             op.apply(&mut simulated)?;
         }
+    }
+    if let Some(edited) = simulated.timeline.track(track)
+        && crate::project::check_track_transitions(&edited.segments).is_err()
+    {
+        return Err(EditError::Transition);
     }
     let old_total = project
         .timeline
