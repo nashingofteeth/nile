@@ -37,7 +37,7 @@ cards were mapped to `FrameSource::Black` in reports (S17 F05.1).
 - Map text cards to a report source that is not black.
 
 ## Outcome
-- Branch `fix/audit-render-media`.
+- Branch `fix/audit-render-media`, commits `d8db30c3`, `eb1e47c9`, `c1d27e3a`.
 - `Effect::ImageMatte` movie paths apply the local `./` guard before ffmpeg
   URL parsing; `detect::build_args` returns `OsString` argv through
   `local_path_arg_os` so non-UTF-8 paths keep their bytes; `has_material`
@@ -58,4 +58,4 @@ cards were mapped to `FrameSource::Black` in reports (S17 F05.1).
 - Docs/PLAN/ticket updated (`docs/pitfalls/crop-keyframes.md`,
   `docs/pitfalls/mpv-ffmpeg.md`, `docs/pitfalls/render-report.md`,
   `docs/standards.toml`).
-- Quick gate: pending (`scripts/check.sh --quick`).
+- Quick gate (`scripts/check.sh --quick`): 4,939 passed, 0 failed, 0 ignored.
