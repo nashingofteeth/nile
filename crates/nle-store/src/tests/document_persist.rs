@@ -523,7 +523,7 @@ fn reset_history_drops_persisted_stacks_and_sidecar() {
     doc.save_history(&path).unwrap();
     let sidecar = nle_core::edit::Histories::sidecar_path(&path);
     assert!(sidecar.is_file());
-    doc.reset_history(&path);
+    doc.reset_history(&path).expect("reset history");
     assert!(!sidecar.exists(), "reset_history removes the sidecar");
     assert_eq!(doc.depth(), 0, "re-baselined to an empty stack");
 }
@@ -831,4 +831,145 @@ fn save_survives_snapped_clip_across_gap_beside_transition() {
             if matches!(&tr.a, TransitionSource::Clip { src_in, src_out, .. }
                 if *src_in == Seconds::from_integer(1) && *src_out == Seconds::from_integer(2))
     ));
+
+#[test]
+fn reset_history_propagates_a_sidecar_removal_failure() {
+    let mut doc = document();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nile.json");
+    doc.save(&path).unwrap();
+    doc.edit(&Action::Split { track: 0, at: 1.0 }, 0.0, &mut None)
+        .unwrap();
+    doc.save_history(&path).unwrap();
+    assert_eq!(doc.depth(), 1);
+    let sidecar = nle_core::edit::Histories::sidecar_path(&path);
+    std::fs::remove_file(&sidecar).unwrap();
+    std::fs::create_dir_all(&sidecar).unwrap();
+    let err = doc
+        .reset_history(&path)
+        .expect_err("directory blocks removal");
+    assert!(
+        err.kind() == std::io::ErrorKind::IsADirectory || err.raw_os_error().is_some(),
+        "{err}"
+    );
+    assert_eq!(doc.depth(), 1, "a failed reset leaves the stacks untouched");
+}
+
+#[test]
+fn reset_history_removes_current_sidecar_atomically_on_legacy_failure() {
+    let mut doc = document();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nile.json");
+    doc.save(&path).unwrap();
+    doc.edit(&Action::Split { track: 0, at: 1.0 }, 0.0, &mut None)
+        .unwrap();
+    doc.save_history(&path).unwrap();
+    let current = nle_core::edit::Histories::sidecar_path(&path);
+    let before = std::fs::read(&current).unwrap();
+    let legacy = super::state::legacy_history_path(&path);
+    std::fs::create_dir_all(&legacy).unwrap();
+    let err = doc
+        .reset_history(&path)
+        .expect_err("legacy directory blocks reset");
+    assert!(
+        err.kind() == std::io::ErrorKind::IsADirectory || err.raw_os_error().is_some(),
+        "{err}"
+    );
+    assert_eq!(
+        std::fs::read(&current).unwrap(),
+        before,
+        "the current sidecar is untouched when a legacy path fails"
+    );
+    assert_eq!(doc.depth(), 1, "the stacks stay untouched");
+}
+
+#[cfg(unix)]
+#[test]
+fn reset_history_reports_unreadable_sidecar() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let mut doc = document();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nile.json");
+    doc.save(&path).unwrap();
+    doc.edit(&Action::Split { track: 0, at: 1.0 }, 0.0, &mut None)
+        .unwrap();
+    doc.save_history(&path).unwrap();
+    let sidecar = nle_core::edit::Histories::sidecar_path(&path);
+    let before = std::fs::read(&sidecar).unwrap();
+    std::fs::set_permissions(&sidecar, std::fs::Permissions::from_mode(0o000)).unwrap();
+
+    let error = doc
+        .reset_history(&path)
+        .expect_err("an unreadable sidecar aborts the reset");
+    std::fs::set_permissions(&sidecar, std::fs::Permissions::from_mode(0o600)).unwrap();
+    assert_eq!(
+        error.kind(),
+        std::io::ErrorKind::PermissionDenied,
+        "{error}"
+    );
+    assert_eq!(doc.depth(), 1, "the stacks stay untouched");
+    assert_eq!(
+        std::fs::read(&sidecar).unwrap(),
+        before,
+        "the unreadable sidecar was not unlinked or overwritten"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn reset_history_rollback_keeps_sidecar_private() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let mut doc = document();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nile.json");
+    doc.save(&path).unwrap();
+    doc.edit(&Action::Split { track: 0, at: 1.0 }, 0.0, &mut None)
+        .unwrap();
+    doc.save_history(&path).unwrap();
+    let current = nle_core::edit::Histories::sidecar_path(&path);
+    let current_bytes = std::fs::read(&current).unwrap();
+
+    // Removal runs legacy-stem, legacy-adjacent, current. A legacy-stem file
+    // is removed first; making the project directory read-only then makes the
+    // legacy-adjacent removal fail, forcing rollback of the first removal.
+    let legacy_stem = super::state::legacy_stem_history_path(&path);
+    std::fs::create_dir_all(legacy_stem.parent().unwrap()).unwrap();
+    let legacy_stem_bytes = b"{\"version\":40,\"stacks\":{}}\n";
+    std::fs::write(&legacy_stem, legacy_stem_bytes).unwrap();
+    std::fs::set_permissions(&legacy_stem, std::fs::Permissions::from_mode(0o644)).unwrap();
+    let legacy = super::state::legacy_history_path(&path);
+    std::fs::write(&legacy, b"old").unwrap();
+    let original_dir_perms = std::fs::metadata(dir.path()).unwrap().permissions();
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o555)).unwrap();
+
+    let error = doc
+        .reset_history(&path)
+        .expect_err("the read-only project directory blocks legacy removal");
+    std::fs::set_permissions(dir.path(), original_dir_perms).unwrap();
+
+    assert_eq!(
+        error.kind(),
+        std::io::ErrorKind::PermissionDenied,
+        "{error}"
+    );
+    assert_eq!(doc.depth(), 1, "the stacks stay untouched");
+    assert_eq!(
+        std::fs::read(&legacy_stem).unwrap(),
+        legacy_stem_bytes,
+        "the first removal was rolled back"
+    );
+    let mode = std::fs::metadata(&legacy_stem)
+        .unwrap()
+        .permissions()
+        .mode()
+        & 0o777;
+    assert_eq!(mode, 0o600, "the restored sidecar is owner-only");
+    assert!(legacy.exists(), "the failing path was not removed");
+    assert_eq!(
+        std::fs::read(&current).unwrap(),
+        current_bytes,
+        "the current sidecar was not touched"
+    );
 }

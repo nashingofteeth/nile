@@ -378,7 +378,7 @@ impl History {
         shift: Option<TimelineShift>,
     ) -> Result<bool, EditError> {
         if batch.ops.is_empty() {
-            project.validate()?;
+            validate_history(project, self.defer_annotations)?;
             return Ok(false);
         }
         // A sync ripple edits several tracks at once. Snapshot the whole track
@@ -427,7 +427,7 @@ impl History {
                         .timeline
                         .tracks
                         .get(i)
-                        .map(|live| live.segments != prior.segments)
+                        .map(|live| live != prior)
                         .unwrap_or(true)
             })
         });
@@ -440,12 +440,7 @@ impl History {
             defer,
         );
         project.replace_annotations(sequence, annotations_after.clone());
-        let validation = if defer {
-            project.validate_without_annotations()
-        } else {
-            project.validate()
-        };
-        if let Err(e) = validation {
+        if let Err(e) = validate_history(project, defer) {
             match &before_tracks {
                 Some(tracks) => project.timeline.tracks = tracks.clone(),
                 None => project.timeline.tracks[track].segments = saved,
@@ -534,12 +529,7 @@ impl History {
             defer,
         );
         project.replace_annotations(sequence, annotations_after.clone());
-        let validation = if defer {
-            project.validate_without_annotations()
-        } else {
-            project.validate()
-        };
-        if let Err(e) = validation {
+        if let Err(e) = validate_history(project, defer) {
             project.timeline.tracks = before;
             project.replace_annotations(sequence, before_annotations);
             return Err(e.into());
@@ -566,6 +556,14 @@ impl History {
         debug_check_invariants(project);
         project.bump_revision();
         Ok(true)
+    }
+}
+
+fn validate_history(project: &Project, defer: bool) -> Result<(), crate::project::ProjectError> {
+    if defer {
+        project.validate_without_annotations()
+    } else {
+        project.validate()
     }
 }
 

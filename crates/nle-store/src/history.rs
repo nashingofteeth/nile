@@ -10,7 +10,7 @@ use crate::state;
 /// Load, save and remove the history sidecar for a project.
 pub trait HistoriesStore: Sized {
     /// Drop every stack and remove the sidecar (a rebuild re-baselines).
-    fn remove_sidecar(project_path: &Path);
+    fn remove_sidecar(project_path: &Path) -> std::io::Result<()>;
 
     /// Sidecar path for a project file (`nile.json` →
     /// `.nile/project-nile.json/history.json`).
@@ -52,10 +52,61 @@ fn old_layout_error(path: &Path) -> std::io::Error {
 }
 
 impl HistoriesStore for Histories {
-    fn remove_sidecar(project_path: &Path) {
-        let _ = std::fs::remove_file(Self::sidecar_path(project_path));
-        let _ = std::fs::remove_file(state::legacy_history_path(project_path));
-        let _ = std::fs::remove_file(state::legacy_stem_history_path(project_path));
+    fn remove_sidecar(project_path: &Path) -> std::io::Result<()> {
+        // Read every existing sidecar before removing anything: an unreadable
+        // file must abort the reset (leaving it in place for a later retry)
+        // rather than be unlinked and lost. Current sidecar is removed last:
+        // if a legacy path refuses removal, the stack this build reads is
+        // still intact, and earlier removals roll back with private 0600
+        // restored files. Any restore failure is reported with the removal
+        // error instead of being silently discarded.
+        let paths = [
+            state::legacy_stem_history_path(project_path),
+            state::legacy_history_path(project_path),
+            Self::sidecar_path(project_path),
+        ];
+        let mut snapshots: Vec<(PathBuf, Vec<u8>)> = Vec::new();
+        for path in &paths {
+            match state::snapshot_file(path) {
+                Ok(Some(bytes)) => snapshots.push((path.clone(), bytes)),
+                Ok(None) => {}
+                Err(error) => {
+                    return Err(std::io::Error::new(
+                        error.kind(),
+                        format!("read history sidecar {}: {error}", path.display()),
+                    ));
+                }
+            }
+        }
+        let mut removed: Vec<PathBuf> = Vec::new();
+        for path in paths {
+            match std::fs::remove_file(&path) {
+                Ok(()) => removed.push(path),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => {
+                    let mut restore_error = None;
+                    for (snapshot_path, bytes) in &snapshots {
+                        if removed.contains(snapshot_path)
+                            && let Err(restore) = state::restore_private_file(snapshot_path, bytes)
+                            && restore_error.is_none()
+                        {
+                            restore_error = Some(std::io::Error::new(
+                                restore.kind(),
+                                format!("{}: {restore}", snapshot_path.display()),
+                            ));
+                        }
+                    }
+                    return Err(match restore_error {
+                        Some(restore) => std::io::Error::new(
+                            error.kind(),
+                            format!("{error}; restoring history sidecar failed: {restore}"),
+                        ),
+                        None => error,
+                    });
+                }
+            }
+        }
+        Ok(())
     }
 
     fn sidecar_path(project_path: &Path) -> PathBuf {

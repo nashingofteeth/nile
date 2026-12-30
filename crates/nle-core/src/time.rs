@@ -240,8 +240,9 @@ pub fn parse_rate(s: &str) -> Option<Seconds> {
 }
 
 /// Parse a signed `"numerator/denominator"` exact time. `parse_rate` stays
-/// non-negative for rates and frame counts; only a field whose domain allows
-/// negative values (a crop origin) uses this.
+/// non-negative for rates and frame counts; fields whose input must accept a
+/// negative value so the model can report it (a crop origin or an audio fade)
+/// use this.
 pub fn parse_signed_rate(s: &str) -> Option<Seconds> {
     match s.strip_prefix('-') {
         Some(rest) => parse_rate(rest).map(|value| -value),
@@ -524,9 +525,10 @@ pub mod rational_ser {
         }
     }
 
-    /// A signed `Seconds` for a field whose domain allows negatives (a crop
-    /// origin). Kept separate from the non-negative time path used by rates,
-    /// frame counts and key offsets.
+    /// A signed `Seconds` for fields that must decode a negative value so
+    /// model validation can refuse it (a crop origin or an audio fade). Kept
+    /// separate from the non-negative time path used by rates, frame counts
+    /// and key offsets.
     pub mod signed {
         use serde::{Deserialize, Deserializer, Serializer, de};
 

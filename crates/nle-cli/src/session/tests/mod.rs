@@ -810,3 +810,64 @@ fn loading_a_legacy_history_sidecar_does_not_migrate_it() {
     );
     assert!(legacy.exists(), "the legacy sidecar stays in place");
 }
+
+#[test]
+fn raw_paired_save_rolls_back_the_project_when_history_fails() {
+    let (_dir, path) = seeded();
+    let before = std::fs::read(&path).expect("project bytes");
+    let mut doc = Document::new(Project::load(&path).unwrap());
+    doc.set_playhead(1.0);
+    let mut guard = WriteGuard::capture(&path);
+    let state = nle_store::state::state_dir(&path);
+    if state.exists() {
+        std::fs::remove_dir_all(&state).unwrap();
+    }
+    std::fs::create_dir_all(state.parent().expect(".nile root")).unwrap();
+    std::fs::write(&state, b"not a directory").unwrap();
+
+    let error = save_project_and_history_with_guard(&mut doc, &path, &mut guard)
+        .expect_err("history write fails");
+    assert!(matches!(error, SessionError::Io(_)), "{error}");
+    assert_eq!(
+        std::fs::read(&path).unwrap(),
+        before,
+        "the project bytes are restored after the failed history save"
+    );
+}
+
+#[test]
+fn raw_paired_save_refuses_a_stale_history_before_writing_the_project() {
+    let (_dir, path) = seeded();
+    let before = std::fs::read(&path).expect("project bytes");
+    let mut doc = Document::new(Project::load(&path).unwrap());
+    doc.set_playhead(1.0);
+    let mut guard = WriteGuard::capture(&path);
+    let sidecar = nle_store::state::history_path(&path);
+    std::fs::create_dir_all(sidecar.parent().unwrap()).unwrap();
+    std::fs::write(&sidecar, b"{}\n").unwrap();
+    let foreign = std::fs::read(&sidecar).unwrap();
+
+    let error = save_project_and_history_with_guard(&mut doc, &path, &mut guard)
+        .expect_err("stale history refuses the pair");
+    assert!(matches!(error, SessionError::Stale(_)), "{error}");
+    assert_eq!(std::fs::read(&path).unwrap(), before, "project unchanged");
+    assert_eq!(
+        std::fs::read(&sidecar).unwrap(),
+        foreign,
+        "history unchanged"
+    );
+}
+
+#[test]
+fn raw_paired_save_does_not_overwrite_a_foreign_project_write() {
+    let (_dir, path) = seeded();
+    let before = state::snapshot_project(&path).unwrap();
+    let saved = file_stamp(&path);
+    std::fs::write(&path, b"foreign project\n").unwrap();
+    restore_project_if_unchanged(&path, saved, &before).unwrap();
+    assert_eq!(
+        std::fs::read(&path).unwrap(),
+        b"foreign project\n",
+        "a foreign writer's project survives rollback"
+    );
+}

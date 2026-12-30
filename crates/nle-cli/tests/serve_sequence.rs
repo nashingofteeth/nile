@@ -114,7 +114,7 @@ fn a_late_audio_save_failure_is_not_adopted_after_refusal() {
             "audio": {"normalize": true, "fade_in": "0/1", "fade_out": "0/1"}
         })),
     );
-    assert_eq!(refused["error"]["code"], -32602, "{refused}");
+    assert_eq!(refused["error"]["code"], -32603, "{refused}");
 
     // Clear the blocker before reading: a failed write left on disk would be
     // adopted by the next refresh, while the rolled-back project still has
@@ -125,6 +125,19 @@ fn a_late_audio_save_failure_is_not_adopted_after_refusal() {
         active(&show["result"])["audio"]["normalize"],
         false,
         "the failed audio change was not adopted: {show}"
+    );
+    let poisoned = call(
+        &mut serve,
+        4,
+        "sequence.audio_source",
+        Some(json!({"base_revision": revision, "id": 1, "source": "tracks"})),
+    );
+    assert_eq!(poisoned["error"]["code"], -32603, "{poisoned}");
+    assert!(
+        poisoned["error"]["message"]
+            .as_str()
+            .is_some_and(|m| m.contains("read-only")),
+        "the failed save poisons later mutations: {poisoned}"
     );
     assert!(serve.finish().success(), "serve exits cleanly");
 }
@@ -422,6 +435,48 @@ fn sequence_audio_round_trips_through_the_server() {
     );
     assert_eq!(stale["error"]["code"], -32001);
 
+    assert!(serve.finish().success(), "serve exits cleanly");
+}
+
+#[test]
+fn sequence_audio_validation_error_is_invalid_params_not_poison() {
+    let sandbox = Sandbox::new();
+    sandbox.base();
+    let mut serve = sandbox.serve();
+    let hello = call(&mut serve, 1, "hello", None);
+    let revision = hello["result"]["revision"].as_u64().expect("revision");
+
+    let refused = call(
+        &mut serve,
+        2,
+        "sequence.audio",
+        Some(json!({
+            "base_revision": revision,
+            "audio": {"normalize": false, "fade_in": "-1/1", "fade_out": "0/1"}
+        })),
+    );
+    assert_eq!(refused["error"]["code"], -32602, "{refused}");
+    assert!(
+        refused["error"]["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("non-negative")),
+        "the model validation refused the negative fade: {refused}"
+    );
+
+    // The revision is still the caller's token and the handler is not
+    // poisoned: an accepted mutation succeeds.
+    let accepted = call(
+        &mut serve,
+        3,
+        "sequence.audio",
+        Some(json!({
+            "base_revision": revision,
+            "audio": {"normalize": true, "fade_in": "0/1", "fade_out": "0/1"}
+        })),
+    );
+    assert_eq!(accepted["result"]["revision"], revision + 1, "{accepted}");
+    assert_eq!(accepted["result"]["sequence"]["audio"]["normalize"], true);
+    assert_eq!(accepted["result"]["sequence"]["audio"]["fade_in"], "0/1");
     assert!(serve.finish().success(), "serve exits cleanly");
 }
 

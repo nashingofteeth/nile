@@ -514,3 +514,62 @@ fn audio_settings_undo_and_redo_exactly() {
     assert!(matches!(h.undo(&mut p), Err(EditError::History(_))));
     assert_eq!(p.audio.fade_in, Seconds::from_integer(1));
 }
+
+#[test]
+fn deferred_empty_batch_validates_without_annotations() {
+    let mut p = fixture();
+    p.annotations.push(crate::annotation::Annotation {
+        id: 1,
+        sequence: p.active_id(),
+        kind: crate::annotation::AnnotationKind::Note {
+            text: String::new(),
+        },
+        anchor: crate::annotation::Anchor::Sequence {
+            time: Seconds::from_integer(0),
+        },
+        provenance: crate::provenance::Provenance::now(&crate::provenance::Actor::Human),
+        status: crate::annotation::AnnotationStatus::Open,
+    });
+    let mut h = History::default();
+    h.set_defer_annotations(true);
+    assert!(
+        !h.apply(&mut p, Batch::default(), 0)
+            .expect("deferred no-op")
+    );
+    h.set_defer_annotations(false);
+    assert!(
+        h.apply(&mut p, Batch::default(), 0).is_err(),
+        "the annotation still fails normal validation"
+    );
+}
+
+#[test]
+fn a_master_sync_repair_on_another_track_is_recorded() {
+    use crate::edit::Change;
+
+    let mut p = two_track_fixture();
+    p.timeline.tracks[0].sync = false;
+    let mut h = History::default();
+    let batch = Batch {
+        ops: vec![EditOp::Insert {
+            track: 1,
+            index: 0,
+            segment: Segment::Gap(Gap {
+                duration: Seconds::from_integer(1),
+            }),
+        }],
+        desc: "audio gap".into(),
+        ..Batch::default()
+    };
+    h.apply(&mut p, batch, 0).unwrap();
+    assert!(p.timeline.tracks[0].sync, "clamp repaired the master flag");
+    assert!(
+        matches!(h.state().done.as_slice(), [Change::Tracks(_)]),
+        "the whole-list change records the neighbour repair"
+    );
+    // The pre-edit flag is invalid by model validation (first video track
+    // cannot opt out), so the recorded whole-list side captures the exact
+    // repair but undo refuses to restore an invalid project.
+    assert!(h.undo(&mut p).is_err());
+    assert!(p.timeline.tracks[0].sync, "the invalid flag stays repaired");
+}

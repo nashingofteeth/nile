@@ -3,7 +3,7 @@
 use super::*;
 use nle_store::prelude::*;
 
-use crate::session::WriteGuard;
+use crate::session::{WriteGuard, save_project_and_history_with_guard as save_pair};
 
 pub(crate) fn cmd_sequence(project_path: &Path, action: &SequenceCmd) -> Result<()> {
     let mut guard = WriteGuard::capture(project_path);
@@ -180,8 +180,7 @@ pub(crate) fn cmd_sequence(project_path: &Path, action: &SequenceCmd) -> Result<
                 (Some(_), true) => unreachable!("clap conflicts --preset with --inherit"),
             };
             let desc = doc.regenerate_sequence_with_preset(*id, *force, choice)?;
-            crate::session::save_with_guard(&mut doc, project_path, &mut guard)?;
-            crate::session::save_history_with_guard(&doc, project_path, &guard)?;
+            save_pair(&mut doc, project_path, &mut guard)?;
             say!("✓ {desc}");
             Ok(())
         }
@@ -197,8 +196,7 @@ pub(crate) fn cmd_sequence(project_path: &Path, action: &SequenceCmd) -> Result<
             let histories = edit::Histories::load_project_or_empty(project_path)?;
             let mut doc = Document::with_histories(project, histories);
             let desc = doc.remove_sequence(*id)?;
-            crate::session::save_with_guard(&mut doc, project_path, &mut guard)?;
-            crate::session::save_history_with_guard(&doc, project_path, &guard)?;
+            save_pair(&mut doc, project_path, &mut guard)?;
             say!("✓ {desc}");
             Ok(())
         }
@@ -234,8 +232,7 @@ pub(crate) fn cmd_sequence(project_path: &Path, action: &SequenceCmd) -> Result<
             let mut doc = Document::with_histories(project, histories);
             let playhead = frame_of(doc.fps.as_ref(), secs_f64(&doc.playhead));
             let desc = doc.set_audio(audio, playhead)?;
-            crate::session::save_with_guard(&mut doc, project_path, &mut guard)?;
-            crate::session::save_history_with_guard(&doc, project_path, &guard)?;
+            save_pair(&mut doc, project_path, &mut guard)?;
             say!("✓ {desc}");
             Ok(())
         }
@@ -289,8 +286,7 @@ pub(crate) fn cmd_group(project_path: &Path, action: &GroupCmd) -> Result<()> {
             let mut doc = Document::with_histories(project, histories);
             let playhead = frame_of(doc.fps.as_ref(), secs_f64(&doc.playhead));
             let desc = doc.remove_group(*id, playhead)?;
-            crate::session::save_with_guard(&mut doc, project_path, &mut guard)?;
-            crate::session::save_history_with_guard(&doc, project_path, &guard)?;
+            save_pair(&mut doc, project_path, &mut guard)?;
             say!("✓ {desc}");
             Ok(())
         }

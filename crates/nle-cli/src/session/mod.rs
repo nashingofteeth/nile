@@ -168,14 +168,54 @@ pub fn save_with_guard(
     Ok(())
 }
 
-/// Check the guard, then save the undo sidecar.
-pub fn save_history_with_guard(
-    doc: &Document,
+/// Save the project and its undo sidecar as one guarded pair for raw CLI
+/// documents: check both stamps before writing either, then restore the old
+/// project bytes if the sidecar write or its guard refuses.
+pub fn save_project_and_history_with_guard(
+    doc: &mut Document,
     path: &Path,
-    guard: &WriteGuard,
+    guard: &mut WriteGuard,
 ) -> Result<(), SessionError> {
     guard.check(path)?;
-    doc.save_history(path)?;
+    let before = state::snapshot_project(path)?;
+    doc.save(path)?;
+    let saved_project = file_stamp(path);
+    guard.project = saved_project;
+    let history_result = (|| -> Result<(), SessionError> {
+        guard.check(path)?;
+        doc.save_history(path)?;
+        Ok(())
+    })();
+    match history_result {
+        Ok(()) => {
+            guard.history = file_stamp(&Histories::sidecar_path(path));
+            Ok(())
+        }
+        Err(error) => {
+            let restored = restore_project_if_unchanged(path, saved_project, &before);
+            guard.project = file_stamp(path);
+            guard.history = file_stamp(&Histories::sidecar_path(path));
+            match restored {
+                Ok(()) => Err(error),
+                Err(rollback) => Err(SessionError::Io(std::io::Error::other(format!(
+                    "{error}; restoring project {} failed: {rollback}",
+                    path.display()
+                )))),
+            }
+        }
+    }
+}
+
+/// Restore pre-command project bytes only while the file still has the stamp
+/// our own save produced; a foreign writer's newer file must survive rollback.
+fn restore_project_if_unchanged(
+    path: &Path,
+    saved: Option<FileStamp>,
+    before: &state::ProjectSnapshot,
+) -> std::io::Result<()> {
+    if file_stamp(path) == saved {
+        state::restore_project(path, before)?;
+    }
     Ok(())
 }
 

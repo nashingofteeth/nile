@@ -245,10 +245,13 @@ impl ServeHandler {
     ) -> Result<Reply, RpcError> {
         self.ensure_writable()?;
         self.check_revision(base_revision)?;
-        self.session
-            .set_audio(audio)
-            .map_err(|e| RpcError::invalid_params(e.to_string()))?;
-        self.save_or_poison(true, false)?;
+        match self.session.set_audio(audio) {
+            Ok(_) => {}
+            Err(error @ crate::session::SessionError::Edit(_)) => {
+                return Err(RpcError::invalid_params(error.to_string()));
+            }
+            Err(error) => return Err(self.poison(error)),
+        }
         let revision = self.session.revision();
         let active = self.session.project().active_id();
         let sequence = SequenceSummary::of(self.session.project().active_sequence());

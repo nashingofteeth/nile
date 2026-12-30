@@ -21,7 +21,7 @@ use super::detect::append_spans;
 use super::project::secs_f64;
 use super::{CommandReport, asset_summary};
 use crate::say;
-use crate::session::{WriteGuard, save_history_with_guard, save_with_guard};
+use crate::session::{WriteGuard, save_project_and_history_with_guard};
 
 /// Guard, then load an existing project for `--append`, or prepare a fresh
 /// one for `--force`/new. Shared by the EDL/OTIO/ATEM rebuilders so none can
@@ -122,8 +122,7 @@ pub(crate) fn cmd_import(
     }
     let added = ids.len();
     if added > 0 || group_id.is_some() {
-        save_with_guard(&mut doc, project_path, &mut guard)?;
-        save_history_with_guard(&doc, project_path, &guard)?;
+        save_project_and_history_with_guard(&mut doc, project_path, &mut guard)?;
     }
     if let Some(id) = group_id {
         say!(
