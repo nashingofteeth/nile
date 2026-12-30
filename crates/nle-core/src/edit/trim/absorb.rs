@@ -77,6 +77,16 @@ fn reconcile_side(
     }
 }
 
+/// Reconcile a surviving blend side that now touches `neighbour` after a
+/// destructive grow landed exactly on its edge, without moving the blend.
+pub(in crate::edit) fn reconcile_boundary_side(
+    tr: &Transition,
+    left_side: bool,
+    neighbour: &Segment,
+) -> Result<Transition, EditError> {
+    reconcile_side(tr.clone(), left_side, neighbour)
+}
+
 fn side_matches_clip(side: &TransitionSource, clip: &Clip, dur: Seconds, outgoing: bool) -> bool {
     let TransitionSource::Clip {
         asset,

@@ -600,3 +600,140 @@ fn saved_effect_side_is_kept_when_a_clip_is_absorbed_into_a_blend() {
     h.apply(&mut p, batch, 0).unwrap();
     assert!(p.invariants().is_ok(), "{:?}", p.invariants());
 }
+
+fn transition_edge_grow_fixture() -> Project {
+    use crate::timeline::{Transition, TransitionKind, TransitionSource};
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (a, _) = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset");
+    let side = |src_in: i64, src_out: i64| TransitionSource::Clip {
+        asset: a,
+        src_in: Seconds::from_integer(src_in),
+        src_out: Seconds::from_integer(src_out),
+        effects: Vec::new(),
+        owner: None,
+    };
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        clip(1, a, 0, 2),
+        Segment::Transition(Transition {
+            id: 4,
+            dur: Seconds::from_integer(1),
+            kind: TransitionKind::Dissolve,
+            a: side(2, 3),
+            b: side(0, 1),
+        }),
+        clip(2, a, 1, 2),
+        Segment::Transition(Transition {
+            id: 5,
+            dur: Seconds::from_integer(1),
+            kind: TransitionKind::Dissolve,
+            a: side(2, 3),
+            b: side(0, 1),
+        }),
+        clip(3, a, 1, 3),
+    ];
+    p
+}
+
+#[test]
+fn destructive_grow_ending_at_a_transition_edge_refuses_or_reconciles() {
+    // Clip tail grows to the start of transition #5; its side-a handle is
+    // anchored to the absorbed clip, not the grower, so the edit refuses.
+    let p = transition_edge_grow_fixture();
+    let before = p.clone();
+    let err = absorb_outward_on(&p, 0, 1, false, 4.0).unwrap_err();
+    assert!(matches!(err, EditError::BlendNoHandle { .. }), "{err:?}");
+    assert_eq!(without_revision(&p), without_revision(&before));
+    assert!(p.invariants().is_ok(), "{:?}", p.invariants());
+
+    // A gap tail growing exactly to a clip-clip blend turns its outgoing
+    // side black instead of leaving it dangling.
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (a, _) = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset");
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        Segment::Gap(Gap {
+            duration: Seconds::from_integer(1),
+        }),
+        clip(11, a, 0, 1),
+        Segment::Transition(crate::timeline::Transition {
+            id: 12,
+            dur: Seconds::from_integer(1),
+            kind: TransitionKind::Dissolve,
+            a: TransitionSource::Clip {
+                asset: a,
+                src_in: Seconds::from_integer(1),
+                src_out: Seconds::from_integer(2),
+                effects: Vec::new(),
+                owner: None,
+            },
+            b: TransitionSource::Clip {
+                asset: a,
+                src_in: Seconds::from_integer(0),
+                src_out: Seconds::from_integer(1),
+                effects: Vec::new(),
+                owner: None,
+            },
+        }),
+        clip(13, a, 1, 2),
+    ];
+    let batch = extend_gap_tail_on(&p, 0, 0, 2.0, false).expect("gap reconciles blend");
+    let mut h = History::default();
+    h.apply(&mut p, batch, 0).unwrap();
+    assert!(p.invariants().is_ok(), "{:?}", p.invariants());
+    match &p.timeline.video_track().unwrap().segments[..] {
+        [Segment::Gap(g), Segment::Transition(tr), Segment::Clip(_)] => {
+            assert_eq!(g.duration, Seconds::from_integer(2));
+            assert!(matches!(tr.a, TransitionSource::Black), "{tr:?}");
+        }
+        other => panic!("expected gap/blend/clip, got {other:?}"),
+    }
+
+    // Gap head growing exactly to a blend's end turns its incoming side black.
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (a, _) = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset");
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        clip(21, a, 0, 1),
+        Segment::Transition(crate::timeline::Transition {
+            id: 22,
+            dur: Seconds::from_integer(1),
+            kind: TransitionKind::Dissolve,
+            a: TransitionSource::Clip {
+                asset: a,
+                src_in: Seconds::from_integer(1),
+                src_out: Seconds::from_integer(2),
+                effects: Vec::new(),
+                owner: None,
+            },
+            b: TransitionSource::Clip {
+                asset: a,
+                src_in: Seconds::from_integer(0),
+                src_out: Seconds::from_integer(1),
+                effects: Vec::new(),
+                owner: None,
+            },
+        }),
+        clip(23, a, 1, 2),
+        Segment::Gap(Gap {
+            duration: Seconds::from_integer(1),
+        }),
+    ];
+    let batch = extend_gap_head_on(&p, 0, 3, 2.0, false).expect("gap head reconciles blend");
+    let mut h = History::default();
+    h.apply(&mut p, batch, 0).unwrap();
+    assert!(p.invariants().is_ok(), "{:?}", p.invariants());
+    match &p.timeline.video_track().unwrap().segments[..] {
+        [Segment::Clip(_), Segment::Transition(tr), Segment::Gap(g)] => {
+            assert_eq!(g.duration, Seconds::from_integer(2));
+            assert!(matches!(tr.b, TransitionSource::Black), "{tr:?}");
+        }
+        other => panic!("expected clip/blend/gap, got {other:?}"),
+    }
+}

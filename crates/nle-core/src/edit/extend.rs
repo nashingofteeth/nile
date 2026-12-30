@@ -7,7 +7,9 @@ use crate::time::Seconds;
 use crate::timeline::{Clip, Gap, MAX_TIMELINE_SECONDS, Segment, Track};
 
 use super::transitions::{Straddle, ensure_blend_fits, shift_blend_side, transition_only_span};
-use super::trim::{ripple_gap_in_on, trim_or_absorb_head, trim_or_absorb_tail};
+use super::trim::{
+    reconcile_boundary_side, ripple_gap_in_on, trim_or_absorb_head, trim_or_absorb_tail,
+};
 use super::util::{
     checked_source_edge, checked_time_add, checked_time_sub, coalesce_gaps_in_batch, raw_index_at,
     secs_f64, segment_note, snap, stamp, track_at, video_track_index,
@@ -314,6 +316,7 @@ pub fn extend_gap_tail_on(
     let mut absorbed: Vec<String> = Vec::new();
     let mut covered: Vec<usize> = Vec::new();
     let mut straddler: Option<usize> = None;
+    let mut boundary: Option<usize> = None;
     let mut acc = gap_end;
     for (k, segment) in track.segments.iter().enumerate().skip(index + 1) {
         let dur = segment.duration();
@@ -324,6 +327,9 @@ pub fn extend_gap_tail_on(
             straddler = Some(k);
             break;
         } else {
+            if acc == t && matches!(segment, Segment::Transition(_)) {
+                boundary = Some(k);
+            }
             break;
         }
         acc = next;
@@ -335,6 +341,21 @@ pub fn extend_gap_tail_on(
             index: *k,
             segment: track.segments[*k].clone(),
         });
+    }
+    if let Some(m) = boundary {
+        let before = track.segments[m].clone();
+        let Segment::Transition(tr) = &before else {
+            unreachable!("boundary is a transition")
+        };
+        let after = reconcile_boundary_side(tr, true, &gap_after)?;
+        if after != *tr {
+            ops.push(EditOp::Replace {
+                track: ti,
+                index: index + 1,
+                before,
+                after: Segment::Transition(after),
+            });
+        }
     }
     if let Some(m) = straddler {
         // All covered followers sat between `index` and `m`, so it lands
@@ -440,6 +461,7 @@ pub fn extend_gap_head_on(
     let mut absorbed: Vec<String> = Vec::new();
     let mut covered: Vec<usize> = Vec::new();
     let mut straddler: Option<usize> = None;
+    let mut boundary: Option<usize> = None;
     let mut acc = gap_start;
     for k in (0..index).rev() {
         let dur = track.segments[k].duration();
@@ -450,6 +472,9 @@ pub fn extend_gap_head_on(
             straddler = Some(k);
             break;
         } else {
+            if acc == t && matches!(track.segments[k], Segment::Transition(_)) {
+                boundary = Some(k);
+            }
             break;
         }
         acc = ks;
@@ -462,6 +487,21 @@ pub fn extend_gap_head_on(
             index: *k,
             segment: track.segments[*k].clone(),
         });
+    }
+    if let Some(m) = boundary {
+        let before = track.segments[m].clone();
+        let Segment::Transition(tr) = &before else {
+            unreachable!("boundary is a transition")
+        };
+        let after = reconcile_boundary_side(tr, false, &gap_after)?;
+        if after != *tr {
+            ops.push(EditOp::Replace {
+                track: ti,
+                index: m,
+                before,
+                after: Segment::Transition(after),
+            });
+        }
     }
     if let Some(m) = straddler {
         let seg = track.segments[m].clone();
@@ -590,6 +630,7 @@ pub fn absorb_outward_on(
         // Covered predecessors, descending (higher indices first so
         // lower ones stay valid), then the straddled one (if any).
         let mut straddler: Option<usize> = None;
+        let mut boundary: Option<usize> = None;
         let mut covered: Vec<usize> = Vec::new();
         let mut acc = start;
         for k in (0..si).rev() {
@@ -601,6 +642,9 @@ pub fn absorb_outward_on(
                 straddler = Some(k);
                 break;
             } else {
+                if acc == t && matches!(track.segments[k], Segment::Transition(_)) {
+                    boundary = Some(k);
+                }
                 break;
             }
             acc = ks;
@@ -612,6 +656,21 @@ pub fn absorb_outward_on(
                 index: k,
                 segment: track.segments[k].clone(),
             });
+        }
+        if let Some(m) = boundary {
+            let before = track.segments[m].clone();
+            let Segment::Transition(tr) = &before else {
+                unreachable!("boundary is a transition")
+            };
+            let after = reconcile_boundary_side(tr, false, &grower)?;
+            if after != *tr {
+                ops.push(EditOp::Replace {
+                    track: ti,
+                    index: m,
+                    before,
+                    after: Segment::Transition(after),
+                });
+            }
         }
         if let Some(m) = straddler {
             trim_or_absorb_tail(
@@ -633,6 +692,7 @@ pub fn absorb_outward_on(
         // NOTE: after the removals the straddler sits at si+1, so its
         // pre-state content is passed explicitly with the adjusted index.
         let mut straddler: Option<usize> = None;
+        let mut boundary: Option<usize> = None;
         let mut covered: Vec<usize> = Vec::new();
         let mut acc = edge;
         for (k, segment) in track.segments.iter().enumerate().skip(si + 1) {
@@ -644,6 +704,9 @@ pub fn absorb_outward_on(
                 straddler = Some(k);
                 break;
             } else {
+                if acc == t && matches!(segment, Segment::Transition(_)) {
+                    boundary = Some(k);
+                }
                 break;
             }
             acc = next;
@@ -655,6 +718,21 @@ pub fn absorb_outward_on(
                 index: *k,
                 segment: track.segments[*k].clone(),
             });
+        }
+        if let Some(m) = boundary {
+            let before = track.segments[m].clone();
+            let Segment::Transition(tr) = &before else {
+                unreachable!("boundary is a transition")
+            };
+            let after = reconcile_boundary_side(tr, true, &grower)?;
+            if after != *tr {
+                ops.push(EditOp::Replace {
+                    track: ti,
+                    index: si + 1,
+                    before,
+                    after: Segment::Transition(after),
+                });
+            }
         }
         if let Some(m) = straddler {
             trim_or_absorb_head(

@@ -589,3 +589,44 @@ fn pasting_a_range_with_a_full_fade_allocates_a_fresh_owner_id() {
     ));
     p.validate().expect("the pasted range keeps ids unique");
 }
+
+#[test]
+fn insert_gap_at_a_fade_far_edge_with_gap_after_keeps_gap_after_the_fade() {
+    use crate::timeline::{Transition, TransitionKind, TransitionSource};
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (a, _) = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset");
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        crate::testing::clip(1, a, 0, 2),
+        Segment::Transition(Transition {
+            id: 2,
+            dur: Seconds::from_integer(1),
+            kind: TransitionKind::FadeBlack,
+            a: TransitionSource::Clip {
+                asset: a,
+                src_in: Seconds::from_integer(2),
+                src_out: Seconds::from_integer(3),
+                effects: Vec::new(),
+                owner: None,
+            },
+            b: TransitionSource::Black,
+        }),
+        Segment::Gap(Gap {
+            duration: Seconds::from_integer(2),
+        }),
+    ];
+    let batch = insert_gap(&p, 3.0, 30).expect("gap after a black side grows after the fade");
+    let mut h = History::default();
+    h.apply(&mut p, batch, 0).unwrap();
+    let segs = &p.timeline.video_track().unwrap().segments;
+    assert!(matches!(segs[0], Segment::Clip(_)));
+    assert!(matches!(segs[1], Segment::Transition(_)));
+    assert!(
+        matches!(&segs[2], Segment::Gap(g) if g.duration == Seconds::from_integer(3)),
+        "the gap stays after the black side and grows: {segs:?}"
+    );
+    assert_eq!(p.timeline.end(), Seconds::from_integer(6));
+    assert!(p.invariants().is_ok(), "{:?}", p.invariants());
+}

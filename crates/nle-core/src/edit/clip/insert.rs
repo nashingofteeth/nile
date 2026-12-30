@@ -158,6 +158,14 @@ pub fn remove_span_on_reserving(
     } else {
         suffix.extend_from_slice(&before[ei..]);
     }
+    // A surviving blend at the splice lost the neighbour it borrowed its
+    // side from; refuse so sync leaves this track local instead of landing a
+    // non-contiguous transition side.
+    if matches!(after.last(), Some(Segment::Transition(_)))
+        || matches!(suffix.first(), Some(Segment::Transition(_)))
+    {
+        return Err(EditError::Transition);
+    }
     if let (Some(left), Some(right)) = (after.last(), suffix.first())
         && let Some(merged) = merge_pair(left, right)
     {

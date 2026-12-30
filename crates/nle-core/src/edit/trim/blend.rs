@@ -5,11 +5,11 @@ use crate::time::{Seconds, checked_add, checked_mul, checked_sub};
 use crate::timeline::{Clip, MAX_TIMELINE_SECONDS, Segment, Transition, TransitionSource};
 
 use super::super::transitions::{ensure_blend_fits, move_blend_edge, transition_only_span};
-use super::super::util::{at_least_a_frame, checked_source_span, secs_f64, snap, stamp, track_at};
+use super::super::util::{at_least_a_frame, checked_source_span, stamp, track_at};
 use super::super::{Batch, EditError, EditOp};
 use super::edge::{nothing_at, trim_in_at_on, trim_out_at_on};
 use super::finish_trim;
-use super::gap::{ripple_gap_in_on, ripple_gap_out_on};
+use super::gap::{ripple_gap_in_at, ripple_gap_out_at};
 use super::ripple::{trim_in_ripple_at_on, trim_out_ripple_at_on};
 use super::target::{TrimRoute, consume_segment, consume_span, edge_span, route_at};
 
@@ -52,7 +52,6 @@ pub(super) fn dispatch_edge(
     ripple: bool,
 ) -> Result<Batch, EditError> {
     let segment = track_at(project, track)?.segments[index].clone();
-    let t = secs_f64(&edge);
     match segment {
         Segment::Clip(_) => {
             if out {
@@ -85,12 +84,12 @@ pub(super) fn dispatch_edge(
         // A gap trim is inherently a ripple.
         Segment::Gap(_) => {
             if out {
-                ripple_gap_out_on(project, track, t)
+                ripple_gap_out_at(project, track, &edge)
             } else {
-                ripple_gap_in_on(project, track, t)
+                ripple_gap_in_at(project, track, &edge)
             }
         }
-        Segment::Transition(_) => trim_blend_on(project, track, t, out)?
+        Segment::Transition(_) => trim_blend_on(project, track, edge, out)?
             .ok_or_else(|| EditError::NothingToTrim(stamp(project, &edge))),
     }
 }
@@ -106,10 +105,9 @@ pub(super) fn dispatch_edge(
 pub(super) fn trim_blend_on(
     project: &Project,
     track: usize,
-    playhead: f64,
+    t: Seconds,
     out: bool,
 ) -> Result<Option<Batch>, EditError> {
-    let t = snap(project, playhead)?;
     let ti = track;
     let tr = track_at(project, ti)?;
     let Some(si) = tr.index_at(t) else {
