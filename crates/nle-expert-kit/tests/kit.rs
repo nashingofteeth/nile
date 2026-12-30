@@ -705,3 +705,29 @@ fn run_record_mut_cannot_change_identity() {
     assert_eq!(stored.id, run.id());
     assert_eq!(stored.schema, nle_expert_kit::RUN_SCHEMA);
 }
+
+#[test]
+fn expert_kit_docs_do_not_describe_an_approval_gate() {
+    for (name, text) in [
+        ("lib.rs", include_str!("../src/lib.rs")),
+        ("fake.rs", include_str!("../src/fake.rs")),
+        ("intent.rs", include_str!("../src/intent.rs")),
+        ("store.rs", include_str!("../src/store.rs")),
+        ("context.rs", include_str!("../src/context.rs")),
+        ("run.rs", include_str!("../src/run.rs")),
+    ] {
+        for needle in [
+            "human gate",
+            "human-approval gate",
+            "apply approved intents",
+            "asking nile to render",
+            "nile to render",
+            "deliverable",
+        ] {
+            assert!(
+                !text.to_ascii_lowercase().contains(needle),
+                "{name} still describes an approval gate: {needle}"
+            );
+        }
+    }
+}

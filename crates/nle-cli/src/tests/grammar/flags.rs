@@ -460,6 +460,10 @@ fn the_shared_parser_reads_only_flags_clap_declares() {
             include_str!("../../../../nle-core/src/action/parse/media.rs"),
         ),
         (
+            "parse/linked.rs",
+            include_str!("../../../../nle-core/src/action/parse/linked.rs"),
+        ),
+        (
             "parse/annotation.rs",
             include_str!("../../../../nle-core/src/action/parse/annotation.rs"),
         ),

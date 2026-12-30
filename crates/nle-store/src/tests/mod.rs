@@ -61,6 +61,7 @@ use nle_core::{AudioSnapshot, CheckResult, Document, RawProbe, SourceRef as Anno
 mod analysis;
 mod document_adoption;
 mod document_persist;
+mod document_persist_clamp;
 mod history_sidecar;
 mod intent;
 mod jobs;

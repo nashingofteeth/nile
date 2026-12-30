@@ -289,6 +289,12 @@ pub(super) fn lock_for_tui(
     SessionLock::acquire(project_path, Owner::Tui).map(Some)
 }
 
+fn sync_title(app: &App, loaded: bool, last_title: &mut Option<String>, player: &dyn Mpv) {
+    if loaded {
+        sync_media_title(&app.project, app.playhead, app.active(), last_title, player);
+    }
+}
+
 /// Update the monitor's media title to the clip (or gap) under the playhead,
 /// caching the last title so an unchanged clip sends no duplicate call.
 pub(crate) fn sync_media_title(
@@ -514,15 +520,7 @@ pub(crate) fn run<P: Mpv>(
         }
 
         // Keep the desktop's "Now playing" in sync with the clip playing.
-        if st.file_loaded {
-            sync_media_title(
-                &app.project,
-                app.playhead,
-                app.active(),
-                &mut last_media_title,
-                &player,
-            );
-        }
+        sync_title(&app, st.file_loaded, &mut last_media_title, &player);
 
         if app.quit {
             break;

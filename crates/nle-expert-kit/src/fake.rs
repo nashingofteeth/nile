@@ -1,9 +1,9 @@
 //! An in-process `Handler` fake for the kit tests.
 //!
 //! This is a seam, not a second server: it keeps only the intent store and a
-//! revision, and it enforces the same two-token CAS and human-approval gate
-//! the real handler does. Tests can approve through [`FakeNile::approve`],
-//! standing in for the human who is deliberately absent from the expert API.
+//! revision, and it enforces the same two-token CAS the real handler does and applies
+//! proposed intents directly. Tests can still exercise approval through
+//! [`FakeNile::approve`] when checking legacy review states.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -60,7 +60,7 @@ impl FakeNile {
         state.revision
     }
 
-    /// The human gate, for tests only. The expert-facing context deliberately
+    /// Legacy approval helper, for tests only. The expert-facing context deliberately
     /// has no equivalent method.
     pub fn approve(&self, id: u64) -> Result<(), IntentError> {
         let mut state = self.lock();

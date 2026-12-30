@@ -136,7 +136,7 @@ fn insert_gap_at_end(
 /// the new gap. Everything grows by `frames`.
 pub fn insert_gap_on(
     project: &Project,
-    track: usize,
+    ti: usize,
     playhead: f64,
     frames: i64,
 ) -> Result<Batch, EditError> {
@@ -166,7 +166,6 @@ pub fn insert_gap_on(
     if gap_end > limit {
         return Err(EditError::TooLong(MAX_TIMELINE_SECONDS));
     }
-    let ti = track;
     let track = track_at(project, ti)?;
     if track.segments.is_empty() && t < Seconds::from_integer(0) {
         return Err(EditError::NoSegment);

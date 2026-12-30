@@ -2,7 +2,7 @@
 //!
 //! The crop window/keys are planned in [`crate::crop`]; this module owns the
 //! trust boundary around the analysis product and the plan-time validation
-//! that keeps an approved intent from failing when it is applied.
+//! that keeps a proposed intent from failing when it is applied.
 
 use nle_core::analysis::{AnalysisProduct, ProductResult, SAMPLE_VERSION};
 use nle_core::timeline::{CropKey, Ease, Effect};

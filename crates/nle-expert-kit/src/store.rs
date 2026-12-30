@@ -224,9 +224,11 @@ pub fn workspace_inside(project_root: &Path, workspace: &Path) -> Result<PathBuf
 /// before `create_dir_all` can make directories outside the store.
 ///
 /// The order matters: `create_dir_all` followed by a canonicalization check
-/// has already created the outside directories. Experts that write a file
-/// outside the artifact store (`clip` deliverable paths) use this before
-/// asking nile to render.
+/// has already created the outside directories. The kit uses this for its
+/// `runs/` and `cases/` stores, and experts use it for workspace-owned paths
+/// such as CV frame outputs and contact-sheet outputs, so parent creation
+/// stays inside the workspace; nile still owns final rendering and project
+/// files.
 pub fn ensure_dir_inside(root: &Path, dir: &Path) -> Result<PathBuf, StoreError> {
     let mut existing = dir;
     while !existing.exists() {

@@ -1,4 +1,5 @@
-//! Intents: an expert's proposed edit, waiting for human approval.
+//! Intents: an expert's proposed edit; proposed, approved or skipped intents
+//! apply directly (approval and skip are optional review states).
 //!
 //! Intents are nile state beside the project (`.nile/<project-id>/intents/`), not
 //! project state: proposing, approving or rejecting never bumps the project

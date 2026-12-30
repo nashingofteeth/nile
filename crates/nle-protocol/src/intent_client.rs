@@ -141,7 +141,7 @@ impl<R: BufRead, W: Write> Client<R, W> {
         }
     }
 
-    /// Apply an approved/skipped intent (`intent.apply`) under CAS.
+    /// Apply a proposed, approved or skipped intent (`intent.apply`) under CAS.
     pub fn apply_intent(
         &mut self,
         id: u64,

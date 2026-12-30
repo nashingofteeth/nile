@@ -4,7 +4,7 @@
 //! edges, length-gated, deduped and checked against its own quote. A model
 //! that read `11:44` as `11.44` produces a window whose quote matches nothing;
 //! dropping it is the difference between a clip and a random 11-second shot.
-//! The selection is data: it is never pre-approved.
+//! The selection is data: it never gates an intent apply.
 
 use nle_core::time::rational_ser;
 use nle_core::{Seconds, Word};
@@ -90,7 +90,7 @@ pub struct SelectedClip {
     pub moments: Vec<SelectedMoment>,
     /// Rank score, descending with start order in the output.
     pub score: f64,
-    /// Always `false`: approval happens on the intent, not the selection.
+    /// Always `false`: the selection is data, not an approval gate.
     pub approved: bool,
 }
 

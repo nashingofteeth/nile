@@ -301,3 +301,45 @@ fn annotate_round_trips_and_refuses_agents() {
     let (reply, _) = exchange(&mut Fake::new(7), agent);
     assert!(reply.is_err(), "an agent must not annotate");
 }
+
+#[test]
+fn intent_wire_docs_do_not_require_prior_approval() {
+    for (name, text) in [
+        ("call/mod.rs", include_str!("../src/call/mod.rs")),
+        ("intent_client.rs", include_str!("../src/intent_client.rs")),
+        ("rpc.rs", include_str!("../src/rpc.rs")),
+        (
+            "intent_summary.rs",
+            include_str!("../src/intent_summary.rs"),
+        ),
+        (
+            "core intent mod",
+            include_str!("../../nle-core/src/intent/mod.rs"),
+        ),
+        (
+            "core intent model",
+            include_str!("../../nle-core/src/intent/model.rs"),
+        ),
+        (
+            "cli intent",
+            include_str!("../../nle-cli/src/cli/intent.rs"),
+        ),
+    ] {
+        let lower = text.to_ascii_lowercase();
+        for needle in [
+            "for human approval",
+            "apply an approved/skipped intent",
+            "re-propose and re-approve",
+            "human approves",
+            "waiting for approval",
+            "requires approval by default",
+            "requires approval/skip before apply",
+            "approved batch",
+        ] {
+            assert!(
+                !lower.contains(needle),
+                "{name} still requires approval: {needle}"
+            );
+        }
+    }
+}

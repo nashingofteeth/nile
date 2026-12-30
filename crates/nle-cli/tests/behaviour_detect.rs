@@ -172,6 +172,7 @@ fn detect_edits_non_utf8_path_lists_but_refuses_rebuild() {
     let text = String::from_utf8_lossy(&out.stderr);
     assert!(text.contains("not valid UTF-8"), "{text}");
     assert!(!s.file(P).exists(), "no project file was written");
+}
 
 #[test]
 fn detect_track_requires_append_and_force_conflicts_with_append() {

@@ -26,8 +26,10 @@ esac
 
 # The unit test writes cli-paths*.txt; the integration test reads those and
 # writes cli-help*.txt. Order matters on capture; on check it is just reads.
-cargo test -p nile --bin nile tests::grammar::help
+cargo test -p nile --bin nile tests::grammar
+cargo test -p nile --bin nile tests::actions
 cargo test -p nile --test help
-cargo test -p nile --no-default-features --bin nile tests::grammar::help
+cargo test -p nile --no-default-features --bin nile tests::grammar
+cargo test -p nile --no-default-features --bin nile tests::actions
 cargo test -p nile --no-default-features --test help
 cargo test -p nle-protocol --test parity

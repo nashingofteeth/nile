@@ -102,7 +102,7 @@ impl IntentDraft {
     }
 
     /// Attach a second piece of typed work, applied with this intent under
-    /// the same approval and CAS check.
+    /// the same CAS check.
     pub fn alternate(mut self, work: nle_core::IntentWork) -> Self {
         self.alternate = Some(work);
         self

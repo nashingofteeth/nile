@@ -75,7 +75,7 @@ id = "AGENTS.11"
 statement = "Compatibility is none by design: reject old project/sidecar versions with a clear error; exact rationals; floats only at ffmpeg/IPC."
 kind = "enforced"
 doc = "AGENTS.md#model-invariants"
-enforced_by = ["test:crates/nle-cli/tests/hostile_project.rs"]
+enforced_by = ["test:crates/nle-cli/tests/hostile_project.rs", "test:crates/nle-store/src/tests/project_io.rs", "test:crates/nle-core/src/time.rs"]
 
 [[rule]]
 id = "AGENTS.12"
@@ -195,7 +195,7 @@ id = "AGENTS.28"
 statement = "A sequence's export preset is a setting: Document::set_export_preset bumps revision/manual_edits without undo; export/jobs fall back to its tier."
 kind = "enforced"
 doc = "AGENTS.md#monitor-and-export"
-enforced_by = ["test:crates/nle-cli/tests/serve_sequence_preset.rs"]
+enforced_by = ["test:crates/nle-cli/tests/serve_sequence_preset.rs", "test:crates/nle-core/src/document/tests/sequence.rs"]
 
 [[rule]]
 id = "AGENTS.29"
@@ -230,7 +230,7 @@ id = "AGENTS.33"
 statement = "One Action catalog powers all four front-ends; a new action adds variant+action_table row+matching SPECS/Cmd+parity tests; catalog is wire DTO; session state not action."
 kind = "enforced"
 doc = "AGENTS.md#editing-and-tui-conventions"
-enforced_by = ["script:scripts/parity.sh", "test:crates/nle-protocol/tests/parity.rs"]
+enforced_by = ["script:scripts/parity.sh", "test:crates/nle-protocol/tests/parity.rs", "test:crates/nle-cli/src/tests/grammar.rs", "test:crates/nle-cli/src/tests/actions.rs"]
 
 
 [[rule]]
@@ -1335,10 +1335,10 @@ enforced_by = ["test:crates/nle-core/src/expect/tests/crop.rs", "test:crates/nle
 
 [[rule]]
 id = "PITFALLS.annotations.035"
-statement = "Both transcript-backed checks model the report cover fit and canvas."
+statement = "Subject and work-in-frame checks read the report fit and canvas geometry for cover/contain; transcript checks operate on source words."
 kind = "enforced"
 doc = "docs/pitfalls/annotations.md#transcripts"
-enforced_by = ["test:crates/nle-core/src/expect/tests/crop.rs", "test:crates/nle-core/src/expect/tests/subject.rs", "test:crates/nle-cli/tests/behaviour_annotation.rs"]
+enforced_by = ["test:crates/nle-core/src/expect/tests/crop.rs", "test:crates/nle-core/src/expect/tests/subject.rs", "test:crates/nle-core/src/expect/tests/words.rs", "test:crates/nle-cli/tests/behaviour_annotation.rs"]
 
 [[rule]]
 id = "PITFALLS.annotations.036"
@@ -2703,7 +2703,7 @@ id = "PITFALLS.sequences.024"
 statement = "job submit without --preset uses the target sequence tier; job batch uses each sequence's own tier."
 kind = "enforced"
 doc = "docs/pitfalls/sequences.md#export-preset"
-enforced_by = ["test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/nle-cli/tests/serve_sequence.rs", "test:crates/nle-cli/tests/serve_sequence_preset.rs", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs", "test:crates/nle-cli/src/tui/tests/command/sequence.rs", "test:crates/nle-cli/src/tui/tests/settings_panel.rs", "test:crates/nle-cli/tests/serve_jobs.rs"]
+enforced_by = ["test:crates/nle-cli/tests/behaviour_sequence.rs", "test:crates/nle-cli/tests/serve_sequence.rs", "test:crates/nle-cli/tests/serve_sequence_preset.rs", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs", "test:crates/nle-cli/src/tui/tests/command/sequence.rs", "test:crates/nle-cli/src/tui/tests/settings_panel.rs", "test:crates/nle-cli/tests/serve_job_presets.rs"]
 
 [[rule]]
 id = "PITFALLS.sequences.025"

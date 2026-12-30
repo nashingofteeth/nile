@@ -244,18 +244,18 @@ fn concat(
         "-safe".into(),
         "0".into(),
         "-i".into(),
-        list.path().display().to_string(),
+        local_path_arg(list.path()),
         "-c".into(),
         "copy".into(),
         "--".into(),
-        video.path().display().to_string(),
+        local_path_arg(video.path()),
     ];
     run_ffmpeg_opt(&args, !quiet).context("concat export chunks")?;
 
     let mut args = vec![
         "-y".into(),
         "-i".into(),
-        video.path().display().to_string(),
+        local_path_arg(video.path()),
         "-map".into(),
         "0:v:0".into(),
         "-map".into(),

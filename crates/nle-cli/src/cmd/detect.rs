@@ -46,6 +46,7 @@ fn validated_detect_input(file: &Path, list: bool) -> Result<std::path::PathBuf>
         super::import::validate_import_path(&canonical)?;
     }
     Ok(canonical)
+}
 
 fn validate_detect_args(
     threshold: f32,

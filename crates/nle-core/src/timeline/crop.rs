@@ -708,9 +708,10 @@ impl Clip {
     /// disappear from the head (negative grows it). Keys are not rewritten or
     /// sampled: advancing `origin` makes the visible head land on the same
     /// authored line, so a split/trim-in reproduces the un-cut expression for
-    /// every surviving frame. A static crop (no keys) stays static: turning
-    /// its base window into a key would make it keyed, and a keyed crop cannot
-    /// share a clip with another effect.
+    /// every surviving frame. Static effects stay static; every keyed effect
+    /// on the clip (crop, scale, offset, matte, image matte, eq, lut) has its
+    /// origin shifted by the same removed head span, because keyed effect
+    /// kinds compose.
     ///
     /// A left cut needs nothing here — it keeps the origin and merely stops
     /// rendering at the shorter duration.

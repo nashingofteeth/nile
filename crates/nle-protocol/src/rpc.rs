@@ -203,7 +203,7 @@ impl RpcError {
 
     /// Compare-and-swap failure for one intent: the document moved since the
     /// intent was proposed. The typed `intent` names the entry a batch driver
-    /// must re-propose and re-approve.
+    /// must re-propose and re-apply.
     pub fn revision_conflict_for(intent: u64, expected: u64, actual: u64) -> Self {
         Self {
             code: REVISION_CONFLICT,

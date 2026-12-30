@@ -546,6 +546,156 @@ EOF
   expect_fail "sampling rawvideo flag"
   restore
 
+  cat > "$tmp/crates/nle-cli/src/bad_call.rs" <<'EOF'
+fn bad(args: &[String]) {
+    let _ = nle_ffmpeg::trim::run_ffmpeg(args);
+}
+EOF
+  expect_fail "unguarded run_ffmpeg caller"
+  restore
+
+  cat > "$tmp/crates/nle-cli/src/bad_call.rs" <<'EOF'
+fn bad() {
+    let args = vec!["-y".to_string()];
+    let _unrelated = vec!["--".to_string(), local_path_arg("x")];
+    let _ = nle_ffmpeg::trim::run_ffmpeg(&args);
+}
+EOF
+  expect_fail "unrelated guarded vec cannot guard run_ffmpeg caller"
+  restore
+
+  cat > "$tmp/crates/nle-cli/src/bad_call.rs" <<'EOF'
+fn guarded_elsewhere() -> Vec<String> {
+    vec!["--".to_string(), local_path_arg("x")]
+}
+fn bad() {
+    let args = vec!["-y".to_string()];
+    let _other = guarded_elsewhere();
+    let _ = nle_ffmpeg::trim::run_ffmpeg(&args);
+}
+EOF
+  expect_fail "unrelated guarded helper cannot guard run_ffmpeg caller"
+  restore
+
+  cat > "$tmp/crates/nle-cli/src/bad_call.rs" <<'EOF'
+fn ok() {
+    let args = vec!["--".to_string(), local_path_arg(output)];
+    let _ = nle_ffmpeg::trim::run_ffmpeg(&args);
+}
+EOF
+  expect_pass "guarded run_ffmpeg caller"
+  restore
+
+  cat > "$tmp/crates/nle-cli/src/bad_call.rs" <<'EOF'
+fn bad() {
+    let mut args = vec!["--".to_string(), local_path_arg(output)];
+    args = vec!["-y".to_string()];
+    let _ = nle_ffmpeg::trim::run_ffmpeg(&args);
+}
+EOF
+  expect_fail "reassigned run_ffmpeg caller argv loses its guard"
+  restore
+
+  cat > "$tmp/crates/nle-cli/src/bad_call.rs" <<'EOF'
+fn bad() {
+    let mut args = vec!["--".to_string(), local_path_arg(output)];
+    args.clear();
+    let _ = nle_ffmpeg::trim::run_ffmpeg(&args);
+}
+EOF
+  expect_fail "cleared run_ffmpeg caller argv loses its guard"
+  restore
+
+  cat > "$tmp/crates/nle-cli/src/bad_call.rs" <<'EOF'
+fn bad() {
+    let mut args = vec!["--".to_string(), local_path_arg(output)];
+    args.resize(0, String::new());
+    let _ = nle_ffmpeg::trim::run_ffmpeg(&args);
+}
+EOF
+  expect_fail "resized run_ffmpeg caller argv loses its guard"
+  restore
+
+  cat > "$tmp/crates/nle-cli/src/bad_call.rs" <<'EOF'
+fn bad() {
+    let mut args = vec!["--".to_string(), local_path_arg(output)];
+    let _tail = args.split_off(0);
+    let _ = nle_ffmpeg::trim::run_ffmpeg(&args);
+}
+EOF
+  expect_fail "split-off run_ffmpeg caller argv loses its guard"
+  restore
+
+  cat > "$tmp/crates/nle-cli/src/bad_call.rs" <<'EOF'
+fn bad() {
+    let mut args = vec!["--".to_string(), local_path_arg(output)];
+    args[0] = "-y".to_string();
+    let _ = nle_ffmpeg::trim::run_ffmpeg(&args);
+}
+EOF
+  expect_fail "indexed-assigned run_ffmpeg caller argv loses its guard"
+  restore
+
+  cat > "$tmp/crates/nle-cli/src/bad_call.rs" <<'EOF'
+fn wipe(args: &mut Vec<String>) {
+    args.clear();
+}
+fn bad() {
+    let mut args = vec!["--".to_string(), local_path_arg(output)];
+    wipe(&mut args);
+    let _ = nle_ffmpeg::trim::run_ffmpeg(&args);
+}
+EOF
+  expect_fail "mutably borrowed run_ffmpeg caller argv may have lost its guard"
+  restore
+
+  cat > "$tmp/crates/nle-cli/src/bad_call.rs" <<'EOF'
+fn wipe(args: &mut Vec<String>) {
+    args.clear();
+}
+fn bad() {
+    let mut args = vec!["--".to_string(), local_path_arg(output)];
+    wipe(&mut *args);
+    let _ = nle_ffmpeg::trim::run_ffmpeg(&args);
+}
+EOF
+  expect_fail "reborrowed run_ffmpeg caller argv loses its guard"
+  restore
+
+  cat > "$tmp/crates/nle-cli/src/bad_call.rs" <<'EOF'
+fn wipe(args: &mut Vec<String>) {
+    args.clear();
+}
+fn bad() {
+    let mut args = vec!["--".to_string(), local_path_arg(output)];
+    wipe(&mut (args));
+    let _ = nle_ffmpeg::trim::run_ffmpeg(&args);
+}
+EOF
+  expect_fail "parenthesized mutably borrowed run_ffmpeg caller argv loses its guard"
+  restore
+
+  cat > "$tmp/crates/nle-cli/src/bad_call.rs" <<'EOF'
+fn ok() {
+    let mut args = vec!["--".to_string(), local_path_arg(output)];
+    args.push("-y".to_string());
+    let _ = nle_ffmpeg::trim::run_ffmpeg(&args);
+}
+EOF
+  expect_pass "guarded run_ffmpeg caller may append flags"
+  restore
+
+  cat > "$tmp/crates/nle-cli/src/bad_call.rs" <<'EOF'
+fn ok() {
+    let mut args = vec!["-y".to_string()];
+    args.push("--".to_string());
+    args.push(local_path_arg(output));
+    let _ = nle_ffmpeg::trim::run_ffmpeg(&args);
+}
+EOF
+  expect_pass "run_ffmpeg caller may build its guard with pushes"
+  restore
+
   printf 'fn bad() { let _ = Command::new("sh").arg("-c").arg("x"); }\n' \
     > "$tmp/crates/nle-cli/src/bad_shell.rs"
   expect_fail "shell spawn"
@@ -1622,6 +1772,245 @@ if sampling_path.is_file():
     ]:
         if token not in sampling_text:
             add(sampling_rel, 1, why)
+
+# Callers of the generic ffmpeg runner must pass an argv that carries the
+# same `--` and local-path markers; the runner definition itself is checked
+# above, but CLI callers build their own argv and must not bypass it.
+RUNNER_DEFS = {
+    "run_ffmpeg",
+    "run_ffmpeg_opt",
+    "run_ffmpeg_progress",
+    "run_ffmpeg_progress_cancel",
+    "run_ffmpeg_inner",
+}
+RUNNER_CALL = re.compile(
+    r"\b(?:run_ffmpeg(?:_opt|_progress(?:_cancel)?)?)\s*\("
+)
+
+
+def body_has_marker(text: str, body: str, seen: set[str] | None = None) -> bool:
+    if MARKER.search(body):
+        return True
+    if seen is None:
+        seen = set()
+    for m in re.finditer(r"\b([A-Za-z_]\w*)\s*\(", body):
+        name = m.group(1)
+        if name in seen:
+            continue
+        seen.add(name)
+        helper = find_fn_body(text, name)
+        if helper is not None and body_has_marker(text, helper, seen):
+            return True
+    return False
+
+
+def body_has_guarded_argv(text: str, body: str) -> bool:
+    if builder_has_markers(body):
+        return True
+    if '"--"' not in body:
+        return False
+    return body_has_marker(text, body)
+
+
+def split_first_arg(call_args: str) -> str:
+    depth = 0
+    i = 0
+    while i < len(call_args):
+        literal = skip_literal(call_args, i)
+        if literal is not None:
+            i = literal
+            continue
+        ch = call_args[i]
+        if ch in "({[":
+            depth += 1
+        elif ch in ")}]":
+            depth = max(0, depth - 1)
+        elif ch == "," and depth == 0:
+            return call_args[:i]
+        i += 1
+    return call_args
+
+
+def guarded_expr(text: str, expr: str) -> bool:
+    if builder_has_markers(expr):
+        return True
+    for m in re.finditer(r"\b([A-Za-z_]\w*)\s*\(", expr):
+        helper = find_fn_body(text, m.group(1))
+        if helper is not None and body_has_guarded_argv(text, helper):
+            return True
+    return False
+
+
+def local_argv_binding(text: str, fn, var: str, pos: int):
+    body_start = fn[2]
+    body = text[body_start : fn[3]]
+    rel_pos = pos - body_start
+    pattern = re.compile(rf"\blet\s+(?:mut\s+)?{re.escape(var)}\b")
+    best = None
+    for m in pattern.finditer(body[:rel_pos]):
+        i = m.end()
+        depth = 0
+        while i < rel_pos:
+            literal = skip_literal(body, i)
+            if literal is not None:
+                i = literal
+                continue
+            ch = body[i]
+            if ch in "([{":
+                depth += 1
+            elif ch in ")]}":
+                depth = max(0, depth - 1)
+            elif ch in "=;" and depth == 0:
+                break
+            i += 1
+        if i >= rel_pos or body[i] != "=":
+            continue
+        if i + 1 < len(body) and body[i + 1] in "=>":
+            continue
+        start = i + 1
+        end = start
+        depth = 0
+        while end < len(body):
+            literal = skip_literal(body, end)
+            if literal is not None:
+                end = literal
+                continue
+            ch = body[end]
+            if ch in "([{":
+                depth += 1
+            elif ch in ")]}":
+                depth = max(0, depth - 1)
+            elif ch == ";" and depth == 0:
+                break
+            end += 1
+        best = (start, end)
+    return best
+
+
+# Only known non-destructive operations keep an argv binding's guards: appends
+# add their argument's guards, and a few immutable reads leave the value alone.
+# Every other method call is treated as a possible mutation (default-deny), so
+# new destructive Vec/String methods cannot silently bypass the guard.
+ARGV_APPENDS = {
+    "push", "extend", "insert", "append", "extend_from_slice", "extend_from_within",
+}
+ARGV_READS = {
+    "join", "len", "is_empty", "capacity", "iter", "as_slice", "first", "last",
+    "get", "contains", "clone", "to_vec",
+}
+
+
+def expr_guard_flags(
+    text: str, expr: str, seen: set[str] | None = None
+) -> tuple[bool, bool]:
+    """Return whether `expr` reaches `--` and a local-path marker."""
+    has_dash = '"--"' in expr
+    has_marker = MARKER.search(expr) is not None
+    if seen is None:
+        seen = set()
+    for m in re.finditer(r"\b([A-Za-z_]\w*)\s*\(", expr):
+        name = m.group(1)
+        if name in seen:
+            continue
+        seen.add(name)
+        helper = find_fn_body(text, name)
+        if helper is None:
+            continue
+        h_dash, h_marker = expr_guard_flags(text, helper, seen)
+        has_dash = has_dash or h_dash
+        has_marker = has_marker or h_marker
+    return has_dash, has_marker
+
+
+def argv_var_guarded(text: str, fn, body: str, var: str, pos: int) -> bool:
+    """Dataflow-check the effective argv value at one runner call.
+
+    Start from the last `let` binding before the call and walk later
+    reassignments/mutations in source order. Only known safe appends add their
+    argument's guards and known immutable reads leave the value alone; every
+    other method call, indexed assignment, plain assignment and `&mut` helper
+    call is default-deny, because it replaces or may clear the value. Lost
+    markers must be re-established before the call.
+    """
+    binding = local_argv_binding(text, fn, var, pos)
+    if binding is None:
+        return False
+    start, end = binding
+    has_dash, has_marker = expr_guard_flags(text, body[start:end])
+    tail = body[end : pos - fn[2]]
+    var_pat = rf"(?<![A-Za-z0-9_.]){re.escape(var)}"
+    events: list[tuple[int, str, int, int]] = []
+    for m in re.finditer(rf"{var_pat}\s*=(?!=)", tail):
+        stmt = statement_span(tail, m.end())
+        expr_end = m.end() + len(stmt)
+        if expr_end > 0 and tail[expr_end - 1 : expr_end] == ";":
+            expr_end -= 1
+        events.append((m.start(), "assign", m.end(), expr_end))
+    for m in re.finditer(
+        rf"{var_pat}\s*\.\s*([A-Za-z_]\w*)\s*\(", tail
+    ):
+        method = m.group(1)
+        if method in ARGV_READS:
+            continue
+        open_idx = tail.find("(", m.end() - 1)
+        close = matching_delim(tail, open_idx, "(", ")")
+        kind = "append" if method in ARGV_APPENDS else "reset"
+        events.append((m.start(), kind, open_idx + 1, close))
+    for m in re.finditer(rf"&\s*mut\s*(?:\*\s*)?(?:\(\s*)?{re.escape(var)}\b\s*\)?", tail):
+        events.append((m.start(), "reset", m.end(), m.end()))
+    for m in re.finditer(rf"{var_pat}\s*\[", tail):
+        open_idx = m.end() - 1
+        close = matching_delim(tail, open_idx, "[", "]")
+        rest = tail[close + 1 :]
+        if re.match(r"\s*(?:\+|-|\*|/|%|\^|&|\|)?=(?!=)", rest) or re.match(
+            r"\s*\.\s*[A-Za-z_]\w*\s*\(", rest
+        ):
+            events.append((m.start(), "reset", 0, 0))
+    for _, kind, arg_start, arg_end in sorted(events):
+        fragment = tail[arg_start:arg_end]
+        if kind == "assign":
+            has_dash, has_marker = expr_guard_flags(text, fragment)
+        elif kind == "append":
+            f_dash, f_marker = expr_guard_flags(text, fragment)
+            has_dash = has_dash or f_dash
+            has_marker = has_marker or f_marker
+        elif kind == "reset":
+            has_dash, has_marker = False, False
+    return has_dash and has_marker
+
+
+def runner_call_guarded(text: str, pos: int) -> bool:
+    fn = enclosing_fn(text, pos)
+    if fn is None or fn[0] in RUNNER_DEFS:
+        return True
+    open_idx = text.find("(", pos)
+    if open_idx < 0:
+        return False
+    call_args = balanced_call_args(text, open_idx)
+    arg = split_first_arg(call_args).strip()
+    ident = re.fullmatch(r"&?\s*(?:mut\s+)?([A-Za-z_]\w*)(?:\[\.\.\])?", arg)
+    if ident:
+        var = ident.group(1)
+        body = text[fn[2] : fn[3]]
+        return argv_var_guarded(text, fn, body, var, pos)
+    # Inline helper argument such as `run_ffmpeg(&frame_args(spec))`.
+    return guarded_expr(text, arg)
+
+
+for path in files_under("crates"):
+    if is_test_path(path):
+        continue
+    text = production_text(path)
+    rel = path.relative_to(root).as_posix()
+    for m in RUNNER_CALL.finditer(text):
+        if not runner_call_guarded(text, m.start()):
+            line = text.count("\n", 0, m.start()) + 1
+            add(
+                rel,
+                line,
+                "run_ffmpeg caller argv must include -- and a local_path_arg/input_args path guard",
+            )
+            break
 
 # Every production ffmpeg/ffprobe/mpv spawn site is scanned, including
 # nonliteral programs reached through const/static/let aliases; the maps are

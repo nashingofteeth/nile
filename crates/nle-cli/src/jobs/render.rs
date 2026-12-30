@@ -163,8 +163,8 @@ pub(crate) fn run_export_job(
     match built.save(&report_path) {
         Ok(()) => Ok(Some(report_path)),
         Err(e) => {
-            // The deliverable is complete; a report failure is a warning in
-            // the job record, not a reason to throw the render away.
+            // The deliverable is complete; a report failure is logged as a
+            // warning, not a reason to throw the render away.
             log::line(&format!("job #{} report not written: {e}", job.id));
             Ok(None)
         }

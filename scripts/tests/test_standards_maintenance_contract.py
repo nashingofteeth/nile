@@ -68,6 +68,91 @@ class StandardsMaintenanceContract(unittest.TestCase):
                 f"report group {ticket} is not an open ticket",
             )
 
+    def test_agents_11_cites_round_trip_guards(self):
+        rule = next(r for r in rules() if r["id"] == "AGENTS.11")
+        self.assertIn("test:crates/nle-store/src/tests/project_io.rs", rule["enforced_by"])
+        self.assertIn("test:crates/nle-core/src/time.rs", rule["enforced_by"])
+
+    def test_agents_28_cites_settings_write_guard(self):
+        rule = next(r for r in rules() if r["id"] == "AGENTS.28")
+        self.assertIn("test:crates/nle-core/src/document/tests/sequence.rs", rule["enforced_by"])
+
+    def test_annotations_035_cites_source_word_guards(self):
+        rule = next(r for r in rules() if r["id"] == "PITFALLS.annotations.035")
+        self.assertIn(
+            "test:crates/nle-core/src/expect/tests/words.rs",
+            rule["enforced_by"],
+        )
+
+    def test_annotations_doc_matches_work_in_frame_rule(self):
+        doc = read("docs/pitfalls/annotations.md")
+        self.assertNotIn("for cover centring", doc)
+        self.assertNotIn("checks model `cover`", doc)
+        self.assertIn("checks resolve `stretch`/`contain`/`cover` fit geometry", doc)
+        self.assertIn("contain adds the letterbox padding", doc)
+        self.assertIn("stretch needs no canvas", doc)
+        rule = next(r for r in rules() if r["id"] == "PITFALLS.annotations.035")
+        self.assertIn("fit and canvas geometry for cover/contain", rule["statement"])
+        self.assertNotIn("cover fit and canvas", rule["statement"])
+
+    def test_plan_registry_totals_match_report(self):
+        report = subprocess.run(
+            [str(ROOT / "scripts/standards.sh"), "--report"],
+            cwd=ROOT,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
+        match = re.search(r"standards: (\d+) rules \((\d+) enforced, (\d+) enforceable, (\d+) code-shape, (\d+) rationale\)", report)
+        self.assertIsNotNone(match, report[:300])
+        total, enforced, enforceable, code, rationale = match.groups()
+        plan = read("PLAN.md")
+        for text in (f"({total} rules: {enforced} enforced", f"{enforceable} enforceable", f"{code} code-shape", f"{rationale} rationale"):
+            self.assertIn(text, plan, f"PLAN.md standards summary is stale: missing {text!r}")
+        self.assertNotIn("401 enforced", plan)
+
+    def test_readme_cache_tree_lists_every_pruned_cache_dir(self):
+        readme = read("README.md")
+        source = read("crates/nle-cli/src/cache_prune.rs")
+        names = set(re.findall(r'cache_subdir\(project_path, "([^"]+)"\)', source))
+        self.assertGreaterEqual(len(names), 6, names)
+        for name in names:
+            self.assertIn(f"{name}/", readme, f"README cache tree omits {name}/")
+
+    def test_readme_text_refusals_include_extend(self):
+        line = next(l for l in read("README.md").splitlines() if l.startswith("**Text titles.**"))
+        self.assertIn("extend", line)
+
+    def test_readme_does_not_claim_legacy_history_copies_on_load(self):
+        readme = read("README.md")
+        self.assertNotIn("Legacy adjacent\n`*.history.json` files are copied in on first load", readme)
+        self.assertIn("read without writing until the first history save", readme)
+
+    def test_render_report_worktree_concurrency_matches_policy(self):
+        doc = read("docs/pitfalls/render-report.md")
+        self.assertNotIn("Split agents stay at 2–3 because `CARGO_BUILD_JOBS=4`", doc)
+        self.assertIn("usable = nproc/2", doc)
+        self.assertIn("CARGO_BUILD_JOBS=usable/agents", doc)
+
+    def test_render_report_write_failure_wording(self):
+        doc = read("docs/pitfalls/render-report.md")
+        self.assertIn("report <path> not written: <error>", doc)
+        self.assertIn("`· report failed`", doc)
+        self.assertIn("job #N report not written: <error>", doc)
+        self.assertNotIn("logs `report failed`", doc)
+        export = read("crates/nle-cli/src/cmd/export.rs")
+        self.assertIn('"report {} not written: {e}"', export)
+        self.assertIn('" · report failed"', export)
+        jobs = read("crates/nle-cli/src/jobs/render.rs")
+        self.assertIn('"job #{} report not written: {e}"', jobs)
+
+    def test_text_doc_matches_trim_and_validation_rules(self):
+        doc = read("docs/pitfalls/text.md")
+        self.assertNotIn("trim clamps to one frame and ripples", doc)
+        self.assertIn("plain (`i`/`o`) text trims clamp to one frame and leave/grow a gap", doc)
+        self.assertIn("control characters other than newline/tab", doc)
+        self.assertIn("`CompileError::MissingFont` at compile", doc)
+
     def test_agents_registry_ranges_resolve(self):
         ids = {r["id"] for r in rules()}
         text = read("AGENTS.md")
