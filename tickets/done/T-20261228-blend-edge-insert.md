@@ -56,6 +56,15 @@ incoming clip (`edit/clip/insert.rs`).
   and owner). Docs transitions, standards guard list and PLAN updated.
 - Full gate: 4,907 passed, 0 failed, 0 ignored (3,912 default + 995 headless),
   release build and demo pass; docs gate passes after this close.
+- Review follow-up (`57be8c27`): central `reanchor_pasted_blend` guard refuses
+  `TransitionOnlySpan` whenever either transition side carries an `owner`,
+  covering owned full-fade a/b re-anchor call sites in insert/range paste/
+  overwrite paths and preserving owners/annotations. Added core owned-fade
+  far/start-edge guards, moved CLI blend-edge tests to `behaviour_blend_edge.rs`
+  (registered both new guard files in `PITFALLS.transitions.013` and the
+  transitions guard list), and fixed ticket plan path drift. Full gate: 4,911
+  passed, 0 failed, 0 ignored (3,915 default + 996 headless), release build and
+  demo pass; docs gate passes after this update.
 - Residual risk: the reanchor needs one blend-duration of source pre-roll on
   the appended clip; without it the add refuses `BlendNoHandle` and the user
   must trim/choose an in-point with pre-roll.
