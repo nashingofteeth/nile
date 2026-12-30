@@ -271,6 +271,154 @@ class StandardsMaintenanceContract(unittest.TestCase):
             self.assertIn("nle-core must not import process command", result.stderr)
             self.assertIn("nle-protocol must not do filesystem I/O", result.stderr)
 
+    def test_boundary_guard_enforces_dependencies_under_review_path(self):
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td) / ".review" / "repo"
+            copy_repo(repo)
+            cargo = repo / "crates" / "nle-core" / "Cargo.toml"
+            cargo.write_text(
+                cargo.read_text().replace(
+                    "[dependencies]\n", '[dependencies]\nevil = "1"\n', 1
+                )
+            )
+            result = run_boundaries(repo)
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertIn("not on the frozen allowlist", result.stderr)
+
+    def test_boundary_guard_rejects_io_crate_dependencies_for_pure_crates(self):
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td) / "repo"
+            copy_repo(repo)
+            core = repo / "crates" / "nle-core" / "Cargo.toml"
+            core.write_text(
+                core.read_text().replace(
+                    "[dependencies]\n",
+                    '[dependencies]\nnle-store = { path = "../nle-store" }\n',
+                    1,
+                )
+            )
+            protocol = repo / "crates" / "nle-protocol" / "Cargo.toml"
+            protocol.write_text(
+                protocol.read_text().replace(
+                    "[dependencies]\n",
+                    '[dependencies]\nnle-ffmpeg = { path = "../nle-ffmpeg" }\n',
+                    1,
+                )
+            )
+            result = run_boundaries(repo)
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertIn("nle-store", result.stderr)
+            self.assertIn("nle-ffmpeg", result.stderr)
+
+    def test_boundary_guard_rejects_cli_allowlist_for_non_cli_path(self):
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td) / "repo"
+            copy_repo(repo)
+            evil = repo / "crates" / "evil"
+            (evil / "src").mkdir(parents=True)
+            (evil / "src" / "lib.rs").write_text("pub fn ok() {}\n")
+            (evil / "Cargo.toml").write_text(
+                '[package]\nname = "nile"\n\n[dependencies]\n'
+                'serde.workspace = true\n'
+                'nle-ffmpeg = { path = "../nle-ffmpeg" }\n'
+            )
+            result = run_boundaries(repo)
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertIn("dependency 'nle-ffmpeg' is not allowed for nile", result.stderr)
+
+    def test_boundary_guard_rejects_renamed_internal_dependency(self):
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td) / "repo"
+            copy_repo(repo)
+            protocol = repo / "crates" / "nle-protocol" / "Cargo.toml"
+            text = protocol.read_text()
+            old = 'nle-core = { path = "../nle-core" }'
+            self.assertIn(old, text)
+            protocol.write_text(
+                text.replace(
+                    old,
+                    'nle-core = { package = "nle-store", path = "../nle-store" }',
+                    1,
+                )
+            )
+            result = run_boundaries(repo)
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertIn(
+                "dependency 'nle-store' is not allowed for nle-protocol",
+                result.stderr,
+            )
+
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td) / "repo"
+            copy_repo(repo)
+            workspace = repo / "Cargo.toml"
+            text = workspace.read_text()
+            old = 'serde = { version = "1", features = ["derive"] }'
+            self.assertIn(old, text)
+            workspace.write_text(
+                text.replace(
+                    old,
+                    'serde = { package = "nle-store", path = "crates/nle-store" }',
+                    1,
+                )
+            )
+            result = run_boundaries(repo)
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertIn(
+                "workspace dependency 'nle-store' is not on the frozen allowlist",
+                result.stderr,
+            )
+
+    def test_boundary_guard_rejects_renamed_package_in_known_crate_dir(self):
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td) / "repo"
+            copy_repo(repo)
+            core = repo / "crates" / "nle-core" / "Cargo.toml"
+            text = core.read_text()
+            self.assertIn('name = "nle-core"', text)
+            core.write_text(text.replace('name = "nle-core"', 'name = "fake-core"', 1))
+            result = run_boundaries(repo)
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertIn(
+                "package name 'fake-core' does not match workspace crate 'nle-core'",
+                result.stderr,
+            )
+
+    def test_boundary_guard_enforces_expert_internal_allowlist(self):
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td) / "repo"
+            copy_repo(repo)
+            expert = repo / "experts" / "clip" / "Cargo.toml"
+            text = expert.read_text()
+            baseline = run_boundaries(repo)
+            self.assertEqual(baseline.returncode, 0, baseline.stderr)
+            self.assertIn(
+                "nle-store = { path = \"../../crates/nle-store\" }",
+                text,
+            )
+            expert.write_text(
+                text.replace(
+                    "[dependencies]\n",
+                    '[dependencies]\nnle-store = { path = "../../crates/nle-store" }\n',
+                    1,
+                )
+            )
+            result = run_boundaries(repo)
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertIn(
+                "dependency 'nle-store' is not allowed for clip-expert",
+                result.stderr,
+            )
+
+    def test_audit_boundary_ticket_matches_guard_and_gate_claims(self):
+        text = read("tickets/done/T-20261230-audit-boundary-guards.md")
+        self.assertIn("ALLOWED_INTERNAL_BY_DIR", text)
+        self.assertNotIn("ALLOWED_INTERNAL_BY_PACKAGE", text)
+        self.assertIn("scripts/check.sh --quick", text)
+        self.assertIn("full `scripts/check.sh` gate", text)
+        self.assertIn("after merge", text)
+        self.assertNotIn("full gate passes", text)
+
 
 def copy_repo(dst: Path) -> None:
     shutil.copytree(
