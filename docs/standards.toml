@@ -2976,7 +2976,7 @@ id = "PITFALLS.transitions.013"
 statement = "An edge edit never separates a blend from its clip."
 kind = "enforced"
 doc = "docs/pitfalls/transitions.md#transitions"
-enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs", "test:crates/nle-core/src/action/tests/run/transition.rs", "test:crates/nle-core/src/action/tests/run/sync_blend.rs", "test:crates/nle-core/src/edit/tests/trim.rs", "test:crates/nle-cli/tests/behaviour_edit.rs", "test:crates/nle-cli/src/tui/tests/render/timeline.rs", "test:crates/nle-core/src/edit/tests/blend_trim.rs", "test:crates/nle-core/src/edit/tests/fade_trim.rs", "test:crates/nle-core/src/edit/tests/transition_ownership.rs", "test:crates/nle-core/src/edit/tests/clip/insert.rs", "test:crates/nle-core/src/edit/tests/clip/blend_edge.rs"]
+enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs", "test:crates/nle-core/src/action/tests/run/transition.rs", "test:crates/nle-core/src/action/tests/run/sync_blend.rs", "test:crates/nle-core/src/edit/tests/trim.rs", "test:crates/nle-cli/tests/behaviour_edit.rs", "test:crates/nle-cli/tests/behaviour_blend_edge.rs", "test:crates/nle-cli/src/tui/tests/render/timeline.rs", "test:crates/nle-core/src/edit/tests/blend_trim.rs", "test:crates/nle-core/src/edit/tests/fade_trim.rs", "test:crates/nle-core/src/edit/tests/transition_ownership.rs", "test:crates/nle-core/src/edit/tests/clip/insert.rs", "test:crates/nle-core/src/edit/tests/clip/blend_edge.rs"]
 
 [[rule]]
 id = "PITFALLS.transitions.014"

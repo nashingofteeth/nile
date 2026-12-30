@@ -30,8 +30,8 @@ incoming clip (`edit/clip/insert.rs`).
   the incoming clip pre-roll (typed `BlendNoHandle` if absent; owned fade span
   refuses `Transition`), leaving gap/non-clip appends after the black side.
   Wired into `insert_segments_on_with` (`blend_boundary_ops`), ripple paste and
-  overwrite paste end paths; tests in `edit/tests/clip/{insert,paste}.rs` and
-  CLI `behaviour_edit.rs`.
+  overwrite paste end paths; tests in `edit/tests/clip/blend_edge.rs` and
+  CLI `behaviour_blend_edge.rs`.
 
 ## Outcome
 - Branch `fix/blend-edge-insert`, feature commit `770859cb` plus this close.
@@ -49,10 +49,11 @@ incoming clip (`edit/clip/insert.rs`).
   an invalid adjacency.
 - Tests: `edit/tests/clip/blend_edge.rs` (insert/ripple/overwrite trailing fade
   reanchor with pre-roll, typed refusal without pre-roll, gap after fade,
-  owned-fade refusal, black-to-clip far-edge reanchor), CLI `behaviour_edit.rs`
+  owned-fade refusal and owner preservation, black-to-clip far-edge reanchor),
+  CLI `behaviour_blend_edge.rs`
   (`adding_a_clip_at_a_fade_far_edge_reanchors_or_refuses` with export/undo and
-  refused add leaving project unchanged). Docs transitions, standards guard
-  list and PLAN updated.
+  refused add leaving project unchanged; owned-fade refusal keeping annotation
+  and owner). Docs transitions, standards guard list and PLAN updated.
 - Full gate: 4,907 passed, 0 failed, 0 ignored (3,912 default + 995 headless),
   release build and demo pass; docs gate passes after this close.
 - Residual risk: the reanchor needs one blend-duration of source pre-roll on

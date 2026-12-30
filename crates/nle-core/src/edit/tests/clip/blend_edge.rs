@@ -181,3 +181,109 @@ fn overwrite_paste_at_a_trailing_fade_end_reanchors_its_b_side() {
     };
     assert!(matches!(&blend.b, TransitionSource::Clip { .. }));
 }
+
+fn owned_black_to_clip_fade_project() -> Project {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (a, _) = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset");
+    let clip = |id, in_, out| {
+        Segment::Clip(Clip {
+            id,
+            asset: a,
+            asset_in: Seconds::from_integer(in_),
+            asset_out: Seconds::from_integer(out),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+            link: None,
+        })
+    };
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        Segment::Gap(Gap {
+            duration: Seconds::from_integer(3),
+        }),
+        clip(2, 0, 2),
+        clip(3, 0, 2),
+    ];
+    let mut h = History::default();
+    let batch = add_transition(
+        &p,
+        0,
+        3.0,
+        TransitionKind::FadeBlack,
+        Seconds::from_integer(2),
+    )
+    .unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    assert!(p.invariants().is_ok(), "{:?}", p.invariants());
+    let Segment::Transition(owned) = &p.timeline.video_track().unwrap().segments[1] else {
+        panic!("owned fade span expected")
+    };
+    assert_eq!(owned.b.owner(), Some(2));
+    p
+}
+
+#[test]
+fn owned_black_to_clip_far_edge_insert_and_pastes_refuse_keeping_owner() {
+    let p = owned_black_to_clip_fade_project();
+    let before = p.clone();
+    let payload = preroll_clip(&p);
+    let errs = [
+        insert_segments_on(&p, 0, 5.0, std::slice::from_ref(&payload)),
+        paste_ripple(&p, &payload, 5.0),
+        paste(&p, &payload, 5.0),
+    ];
+    for result in errs {
+        assert!(
+            matches!(result, Err(EditError::TransitionOnlySpan)),
+            "{result:?}"
+        );
+    }
+    assert_eq!(p, before, "refusals do not mutate or drop ownership");
+    let Segment::Transition(owned) = &p.timeline.video_track().unwrap().segments[1] else {
+        panic!("owned fade span expected")
+    };
+    assert_eq!(owned.b.owner(), Some(2));
+}
+
+#[test]
+fn owned_fade_start_edge_insert_refuses_keeping_owner() {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (a, _) = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset");
+    let clip = |id, in_, out| {
+        Segment::Clip(Clip {
+            id,
+            asset: a,
+            asset_in: Seconds::from_integer(in_),
+            asset_out: Seconds::from_integer(out),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+            link: None,
+        })
+    };
+    p.timeline.video_track_mut().unwrap().segments = vec![clip(2, 0, 2), clip(3, 0, 2)];
+    let mut h = History::default();
+    let batch = add_transition(
+        &p,
+        0,
+        0.0,
+        TransitionKind::FadeBlack,
+        Seconds::from_integer(2),
+    )
+    .unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    assert!(p.invariants().is_ok(), "{:?}", p.invariants());
+    let before = p.clone();
+    let payload = preroll_clip(&p);
+    let err = insert_segments_on(&p, 0, 0.0, std::slice::from_ref(&payload)).unwrap_err();
+    assert!(matches!(err, EditError::TransitionOnlySpan), "{err}");
+    assert_eq!(p, before);
+    let Segment::Transition(owned) = &p.timeline.video_track().unwrap().segments[0] else {
+        panic!("owned fade span expected")
+    };
+    assert_eq!(owned.b.owner(), Some(2));
+}

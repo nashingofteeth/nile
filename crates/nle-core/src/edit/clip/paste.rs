@@ -161,6 +161,9 @@ pub(super) fn reanchor_pasted_blend(
     left: bool,
     neighbour: &Clip,
 ) -> Result<Transition, EditError> {
+    if tr.a.owner().is_some() || tr.b.owner().is_some() {
+        return Err(EditError::TransitionOnlySpan);
+    }
     if neighbour.effects.iter().any(Effect::is_keyed) {
         return Err(EditError::KeyedCropTransition(neighbour.id));
     }
