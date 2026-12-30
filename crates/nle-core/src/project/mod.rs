@@ -167,6 +167,9 @@ pub enum ProjectError {
     /// `"n/d"` field parses only a non-negative rational).
     #[error("sequence #{0} has a negative stored playhead")]
     NegativePlayhead(u32),
+    /// A loaded or saved project violated a cross-cutting model invariant.
+    #[error(transparent)]
+    Invariant(#[from] InvariantError),
     /// A sequence's frame rate is zero or negative.
     #[error("sequence #{0} has a non-positive frame rate")]
     NonPositiveFps(u32),

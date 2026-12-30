@@ -1443,7 +1443,7 @@ id = "PITFALLS.crop-keyframes.002"
 statement = "One effect per kind, but every kind composes."
 kind = "enforced"
 doc = "docs/pitfalls/crop-keyframes.md#effect-keyframes"
-enforced_by = ["test:crates/nle-ffmpeg/src/graph/tests/effects.rs", "test:crates/nle-cli/tests/behaviour_effects.rs", "test:crates/nle-core/src/timeline/tests/effect_stack.rs", "test:crates/nle-cli/tests/behaviour_preview.rs"]
+enforced_by = ["test:crates/nle-ffmpeg/src/graph/tests/effects.rs", "test:crates/nle-cli/tests/behaviour_effects.rs", "test:crates/nle-core/src/timeline/tests/effect_stack.rs", "test:crates/nle-cli/tests/behaviour_preview.rs", "test:crates/nle-core/src/project/tests/validate.rs", "test:crates/nle-store/src/tests/project_io.rs", "test:crates/nle-cli/tests/hostile_load_invariants.rs", "test:crates/nle-core/src/expect/tests/crop.rs"]
 
 [[rule]]
 id = "PITFALLS.crop-keyframes.003"
@@ -2276,7 +2276,7 @@ id = "PITFALLS.playhead.007"
 statement = "Every playhead write clamps to last_frame (dur - 1/fps), never end, including undo/redo and every sequence."
 kind = "enforced"
 doc = "docs/pitfalls/playhead.md#playhead-anchoring"
-enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs", "test:crates/nle-store/src/tests/document_persist.rs", "test:crates/nle-core/src/project/tests/sequence.rs", "test:crates/nle-cli/src/session/playhead.rs"]
+enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs", "test:crates/nle-core/src/document/tests/invariant_cases.rs", "test:crates/nle-store/src/tests/document_persist.rs", "test:crates/nle-store/src/tests/project_io.rs", "test:crates/nle-core/src/project/tests/sequence.rs", "test:crates/nle-cli/src/session/playhead.rs", "test:crates/nle-cli/tests/hostile_load_invariants.rs"]
 
 [[rule]]
 id = "PITFALLS.playhead.008"

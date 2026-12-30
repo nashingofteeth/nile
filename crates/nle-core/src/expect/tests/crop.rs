@@ -721,3 +721,25 @@ fn crop_stable_accounts_for_a_smoothstep_peak() {
         "{outcome:?}"
     );
 }
+
+#[test]
+fn crop_stable_refuses_duplicate_crop_effects() {
+    let slow = crop(vec![
+        key(0, 10.0, 10.0, 80.0, 80.0),
+        key(2, 10.0, 10.0, 80.0, 80.0),
+    ]);
+    let fast = crop(vec![
+        key(0, 10.0, 10.0, 80.0, 80.0),
+        key(1, 50.0, 10.0, 80.0, 80.0),
+    ]);
+    let project = project_with(vec![track(vec![clip_with(vec![slow, fast])])]);
+    let report = report(&[(150, shot(1, 1))]);
+    let expect = Expectation::CropStable {
+        max_move_pct_per_sec: 25.0,
+        hold_size: true,
+    };
+    let outcome = evaluate(&project, &report, &range(expect, 0, 5));
+    assert_eq!(outcome.result, CheckResult::Fail);
+    let detail = outcome.detail.clone().unwrap();
+    assert!(detail.contains("multiple crop effects"), "{outcome:?}");
+}

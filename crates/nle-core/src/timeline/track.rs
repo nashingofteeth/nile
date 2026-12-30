@@ -335,6 +335,9 @@ impl Timeline {
                         if c.speed <= Seconds::from_integer(0) {
                             return Err(bad("clip has a non-positive speed"));
                         }
+                        if let Some(kind) = duplicate_effect_kind(&c.effects) {
+                            return Err(bad(&format!("duplicate {kind} effect")));
+                        }
                         if let Some(why) = c.effects.iter().find_map(Effect::validation_error) {
                             return Err(bad(why));
                         }
@@ -355,6 +358,9 @@ impl Timeline {
                     Segment::Adjustment(a) => {
                         if track.kind != TrackKind::Video {
                             return Err(bad("an adjustment layer is on an audio track"));
+                        }
+                        if let Some(kind) = duplicate_effect_kind(&a.effects) {
+                            return Err(bad(&format!("duplicate {kind} effect")));
                         }
                         if let Some(why) = a.validation_error() {
                             return Err(bad(&why));
@@ -382,6 +388,9 @@ impl Timeline {
                                     return Err(bad(
                                         "transition side has a non-positive source span",
                                     ));
+                                }
+                                if let Some(kind) = duplicate_effect_kind(effects) {
+                                    return Err(bad(&format!("duplicate {kind} effect")));
                                 }
                                 if let Some(why) = effects.iter().find_map(Effect::validation_error)
                                 {
@@ -416,6 +425,15 @@ impl Timeline {
         }
         Ok(())
     }
+}
+
+fn duplicate_effect_kind(effects: &[Effect]) -> Option<&'static str> {
+    effects.iter().enumerate().find_map(|(i, effect)| {
+        effects[..i]
+            .iter()
+            .any(|previous| previous.kind() == effect.kind())
+            .then(|| effect.kind())
+    })
 }
 
 /// `sync` defaults to true for a track written before the field existed.

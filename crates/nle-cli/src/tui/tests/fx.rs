@@ -43,13 +43,16 @@ fn effects_panel_clear_is_one_undo_step() {
     let mut app = App::new(asset_project(), temp_project_path("fx-clear"));
     app.loaded = true;
     app.playhead = 1.0;
-    let eff = nle_core::timeline::Effect::eq(0.5, 1.0, 1.0);
-    set_effects(&mut app, 1, vec![eff.clone(), eff.clone()]);
+    let eff = vec![
+        nle_core::timeline::Effect::eq(0.5, 1.0, 1.0),
+        nle_core::timeline::Effect::scale(50.0, 50.0),
+    ];
+    set_effects(&mut app, 1, eff.clone());
     handle_key(&mut app, &fake, key('x'));
     handle_key(&mut app, &fake, key('D'));
     assert!(fx_clip(&app).unwrap().effects.is_empty());
     handle_key(&mut app, &fake, key('u'));
-    assert_eq!(fx_clip(&app).unwrap().effects, vec![eff.clone(), eff]);
+    assert_eq!(fx_clip(&app).unwrap().effects, eff);
 }
 
 // Digits open the row with that number directly; out-of-range says so.
@@ -607,10 +610,10 @@ fn adding_an_existing_kind_opens_it_for_editing() {
     );
 }
 
-// A legacy duplicate (the demo's `crop, crop`) is not stacked further:
-// the add key edits the row under the cursor.
+// An existing effect kind is not stacked again: the add key edits the row
+// under the cursor instead of appending a duplicate.
 #[test]
-fn an_existing_duplicate_edits_the_selected_row() {
+fn an_existing_kind_edits_its_row_instead_of_stacking_a_duplicate() {
     let fake = FakeMpv::new();
     let mut app = App::new(asset_project(), temp_project_path("fx-dup"));
     app.loaded = true;
@@ -627,14 +630,7 @@ fn an_existing_duplicate_edits_the_selected_row() {
                 keys: Vec::new(),
                 origin: Seconds::from_integer(0),
             },
-            Effect::Crop {
-                x: 20.0,
-                y: 0.0,
-                w: 100.0 - 20.0 - 0.0,
-                h: 100.0 - 0.0 - 0.0,
-                keys: Vec::new(),
-                origin: Seconds::from_integer(0),
-            },
+            Effect::eq(0.5, 1.0, 1.0),
         ],
     );
     app.mode = Mode::Fx(FxState {
@@ -642,10 +638,11 @@ fn an_existing_duplicate_edits_the_selected_row() {
         sel: 1,
         form: None,
     });
-    handle_key(&mut app, &fake, key('c'));
+    handle_key(&mut app, &fake, key('e'));
     let form = fx_state(&app).unwrap().form.as_ref().unwrap();
-    assert_eq!(form.editing, Some(1), "the selected crop is edited");
-    assert_eq!(form.fields[0].previous.as_deref(), Some("20"));
+    assert_eq!(form.editing, Some(1), "the selected eq is edited");
+    assert_eq!(form.fields[0].previous.as_deref(), Some("0.5"));
+    assert_eq!(fx_clip(&app).unwrap().effects.len(), 2);
 }
 
 // The panel renders the kind + parameters, and says how to add when the
