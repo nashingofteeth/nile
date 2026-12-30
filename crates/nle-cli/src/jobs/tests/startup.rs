@@ -282,7 +282,7 @@ fn pruned_pending_finish_is_not_resurrected() {
     let report = queue.prune(0, None).expect("prune");
     assert_eq!(report.removed, vec![job.id]);
     assert!(
-        queue.state.lock().unwrap().pending_finish.is_none(),
+        queue.state.lock().unwrap().pending_finish.is_empty(),
         "pruning the overlayed job clears the pending finish"
     );
     assert!(!store.job_dir(job.id).exists(), "the pruned job is gone");
@@ -340,7 +340,7 @@ fn finished_write_failure_does_not_block_output_resubmit() {
             .lock()
             .unwrap()
             .pending_finish
-            .as_ref()
+            .get(&job.id)
             .map(|pending| pending.state),
         Some(JobState::Failed)
     );
@@ -415,7 +415,7 @@ fn failed_pending_finish_retry_does_not_block_next_queued_job() {
             .lock()
             .unwrap()
             .pending_finish
-            .as_ref()
+            .get(&first.id)
             .map(|pending| pending.id),
         Some(first.id),
         "the failed pending finish is kept for a later retry"
@@ -452,7 +452,7 @@ fn failed_pending_finish_retry_does_not_block_next_queued_job() {
         "the active second job blocks a third start"
     );
     assert!(
-        queue.state.lock().unwrap().pending_finish.is_none(),
+        queue.state.lock().unwrap().pending_finish.is_empty(),
         "the next wake persists and clears the pending finish"
     );
     assert_eq!(
@@ -471,5 +471,166 @@ fn failed_pending_finish_retry_does_not_block_next_queued_job() {
             } if *id == first.id
         )),
         "the persisted retry is announced: {events:?}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn second_failed_finish_preserves_both_pending_records() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let (_dir, path) = seeded();
+    let store = JobStore::at(&path);
+    let project = Project::load(&path).unwrap();
+    let mut first = store
+        .create(
+            &project,
+            1,
+            path.with_file_name("first.mp4"),
+            JobExport::default(),
+        )
+        .unwrap();
+    let second = store
+        .create(
+            &project,
+            1,
+            path.with_file_name("second.mp4"),
+            JobExport::default(),
+        )
+        .unwrap();
+    first.state = JobState::Running;
+    store.update(&first).unwrap();
+    let queue = JobQueue::read_only_on(&path, crate::serve::new_bus()).unwrap();
+    queue.state.lock().unwrap().active = Some(super::super::queue::ActiveJob {
+        id: first.id,
+        cancel: Arc::new(AtomicBool::new(false)),
+        progress: first.progress,
+    });
+    let first_dir = store.job_dir(first.id);
+    let first_original = std::fs::metadata(&first_dir).unwrap().permissions();
+    std::fs::set_permissions(&first_dir, std::fs::Permissions::from_mode(0o500)).unwrap();
+    if std::fs::write(first_dir.join("probe"), b"x").is_ok() {
+        std::fs::set_permissions(&first_dir, first_original).unwrap();
+        return;
+    }
+    queue.finish(
+        first.clone(),
+        0,
+        Err(JobRunError::Failed("first failed".into())),
+    );
+
+    let (started, _, _) = queue
+        .begin_next()
+        .expect("the second queued job starts while the first retry still fails");
+    assert_eq!(started.id, second.id);
+    let start_events = queue.bus.take_buffered();
+    assert!(
+        start_events.iter().all(|event| matches!(
+            event,
+            Event::JobProgress { id, .. } if *id == second.id
+        )),
+        "only the started job is announced: {start_events:?}"
+    );
+
+    let second_dir = store.job_dir(second.id);
+    let second_original = std::fs::metadata(&second_dir).unwrap().permissions();
+    std::fs::set_permissions(&second_dir, std::fs::Permissions::from_mode(0o500)).unwrap();
+    if std::fs::write(second_dir.join("probe"), b"x").is_ok() {
+        std::fs::set_permissions(&second_dir, second_original).unwrap();
+        std::fs::set_permissions(&first_dir, first_original).unwrap();
+        return;
+    }
+    queue.finish(
+        started.clone(),
+        0,
+        Err(JobRunError::Failed("second failed".into())),
+    );
+    assert!(
+        queue.bus.take_buffered().is_empty(),
+        "the failed second finish emits nothing"
+    );
+    assert_eq!(
+        queue
+            .lock()
+            .pending_finish
+            .keys()
+            .copied()
+            .collect::<Vec<_>>(),
+        vec![first.id, second.id],
+        "both failed finishes stay pending in deterministic id order"
+    );
+    for job in [&first, &started] {
+        assert_eq!(queue.get(job.id).unwrap().state, JobState::Failed);
+    }
+    let listed: Vec<(u64, JobState)> = queue
+        .list()
+        .unwrap()
+        .into_iter()
+        .map(|job| (job.id, job.state))
+        .collect();
+    assert!(listed.contains(&(first.id, JobState::Failed)), "{listed:?}");
+    assert!(
+        listed.contains(&(second.id, JobState::Failed)),
+        "{listed:?}"
+    );
+    assert_eq!(
+        store.get(first.id).unwrap().unwrap().state,
+        JobState::Running
+    );
+    assert_eq!(
+        store.get(second.id).unwrap().unwrap().state,
+        JobState::Running
+    );
+
+    // A retry that still fails keeps both pending records intact.
+    assert!(queue.begin_next().is_none());
+    assert!(
+        queue.bus.take_buffered().is_empty(),
+        "failed retries emit nothing"
+    );
+    assert_eq!(
+        queue
+            .lock()
+            .pending_finish
+            .keys()
+            .copied()
+            .collect::<Vec<_>>(),
+        vec![first.id, second.id]
+    );
+    for job in [&first, &started] {
+        assert_eq!(queue.get(job.id).unwrap().state, JobState::Failed);
+    }
+
+    std::fs::set_permissions(&first_dir, first_original).unwrap();
+    std::fs::set_permissions(&second_dir, second_original).unwrap();
+    assert!(queue.begin_next().is_none());
+    assert!(
+        queue.lock().pending_finish.is_empty(),
+        "the successful retry persists and clears both pending records"
+    );
+    assert_eq!(
+        store.get(first.id).unwrap().unwrap().state,
+        JobState::Failed
+    );
+    assert_eq!(
+        store.get(second.id).unwrap().unwrap().state,
+        JobState::Failed
+    );
+    let events = queue.bus.take_buffered();
+    let changed: Vec<u64> = events
+        .iter()
+        .filter_map(|event| match event {
+            Event::JobChanged {
+                id,
+                state: JobState::Failed,
+                ..
+            } => Some(*id),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        changed,
+        vec![first.id, second.id],
+        "retried finishes are announced in id order: {events:?}"
     );
 }

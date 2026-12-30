@@ -129,10 +129,14 @@ impl JobQueue {
     /// a cancel cannot slip between "queued" and "running".
     pub(super) fn begin_next(&self) -> Option<(JobRecord, Arc<AtomicBool>, u64)> {
         let mut state = self.lock();
-        if let Some(pending) = state.pending_finish.clone() {
+        let pending_ids: Vec<u64> = state.pending_finish.keys().copied().collect();
+        for id in pending_ids {
+            let Some(pending) = state.pending_finish.get(&id).cloned() else {
+                continue;
+            };
             match self.store.update(&pending) {
                 Ok(()) => {
-                    state.pending_finish = None;
+                    state.pending_finish.remove(&id);
                     self.bus.emit(Event::JobChanged {
                         id: pending.id,
                         state: pending.state,
@@ -141,7 +145,7 @@ impl JobQueue {
                 }
                 Err(e) => {
                     log::line(&format!("job queue: finish #{}: {e}", pending.id));
-                    // Keep the pending record for the next retry, but still
+                    // Keep every pending record for the next retry, but still
                     // scan the queue: one finished job's failed write must not
                     // block a healthy queued job behind it.
                 }
@@ -157,10 +161,9 @@ impl JobQueue {
                 return None;
             }
         };
-        let pending_id = state.pending_finish.as_ref().map(|pending| pending.id);
         for mut job in jobs
             .into_iter()
-            .filter(|j| j.state == JobState::Queued && Some(j.id) != pending_id)
+            .filter(|j| j.state == JobState::Queued && !state.pending_finish.contains_key(&j.id))
         {
             let mut snapshot = match self.store.load_snapshot(&job) {
                 Ok(project) => project,
@@ -235,7 +238,7 @@ impl JobQueue {
         if let Err(e) = self.store.update(&job) {
             log::line(&format!("job queue: finish #{}: {e}", job.id));
             state.active = None;
-            state.pending_finish = Some(job);
+            state.pending_finish.insert(job.id, job);
             return;
         }
         state.active = None;

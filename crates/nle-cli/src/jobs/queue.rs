@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
@@ -29,9 +30,10 @@ pub(super) struct ActiveJob {
 #[derive(Default)]
 pub(super) struct QueueState {
     pub(super) active: Option<ActiveJob>,
-    /// A completed job whose terminal store update failed; the dispatcher
-    /// retries the write and readers see the completed state meanwhile.
-    pub(super) pending_finish: Option<JobRecord>,
+    /// Completed jobs whose terminal store update failed, keyed by job id so
+    /// every failed finish stays visible and is retried in a deterministic
+    /// order without overwriting an earlier pending record.
+    pub(super) pending_finish: BTreeMap<u64, JobRecord>,
 }
 
 /// What one retention pass did: the ids deleted (oldest first) and the ones
@@ -91,10 +93,10 @@ impl JobQueue {
         // terminal state everywhere else (`list`/`get`/`cancel`); overlay it
         // here too so its old `running` record does not block a resubmit.
         let mut jobs = self.store.list()?;
-        if let Some(pending) = &state.pending_finish
-            && let Some(job) = jobs.iter_mut().find(|job| job.id == pending.id)
-        {
-            *job = pending.clone();
+        for job in &mut jobs {
+            if let Some(pending) = state.pending_finish.get(&job.id) {
+                *job = pending.clone();
+            }
         }
         if let Some(live) = jobs
             .into_iter()
@@ -136,9 +138,7 @@ impl JobQueue {
                 job.state = JobState::Running;
                 job.progress = active.progress;
             }
-            if let Some(pending) = &state.pending_finish
-                && job.id == pending.id
-            {
+            if let Some(pending) = state.pending_finish.get(&job.id) {
                 *job = pending.clone();
             }
         }
@@ -157,9 +157,7 @@ impl JobQueue {
             job.state = JobState::Running;
             job.progress = active.progress;
         }
-        if let Some(pending) = &state.pending_finish
-            && pending.id == id
-        {
+        if let Some(pending) = state.pending_finish.get(&id) {
             job = pending.clone();
         }
         Ok(job)
@@ -182,9 +180,7 @@ impl JobQueue {
             .store
             .get(id)?
             .ok_or_else(|| QueueError::Invalid(format!("job #{id} not found")))?;
-        if let Some(pending) = &state.pending_finish
-            && pending.id == id
-        {
+        if let Some(pending) = state.pending_finish.get(&id) {
             return Err(QueueError::Invalid(format!(
                 "job #{id} is already {}",
                 pending.state.label()
@@ -236,12 +232,10 @@ impl JobQueue {
             .store
             .get(id)?
             .ok_or_else(|| QueueError::Invalid(format!("job #{id} not found")))?;
-        if let Some(pending) = state.pending_finish.clone()
-            && pending.id == id
-        {
+        if let Some(pending) = state.pending_finish.get(&id).cloned() {
             job = pending;
             self.store.remove(id)?;
-            state.pending_finish = None;
+            state.pending_finish.remove(&id);
             self.bus.discard_buffered_job(id);
             return Ok(job);
         }
@@ -291,10 +285,10 @@ impl JobQueue {
         // between the plan and the deletions.
         let mut guard = self.lock();
         let mut jobs = self.store.list()?;
-        if let Some(pending) = &guard.pending_finish
-            && let Some(job) = jobs.iter_mut().find(|job| job.id == pending.id)
-        {
-            *job = pending.clone();
+        for job in &mut jobs {
+            if let Some(pending) = guard.pending_finish.get(&job.id) {
+                *job = pending.clone();
+            }
         }
         let keep = usize::try_from(keep).unwrap_or(usize::MAX);
         let planned = nle_core::jobs::prune_plan_in_batch(
@@ -313,13 +307,7 @@ impl JobQueue {
                     // otherwise `begin_next` would retry its terminal write,
                     // recreating the deleted job directory and emitting an
                     // event for a job that no longer exists.
-                    if guard
-                        .pending_finish
-                        .as_ref()
-                        .is_some_and(|pending| pending.id == id)
-                    {
-                        guard.pending_finish = None;
-                    }
+                    guard.pending_finish.remove(&id);
                     self.bus.discard_buffered_job(id);
                 }
                 Err(error) => report.failed.push((id, error.to_string())),
