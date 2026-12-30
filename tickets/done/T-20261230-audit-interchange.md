@@ -54,6 +54,6 @@ append/track/force flags (S18 F18.7).
   raw/decoded round-trip, ATEM missing-index import, ambiguous exact import
   match, detect-edits flag refusal plus direct `detect_edits_work` unit
   refusal and pitfall-guard contract.
-- Quick gate (`scripts/check.sh --quick`): 4,941 passed, 0 failed, 0 ignored
+- Quick gate (`scripts/check.sh --quick`): 4,943 passed, 0 failed, 0 ignored.
   at `8281e595`; pending rerun after these test/doc-only follow-up commits
   (primary runs it).
