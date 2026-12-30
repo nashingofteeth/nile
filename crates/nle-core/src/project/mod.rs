@@ -239,10 +239,12 @@ pub struct AudioSettings {
     /// One-pass `loudnorm` on the final mix.
     pub normalize: bool,
     /// Programme fade-in duration; clamped to the timeline at export.
-    #[serde(with = "rational_ser")]
+    /// Signed so a negative value reaches `validate` (invalid params on the
+    /// wire) rather than failing as an unparseable rational string.
+    #[serde(with = "rational_ser::signed")]
     pub fade_in: Seconds,
     /// Programme fade-out duration; clamped to the timeline at export.
-    #[serde(with = "rational_ser")]
+    #[serde(with = "rational_ser::signed")]
     pub fade_out: Seconds,
 }
 
