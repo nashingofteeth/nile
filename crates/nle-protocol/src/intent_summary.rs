@@ -57,8 +57,8 @@ pub struct IntentSummary {
 
 /// Compact counts for the optional second work batch in an intent.
 ///
-/// The payload stays opaque; a panel only needs to know that the approved
-/// batch also edits another sequence and how much work it carries.
+/// The payload stays opaque; a panel only needs to know that the work batch
+/// also edits another sequence and how much work it carries.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IntentWorkSummary {
     /// Target sequence (zero only when `sequence_plan` creates one).

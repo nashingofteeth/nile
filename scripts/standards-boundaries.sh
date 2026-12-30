@@ -529,6 +529,32 @@ EOF
   restore
 
   cat > "$tmp/crates/nle-cli/src/bad_call.rs" <<'EOF'
+fn wipe(args: &mut Vec<String>) {
+    args.clear();
+}
+fn bad() {
+    let mut args = vec!["--".to_string(), local_path_arg(output)];
+    wipe(&mut *args);
+    let _ = nle_ffmpeg::trim::run_ffmpeg(&args);
+}
+EOF
+  expect_fail "reborrowed run_ffmpeg caller argv loses its guard"
+  restore
+
+  cat > "$tmp/crates/nle-cli/src/bad_call.rs" <<'EOF'
+fn wipe(args: &mut Vec<String>) {
+    args.clear();
+}
+fn bad() {
+    let mut args = vec!["--".to_string(), local_path_arg(output)];
+    wipe(&mut (args));
+    let _ = nle_ffmpeg::trim::run_ffmpeg(&args);
+}
+EOF
+  expect_fail "parenthesized mutably borrowed run_ffmpeg caller argv loses its guard"
+  restore
+
+  cat > "$tmp/crates/nle-cli/src/bad_call.rs" <<'EOF'
 fn ok() {
     let mut args = vec!["--".to_string(), local_path_arg(output)];
     args.push("-y".to_string());
@@ -1756,7 +1782,7 @@ def argv_var_guarded(text: str, fn, body: str, var: str, pos: int) -> bool:
         close = matching_delim(tail, open_idx, "(", ")")
         kind = "append" if method in ARGV_APPENDS else "reset"
         events.append((m.start(), kind, open_idx + 1, close))
-    for m in re.finditer(rf"&\s*mut\s+{re.escape(var)}\b", tail):
+    for m in re.finditer(rf"&\s*mut\s*(?:\*\s*)?(?:\(\s*)?{re.escape(var)}\b\s*\)?", tail):
         events.append((m.start(), "reset", m.end(), m.end()))
     for m in re.finditer(rf"{var_pat}\s*\[", tail):
         open_idx = m.end() - 1

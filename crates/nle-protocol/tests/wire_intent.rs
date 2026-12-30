@@ -309,6 +309,10 @@ fn intent_wire_docs_do_not_require_prior_approval() {
         ("intent_client.rs", include_str!("../src/intent_client.rs")),
         ("rpc.rs", include_str!("../src/rpc.rs")),
         (
+            "intent_summary.rs",
+            include_str!("../src/intent_summary.rs"),
+        ),
+        (
             "core intent mod",
             include_str!("../../nle-core/src/intent/mod.rs"),
         ),
@@ -330,6 +334,7 @@ fn intent_wire_docs_do_not_require_prior_approval() {
             "waiting for approval",
             "requires approval by default",
             "requires approval/skip before apply",
+            "approved batch",
         ] {
             assert!(
                 !lower.contains(needle),
