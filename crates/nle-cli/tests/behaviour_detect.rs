@@ -142,3 +142,23 @@ fn detect_edits_append_refuses_a_conflicting_fps() {
         "conflicting --fps is refused like other imports: {text}"
     );
 }
+
+#[test]
+fn detect_track_requires_append_and_force_conflicts_with_append() {
+    let s = Sandbox::new();
+    let out = s.run(&["detect-edits", "red.mp4", "--track", "2", "--fps", "30"]);
+    let text = merged(&out);
+    assert!(!out.status.success(), "{text}");
+    assert!(text.contains("--append"), "{text}");
+    let out = s.run(&[
+        "detect-edits",
+        "red.mp4",
+        "--append",
+        "--force",
+        "--fps",
+        "30",
+    ]);
+    let text = merged(&out);
+    assert!(!out.status.success(), "{text}");
+    assert!(text.contains("cannot be used with"), "{text}");
+}

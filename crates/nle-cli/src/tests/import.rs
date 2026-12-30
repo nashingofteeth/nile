@@ -108,3 +108,13 @@ fn an_empty_needle_never_fuzzy_matches() {
     let p = pool(&["/media/a.mp4", "/media/b.mp4"]);
     assert_eq!(match_asset(&p, ""), None);
 }
+
+#[test]
+fn ambiguous_exact_matches_do_not_fall_through_to_fuzzy() {
+    let p = pool(&["/a/red.mp4", "/b/red.mp4", "/c/red.mkv"]);
+    assert_eq!(
+        match_asset(&p, "red.mp4"),
+        None,
+        "an ambiguous exact filename must not bind the unrelated stem/fuzzy tier"
+    );
+}

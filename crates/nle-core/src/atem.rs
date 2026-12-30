@@ -335,8 +335,8 @@ pub fn parse_log(text: &str, fps: Seconds) -> Result<Log, AtemError> {
     let mut sources: BTreeMap<u32, Source> = BTreeMap::new();
     for rec in &records {
         let Some(list) = &rec.sources else { continue };
-        for source in list {
-            let index = source.index.unwrap_or(sources.len() as u32);
+        for (pos, source) in list.iter().enumerate() {
+            let index = source.index.unwrap_or(pos as u32);
             let entry = sources.entry(index).or_insert_with(|| source.clone());
             if source.name.is_some() {
                 entry.name = source.name.clone();
@@ -391,13 +391,9 @@ pub fn parse_log(text: &str, fps: Seconds) -> Result<Log, AtemError> {
         }
         let files = list
             .iter()
-            .filter_map(|source| {
-                Some((
-                    source
-                        .index
-                        .unwrap_or_else(|| sources.keys().next_back().copied().unwrap_or(0)),
-                    source.file.clone()?,
-                ))
+            .enumerate()
+            .filter_map(|(pos, source)| {
+                Some((source.index.unwrap_or(pos as u32), source.file.clone()?))
             })
             .collect();
         headers.push(Header {
@@ -561,6 +557,21 @@ mod tests {
         assert_eq!(log.sessions[0].files[&1], "CAM 2 01.mp4");
         assert_eq!(log.sessions[1].files[&0], "CAM 1 02.mp4");
         assert_eq!(log.sessions[1].files[&1], "CAM 2 02.mp4");
+    }
+
+    #[test]
+    fn headers_without_index_keep_their_own_file_map() {
+        let text = [
+            r#"{"version":1,"masterTimecode":"00:00:00:00","mixEffectBlocks":[{"source":0,"onAir":true}],"sources":[{"name":"Camera 1","file":"red.mp4","startTimecode":"00:00:00:00"}]}"#.to_string(),
+            cut("00:00:02:00", 0, false),
+            r#"{"version":1,"masterTimecode":"00:00:04:00","mixEffectBlocks":[{"source":0,"onAir":true}],"sources":[{"name":"Camera 1","file":"green.mp4","startTimecode":"00:00:04:00"}]}"#.to_string(),
+            cut("00:00:06:00", 0, false),
+        ]
+        .join("\n");
+        let log = parse_log(&text, fps()).unwrap();
+        assert_eq!(log.sessions.len(), 2, "{:?}", log.sessions);
+        assert_eq!(log.sessions[0].files[&0], "red.mp4");
+        assert_eq!(log.sessions[1].files[&0], "green.mp4");
     }
 
     #[test]

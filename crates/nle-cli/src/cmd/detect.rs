@@ -36,6 +36,29 @@ pub(crate) struct DetectArgs<'a> {
     pub(crate) force: bool,
 }
 
+fn validate_detect_args(
+    threshold: f32,
+    append: bool,
+    track: Option<usize>,
+    force: bool,
+) -> Result<()> {
+    if track.is_some() && !append {
+        bail!("--track needs --append");
+    }
+    if append && force {
+        bail!("--append and --force are mutually exclusive");
+    }
+    // `select='gt(scene,T)'`: T is a frame-difference score in 0..1. A typo
+    // like `-1` or `40` otherwise yields a degenerate-but-"successful" run
+    // (every frame a cut, or none).
+    if !(threshold > 0.0 && threshold < 1.0) {
+        bail!(
+            "--threshold must be strictly between 0 and 1 (got {threshold}; the scene score is 0..1)"
+        );
+    }
+    Ok(())
+}
+
 pub(crate) fn cmd_detect_edits(args: DetectArgs) -> Result<()> {
     detect_edits_work(args).map(|r| r.print())
 }
@@ -58,18 +81,11 @@ pub(crate) fn detect_edits_work(args: DetectArgs) -> Result<CommandReport> {
         track,
         force,
     } = args;
+    validate_detect_args(threshold, append, track, force)?;
     let min_shot =
         parse_time(min_shot).with_context(|| format!("invalid --min-shot {min_shot:?}"))?;
     let black_min =
         parse_time(black_min).with_context(|| format!("invalid --black-min {black_min:?}"))?;
-    // `select='gt(scene,T)'`: T is a frame-difference score in 0..1. A typo
-    // like `-1` or `40` otherwise yields a degenerate-but-"successful" run
-    // (every frame a cut, or none).
-    if !(threshold > 0.0 && threshold < 1.0) {
-        bail!(
-            "--threshold must be strictly between 0 and 1 (got {threshold}; the scene score is 0..1)"
-        );
-    }
 
     let canonical = file
         .canonicalize()

@@ -254,7 +254,7 @@ nile import-otio sequence.otio
 # and SMPTE_Dissolve clip transitions import; Stack point markers become
 # sequence markers (other transitions/range markers warn).
 nile import-otio extra.otio --append
-# --append is shared by both importers; --force conflicts with it (replace).
+# --append is shared by the EDL/OTIO/ATEM importers and `detect-edits`; --force conflicts with it (replace).
 nile export-otio out.otio                # DaVinci Resolve 18.5+ timeline handoff
 nile export-otio out.otio --bake-effects # render effect spans onto a top track
 nile export-otio - --sequence 2          # stdout; another sequence, active unchanged
