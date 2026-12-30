@@ -630,3 +630,60 @@ fn insert_gap_at_a_fade_far_edge_with_gap_after_keeps_gap_after_the_fade() {
     assert_eq!(p.timeline.end(), Seconds::from_integer(6));
     assert!(p.invariants().is_ok(), "{:?}", p.invariants());
 }
+
+#[test]
+fn insert_gap_at_a_gap_after_a_clip_blend_keeps_the_blend_valid() {
+    use crate::timeline::{Transition, TransitionKind, TransitionSource};
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (a, _) = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset");
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        Segment::Clip(Clip::new(
+            1,
+            a,
+            Seconds::from_integer(0),
+            Seconds::from_integer(3),
+        )),
+        Segment::Transition(Transition {
+            id: 2,
+            dur: Seconds::from_integer(1),
+            kind: TransitionKind::Dissolve,
+            a: TransitionSource::Clip {
+                asset: a,
+                src_in: Seconds::from_integer(3),
+                src_out: Seconds::from_integer(4),
+                effects: Vec::new(),
+                owner: None,
+            },
+            b: TransitionSource::Clip {
+                asset: a,
+                src_in: Seconds::from_integer(2),
+                src_out: Seconds::from_integer(3),
+                effects: Vec::new(),
+                owner: None,
+            },
+        }),
+        Segment::Gap(Gap {
+            duration: Seconds::from_integer(1),
+        }),
+        Segment::Clip(Clip::new(
+            3,
+            a,
+            Seconds::from_integer(3),
+            Seconds::from_integer(5),
+        )),
+    ];
+    assert!(p.invariants().is_ok(), "{:?}", p.invariants());
+    let batch = insert_gap(&p, 4.0, 30).expect("insert gap at the gap after a blend");
+    let mut h = History::default();
+    h.apply(&mut p, batch, 0).unwrap();
+    let segs = &p.timeline.video_track().unwrap().segments;
+    assert!(
+        matches!(&segs[..], [Segment::Clip(_), Segment::Transition(_), Segment::Gap(g), Segment::Clip(_)]
+            if g.duration == Seconds::from_integer(2)),
+        "the gap grows after the blend, not before it: {segs:?}"
+    );
+    assert!(p.invariants().is_ok(), "{:?}", p.invariants());
+}

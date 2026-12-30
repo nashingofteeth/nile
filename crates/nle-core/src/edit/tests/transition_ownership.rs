@@ -737,3 +737,61 @@ fn destructive_grow_ending_at_a_transition_edge_refuses_or_reconciles() {
         other => panic!("expected clip/blend/gap, got {other:?}"),
     }
 }
+
+#[test]
+fn boundary_grow_into_a_gap_crossing_blend_refuses_without_breaking_invariants() {
+    use crate::timeline::{Transition, TransitionKind, TransitionSource};
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (a, _) = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset");
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        Segment::Gap(Gap {
+            duration: Seconds::from_integer(1),
+        }),
+        Segment::Clip(Clip::new(
+            1,
+            a,
+            Seconds::from_integer(0),
+            Seconds::from_integer(3),
+        )),
+        Segment::Transition(Transition {
+            id: 2,
+            dur: Seconds::from_integer(1),
+            kind: TransitionKind::Dissolve,
+            a: TransitionSource::Clip {
+                asset: a,
+                src_in: Seconds::from_integer(3),
+                src_out: Seconds::from_integer(4),
+                effects: Vec::new(),
+                owner: None,
+            },
+            b: TransitionSource::Clip {
+                asset: a,
+                src_in: Seconds::from_integer(2),
+                src_out: Seconds::from_integer(3),
+                effects: Vec::new(),
+                owner: None,
+            },
+        }),
+        Segment::Gap(Gap {
+            duration: Seconds::from_integer(1),
+        }),
+        Segment::Clip(Clip::new(
+            3,
+            a,
+            Seconds::from_integer(3),
+            Seconds::from_integer(5),
+        )),
+    ];
+    assert!(p.invariants().is_ok(), "{:?}", p.invariants());
+    let before = p.clone();
+    let result = extend_gap_tail_on(&p, 0, 0, 4.0, false);
+    assert!(
+        result.is_err(),
+        "growing across clip #1 would leave the gap-crossing blend dangling"
+    );
+    assert_eq!(without_revision(&p), without_revision(&before));
+    assert!(p.invariants().is_ok(), "{:?}", p.invariants());
+}

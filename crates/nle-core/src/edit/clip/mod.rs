@@ -31,6 +31,7 @@ pub use delete_under::{
     delete_under_on,
 };
 pub use gap::{insert_gap, insert_gap_on};
+pub(crate) use insert::remove_span_on_reserving_lenient;
 pub use insert::{
     insert_segments_on, insert_segments_on_explicit, remove_span_on, remove_span_on_reserving,
     ripple_other_tracks, ripple_other_tracks_skipping,

@@ -94,6 +94,31 @@ struct SideCheck<'a> {
     segments: &'a [Segment],
 }
 
+/// Check one transition index against its current track segments. Used by
+/// edit planners that splice a track and need to refuse only a surviving
+/// blend whose neighbour requirement is actually broken.
+pub(crate) fn check_transition_at(
+    segments: &[crate::timeline::Segment],
+    si: usize,
+) -> Result<(), InvariantError> {
+    match segments.get(si) {
+        Some(crate::timeline::Segment::Transition(tr)) => check_transition("", tr, si, segments),
+        _ => Ok(()),
+    }
+}
+
+/// Check every transition on one track slice.
+pub(crate) fn check_track_transitions(
+    segments: &[crate::timeline::Segment],
+) -> Result<(), InvariantError> {
+    for si in 0..segments.len() {
+        if matches!(segments[si], crate::timeline::Segment::Transition(_)) {
+            check_transition_at(segments, si)?;
+        }
+    }
+    Ok(())
+}
+
 fn check_transition(
     where_: &str,
     tr: &crate::timeline::Transition,

@@ -180,6 +180,7 @@ pub fn insert_gap_on(
     if let Some(si) = track.index_at(t)
         && track.start_of(si) == t
         && si > 0
+        && matches!(track.segments[si], Segment::Clip(_))
         && matches!(
             &track.segments[si - 1],
             Segment::Transition(tr)

@@ -347,7 +347,7 @@ pub fn extend_gap_tail_on(
         let Segment::Transition(tr) = &before else {
             unreachable!("boundary is a transition")
         };
-        let after = reconcile_boundary_side(tr, true, &gap_after)?;
+        let after = reconcile_boundary_side(tr, true, &gap_after, track.segments.get(m + 1))?;
         if after != *tr {
             ops.push(EditOp::Replace {
                 track: ti,
@@ -493,7 +493,8 @@ pub fn extend_gap_head_on(
         let Segment::Transition(tr) = &before else {
             unreachable!("boundary is a transition")
         };
-        let after = reconcile_boundary_side(tr, false, &gap_after)?;
+        let other = m.checked_sub(1).and_then(|i| track.segments.get(i));
+        let after = reconcile_boundary_side(tr, false, &gap_after, other)?;
         if after != *tr {
             ops.push(EditOp::Replace {
                 track: ti,
@@ -662,7 +663,8 @@ pub fn absorb_outward_on(
             let Segment::Transition(tr) = &before else {
                 unreachable!("boundary is a transition")
             };
-            let after = reconcile_boundary_side(tr, false, &grower)?;
+            let other = m.checked_sub(1).and_then(|i| track.segments.get(i));
+            let after = reconcile_boundary_side(tr, false, &grower, other)?;
             if after != *tr {
                 ops.push(EditOp::Replace {
                     track: ti,
@@ -724,7 +726,7 @@ pub fn absorb_outward_on(
             let Segment::Transition(tr) = &before else {
                 unreachable!("boundary is a transition")
             };
-            let after = reconcile_boundary_side(tr, true, &grower)?;
+            let after = reconcile_boundary_side(tr, true, &grower, track.segments.get(m + 1))?;
             if after != *tr {
                 ops.push(EditOp::Replace {
                     track: ti,

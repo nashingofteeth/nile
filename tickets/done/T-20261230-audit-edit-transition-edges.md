@@ -47,10 +47,15 @@ the fade (S05 F03.1).
 - `remove_span_on` refuses a splice that leaves a surviving blend without its
   neighbour; destructive grow paths reconcile or refuse a boundary blend; and
   `insert_gap_on` keeps a gap after a black-sided fade after the fade.
-- Tests: `off_grid_gap_out_trim_applies_exact_edge` and related gap-trim
+- Tests: `off_grid_gap_out_trim_applies_the_exact_route_edge` and related gap-trim
   guards, `a_sync_removal_ending_at_a_follower_transition_start_skips_with_a_notice`,
   grow-at-transition refusal/reconcile cases, and
   `insert_gap_at_a_fade_far_edge_with_gap_after_keeps_gap_after_the_fade`.
+- Review follow-ups: sync gap far-edge rule now requires a clip-side blend
+  and a clip after it; splice transition checks validate only blends actually
+  broken by the splice (black-sided fades and ReplaceRange re-anchoring stay
+  valid); gap-crossing clip↔clip blends refuse growth that would leave both
+  sides dangling; off-grid transition trim has its own guard.
 - Docs/PLAN/ticket updated (`docs/pitfalls/transitions.md`,
   `docs/standards.toml`).
 - Quick gate: pending (`scripts/check.sh --quick`).

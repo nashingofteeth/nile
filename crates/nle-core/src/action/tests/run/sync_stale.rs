@@ -258,3 +258,63 @@ fn a_sync_removal_ending_at_a_follower_transition_start_skips_with_a_notice() {
     );
     assert!(p.invariants().is_ok(), "{:?}", p.invariants());
 }
+
+#[test]
+fn a_sync_removal_at_a_black_fade_edge_shortens_the_gap() {
+    use crate::timeline::{TransitionKind, TransitionSource};
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (a, _) = p
+        .add_asset("/media/a.mp4".into(), probe_report("20"))
+        .expect("asset a");
+    let vi = p.timeline.add_track(TrackKind::Video);
+    p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(Clip::new(
+        1,
+        a,
+        Seconds::from_integer(0),
+        Seconds::from_integer(4),
+    ))];
+    p.timeline.track_mut(vi).unwrap().segments = vec![
+        Segment::Clip(Clip::new(
+            10,
+            a,
+            Seconds::from_integer(0),
+            Seconds::from_integer(1),
+        )),
+        Segment::Transition(crate::timeline::Transition {
+            id: 11,
+            dur: Seconds::from_integer(1),
+            kind: TransitionKind::FadeBlack,
+            a: TransitionSource::Clip {
+                asset: a,
+                src_in: Seconds::from_integer(1),
+                src_out: Seconds::from_integer(2),
+                effects: Vec::new(),
+                owner: None,
+            },
+            b: TransitionSource::Black,
+        }),
+        Segment::Gap(Gap {
+            duration: Seconds::from_integer(1),
+        }),
+    ];
+    assert!(p.invariants().is_ok(), "{:?}", p.invariants());
+    let mut next = None;
+    let batch = edit::remove_span_on(
+        &p,
+        vi,
+        Seconds::from_integer(2),
+        Seconds::new(5, 2),
+        &mut next,
+    )
+    .expect("removing part of the gap after a black-sided fade survives");
+    let mut h = History::default();
+    h.apply(&mut p, batch, 0).unwrap();
+    let follower = &p.timeline.track(vi).unwrap().segments;
+    assert!(
+        matches!(&follower[..], [Segment::Clip(_), Segment::Transition(_), Segment::Gap(g)]
+            if g.duration == Seconds::new(1, 2)),
+        "the fade stays and the gap shortens: {follower:?}"
+    );
+    assert!(p.invariants().is_ok(), "{:?}", p.invariants());
+}

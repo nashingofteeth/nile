@@ -36,6 +36,7 @@ pub use diff::{ProjectDiff, SequenceDiff, TrackDiff};
 pub use fit::Fit;
 pub use id::{LinkId, SegmentId, SegmentIdError};
 pub use invariants::InvariantError;
+pub(crate) use invariants::{check_track_transitions, check_transition_at};
 pub use sequence::{PresetChoice, SequenceCursor};
 pub use track_no::TrackNo;
 

@@ -19,6 +19,7 @@ fn reconcile_side(
     moved: Transition,
     left_side: bool,
     neighbour: &Segment,
+    other_neighbour: Option<&Segment>,
 ) -> Result<Transition, EditError> {
     let id = moved.id;
     let side = if left_side { &moved.a } else { &moved.b };
@@ -53,7 +54,11 @@ fn reconcile_side(
                 } else {
                     matches!(moved.a, TransitionSource::Clip { .. })
                 };
-                if !other_has_clip {
+                // A clip side only survives across a gap when the transition's
+                // other side still touches a clip directly; once this side
+                // becomes black, a gap on both sides leaves the remaining clip
+                // side dangling.
+                if !other_has_clip || !matches!(other_neighbour, Some(Segment::Clip(_))) {
                     return Err(EditError::NoClip);
                 }
                 Ok(if left_side {
@@ -83,8 +88,9 @@ pub(in crate::edit) fn reconcile_boundary_side(
     tr: &Transition,
     left_side: bool,
     neighbour: &Segment,
+    other_neighbour: Option<&Segment>,
 ) -> Result<Transition, EditError> {
-    reconcile_side(tr.clone(), left_side, neighbour)
+    reconcile_side(tr.clone(), left_side, neighbour, other_neighbour)
 }
 
 fn side_matches_clip(side: &TransitionSource, clip: &Clip, dur: Seconds, outgoing: bool) -> bool {
@@ -158,6 +164,24 @@ fn straddled_clip_head(
     Ok(())
 }
 
+/// The segment on the far side of the transition straddled at `start`.
+fn transition_other_neighbour(
+    project: &Project,
+    ti: usize,
+    start: Seconds,
+    right_of_transition: bool,
+) -> Option<Segment> {
+    let tr = project.timeline.track(ti)?;
+    let index = (0..tr.segments.len())
+        .find(|&i| tr.start_of(i) == start && matches!(tr.segments[i], Segment::Transition(_)))?;
+    let j = if right_of_transition {
+        index + 1
+    } else {
+        index.checked_sub(1)?
+    };
+    tr.segments.get(j).cloned()
+}
+
 /// Trim a straddled follower's head to `t`, or absorb it whole when under
 /// a frame would remain. A straddled gap simply shrinks to its uncovered
 /// remainder. Appends to `ops`/`absorbed`.
@@ -206,8 +230,9 @@ pub(in crate::edit) fn trim_or_absorb_head(
                 return Ok(());
             }
             let moved = move_blend_edge(&tr, start, t, end, true)?;
+            let other = transition_other_neighbour(project, ti, start, true);
             let moved = match neighbour {
-                Some(neighbour) => reconcile_side(moved, true, neighbour)?,
+                Some(neighbour) => reconcile_side(moved, true, neighbour, other.as_ref())?,
                 None => moved,
             };
             ops.push(EditOp::Replace {
@@ -313,8 +338,9 @@ pub(in crate::edit) fn trim_or_absorb_tail(
                 return Ok(());
             }
             let moved = move_blend_edge(&tr, start, start, t, false)?;
+            let other = transition_other_neighbour(project, ti, start, false);
             let moved = match neighbour {
-                Some(neighbour) => reconcile_side(moved, false, neighbour)?,
+                Some(neighbour) => reconcile_side(moved, false, neighbour, other.as_ref())?,
                 None => moved,
             };
             ops.push(EditOp::Replace {

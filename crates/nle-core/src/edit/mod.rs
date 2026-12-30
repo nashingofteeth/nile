@@ -36,7 +36,6 @@ pub use crate::provenance::{Actor, Provenance};
 pub use adjustment::add_adjustment_on;
 pub(crate) use clamp::clamp_annotations;
 pub use clamp::{clamp_project, clamp_project_all, clamp_to_media, purge_stumps};
-pub(crate) use clip::removed_range_span;
 pub use clip::{
     delete_clip_by_id, delete_clip_by_id_on, delete_clip_ripple_by_id, delete_clip_ripple_by_id_on,
     delete_range_on, delete_ripple, delete_ripple_on, delete_segment, delete_segment_on,
@@ -45,6 +44,7 @@ pub use clip::{
     paste_ripple_on_explicit, remove_span_on, remove_span_on_reserving, ripple_other_tracks,
     ripple_other_tracks_skipping, split, split_all, split_on,
 };
+pub(crate) use clip::{remove_span_on_reserving_lenient, removed_range_span};
 pub use effects::{
     add_effect, add_effect_on, clear_effects_on, remove_effect_on, replace_effect_on,
 };
