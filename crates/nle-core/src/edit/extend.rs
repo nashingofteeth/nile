@@ -249,6 +249,35 @@ pub fn extend_gap_end_on(
     planned(project, ti, batch)
 }
 
+/// Reconcile a surviving blend whose side now touches the grower after a
+/// destructive grow landed on its edge.
+#[allow(clippy::too_many_arguments)]
+fn push_boundary_reconcile(
+    track: &Track,
+    ti: usize,
+    m: usize,
+    left_side: bool,
+    neighbour: &Segment,
+    other: Option<&Segment>,
+    replace_index: usize,
+    ops: &mut Vec<EditOp>,
+) -> Result<(), EditError> {
+    let before = track.segments[m].clone();
+    let Segment::Transition(tr) = &before else {
+        unreachable!("boundary is a transition")
+    };
+    let after = reconcile_boundary_side(tr, left_side, neighbour, other)?;
+    if after != *tr {
+        ops.push(EditOp::Replace {
+            track: ti,
+            index: replace_index,
+            before,
+            after: Segment::Transition(after),
+        });
+    }
+    Ok(())
+}
+
 /// Move a gap's tail (right edge) to `playhead`, for ANY gap — not just
 /// the trailing one.
 ///
@@ -343,19 +372,16 @@ pub fn extend_gap_tail_on(
         });
     }
     if let Some(m) = boundary {
-        let before = track.segments[m].clone();
-        let Segment::Transition(tr) = &before else {
-            unreachable!("boundary is a transition")
-        };
-        let after = reconcile_boundary_side(tr, true, &gap_after, track.segments.get(m + 1))?;
-        if after != *tr {
-            ops.push(EditOp::Replace {
-                track: ti,
-                index: index + 1,
-                before,
-                after: Segment::Transition(after),
-            });
-        }
+        push_boundary_reconcile(
+            track,
+            ti,
+            m,
+            true,
+            &gap_after,
+            track.segments.get(m + 1),
+            index + 1,
+            &mut ops,
+        )?;
     }
     if let Some(m) = straddler {
         // All covered followers sat between `index` and `m`, so it lands
@@ -489,20 +515,8 @@ pub fn extend_gap_head_on(
         });
     }
     if let Some(m) = boundary {
-        let before = track.segments[m].clone();
-        let Segment::Transition(tr) = &before else {
-            unreachable!("boundary is a transition")
-        };
         let other = m.checked_sub(1).and_then(|i| track.segments.get(i));
-        let after = reconcile_boundary_side(tr, false, &gap_after, other)?;
-        if after != *tr {
-            ops.push(EditOp::Replace {
-                track: ti,
-                index: m,
-                before,
-                after: Segment::Transition(after),
-            });
-        }
+        push_boundary_reconcile(track, ti, m, false, &gap_after, other, m, &mut ops)?;
     }
     if let Some(m) = straddler {
         let seg = track.segments[m].clone();
@@ -587,6 +601,143 @@ fn extended_clip(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
+fn absorb_outward_head(
+    project: &Project,
+    ti: usize,
+    track: &Track,
+    si: usize,
+    t: Seconds,
+    start: Seconds,
+    grower: &Segment,
+    ops: &mut Vec<EditOp>,
+    absorbed: &mut Vec<String>,
+) -> Result<(), EditError> {
+    // Covered predecessors, descending (higher indices first so
+    // lower ones stay valid), then the straddled one (if any).
+    let mut straddler: Option<usize> = None;
+    let mut boundary: Option<usize> = None;
+    let mut covered: Vec<usize> = Vec::new();
+    let mut acc = start;
+    for k in (0..si).rev() {
+        let dur = track.segments[k].duration();
+        let ks = checked_time_sub(&acc, &dur)?;
+        if ks >= t {
+            covered.push(k);
+        } else if ks < t && t < acc {
+            straddler = Some(k);
+            break;
+        } else {
+            if acc == t && matches!(track.segments[k], Segment::Transition(_)) {
+                boundary = Some(k);
+            }
+            break;
+        }
+        acc = ks;
+    }
+    for k in covered {
+        absorbed.push(segment_note(&track.segments[k]));
+        ops.push(EditOp::Remove {
+            track: ti,
+            index: k,
+            segment: track.segments[k].clone(),
+        });
+    }
+    if let Some(m) = boundary {
+        let other = m.checked_sub(1).and_then(|i| track.segments.get(i));
+        push_boundary_reconcile(track, ti, m, false, grower, other, m, ops)?;
+    }
+    if let Some(m) = straddler {
+        trim_or_absorb_tail(
+            project,
+            ti,
+            Straddle {
+                index: m,
+                start: track.start_of(m),
+                seg: track.segments[m].clone(),
+            },
+            t,
+            Some(grower),
+            ops,
+            absorbed,
+        )?;
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn absorb_outward_tail(
+    project: &Project,
+    ti: usize,
+    track: &Track,
+    si: usize,
+    t: Seconds,
+    edge: Seconds,
+    grower: &Segment,
+    ops: &mut Vec<EditOp>,
+    absorbed: &mut Vec<String>,
+) -> Result<(), EditError> {
+    // Covered followers, descending, then the straddled one (if any).
+    // NOTE: after the removals the straddler sits at si+1, so its
+    // pre-state content is passed explicitly with the adjusted index.
+    let mut straddler: Option<usize> = None;
+    let mut boundary: Option<usize> = None;
+    let mut covered: Vec<usize> = Vec::new();
+    let mut acc = edge;
+    for (k, segment) in track.segments.iter().enumerate().skip(si + 1) {
+        let dur = segment.duration();
+        let next = checked_time_add(&acc, &dur)?;
+        if next <= t {
+            covered.push(k);
+        } else if acc < t && t < next {
+            straddler = Some(k);
+            break;
+        } else {
+            if acc == t && matches!(segment, Segment::Transition(_)) {
+                boundary = Some(k);
+            }
+            break;
+        }
+        acc = next;
+    }
+    for k in covered.iter().rev() {
+        absorbed.push(segment_note(&track.segments[*k]));
+        ops.push(EditOp::Remove {
+            track: ti,
+            index: *k,
+            segment: track.segments[*k].clone(),
+        });
+    }
+    if let Some(m) = boundary {
+        push_boundary_reconcile(
+            track,
+            ti,
+            m,
+            true,
+            grower,
+            track.segments.get(m + 1),
+            si + 1,
+            ops,
+        )?;
+    }
+    if let Some(m) = straddler {
+        trim_or_absorb_head(
+            project,
+            ti,
+            Straddle {
+                index: si + 1,
+                start: track.start_of(m),
+                seg: track.segments[m].clone(),
+            },
+            t,
+            Some(grower),
+            ops,
+            absorbed,
+        )?;
+    }
+    Ok(())
+}
+
 /// Extend a clip edge outward past neighboring segments (`e`): everything
 /// the span covers is reconciled destructively — gaps and wholly-covered
 /// clips are removed, a straddled follower is trimmed at its near edge
@@ -628,129 +779,29 @@ pub fn absorb_outward_on(
     let mut absorbed: Vec<String> = Vec::new();
 
     if head {
-        // Covered predecessors, descending (higher indices first so
-        // lower ones stay valid), then the straddled one (if any).
-        let mut straddler: Option<usize> = None;
-        let mut boundary: Option<usize> = None;
-        let mut covered: Vec<usize> = Vec::new();
-        let mut acc = start;
-        for k in (0..si).rev() {
-            let dur = track.segments[k].duration();
-            let ks = checked_time_sub(&acc, &dur)?;
-            if ks >= t {
-                covered.push(k);
-            } else if ks < t && t < acc {
-                straddler = Some(k);
-                break;
-            } else {
-                if acc == t && matches!(track.segments[k], Segment::Transition(_)) {
-                    boundary = Some(k);
-                }
-                break;
-            }
-            acc = ks;
-        }
-        for k in covered {
-            absorbed.push(segment_note(&track.segments[k]));
-            ops.push(EditOp::Remove {
-                track: ti,
-                index: k,
-                segment: track.segments[k].clone(),
-            });
-        }
-        if let Some(m) = boundary {
-            let before = track.segments[m].clone();
-            let Segment::Transition(tr) = &before else {
-                unreachable!("boundary is a transition")
-            };
-            let other = m.checked_sub(1).and_then(|i| track.segments.get(i));
-            let after = reconcile_boundary_side(tr, false, &grower, other)?;
-            if after != *tr {
-                ops.push(EditOp::Replace {
-                    track: ti,
-                    index: m,
-                    before,
-                    after: Segment::Transition(after),
-                });
-            }
-        }
-        if let Some(m) = straddler {
-            trim_or_absorb_tail(
-                project,
-                ti,
-                Straddle {
-                    index: m,
-                    start: track.start_of(m),
-                    seg: track.segments[m].clone(),
-                },
-                t,
-                Some(&grower),
-                &mut ops,
-                &mut absorbed,
-            )?;
-        }
+        absorb_outward_head(
+            project,
+            ti,
+            track,
+            si,
+            t,
+            start,
+            &grower,
+            &mut ops,
+            &mut absorbed,
+        )?;
     } else {
-        // Covered followers, descending, then the straddled one (if any).
-        // NOTE: after the removals the straddler sits at si+1, so its
-        // pre-state content is passed explicitly with the adjusted index.
-        let mut straddler: Option<usize> = None;
-        let mut boundary: Option<usize> = None;
-        let mut covered: Vec<usize> = Vec::new();
-        let mut acc = edge;
-        for (k, segment) in track.segments.iter().enumerate().skip(si + 1) {
-            let dur = segment.duration();
-            let next = checked_time_add(&acc, &dur)?;
-            if next <= t {
-                covered.push(k);
-            } else if acc < t && t < next {
-                straddler = Some(k);
-                break;
-            } else {
-                if acc == t && matches!(segment, Segment::Transition(_)) {
-                    boundary = Some(k);
-                }
-                break;
-            }
-            acc = next;
-        }
-        for k in covered.iter().rev() {
-            absorbed.push(segment_note(&track.segments[*k]));
-            ops.push(EditOp::Remove {
-                track: ti,
-                index: *k,
-                segment: track.segments[*k].clone(),
-            });
-        }
-        if let Some(m) = boundary {
-            let before = track.segments[m].clone();
-            let Segment::Transition(tr) = &before else {
-                unreachable!("boundary is a transition")
-            };
-            let after = reconcile_boundary_side(tr, true, &grower, track.segments.get(m + 1))?;
-            if after != *tr {
-                ops.push(EditOp::Replace {
-                    track: ti,
-                    index: si + 1,
-                    before,
-                    after: Segment::Transition(after),
-                });
-            }
-        }
-        if let Some(m) = straddler {
-            trim_or_absorb_head(
-                project,
-                ti,
-                Straddle {
-                    index: si + 1,
-                    start: track.start_of(m),
-                    seg: track.segments[m].clone(),
-                },
-                t,
-                Some(&grower),
-                &mut ops,
-                &mut absorbed,
-            )?;
-        }
+        absorb_outward_tail(
+            project,
+            ti,
+            track,
+            si,
+            t,
+            edge,
+            &grower,
+            &mut ops,
+            &mut absorbed,
+        )?;
     }
 
     let side = if head { "head" } else { "tail" };

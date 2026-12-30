@@ -205,3 +205,52 @@ fn off_grid_gap_in_trim_applies_the_exact_route_edge() {
     );
     assert!(p.invariants().is_ok(), "{:?}", p.invariants());
 }
+
+#[test]
+fn off_grid_transition_trim_applies_the_exact_route_edge() {
+    use crate::timeline::{Transition, TransitionKind, TransitionSource};
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (a, _) = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset");
+    // An off-grid gap shifts the following clip/transition off the frame grid
+    // while both clips and the blend stay on-grid durations (so clamp does not
+    // change their source bounds).
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        crate::testing::clip(1, a, 0, 1),
+        Segment::Gap(Gap {
+            duration: Seconds::new(1, 100),
+        }),
+        crate::testing::clip(3, a, 0, 1),
+        Segment::Transition(Transition {
+            id: 4,
+            dur: Seconds::from_integer(1),
+            kind: TransitionKind::FadeBlack,
+            a: TransitionSource::Clip {
+                asset: a,
+                src_in: Seconds::from_integer(1),
+                src_out: Seconds::from_integer(2),
+                effects: Vec::new(),
+                owner: None,
+            },
+            b: TransitionSource::Black,
+        }),
+    ];
+    assert!(p.invariants().is_ok(), "{:?}", p.invariants());
+    let start = Seconds::new(201, 100);
+    let exact = start + Seconds::new(1, 30);
+    let batch = trim_at_on(&p, 0, 2.041, true, false).expect("off-grid transition trim");
+    let mut h = History::default();
+    h.apply(&mut p, batch, 0).unwrap();
+    let segs = &p.timeline.video_track().unwrap().segments;
+    let Segment::Transition(tr) = &segs[3] else {
+        panic!("expected transition: {segs:?}");
+    };
+    assert_eq!(
+        tr.dur,
+        Seconds::new(1, 30),
+        "right edge moved to the exact route edge {exact}"
+    );
+    assert!(p.invariants().is_ok(), "{:?}", p.invariants());
+}
