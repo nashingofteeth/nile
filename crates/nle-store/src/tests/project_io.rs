@@ -672,4 +672,63 @@ fn load_and_save_refuse_model_invariant_violations() {
     std::fs::write(&dup_path, serde_json::to_string_pretty(&dup).unwrap()).unwrap();
     let err = Project::load(&dup_path).expect_err("duplicate effect kinds refuse load");
     assert!(err.to_string().contains("duplicate eq effect"), "{err}");
+
+    // A transition side that no longer lines up with its live neighbour still
+    // passes structural validation (valid asset, positive span, positive
+    // duration, matching rate), so only `invariants` can refuse it.
+    let mut mismatch = sample_project();
+    let mismatch_id = mismatch.next_clip_id().unwrap();
+    let asset = match mismatch.timeline.video_track().unwrap().segments.last() {
+        Some(Segment::Clip(clip)) => clip.asset,
+        other => panic!("expected trailing clip, got {other:?}"),
+    };
+    mismatch
+        .timeline
+        .video_track_mut()
+        .unwrap()
+        .segments
+        .push(Segment::Transition(Transition {
+            id: mismatch_id,
+            dur: Seconds::from_integer(1),
+            kind: TransitionKind::Dissolve,
+            a: TransitionSource::Clip {
+                asset,
+                src_in: Seconds::from_integer(4),
+                src_out: Seconds::from_integer(5),
+                effects: Vec::new(),
+                owner: None,
+            },
+            b: TransitionSource::Black,
+        }));
+    assert!(
+        mismatch.validate().is_ok(),
+        "structural validation still accepts a stale transition side"
+    );
+    let err = mismatch
+        .invariants()
+        .expect_err("transition side not contiguous with its clip");
+    assert!(
+        err.to_string().contains("not contiguous with clip"),
+        "{err}"
+    );
+    let tr_save = dir.path().join("transition-save.json");
+    assert!(matches!(
+        mismatch.save(&tr_save),
+        Err(ProjectError::Invariant(_))
+    ));
+    assert!(
+        !tr_save.exists(),
+        "a refused transition save writes nothing"
+    );
+    let tr_load = dir.path().join("transition-load.json");
+    std::fs::write(
+        &tr_load,
+        serde_json::to_string_pretty(&mismatch).expect("json"),
+    )
+    .unwrap();
+    let err = Project::load(&tr_load).expect_err("a stale transition side refuses load");
+    assert!(
+        err.to_string().contains("not contiguous with clip"),
+        "{err}"
+    );
 }
