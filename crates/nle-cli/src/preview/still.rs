@@ -28,11 +28,11 @@ pub(crate) fn ensure_still(project: &Project, project_path: &Path, at: Seconds) 
         width: w,
         height: h,
     });
-    let hash = crate::proxy::still_hash(&p, at, frame, w, h);
+    let hash = crate::proxy::still_hash(&p, at, frame, w, h).ok()?;
     // Render only the clips at this frame: `still_quiet` trims after the whole
     // graph, so a still 25 min into a source used from 0 would decode from 0.
     // Slicing makes it one composite frame, like a window proxy.
-    p.timeline.tracks = crate::proxy::slice_tracks(project, at, at + frame);
+    p.timeline.tracks = crate::proxy::slice_tracks(project, at, at + frame).ok()?;
     let dir = still_cache_dir(project_path);
     std::fs::create_dir_all(&dir).ok()?;
     let path = dir.join(format!("{hash:016x}.png"));

@@ -14,7 +14,7 @@ fn crop_origin_advances_and_scales_with_the_clip() {
         ],
         origin: Seconds::from_integer(0),
     }];
-    c.rebase_crop_keys(Seconds::from_integer(1));
+    c.rebase_crop_keys(Seconds::from_integer(1)).unwrap();
     let Effect::Crop { keys, origin, .. } = &c.effects[0] else {
         panic!("crop");
     };
@@ -26,7 +26,7 @@ fn crop_origin_advances_and_scales_with_the_clip() {
     assert_eq!(keys[0].at, Seconds::new(1, 2), "the authored key stays");
     assert_eq!(keys[1].at, Seconds::new(3, 2));
 
-    c.scale_crop_keys(Seconds::new(1, 2));
+    c.scale_crop_keys(Seconds::new(1, 2)).unwrap();
     let Effect::Crop { keys, origin, .. } = &c.effects[0] else {
         panic!("crop");
     };
@@ -298,7 +298,7 @@ fn head_trim_moves_the_origin_and_keeps_sampling_the_authored_line() {
 
     let mut clip = Clip::new(1, 1, Seconds::from_integer(5), duration);
     clip.effects = vec![effect.clone()];
-    clip.rebase_crop_keys(cut);
+    clip.rebase_crop_keys(cut).unwrap();
     let Effect::Crop { keys, origin, .. } = &clip.effects[0] else {
         panic!("crop");
     };
@@ -335,7 +335,7 @@ fn a_right_rebase_keeps_the_authored_keys_and_the_uncut_window() {
 
     let mut clip = Clip::new(1, 1, Seconds::from_integer(0), duration);
     clip.effects = vec![effect.clone()];
-    clip.rebase_crop_keys(cut);
+    clip.rebase_crop_keys(cut).unwrap();
     let Effect::Crop { keys, origin, .. } = &clip.effects[0] else {
         panic!("crop");
     };
@@ -368,7 +368,7 @@ fn a_cut_keeps_the_authored_pass_and_only_clips_its_render_window() {
     let un_cut = effect.clone();
     let mut clip = Clip::new(1, 1, Seconds::from_integer(0), duration);
     clip.effects = vec![effect];
-    clip.rebase_crop_keys(cut);
+    clip.rebase_crop_keys(cut).unwrap();
 
     let passes = crop_passes(&clip.effects[0], duration - cut);
     assert_eq!(passes.len(), 2, "the clipped head pass and the held tail");
@@ -599,8 +599,8 @@ fn smoothstep_cuts_replay_the_authored_line_at_24_and_30_fps() {
         let origin = first + second;
         let mut clip = Clip::new(1, 1, Seconds::from_integer(0), duration);
         clip.effects = vec![effect.clone()];
-        clip.rebase_crop_keys(first);
-        clip.rebase_crop_keys(second);
+        clip.rebase_crop_keys(first).unwrap();
+        clip.rebase_crop_keys(second).unwrap();
         for frame in [0, 1, 7, 20, 38] {
             let local = Seconds::new(frame, fps);
             if local >= duration - origin {

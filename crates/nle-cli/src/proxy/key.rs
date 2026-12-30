@@ -213,8 +213,14 @@ pub(super) fn span_hash_for(
 /// The still cache key: the same sliced composite the window proxy renders,
 /// so a content or renderer change invalidates it too.
 #[cfg(any(test, feature = "tui"))]
-pub(crate) fn still_hash(project: &Project, at: Seconds, frame: Seconds, w: u32, h: u32) -> u64 {
+pub(crate) fn still_hash(
+    project: &Project,
+    at: Seconds,
+    frame: Seconds,
+    w: u32,
+    h: u32,
+) -> Result<u64, super::ProxyError> {
     let project = super::without_post(project);
-    let tracks = super::slice_tracks(&project, at, at + frame);
-    span_hash(&project, &tracks, w, h)
+    let tracks = super::slice_tracks(&project, at, at + frame)?;
+    Ok(span_hash(&project, &tracks, w, h))
 }

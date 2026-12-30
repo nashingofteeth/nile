@@ -1516,6 +1516,13 @@ doc = "docs/pitfalls/crop-keyframes.md#effect-keyframes"
 enforced_by = ["test:crates/nle-cli/src/tui/tests/crop_keys.rs", "test:crates/nle-core/src/action/tests/parse_ease.rs", "test:crates/nle-core/src/action/tests/run/effect.rs"]
 
 [[rule]]
+id = "PITFALLS.crop-keyframes.013"
+statement = "Keyed-effect retime/scale and origin shifts use checked rational arithmetic and refuse overflow or bounds violations with EditError::TooLong."
+kind = "enforced"
+doc = "docs/pitfalls/crop-keyframes.md#effect-keyframes"
+enforced_by = ["test:crates/nle-core/src/timeline/tests/effect_stack.rs", "test:crates/nle-core/src/edit/tests/speed.rs", "test:crates/nle-core/src/edit/tests/effects.rs", "test:crates/nle-cli/tests/hostile_crop.rs", "test:crates/nle-cli/tests/hostile_keyed_arithmetic.rs", "test:crates/nle-cli/src/proxy/tests/slice.rs"]
+
+[[rule]]
 id = "PITFALLS.detect-edits.001"
 statement = "Cuts to/from black score below the scene threshold \u2014 a hard cut to black is invisible to select='gt(scene,T)'."
 kind = "enforced"

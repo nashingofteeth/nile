@@ -62,6 +62,8 @@ pub enum ProxyError {
     #[error("no output size or frame rate set — add a clip first")]
     NoSettings,
     #[error(transparent)]
+    Edit(#[from] nle_core::edit::EditError),
+    #[error(transparent)]
     Export(#[from] ExportError),
     #[error(transparent)]
     Io(#[from] std::io::Error),

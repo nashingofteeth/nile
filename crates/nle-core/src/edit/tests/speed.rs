@@ -373,3 +373,41 @@ fn a_speed_change_keeps_crop_keys_on_their_source_frames() {
     };
     assert_eq!(keys[0].at, Seconds::from_integer(2));
 }
+
+/// A huge accepted old rate with a keyed effect must make `set_speed`
+/// refuse instead of panicking or wrapping the key math.
+#[test]
+fn set_speed_refuses_extreme_old_speed_with_keyed_effect_instead_of_panicking() {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (a, _) = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset");
+    p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(Clip {
+        id: 1,
+        asset: a,
+        asset_in: Seconds::from_integer(0),
+        asset_out: Seconds::from_integer(1),
+        speed: Seconds::from_integer(5_000_000_000_000_000_000),
+        effects: vec![Effect::Crop {
+            x: 0.0,
+            y: 0.0,
+            w: 100.0,
+            h: 100.0,
+            keys: vec![CropKey::of(
+                Seconds::from_integer(0),
+                0.0,
+                0.0,
+                100.0,
+                100.0,
+                Ease::Linear,
+            )],
+            origin: Seconds::from_integer(0),
+        }],
+        link: None,
+    })];
+    assert!(matches!(
+        set_speed(&p, 1, Seconds::new(1, 2)),
+        Err(EditError::TooLong(_))
+    ));
+}

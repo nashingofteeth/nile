@@ -165,7 +165,7 @@ fn retime_transition_side(
             {
                 let mut grown = right.clone();
                 grown.asset_in = new_out;
-                grown.retime_crop_keys(right.asset_in, right.speed);
+                grown.retime_crop_keys(right.asset_in, right.speed)?;
                 ops.push(EditOp::Replace {
                     track: ti,
                     index: a.index + 1,
@@ -198,7 +198,7 @@ fn retime_transition_side(
         {
             let mut grown = left.clone();
             grown.asset_out = new_in;
-            grown.retime_crop_keys(left.asset_in, left.speed);
+            grown.retime_crop_keys(left.asset_in, left.speed)?;
             ops.push(EditOp::Replace {
                 track: ti,
                 index: a.index - 1,
@@ -293,7 +293,7 @@ pub fn set_speed_on(
     // A key stays on its source frame. The duration ratio is not enough when
     // a neighbouring transition moved the clip's head (`asset_in`), so map
     // each key's old source time through the new source boundary.
-    after.retime_crop_keys(c.asset_in, c.speed);
+    after.retime_crop_keys(c.asset_in, c.speed)?;
 
     // A slow-down lengthens the track: keep it inside the timeline limit
     // (the validate backstop would call it "corrupt", which it isn't).

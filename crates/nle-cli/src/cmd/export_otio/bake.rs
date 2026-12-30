@@ -132,7 +132,8 @@ pub(super) fn bake_effect_spans(
     let mut baked_content = Vec::with_capacity(spans.len());
     for (index, (start, end)) in spans.iter().enumerate() {
         let timeline = Timeline {
-            tracks: crate::proxy::slice_tracks(&selected, *start, *end),
+            tracks: crate::proxy::slice_tracks(&selected, *start, *end)
+                .with_context(|| format!("slicing effect span #{index} ({start:?}..{end:?})"))?,
         };
         let mut sub = selected.clone();
         sub.timeline = timeline;

@@ -3,7 +3,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::time::{Seconds, rational_ser};
+use crate::edit::EditError;
+use crate::time::{Seconds, checked_add, rational_ser};
 
 use super::MAX_TIMELINE_SECONDS;
 use super::crop::{interpolate_eased, linear_fraction};
@@ -775,17 +776,25 @@ impl Effect {
     /// Shift a keyed effect's authored origin when `removed` timeline seconds
     /// disappear from the clip's head (negative grows it). Static effects
     /// stay static: their origin stays zero.
-    pub(crate) fn shift_origin_if_keyed(&mut self, removed: Seconds) {
-        match self {
-            Effect::Crop { keys, origin, .. } if !keys.is_empty() => *origin += removed,
-            Effect::Scale { keys, origin, .. } if !keys.is_empty() => *origin += removed,
-            Effect::Offset { keys, origin, .. } if !keys.is_empty() => *origin += removed,
-            Effect::Matte { keys, origin, .. } if !keys.is_empty() => *origin += removed,
-            Effect::ImageMatte { keys, origin, .. } if !keys.is_empty() => *origin += removed,
-            Effect::Eq { keys, origin, .. } if !keys.is_empty() => *origin += removed,
-            Effect::Lut { keys, origin, .. } if !keys.is_empty() => *origin += removed,
-            _ => {}
+    pub(crate) fn shift_origin_if_keyed(&mut self, removed: Seconds) -> Result<(), EditError> {
+        let too_long = || EditError::TooLong(MAX_TIMELINE_SECONDS);
+        let origin = match self {
+            Effect::Crop { keys, origin, .. } if !keys.is_empty() => origin,
+            Effect::Scale { keys, origin, .. } if !keys.is_empty() => origin,
+            Effect::Offset { keys, origin, .. } if !keys.is_empty() => origin,
+            Effect::Matte { keys, origin, .. } if !keys.is_empty() => origin,
+            Effect::ImageMatte { keys, origin, .. } if !keys.is_empty() => origin,
+            Effect::Eq { keys, origin, .. } if !keys.is_empty() => origin,
+            Effect::Lut { keys, origin, .. } if !keys.is_empty() => origin,
+            _ => return Ok(()),
+        };
+        let next = checked_add(origin, &removed).ok_or_else(too_long)?;
+        let limit = Seconds::from_integer(MAX_TIMELINE_SECONDS);
+        if !(-limit..=limit).contains(&next) {
+            return Err(too_long());
         }
+        *origin = next;
+        Ok(())
     }
 
     /// Retime every keyed effect onto the same source frames.
@@ -795,8 +804,8 @@ impl Effect {
         old_speed: Seconds,
         new_in: Seconds,
         new_speed: Seconds,
-    ) {
-        match self {
+    ) -> Result<(), EditError> {
+        let keys = match self {
             Effect::Crop { keys, origin, .. } => {
                 retime_list(keys, origin, old_in, old_speed, new_in, new_speed)
             }
@@ -818,15 +827,16 @@ impl Effect {
             Effect::Lut { keys, origin, .. } => {
                 retime_list(keys, origin, old_in, old_speed, new_in, new_speed)
             }
-        }
+        };
+        keys.ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))
     }
 
     /// Scale every keyed effect's key offsets and origin by a duration ratio.
-    pub(crate) fn scale_keys(&mut self, ratio: Seconds) {
+    pub(crate) fn scale_keys(&mut self, ratio: Seconds) -> Result<(), EditError> {
         if ratio <= Seconds::from_integer(0) {
-            return;
+            return Ok(());
         }
-        match self {
+        let scaled = match self {
             Effect::Crop { keys, origin, .. } => scale_list(keys, origin, ratio),
             Effect::Scale { keys, origin, .. } => scale_list(keys, origin, ratio),
             Effect::Offset { keys, origin, .. } => scale_list(keys, origin, ratio),
@@ -834,7 +844,8 @@ impl Effect {
             Effect::ImageMatte { keys, origin, .. } => scale_list(keys, origin, ratio),
             Effect::Eq { keys, origin, .. } => scale_list(keys, origin, ratio),
             Effect::Lut { keys, origin, .. } => scale_list(keys, origin, ratio),
-        }
+        };
+        scaled.ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))
     }
 }
 

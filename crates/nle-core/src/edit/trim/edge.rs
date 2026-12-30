@@ -77,7 +77,7 @@ pub(crate) fn trim_in_at_on(
             asset_in,
             ..c.clone()
         };
-        after.rebase_crop_keys(delta);
+        after.rebase_crop_keys(delta)?;
         let duration = after
             .checked_duration()
             .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
@@ -383,7 +383,7 @@ fn trim_gap_out_at_on(
         let mut after = next.clone();
         let (asset_in, span) = checked_source_edge(&next, delta, &next.asset_in, false)?;
         after.asset_in = asset_in;
-        after.rebase_crop_keys(-delta);
+        after.rebase_crop_keys(-delta)?;
         if after.asset_in < Seconds::from_integer(0) {
             return Err(EditError::BeforeAsset {
                 id: next.id,
@@ -531,7 +531,7 @@ fn trim_adjustment_edge(
     let mut after = adjustment.clone();
     after.duration = new_dur;
     if head {
-        after.shift_key_origins(trimmed);
+        after.shift_key_origins(trimmed)?;
     }
     let mut ops = vec![EditOp::Replace {
         track: ti,

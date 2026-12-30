@@ -32,7 +32,7 @@ fn hashes_cover_render_version_tracks_and_asset_path_mtime() {
     let moved = proxy_hash(&p, &seg, 320, 240);
     assert_ne!(moved, touched, "asset path invalidates the proxy");
 
-    let tracks = slice_tracks(&p, secs(0), secs(2));
+    let tracks = slice_tracks(&p, secs(0), secs(2)).unwrap();
     let span = span_hash(&without_post(&p), &tracks, 1280, 720);
     assert_ne!(
         span_hash_for(&without_post(&p), &tracks, 1280, 720, RENDER_VERSION + 1),

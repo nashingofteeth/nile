@@ -99,15 +99,20 @@ fn port_owned(port: u16) -> bool {
 /// The project slice one stream window renders. The sequence audio post is
 /// cleared: like a proxy, the window carries plain audio and the continuous
 /// master owns normalize/fades.
-fn stream_slice(project: &Project, start: Seconds, end: Seconds, size: (u32, u32)) -> Project {
-    let tracks = proxy::slice_tracks(project, start, end);
+fn stream_slice(
+    project: &Project,
+    start: Seconds,
+    end: Seconds,
+    size: (u32, u32),
+) -> Result<Project, PreviewError> {
+    let tracks = proxy::slice_tracks(project, start, end)?;
     let mut slice = proxy::without_post(project);
     slice.timeline.tracks = tracks;
     slice.video = Some(VideoSettings {
         width: size.0,
         height: size.1,
     });
-    slice
+    Ok(slice)
 }
 
 impl Drop for StreamJob {
@@ -152,7 +157,7 @@ pub(crate) fn start(project: &Project, at: Seconds) -> Result<StreamJob, Preview
     drop(listener);
 
     let (w, h) = proxy::proxy_canvas((video.width, video.height), secs_f64(&total));
-    let slice = stream_slice(project, start, end, (w, h));
+    let slice = stream_slice(project, start, end, (w, h))?;
     let output = PathBuf::from(format!("tcp://127.0.0.1:{port}?listen=1"));
     let spec = ExportSpec {
         output,
@@ -248,7 +253,8 @@ mod tests {
             Seconds::from_integer(0),
             Seconds::from_integer(1),
             (320, 180),
-        );
+        )
+        .unwrap();
         assert_eq!(slice.audio, nle_core::AudioSettings::default());
     }
 
@@ -271,7 +277,7 @@ mod tests {
             vec![Segment::Clip(Clip::new(1, asset, secs(0), secs(4)))];
         let (w, h) = super::proxy::proxy_canvas((1920, 1080), 4.0);
         assert_eq!((w, h), (1280, 720));
-        let slice = stream_slice(&p, secs(1), secs(3), (w, h));
+        let slice = stream_slice(&p, secs(1), secs(3), (w, h)).unwrap();
         assert_eq!(
             slice.video,
             Some(VideoSettings {

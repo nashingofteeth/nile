@@ -249,7 +249,7 @@ pub fn insert_gap_on(
             let mut next = project.next_clip_id().ok();
             let mut pieces: Vec<Segment> = Vec::new();
             if head_ok {
-                pieces.push(Segment::Clip(c.split_left_at(off)));
+                pieces.push(Segment::Clip(c.split_left_at(off)?));
             }
             pieces.push(gap);
             if tail_ok {
@@ -260,7 +260,7 @@ pub fn insert_gap_on(
                 } else {
                     c.id
                 };
-                let mut tail = c.split_right_at(off);
+                let mut tail = c.split_right_at(off)?;
                 tail.id = id;
                 if head_ok {
                     tail.link = None;
@@ -303,7 +303,7 @@ fn split_adjustment_for_gap(
         } else {
             a.id
         };
-        let mut tail = a.split_right_at(off);
+        let mut tail = a.split_right_at(off)?;
         tail.id = id;
         pieces.push(Segment::Adjustment(tail));
     }

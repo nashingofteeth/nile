@@ -22,7 +22,7 @@ fn an_adjustment_segment_is_proxied_and_slices_keep_key_origins() {
         needs_proxy(&p, &seg),
         "adjustment renders through export graph"
     );
-    let sliced = trim_segment(&seg, secs(1), secs(1));
+    let sliced = trim_segment(&seg, secs(1), secs(1)).unwrap();
     let Segment::Adjustment(a) = sliced else {
         panic!("expected adjustment, got {sliced:?}");
     };

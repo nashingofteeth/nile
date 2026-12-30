@@ -12,6 +12,7 @@ mod adjustment;
 mod dip;
 mod hash;
 mod probe;
+mod slice;
 
 fn clip() -> Segment {
     Segment::Clip(Clip::new(
@@ -164,7 +165,7 @@ fn slice_tracks_trims_edges_and_pads() {
         Segment::Gap(Gap { duration: secs(1) }),
     ];
 
-    let slice = slice_tracks(&p, secs(1), secs(3));
+    let slice = slice_tracks(&p, secs(1), secs(3)).unwrap();
     assert_eq!(slice.len(), 2);
     // v1: trimmed to [1,3) → source 2..6 (2 s).
     match &slice[0].segments[..] {
@@ -184,7 +185,7 @@ fn slice_tracks_trims_edges_and_pads() {
     }
 
     // A track that has nothing in the span becomes one gap of the span.
-    let short = slice_tracks(&p, secs(3), secs(4));
+    let short = slice_tracks(&p, secs(3), secs(4)).unwrap();
     match &short[1].segments[..] {
         [Segment::Gap(g)] => assert_eq!(g.duration, secs(1)),
         other => panic!("expected a gap, got {other:?}"),
@@ -192,7 +193,7 @@ fn slice_tracks_trims_edges_and_pads() {
 
     // Muted tracks are not part of the export (or the composite).
     p.timeline.tracks[1].muted = true;
-    assert_eq!(slice_tracks(&p, secs(1), secs(3)).len(), 1);
+    assert_eq!(slice_tracks(&p, secs(1), secs(3)).unwrap().len(), 1);
 }
 
 /// A span boundary can cut a keyed-crop clip from one track. The slice's
@@ -223,7 +224,7 @@ fn slice_tracks_rebases_crop_keys() {
     }];
     p.timeline.tracks[0].segments = vec![Segment::Clip(c)];
 
-    let slice = slice_tracks(&p, secs(1), secs(3));
+    let slice = slice_tracks(&p, secs(1), secs(3)).unwrap();
     let Some(Segment::Clip(clipped)) = slice[0]
         .segments
         .iter()
@@ -258,7 +259,7 @@ fn slice_tracks_rebases_crop_keys() {
         origin: Seconds::from_integer(0),
     }];
     p.timeline.tracks[0].segments = vec![Segment::Clip(long)];
-    let slice = slice_tracks(&p, secs(1), secs(2));
+    let slice = slice_tracks(&p, secs(1), secs(2)).unwrap();
     let Some(Segment::Clip(clipped)) = slice[0]
         .segments
         .iter()
@@ -311,7 +312,7 @@ fn slice_tracks_rebases_crop_keys() {
         .x;
     assert!((original - 190.0 / 9.0).abs() < 1e-9, "{original}");
 
-    let first = slice_tracks(&p, secs(9), Seconds::new(19, 2));
+    let first = slice_tracks(&p, secs(9), Seconds::new(19, 2)).unwrap();
     let Some(Segment::Clip(head)) = first[0]
         .segments
         .iter()
@@ -329,7 +330,7 @@ fn slice_tracks_rebases_crop_keys() {
         "the first slice ends on the render: {first_end} vs {original}"
     );
 
-    let second = slice_tracks(&p, Seconds::new(19, 2), secs(10));
+    let second = slice_tracks(&p, Seconds::new(19, 2), secs(10)).unwrap();
     let Some(Segment::Clip(tail)) = second[0]
         .segments
         .iter()
@@ -378,7 +379,7 @@ fn slice_tracks_keeps_a_static_crop_static() {
     ];
     p.timeline.tracks[0].segments = vec![Segment::Clip(c)];
 
-    let slice = slice_tracks(&p, secs(1), secs(3));
+    let slice = slice_tracks(&p, secs(1), secs(3)).unwrap();
     let Some(Segment::Clip(clipped)) = slice[0]
         .segments
         .iter()
@@ -398,7 +399,7 @@ fn slice_tracks_keeps_a_static_crop_static() {
     // …and as a composite span beside an audible track, which takes the
     // multi-track export path (the other keyed-crop guard).
     p.timeline.add_track(TrackKind::Audio);
-    p.timeline.tracks = slice_tracks(&p, secs(1), secs(3));
+    p.timeline.tracks = slice_tracks(&p, secs(1), secs(3)).unwrap();
     nle_ffmpeg::compile_export(&p).expect("the composite span compiles");
 }
 
@@ -440,7 +441,7 @@ fn slice_tracks_keeps_a_transition_whole() {
         }),
         Segment::Clip(Clip::new(2, a, secs(0), secs(1))),
     ];
-    let slice = slice_tracks(&p, secs(0), secs(3));
+    let slice = slice_tracks(&p, secs(0), secs(3)).unwrap();
     assert!(
         slice[0]
             .segments
@@ -562,7 +563,7 @@ fn span_hash_ignores_the_sequence_audio_post() {
         .add_asset("/media/red.mp4".into(), probe_size(320, 240))
         .expect("asset");
     p.timeline.tracks[0].segments = vec![Segment::Clip(Clip::new(1, a, secs(0), secs(2)))];
-    let tracks = slice_tracks(&p, secs(0), secs(2));
+    let tracks = slice_tracks(&p, secs(0), secs(2)).unwrap();
     let span = |p: &Project| span_hash(&without_post(p), &tracks, 320, 240);
     let plain = span(&p);
 
@@ -610,12 +611,12 @@ fn still_hash_ignores_the_sequence_audio_post() {
         .add_asset("/media/red.mp4".into(), probe_size(320, 240))
         .expect("asset");
     p.timeline.tracks[0].segments = vec![Segment::Clip(Clip::new(1, a, secs(0), secs(2)))];
-    let plain = still_hash(&p, secs(0), secs(1), 320, 240);
+    let plain = still_hash(&p, secs(0), secs(1), 320, 240).unwrap();
     let mut post = p.clone();
     post.audio.normalize = true;
     post.audio.fade_in = Seconds::new(1, 2);
     assert_eq!(
-        still_hash(&post, secs(0), secs(1), 320, 240),
+        still_hash(&post, secs(0), secs(1), 320, 240).unwrap(),
         plain,
         "a still ignores the sequence audio post"
     );
@@ -878,7 +879,7 @@ fn a_text_segment_always_needs_a_proxy_and_keeps_its_trimmed_span() {
     });
     assert!(needs_proxy(&p, &seg), "drawtext is not an edl:// entry");
     assert!(!needs_proxy(&p, &Segment::Gap(Gap { duration: secs(1) })));
-    let sliced = trim_segment(&seg, secs(1), secs(1));
+    let sliced = trim_segment(&seg, secs(1), secs(1)).unwrap();
     match sliced {
         Segment::Text(t) => {
             assert_eq!(t.id, 9);

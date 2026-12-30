@@ -34,8 +34,8 @@ pub fn split_on(project: &Project, track: usize, playhead: f64) -> Result<Batch,
             let right_len = checked_sub(&clip_dur, &left_len)
                 .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
             at_least_a_frame(project, &right_len)?;
-            let left = c.split_left_at(left_len);
-            let mut right = c.split_right_at(left_len);
+            let left = c.split_left_at(left_len)?;
+            let mut right = c.split_right_at(left_len)?;
             right.id = project.next_clip_id()?;
             right.link = None;
             let before = Segment::Clip(c.clone());
@@ -59,7 +59,7 @@ pub fn split_on(project: &Project, track: usize, playhead: f64) -> Result<Batch,
                 .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
             at_least_a_frame(project, &right_len)?;
             let left = a.split_left_at(left_len);
-            let mut right = a.split_right_at(left_len);
+            let mut right = a.split_right_at(left_len)?;
             right.id = project.next_clip_id()?;
             let before = Segment::Adjustment(a.clone());
             Ok(Batch {
@@ -116,8 +116,8 @@ pub fn split_all(project: &Project, playhead: f64) -> Result<Batch, EditError> {
                     (Ok(()), Ok(())) => {}
                     _ => continue,
                 }
-                let left = c.split_left_at(left_len);
-                let mut right = c.split_right_at(left_len);
+                let left = c.split_left_at(left_len)?;
+                let mut right = c.split_right_at(left_len)?;
                 right.id = ids.take()?;
                 ops.extend(replace_with_many(
                     ti,
@@ -144,7 +144,7 @@ pub fn split_all(project: &Project, playhead: f64) -> Result<Batch, EditError> {
                     _ => continue,
                 }
                 let left = a.split_left_at(left_len);
-                let mut right = a.split_right_at(left_len);
+                let mut right = a.split_right_at(left_len)?;
                 right.id = ids.take()?;
                 ops.extend(replace_with_many(
                     ti,

@@ -232,7 +232,8 @@ impl Timeline {
                                 Seconds::from_integer(0)
                             };
                             a.duration = take_end - take_start;
-                            a.shift_key_origins(offset);
+                            a.shift_key_origins(offset)
+                                .map_err(|e| TimelineError::Corrupt(e.to_string()))?;
                             segments.push(Segment::Adjustment(a));
                         }
                     }
