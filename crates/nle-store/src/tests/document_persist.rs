@@ -701,6 +701,79 @@ fn save_survives_transition_dur_snap_beside_clip() {
 }
 
 #[test]
+fn save_preserves_an_owned_full_fade_span_beside_a_snapped_clip() {
+    use nle_core::timeline::{Transition, TransitionKind, TransitionSource};
+    let mut p = Project::new();
+    p.fps = Some(Seconds::new(30, 1));
+    let (asset, _) = p
+        .add_asset("/media/red.mp4".into(), probe("10"))
+        .expect("asset");
+    let fade = Transition {
+        id: 3,
+        dur: Seconds::from_integer(1),
+        kind: TransitionKind::FadeBlack,
+        a: TransitionSource::Clip {
+            asset,
+            src_in: Seconds::new(301, 100),
+            src_out: Seconds::new(401, 100),
+            effects: Vec::new(),
+            owner: Some(2),
+        },
+        b: TransitionSource::Black,
+    };
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        Segment::Clip(Clip::new(
+            1,
+            asset,
+            Seconds::from_integer(0),
+            Seconds::new(301, 100),
+        )),
+        Segment::Transition(fade.clone()),
+    ];
+    let mut doc = Document::new(p);
+    let note = doc
+        .add_annotation(
+            nle_core::annotation::AnnotationKind::Marker { text: None },
+            Anchor::Timeline {
+                start: ClipPoint {
+                    clip: 2,
+                    source: Seconds::new(801, 200),
+                },
+                end: ClipPoint {
+                    clip: 2,
+                    source: Seconds::new(801, 200),
+                },
+            },
+            0,
+        )
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nle.json");
+    doc.save(&path).unwrap();
+    let loaded = Project::load(&path).unwrap();
+    assert!(loaded.invariants().is_ok(), "{:?}", loaded.invariants());
+    let segments = &loaded.timeline.video_track().unwrap().segments;
+    let (Segment::Clip(clip), Segment::Transition(tr)) = (&segments[0], &segments[1]) else {
+        panic!("expected clip + owned fade: {segments:?}");
+    };
+    assert_eq!(
+        clip.asset_out,
+        Seconds::from_integer(3),
+        "neighbour snapped"
+    );
+    assert_eq!(
+        tr, &fade,
+        "the owned span kept its source window across save/load"
+    );
+    let annotation = loaded.annotation(note).expect("annotation survived");
+    assert_eq!(
+        loaded.annotation_span(annotation),
+        Some((Seconds::new(799, 200), Seconds::new(799, 200))),
+        "the consumed clip's annotation still resolves through its owner"
+    );
+}
+
+#[test]
 fn save_survives_snapped_clip_across_gap_beside_transition() {
     use nle_core::timeline::{Transition, TransitionKind, TransitionSource};
     let mut p = Project::new();

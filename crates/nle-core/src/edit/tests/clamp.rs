@@ -585,6 +585,94 @@ fn clamp_to_media_keeps_transition_contiguous_after_dur_snap() {
 }
 
 #[test]
+fn clamp_to_media_leaves_an_owned_full_fade_span_alone() {
+    use crate::timeline::{Transition, TransitionKind, TransitionSource};
+    let fps = Seconds::from_integer(30);
+    let media = |_| Some(Seconds::from_integer(10));
+    let owned = |src_in: Seconds, src_out: Seconds| Transition {
+        id: 3,
+        dur: Seconds::from_integer(1),
+        kind: TransitionKind::FadeBlack,
+        a: TransitionSource::Clip {
+            asset: 1,
+            src_in,
+            src_out,
+            effects: Vec::new(),
+            owner: Some(2),
+        },
+        b: TransitionSource::Black,
+    };
+
+    // Snap: clip #1's fractional out-point snaps onto the grid; the owned
+    // span beside it must not be re-anchored to clip #1's new seam.
+    let fade = owned(Seconds::new(301, 100), Seconds::new(401, 100));
+    let mut t = Track {
+        kind: TrackKind::Video,
+        muted: false,
+        sync: true,
+        segments: vec![
+            Segment::Clip(Clip::new(
+                1,
+                1,
+                Seconds::from_integer(0),
+                Seconds::new(301, 100),
+            )),
+            Segment::Transition(fade.clone()),
+        ],
+    };
+    let notes = clamp_to_media(&mut t, &media, fps);
+    let Segment::Clip(c) = &t.segments[0] else {
+        panic!("expected a clip")
+    };
+    assert_eq!(c.asset_out, Seconds::from_integer(3), "clip snapped");
+    assert_eq!(
+        t.segments[1],
+        Segment::Transition(fade.clone()),
+        "owned full-fade span kept its source window: {notes:?}"
+    );
+    assert!(
+        notes.iter().all(|n| !n.contains("transition #3")),
+        "{notes:?}"
+    );
+
+    // Drop: a sub-frame neighbour clip is dropped by the clamp; the owned
+    // span must survive instead of being dropped as a lost neighbour.
+    let mut t = Track {
+        kind: TrackKind::Video,
+        muted: false,
+        sync: true,
+        segments: vec![
+            Segment::Clip(Clip::new(
+                1,
+                1,
+                Seconds::from_integer(0),
+                Seconds::new(1, 100),
+            )),
+            Segment::Transition(fade),
+        ],
+    };
+    let notes = clamp_to_media(&mut t, &media, fps);
+    assert_eq!(
+        t.segments,
+        vec![Segment::Transition(owned(
+            Seconds::new(301, 100),
+            Seconds::new(401, 100)
+        ))],
+        "the sub-frame clip dropped but the owned span stayed: {notes:?}"
+    );
+    assert!(
+        notes
+            .iter()
+            .any(|n| n.contains("clip #1: holds no whole frame")),
+        "{notes:?}"
+    );
+    assert!(
+        notes.iter().all(|n| !n.contains("transition #3")),
+        "{notes:?}"
+    );
+}
+
+#[test]
 fn clamp_to_media_aligns_transition_side_across_gap() {
     use crate::timeline::{Transition, TransitionKind, TransitionSource};
     let fps = Seconds::from_integer(30);

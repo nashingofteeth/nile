@@ -258,11 +258,14 @@ impl Project {
     }
 
     /// Refuse a clip or transition side whose source span falls outside its
-    /// pooled asset. Not part of [`Project::validate`] for clips (history may
-    /// hold a pre-edit span that a later clamp repairs), but every load and raw
-    /// save runs it: `Document` clamps clips before saving, so only a
-    /// hand-edited or malformed file hits the clip arm. Transition sides are
-    /// never clamp-repaired, so this is the only guard for a foreign blend.
+    /// pooled asset. Not part of [`Project::validate`] (history may hold a
+    /// pre-edit span that a later clamp repairs), but every load, raw save and
+    /// [`Project::invariants`] run it. `Document` clamps clips and transition
+    /// sides to media before saving (`edit::clamp_to_media` and
+    /// `clamp_sources_to_media`, with `align_transition_sources` keeping
+    /// ordinary sides contiguous to a snapped neighbour), so on a normal save
+    /// both arms only catch hand-edited or malformed files; this remains the
+    /// final guard for every stored clip and transition span.
     pub fn check_source_bounds(&self) -> Result<(), ProjectError> {
         for sequence in &self.sequences {
             for track in &sequence.timeline.tracks {

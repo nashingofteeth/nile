@@ -284,11 +284,21 @@ fn align_side(
     false
 }
 
+/// Whether `side` is the clip side of an owned full-fade span: the consumed
+/// clip's id against a black opposite side. `Project::invariants` exempts it
+/// from matching a live neighbour, so clamping must leave its source span
+/// alone instead of aligning or dropping it against a neighbouring clip.
+fn is_owned_full_fade_side(side: &TransitionSource, other: &TransitionSource) -> bool {
+    matches!(side, TransitionSource::Clip { owner: Some(_), .. })
+        && matches!(other, TransitionSource::Black)
+}
+
 /// Keep each transition clip side anchored to the adjacent clip boundary
 /// after clip source snapping. The grid snap can move `asset_out`/`asset_in`
 /// while the transition side kept its old anchor; shift the side's whole
 /// source window (preserving its rate) to match, or drop the transition when
-/// the shifted window would leave the source bounds / media.
+/// the shifted window would leave the source bounds / media. Owned full-fade
+/// spans are exempt: they answer for a consumed clip id, not a live neighbour.
 fn align_transition_sources(
     track: &mut Track,
     old_segments: &[Segment],
@@ -311,28 +321,32 @@ fn align_transition_sources(
             continue;
         };
         let id = tr.id;
-        let drop_a = align_side(
-            id,
-            true,
-            &mut tr.a,
-            &old_tr.a,
-            old_prev,
-            prev_current,
-            drop,
-            media,
-            notes,
-        );
-        let drop_b = align_side(
-            id,
-            false,
-            &mut tr.b,
-            &old_tr.b,
-            old_next,
-            next_current,
-            drop,
-            media,
-            notes,
-        );
+        let owned_a = is_owned_full_fade_side(&tr.a, &tr.b);
+        let owned_b = is_owned_full_fade_side(&tr.b, &tr.a);
+        let drop_a = !owned_a
+            && align_side(
+                id,
+                true,
+                &mut tr.a,
+                &old_tr.a,
+                old_prev,
+                prev_current,
+                drop,
+                media,
+                notes,
+            );
+        let drop_b = !owned_b
+            && align_side(
+                id,
+                false,
+                &mut tr.b,
+                &old_tr.b,
+                old_next,
+                next_current,
+                drop,
+                media,
+                notes,
+            );
         if drop_a || drop_b {
             drop[i] = true;
         }
