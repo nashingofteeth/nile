@@ -59,4 +59,19 @@ the fade (S05 F03.1).
   sides dangling; off-grid transition trim has its own guard.
 - Docs/PLAN/ticket updated (`docs/pitfalls/transitions.md`,
   `docs/standards.toml`).
-- Quick gate (`scripts/check.sh --quick`): 4,939 passed, 0 failed, 0 ignored.
+- Review follow-ups (F01.1–F07.1) in `d25fa5d9..204d7f6c`: sync splice
+  endpoint validation now uses `check_transition_at` so a trailing black-sided
+  fade survives (`a_sync_removal_leaving_a_trailing_black_fade_applies`) while
+  broken clip-side blends still refuse; `ReplaceRange` re-anchors a trailing
+  blend's `b` side at the splice
+  (`replace_range_reanchors_a_trailing_blend_at_the_splice`);
+  `docs/pitfalls/transitions.md` records boundary validation and the
+  `BlendNoHandle`/`NoClip`/`TransitionOnlySpan` grow refusals; gap trim comments
+  match exact route edges; the `too_many_arguments` allows became parameter
+  structs (`SpanRemoval`, `BoundaryReconcile`, `AbsorbOutward`); and the
+  complexity ratchet dropped stale `absorb_outward_on` (plus lowered stale CLI
+  entries).
+- Focused core tests (full `nle-core` lib run): 1,097 passed, 0 failed, 0
+  ignored.
+- Quick gate (`scripts/check.sh --quick`): rerun pending after review
+  follow-ups (last pre-follow-up pass: 4,939 passed, 0 failed, 0 ignored).
