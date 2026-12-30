@@ -652,3 +652,110 @@ fn save_survives_clamp_snapping_a_clip_beside_a_transition() {
             if *src_in == Seconds::from_integer(3) && *src_out == Seconds::from_integer(4)
     ));
 }
+
+#[test]
+fn save_survives_transition_dur_snap_beside_clip() {
+    use nle_core::timeline::{Transition, TransitionKind, TransitionSource};
+    let mut p = Project::new();
+    p.fps = Some(Seconds::new(30, 1));
+    let (asset, _) = p
+        .add_asset("/media/red.mp4".into(), probe("10"))
+        .expect("asset");
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        Segment::Clip(Clip::new(
+            1,
+            asset,
+            Seconds::from_integer(0),
+            Seconds::from_integer(1),
+        )),
+        Segment::Transition(Transition {
+            id: 2,
+            dur: Seconds::new(1, 50),
+            kind: TransitionKind::FadeBlack,
+            a: TransitionSource::Clip {
+                asset,
+                src_in: Seconds::from_integer(1),
+                src_out: Seconds::new(51, 50),
+                effects: Vec::new(),
+                owner: None,
+            },
+            b: TransitionSource::Black,
+        }),
+    ];
+    assert!(p.invariants().is_ok(), "{:?}", p.invariants());
+    let mut doc = Document::new(p);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nle.json");
+    doc.save(&path).unwrap();
+    let loaded = Project::load(&path).unwrap();
+    assert!(loaded.invariants().is_ok(), "{:?}", loaded.invariants());
+    let segments = &loaded.timeline.video_track().unwrap().segments;
+    assert!(matches!(
+        &segments[1],
+        Segment::Transition(tr)
+            if tr.dur == Seconds::new(1, 30)
+                && matches!(&tr.a, TransitionSource::Clip { src_in, src_out, .. }
+                    if *src_in == Seconds::from_integer(1)
+                        && *src_out == Seconds::from_integer(1) + Seconds::new(1, 30))
+    ));
+}
+
+#[test]
+fn save_survives_snapped_clip_across_gap_beside_transition() {
+    use nle_core::timeline::{Transition, TransitionKind, TransitionSource};
+    let mut p = Project::new();
+    p.fps = Some(Seconds::new(30, 1));
+    let (asset, _) = p
+        .add_asset("/media/red.mp4".into(), probe("10"))
+        .expect("asset");
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        Segment::Clip(Clip::new(
+            1,
+            asset,
+            Seconds::from_integer(0),
+            Seconds::new(101, 100),
+        )),
+        Segment::Gap(Gap {
+            duration: Seconds::from_integer(1),
+        }),
+        Segment::Transition(Transition {
+            id: 2,
+            dur: Seconds::from_integer(1),
+            kind: TransitionKind::Dissolve,
+            a: TransitionSource::Clip {
+                asset,
+                src_in: Seconds::new(101, 100),
+                src_out: Seconds::new(201, 100),
+                effects: Vec::new(),
+                owner: None,
+            },
+            b: TransitionSource::Clip {
+                asset,
+                src_in: Seconds::new(201, 100),
+                src_out: Seconds::new(301, 100),
+                effects: Vec::new(),
+                owner: None,
+            },
+        }),
+        Segment::Clip(Clip::new(
+            3,
+            asset,
+            Seconds::new(301, 100),
+            Seconds::new(401, 100),
+        )),
+    ];
+    assert!(p.invariants().is_ok(), "{:?}", p.invariants());
+    let mut doc = Document::new(p);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nle.json");
+    doc.save(&path).unwrap();
+    let loaded = Project::load(&path).unwrap();
+    assert!(loaded.invariants().is_ok(), "{:?}", loaded.invariants());
+    let segments = &loaded.timeline.video_track().unwrap().segments;
+    assert!(matches!(
+        &segments[2],
+        Segment::Transition(tr)
+            if matches!(&tr.a, TransitionSource::Clip { src_in, src_out, .. }
+                if *src_in == Seconds::from_integer(1) && *src_out == Seconds::from_integer(2))
+    ));
+}

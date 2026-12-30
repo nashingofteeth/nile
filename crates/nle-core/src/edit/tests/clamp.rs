@@ -535,3 +535,111 @@ fn clamp_to_media_keeps_a_transition_contiguous_with_its_clamped_clip() {
         "{notes:?}"
     );
 }
+
+#[test]
+fn clamp_to_media_keeps_transition_contiguous_after_dur_snap() {
+    use crate::timeline::{Transition, TransitionKind, TransitionSource};
+    let fps = Seconds::from_integer(30);
+    let mut t = Track {
+        kind: TrackKind::Video,
+        muted: false,
+        sync: true,
+        segments: vec![
+            Segment::Clip(Clip::new(
+                1,
+                1,
+                Seconds::from_integer(0),
+                Seconds::from_integer(1),
+            )),
+            Segment::Transition(Transition {
+                id: 2,
+                dur: Seconds::new(1, 50),
+                kind: TransitionKind::FadeBlack,
+                a: TransitionSource::Clip {
+                    asset: 1,
+                    src_in: Seconds::from_integer(1),
+                    src_out: Seconds::new(51, 50),
+                    effects: Vec::new(),
+                    owner: None,
+                },
+                b: TransitionSource::Black,
+            }),
+        ],
+    };
+    clamp_to_media(&mut t, &|_| Some(Seconds::from_integer(10)), fps);
+    let Segment::Clip(c) = &t.segments[0] else {
+        panic!("expected a clip")
+    };
+    let Segment::Transition(tr) = &t.segments[1] else {
+        panic!("expected a transition")
+    };
+    assert_eq!(tr.dur, Seconds::new(1, 30));
+    let TransitionSource::Clip {
+        src_in, src_out, ..
+    } = &tr.a
+    else {
+        panic!("expected clip side")
+    };
+    assert_eq!(*src_in, c.asset_out, "side stays anchored to its clip");
+    assert_eq!(*src_out, Seconds::from_integer(1) + Seconds::new(1, 30));
+}
+
+#[test]
+fn clamp_to_media_aligns_transition_side_across_gap() {
+    use crate::timeline::{Transition, TransitionKind, TransitionSource};
+    let fps = Seconds::from_integer(30);
+    let mut t = Track {
+        kind: TrackKind::Video,
+        muted: false,
+        sync: true,
+        segments: vec![
+            Segment::Clip(Clip::new(
+                1,
+                1,
+                Seconds::from_integer(0),
+                Seconds::new(101, 100),
+            )),
+            Segment::Gap(Gap {
+                duration: Seconds::from_integer(1),
+            }),
+            Segment::Transition(Transition {
+                id: 2,
+                dur: Seconds::from_integer(1),
+                kind: TransitionKind::Dissolve,
+                a: TransitionSource::Clip {
+                    asset: 1,
+                    src_in: Seconds::new(101, 100),
+                    src_out: Seconds::new(201, 100),
+                    effects: Vec::new(),
+                    owner: None,
+                },
+                b: TransitionSource::Clip {
+                    asset: 1,
+                    src_in: Seconds::new(201, 100),
+                    src_out: Seconds::new(301, 100),
+                    effects: Vec::new(),
+                    owner: None,
+                },
+            }),
+            Segment::Clip(Clip::new(
+                2,
+                1,
+                Seconds::new(301, 100),
+                Seconds::new(401, 100),
+            )),
+        ],
+    };
+    clamp_to_media(&mut t, &|_| Some(Seconds::from_integer(10)), fps);
+    let Segment::Clip(c) = &t.segments[0] else {
+        panic!("expected a clip")
+    };
+    assert_eq!(c.asset_out, Seconds::from_integer(1));
+    let Segment::Transition(tr) = &t.segments[2] else {
+        panic!("expected a transition")
+    };
+    assert!(matches!(
+        &tr.a,
+        TransitionSource::Clip { src_in, src_out, .. }
+            if *src_in == Seconds::from_integer(1) && *src_out == Seconds::from_integer(2)
+    ));
+}

@@ -47,14 +47,13 @@ edits. `crop_stable` also silently inspected only the first `Crop` effect.
   the dip round-trip fixture now satisfies transition invariants.
 - Docs: sequences/playhead/crop-keyframes pitfalls and registry guards updated;
   PLAN audit note updated.
-- Review follow-ups: `clamp_to_media` now folds gaps left by a dropped
-  sub-frame clip and shifts a transition clip side to stay contiguous with a
-  grid-snapped adjacent clip (or drops the transition when its side no longer
-  fits the media), with store save/load guards; stale duplicate-effect comment
-  corrected in `tui/tests/fx.rs`.
-- Quick gate (`scripts/check.sh --quick`): 4,936 passed, 0 failed, 0 ignored
-  before review follow-ups; follow-up clamp fixes covered by focused core/store
-  tests.
+- Review follow-ups: `clamp_to_media` folds gaps left by a dropped sub-frame
+  clip only when a segment dropped, and shifts transition clip sides to stay
+  contiguous with grid-snapped neighbouring clips (including across a gap and
+  after transition duration snap, or drops the transition when its side no
+  longer fits the media), with store save/load guards; stale duplicate-effect
+  comment corrected in `tui/tests/fx.rs`.
+- Quick gate (`scripts/check.sh --quick`): 4,944 passed, 0 failed, 0 ignored.
 - Residual risk: full release/demo integration gate runs once on merged main
   for the audit batch. `AGENTS.md` still says `Document::save` debug-asserts
   invariants; updating it needs approval.
