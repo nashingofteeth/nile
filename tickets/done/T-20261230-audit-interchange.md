@@ -57,4 +57,4 @@ append/track/force flags (S18 F18.7).
   missing-index import, ambiguous exact import match, detect-edits flag
   refusal plus direct `detect_edits_work` unit refusal and pitfall-guard
   contract.
-- Quick gate (`scripts/check.sh --quick`): 4,944 passed, 0 failed, 0 ignored.
+- Quick gate (`scripts/check.sh --quick`): 4,944 passed, 0 failed, 0 ignored (before final docs/dead-arm cleanup `db89daf6`; focused otio/contract tests passed after).
