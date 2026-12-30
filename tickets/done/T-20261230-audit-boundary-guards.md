@@ -41,7 +41,7 @@ from paths without `.review`.
 - Extend the bash self-tests and `test_standards_maintenance_contract.py`.
 
 ## Outcome
-- Branch `fix/audit-boundary-guards`.
+- Branch `fix/audit-boundary-guards`, commits `3fb9ed44` and `612c0379`.
 - `scripts/standards-boundaries.sh` filters ignored path components relative to
   the workspace root, so checkouts under `.review`/`.worktrees` still enforce
   the dependency allowlist. Internal dependencies are checked per crate
@@ -55,8 +55,8 @@ from paths without `.review`.
   `nle-store` refusal plus dev-only acceptance, and a forbidden external
   dependency under a `.review` path; Python maintenance contract tests cover
   the same guard paths plus the `.review` checkout.
-- Quick gate (`scripts/check.sh --quick`) on the branch before the follow-up
-  fixes: 4,929 passed, 0 failed, 0 ignored. The full `scripts/check.sh` gate
-  runs on `main` after merge; it is not claimed here as observed on the branch.
+- Quick gate (`scripts/check.sh --quick`): 4,929 passed, 0 failed, 0 ignored.
+  The full `scripts/check.sh` gate runs on `main` after merge; it is not
+  claimed here as observed on the branch.
 - Residual risk: the `.review` contract test copies the current repo, so the
   full Python maintenance suite remains the slower guard.
