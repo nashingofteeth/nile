@@ -313,6 +313,49 @@ EOF
   expect_fail "nle-protocol depends on nle-ffmpeg"
   restore
 
+  cat > "$tmp/crates/nle-protocol/Cargo.toml" <<'EOF'
+[package]
+name = "nle-protocol"
+
+[dependencies]
+serde.workspace = true
+nle-core = { package = "nle-store", path = "../nle-store" }
+EOF
+  expect_fail "renamed internal dependency uses actual package identity"
+  restore
+
+  cat > "$tmp/experts/clip/Cargo.toml" <<'EOF'
+[package]
+name = "clip-expert"
+
+[[bin]]
+name = "clipgen"
+path = "src/main.rs"
+
+[dependencies]
+nle-core = { path = "../../crates/nle-core" }
+nle-store = { path = "../../crates/nle-store" }
+EOF
+  expect_fail "expert runtime nle-store dependency"
+  restore
+
+  cat > "$tmp/experts/clip/Cargo.toml" <<'EOF'
+[package]
+name = "clip-expert"
+
+[[bin]]
+name = "clipgen"
+path = "src/main.rs"
+
+[dependencies]
+nle-core = { path = "../../crates/nle-core" }
+
+[dev-dependencies]
+nle-store = { path = "../../crates/nle-store" }
+EOF
+  expect_pass "expert dev-only nle-store dependency"
+  restore
+
   mkdir -p "$tmp.review"
   cp -R "$tmp" "$tmp.review/repo"
   cat > "$tmp.review/repo/crates/nle-core/Cargo.toml" <<'EOF'
@@ -346,6 +389,16 @@ EOF
   printf 'pub fn ok() {}\n' > "$tmp/crates/evil/src/lib.rs"
   expect_fail "fake CLI package name must not inherit the internal allowlist"
   rm -rf "$tmp/crates/evil"
+
+  cat > "$tmp/crates/nle-core/Cargo.toml" <<'EOF'
+[package]
+name = "wrong-core"
+
+[dependencies]
+serde.workspace = true
+EOF
+  expect_fail "known crate directory with wrong package name"
+  restore
 
   printf 'use std::fs;\n' > "$tmp/crates/nle-protocol/src/bad.rs"
   expect_fail "nle-protocol file I/O"
@@ -453,6 +506,16 @@ serde = "1"
 tokio = "1"
 EOF
   expect_fail "workspace dependency allowlist"
+  restore
+
+  cat > "$tmp/Cargo.toml" <<'EOF'
+[workspace]
+members = []
+
+[workspace.dependencies]
+serde = { package = "nle-store", path = "crates/nle-store" }
+EOF
+  expect_fail "renamed workspace dependency uses actual package identity"
   restore
 
   cat > "$tmp/crates/nle-ffmpeg/src/trim.rs" <<'EOF'
@@ -1409,6 +1472,15 @@ EXPERT_DEV_INTERNAL = EXPERT_INTERNAL | {"nle-store"}
 ALLOWED_WORKSPACE = ALLOWED_EXTERNAL
 
 
+def dependency_package(key: str, spec) -> str:
+    """Actual package name, honoring Cargo's `package = "..."` rename."""
+    if isinstance(spec, dict):
+        package = spec.get("package")
+        if isinstance(package, str):
+            return package
+    return key
+
+
 def dependency_tables(data: dict):
     for table in ("dependencies", "dev-dependencies", "build-dependencies"):
         deps = data.get(table)
@@ -1432,13 +1504,16 @@ if workspace.is_file():
     except tomllib.TOMLDecodeError as exc:
         add("Cargo.toml", 1, f"invalid TOML: {exc}")
     else:
-        for key in data.get("workspace", {}).get("dependencies", {}):
-            if key not in ALLOWED_WORKSPACE:
-                add(
-                    "Cargo.toml",
-                    1,
-                    f"workspace dependency {key!r} is not on the frozen allowlist",
-                )
+        workspace_deps = data.get("workspace", {}).get("dependencies", {})
+        if isinstance(workspace_deps, dict):
+            for key, spec in workspace_deps.items():
+                dep = dependency_package(key, spec)
+                if dep not in ALLOWED_WORKSPACE:
+                    add(
+                        "Cargo.toml",
+                        1,
+                        f"workspace dependency {dep!r} is not on the frozen allowlist",
+                    )
     for cargo in sorted(root.glob("**/Cargo.toml")):
         if any(part in {"target", ".git", ".worktrees", ".review"} for part in cargo.relative_to(root).parts):
             continue
@@ -1465,39 +1540,40 @@ if workspace.is_file():
         else:
             allowed_internal = set()
         for table, deps in dependency_tables(data):
-            for key in deps:
+            for key, spec in deps.items():
+                dep = dependency_package(key, spec)
                 if (
                     cargo.parent.name == "nle-core"
-                    and key == "tempfile"
+                    and dep == "tempfile"
                     and not table.endswith("dev-dependencies")
                 ):
                     add(rel, 1, "nle-core production dependencies must not include tempfile")
-                if key in expert_programs | expert_dirs | {"nle-expert-kit"} and cargo.parent.name in {
+                if dep in expert_programs | expert_dirs | {"nle-expert-kit"} and cargo.parent.name in {
                     "nle-core", "nle-store", "nle-ffmpeg", "nle-protocol", "nle-cli",
                     "nile-mcp",
                 }:
-                    add(rel, 1, f"nile crate must not depend on experts: {key}")
-                if key in ALLOWED_EXTERNAL:
+                    add(rel, 1, f"nile crate must not depend on experts: {dep}")
+                if dep in ALLOWED_EXTERNAL:
                     continue
-                if key in ALLOWED_INTERNAL:
+                if dep in ALLOWED_INTERNAL:
                     if is_expert and table.endswith("dev-dependencies"):
                         allowed = EXPERT_DEV_INTERNAL
                     elif is_expert:
                         allowed = EXPERT_INTERNAL
                     else:
                         allowed = allowed_internal
-                    if key in allowed:
+                    if dep in allowed:
                         continue
                     add(
                         rel,
                         1,
-                        f"{table} dependency {key!r} is not allowed for {package or rel}",
+                        f"{table} dependency {dep!r} is not allowed for {package or rel}",
                     )
                     continue
                 add(
                     rel,
                     1,
-                    f"{table} dependency {key!r} is not on the frozen allowlist"
+                    f"{table} dependency {dep!r} is not on the frozen allowlist"
                     " (add it to the script and record the justification)",
                 )
 
