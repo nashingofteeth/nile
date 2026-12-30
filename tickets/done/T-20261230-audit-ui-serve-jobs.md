@@ -43,8 +43,8 @@ finish writes (S20 F20.1) and mark-running failures blocking later queued jobs
 
 ## Outcome
 - Branch `fix/audit-ui-serve-jobs`, commits `f50dbf83`, `a5afe4f3`, `f4c27aa3`;
-  review fixes `0d615e11`, `d2b0ce8c`, `e68339d7`, `6a5546dc`, and this ticket
-  note.
+  review fixes `0d615e11`, `d2b0ce8c`, `e68339d7`, `6a5546dc`; second-round
+  fixes `07b419c5`, `64ba7406`, and this ticket note.
 - Implemented all acceptance items; added guards in core actions/parse/text/
   intent, CLI playhead/grammar/backpressure, TUI hints/extend/idle flush,
   expert-kit artifact/run, and job startup tests.
@@ -54,5 +54,9 @@ finish writes (S20 F20.1) and mark-running failures blocking later queued jobs
   and still starts the next queued job; `ArtifactStore::open` refuses
   symlinked ancestors; added the TUI applied-intent approval-label guard; and
   corrected playhead, text-split PLAN wording and paste helper docs.
-- Quick gate (`scripts/check.sh --quick`): 4,953 passed, 0 failed, 0 ignored.
-  (last run before review fixes; rerun pending).
+- Second-round review fixes: pending finishes are keyed by job id so two
+  failed terminal writes both stay terminal and retry deterministically;
+  ArtifactStore allows contained system symlink ancestors while still
+  refusing escaping ancestor links and leaf symlinks.
+- Quick gate (`scripts/check.sh --quick`): 4,953 passed, 0 failed, 0 ignored;
+  rerun pending after second-round review fixes (primary reruns).
