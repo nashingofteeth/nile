@@ -641,15 +641,7 @@ fn media_reference(ch: &Value, name: &str) -> Result<MediaRef, OtioError> {
             }
             match dur {
                 Some(rate) => Some(rate),
-                None => match (start, start_declared) {
-                    (Some(rate), _) => Some(rate),
-                    (None, true) => {
-                        return Err(OtioError::BadRate {
-                            name: name.to_string(),
-                        });
-                    }
-                    (None, false) => None,
-                },
+                None => start,
             }
         }
         None => None,

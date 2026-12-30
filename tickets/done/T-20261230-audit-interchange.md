@@ -39,7 +39,7 @@ append/track/force flags (S18 F18.7).
   return, and clap/work flag validation; update docs/PLAN/ticket.
 
 ## Outcome
-- Branch `fix/audit-interchange`, commit range `8281e595..HEAD`; review
+- Branch `fix/audit-interchange`, commit range `f36650d9..HEAD`; review
   follow-ups `25e42c56` (legal non-base sync state in OTIO lossy test),
   `651c7860` (detect work-function flag unit guard, corrected pitfall
   citation and contract test), and `c8f45f95` (ATEM unindexed partial
