@@ -24,7 +24,7 @@ edits. `crop_stable` also silently inspected only the first `Crop` effect.
       auditing only the first.
 - [x] Store/core/CLI hostile guards cover invariant load refusal, duplicate
       effects and a positive out-of-range playhead; docs/standards/PLAN/ticket
-      current; full gate passes.
+      current; branch quick gate passes (the full gate runs on merged main).
 
 ## Plan
 - Add `ProjectError::Invariant(#[from] InvariantError)` and run
@@ -62,10 +62,10 @@ edits. `crop_stable` also silently inspected only the first `Crop` effect.
   snapped or dropped neighbour cannot rewrite or delete the consumed clip's
   span and strand its annotation; `check_source_bounds` doc now describes the
   actual clamp paths; core clamp and store save/load guards added.
-- Quick gate (`scripts/check.sh --quick`): 4,944 passed, 0 failed, 0 ignored.
 - Residual risk: full release/demo integration gate runs once on merged main
   for the audit batch.
 - Open approval item (F02.1): `AGENTS.md:68` still says `Document::save`
   debug-asserts invariants although it now returns `ProjectError::Invariant`.
   Editing `AGENTS.md` requires approval, so this stays a documented residual
   until approved.
+- Quick gate (`scripts/check.sh --quick`): 4,946 passed, 0 failed, 0 ignored.
