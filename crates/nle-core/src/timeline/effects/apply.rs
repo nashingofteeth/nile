@@ -113,11 +113,9 @@ impl Effect {
                 let (x, y) = (next.x, next.y);
                 (
                     format!(
-                        "format=yuva420p,crop={}:{}:{x}:{y}{exact},\
+                        "format=yuva420p,crop={}:{}:{x}:{y}:exact=1,\
                          pad={fw}:{fh}:{x}:{y}:color=black@0",
-                        next.w,
-                        next.h,
-                        exact = if exact { ":exact=1" } else { "" },
+                        next.w, next.h,
                     ),
                     Picture {
                         content: next,
@@ -222,6 +220,36 @@ impl Effect {
 /// then the graph parser needs the whole value quoted, where a literal `'` is
 /// `'\''`. Escaping the graph level first would let it eat the option-level
 /// backslashes.
+/// Make a relative image-matte path local for ffmpeg's URL parser: a first
+/// component containing `:` (other than `file:`/`pipe:` or a real `scheme://`)
+/// gets `./`, matching `nle-ffmpeg`'s path policy without adding a dependency.
+fn local_movie_path(path: &str) -> String {
+    let p = std::path::Path::new(path);
+    let real_scheme = path.split_once("://").is_some_and(|(scheme, _)| {
+        !scheme.is_empty()
+            && scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+            && scheme
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+    });
+    let local_colon = !real_scheme
+        && matches!(
+            p.components().next(),
+            Some(std::path::Component::Normal(first))
+                if {
+                    let first = first.to_string_lossy();
+                    first.contains(':')
+                        && !first.starts_with("file:")
+                        && !first.starts_with("pipe:")
+                }
+        );
+    if local_colon {
+        format!("./{path}")
+    } else {
+        path.to_string()
+    }
+}
+
 fn escape_filter_path(path: &str) -> String {
     let mut option = String::with_capacity(path.len() + 4);
     for ch in path.chars() {
@@ -270,7 +298,7 @@ fn chain_impl(effects: &[Effect], canvas: (u32, u32), exact: bool, tag: &str) ->
             segments.push(format!("{pre}[{pre_label}]"));
             segments.push(format!(
                 "movie=filename='{}'[{raw}]",
-                escape_filter_path(path)
+                escape_filter_path(&local_movie_path(path))
             ));
             let source = match channel {
                 ImageMatteChannel::Luma => "format=gray",

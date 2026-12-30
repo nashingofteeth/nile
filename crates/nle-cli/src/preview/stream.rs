@@ -124,6 +124,36 @@ impl Drop for StreamJob {
     }
 }
 
+/// Keep every transition whole inside `[start, end)`: extending one boundary
+/// can enter another overlapping transition on another track, so iterate to a
+/// fixed point.
+fn snap_stream_bounds(
+    project: &Project,
+    mut start: Seconds,
+    mut end: Seconds,
+    total: Seconds,
+) -> (Seconds, Seconds) {
+    loop {
+        let mut changed = false;
+        for (blend_start, blend_end) in super::composite::transition_spans(project) {
+            if start > blend_start && start < blend_end {
+                start = blend_start;
+                changed = true;
+            }
+            if end > blend_start && end < blend_end {
+                let next = blend_end.min(total);
+                if next != end {
+                    end = next;
+                    changed = true;
+                }
+            }
+        }
+        if !changed {
+            return (start, end);
+        }
+    }
+}
+
 /// Start a video+audio MPEG-TS stream from `at`, at most [`STREAM_AHEAD`]
 /// seconds or the timeline end. The returned URL is ready for `Mpv::load`.
 pub(crate) fn start(project: &Project, at: Seconds) -> Result<StreamJob, PreviewError> {
@@ -131,18 +161,12 @@ pub(crate) fn start(project: &Project, at: Seconds) -> Result<StreamJob, Preview
     if at < Seconds::from_integer(0) || at >= total {
         return Err(PreviewError::Empty);
     }
-    let mut start = at;
-    let mut end = (at + Seconds::from_integer(STREAM_AHEAD)).min(total);
-    // `slice_tracks` requires a transition to stay whole. A playhead inside
-    // one snaps back to the blend start; the caller moves the model there.
-    for (blend_start, blend_end) in super::composite::transition_spans(project) {
-        if start > blend_start && start < blend_end {
-            start = blend_start;
-        }
-        if end > blend_start && end < blend_end {
-            end = blend_end.min(total);
-        }
-    }
+    let (start, end) = snap_stream_bounds(
+        project,
+        at,
+        (at + Seconds::from_integer(STREAM_AHEAD)).min(total),
+        total,
+    );
     if end <= start {
         return Err(PreviewError::Empty);
     }
@@ -362,4 +386,38 @@ mod tests {
         }
         assert!(freed, "the dropped stream no longer owns its port");
     }
+}
+
+#[test]
+fn snap_stream_bounds_keeps_overlapping_transitions_whole() {
+    use nle_core::timeline::{Segment, TrackKind, Transition, TransitionKind, TransitionSource};
+    let secs = Seconds::from_integer;
+    let mut p = Project::new();
+    p.fps = Some(secs(30));
+    let trans = |id, dur| {
+        Segment::Transition(Transition {
+            id,
+            dur,
+            kind: TransitionKind::Dissolve,
+            a: TransitionSource::Black,
+            b: TransitionSource::Black,
+        })
+    };
+    p.timeline.tracks[0].segments = vec![
+        Segment::Gap(nle_core::timeline::Gap {
+            duration: Seconds::new(1, 2),
+        }),
+        trans(1, Seconds::new(3, 2)), // [0.5, 2)
+    ];
+    let ti = p.timeline.add_track(TrackKind::Video);
+    p.timeline.tracks[ti].segments = vec![
+        Segment::Gap(nle_core::timeline::Gap { duration: secs(1) }),
+        trans(2, secs(2)), // [1, 3)
+    ];
+    let (start, end) = snap_stream_bounds(&p, Seconds::new(5, 2), secs(4), secs(4));
+    assert_eq!(
+        (start, end),
+        (Seconds::new(1, 2), secs(4)),
+        "the start snaps through both overlapping transitions to the earliest edge"
+    );
 }

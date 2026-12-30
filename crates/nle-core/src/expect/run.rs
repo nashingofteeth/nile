@@ -15,6 +15,7 @@ use super::{CheckOutcome, Ctx, failed, passed};
 pub(super) enum RunId {
     Clip(u32),
     Blend(u32),
+    Text(u32),
     Black,
 }
 
@@ -41,6 +42,7 @@ pub(super) fn runs(report: &RenderReport) -> Vec<Run> {
         let (id, asset) = match &span.source {
             FrameSource::Clip { clip, asset, .. } => (RunId::Clip(*clip), Some(*asset)),
             FrameSource::Blend { id, .. } => (RunId::Blend(*id), None),
+            FrameSource::Text { id } => (RunId::Text(*id), None),
             FrameSource::Black => (RunId::Black, None),
         };
         if let Some(last) = runs.last_mut()
@@ -71,6 +73,7 @@ fn describe_run(run: &Run) -> String {
             None => format!("clip #{id}"),
         },
         RunId::Blend(id) => format!("blend #{id}"),
+        RunId::Text(id) => format!("text #{id}"),
         RunId::Black => "black".to_string(),
     }
 }

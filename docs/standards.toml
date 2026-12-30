@@ -1492,7 +1492,7 @@ id = "PITFALLS.crop-keyframes.009"
 statement = "Rendering: one stack compiler, frame-aligned passes."
 kind = "enforced"
 doc = "docs/pitfalls/crop-keyframes.md#effect-keyframes"
-enforced_by = ["test:crates/nle-ffmpeg/src/graph/tests/effects.rs", "test:crates/nle-cli/tests/behaviour_keyed.rs", "test:crates/nle-cli/tests/behaviour_effects.rs"]
+enforced_by = ["test:crates/nle-ffmpeg/src/graph/tests/effects.rs", "test:crates/nle-cli/tests/behaviour_keyed.rs", "test:crates/nle-cli/tests/behaviour_effects.rs", "test:crates/nle-core/src/action/tests/parse.rs"]
 
 [[rule]]
 id = "PITFALLS.crop-keyframes.010"
@@ -2045,7 +2045,7 @@ id = "PITFALLS.mpv-ffmpeg.050"
 statement = "Use local_path_arg_os for OsString argv helpers so non-UTF-8 asset paths keep their bytes."
 kind = "enforced"
 doc = "docs/pitfalls/mpv-ffmpeg.md#paths"
-enforced_by = ["test:crates/nle-ffmpeg/src/paths.rs", "test:crates/nle-ffmpeg/src/sampling/tests/frames.rs", "test:crates/nle-ffmpeg/src/sampling/tests/audio.rs", "test:crates/nle-cli/src/waveform.rs", "test:crates/nle-cli/src/thumbnails.rs", "test:crates/nle-cli/src/filmstrip.rs", "test:crates/nle-cli/src/cmd/sheet.rs", "script:scripts/standards-boundaries.sh"]
+enforced_by = ["test:crates/nle-ffmpeg/src/paths.rs", "test:crates/nle-ffmpeg/src/detect.rs", "test:crates/nle-core/src/timeline/tests/effects.rs", "test:crates/nle-ffmpeg/src/sampling/tests/frames.rs", "test:crates/nle-ffmpeg/src/sampling/tests/audio.rs", "test:crates/nle-cli/src/waveform.rs", "test:crates/nle-cli/src/thumbnails.rs", "test:crates/nle-cli/src/filmstrip.rs", "test:crates/nle-cli/src/cmd/sheet.rs", "script:scripts/standards-boundaries.sh"]
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.051"
@@ -2451,7 +2451,7 @@ id = "PITFALLS.render-report.002"
 statement = "The frame map is piecewise, not per frame."
 kind = "enforced"
 doc = "docs/pitfalls/render-report.md#render-reports"
-enforced_by = ["test:crates/nle-core/src/report.rs"]
+enforced_by = ["test:crates/nle-core/src/report.rs", "test:crates/nle-core/src/expect/tests/cam.rs"]
 
 [[rule]]
 id = "PITFALLS.render-report.003"

@@ -198,6 +198,7 @@ impl RenderReport {
                 source: checked_source_time(*source_start, *speed, offset)?,
             },
             FrameSource::Blend { id, .. } => FrameLocation::Blend { timeline, id: *id },
+            FrameSource::Text { id } => FrameLocation::Text { timeline, id: *id },
             FrameSource::Black => FrameLocation::Black { timeline },
         })
     }
@@ -277,6 +278,11 @@ pub enum FrameSource {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         b: Option<SourceSide>,
     },
+    /// An opaque rendered text card (a full-frame picture, not black).
+    Text {
+        /// Text segment id.
+        id: u32,
+    },
     /// Black (a gap, or no video at this point).
     Black,
 }
@@ -313,6 +319,13 @@ pub enum FrameLocation {
         /// Timeline time of the output frame.
         timeline: Seconds,
         /// Transition (segment) id.
+        id: u32,
+    },
+    /// An opaque text card.
+    Text {
+        /// Timeline time of the output frame.
+        timeline: Seconds,
+        /// Text segment id.
         id: u32,
     },
     /// Black.
@@ -392,7 +405,7 @@ fn topmost_source(project: &Project, at: Seconds, until: Seconds) -> Option<Fram
             // title card is its own full-frame picture.
             Segment::Text(text) => {
                 if text.style.background.is_some() {
-                    return Some(FrameSource::Black);
+                    return Some(FrameSource::Text { id: text.id });
                 }
                 continue;
             }
@@ -633,6 +646,30 @@ mod tests {
                 timeline: Seconds::from_integer(i64::MAX),
             }),
             "the nearest-safe whole second, not a panic"
+        );
+    }
+
+    #[test]
+    fn an_opaque_text_card_is_its_own_source_not_black() {
+        let text = Segment::Text(crate::timeline::TextSegment {
+            id: 9,
+            duration: Seconds::from_integer(1),
+            text: "Card".into(),
+            style: crate::timeline::TextStyle {
+                background: Some(crate::timeline::Rgb::WHITE),
+                ..Default::default()
+            },
+        });
+        let project = project(vec![track(vec![text])]);
+        let report = RenderReport::build(&project, Path::new("out.mp4"), 30, None);
+        assert_eq!(report.frame_map.len(), 1);
+        assert_eq!(report.frame_map[0].source, FrameSource::Text { id: 9 });
+        assert_eq!(
+            report.locate(0),
+            Some(FrameLocation::Text {
+                timeline: Seconds::from_integer(0),
+                id: 9,
+            })
         );
     }
 

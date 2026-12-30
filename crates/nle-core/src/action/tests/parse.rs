@@ -202,7 +202,7 @@ fn crop_is_a_percentage_window() {
     );
     assert_eq!(
         Effect::chain(std::slice::from_ref(&effect), (1920, 1080)),
-        "format=yuva420p,crop=960:540:480:270,\
+        "format=yuva420p,crop=960:540:480:270:exact=1,\
          pad=1920:1080:480:270:color=black@0"
     );
     assert_eq!(effect.details(), "50×50 @ 25,25");
@@ -225,7 +225,7 @@ fn crop_is_a_percentage_window() {
     };
     assert_eq!(
         Effect::chain(std::slice::from_ref(&effect), (1920, 1080)),
-        "format=yuva420p,crop=1728:810:192:270,\
+        "format=yuva420p,crop=1728:810:192:270:exact=1,\
          pad=1920:1080:192:270:color=black@0"
     );
 }
@@ -254,7 +254,7 @@ fn scale_is_percentages_with_a_100_default() {
     // 1080 rows, then padded left/right to the canvas.
     assert_eq!(
         Effect::chain(std::slice::from_ref(&effect), (1920, 1080)),
-        "format=yuva420p,scale=960:2160,crop=960:1080:0:540,\
+        "format=yuva420p,scale=960:2160,crop=960:1080:0:540:exact=1,\
          pad=1920:1080:480:0:color=black@0"
     );
     assert_eq!(effect.details(), "50% × 200%");
@@ -289,7 +289,7 @@ fn crop_after_scale_resolves_against_the_scaled_picture() {
     assert_eq!(
         Effect::chain(&effects, (320, 240)),
         "format=yuva420p,scale=160:120,pad=320:240:80:60:color=black@0,\
-         format=yuva420p,crop=112:120:128:60,pad=320:240:128:60:color=black@0"
+         format=yuva420p,crop=112:120:128:60:exact=1,pad=320:240:128:60:color=black@0"
     );
     assert!(Effect::masks(&effects, (320, 240)));
 }
@@ -310,13 +310,13 @@ fn offset_moves_the_picture_on_the_canvas() {
     let right = Effect::offset(10.0, 0.0);
     assert_eq!(
         Effect::chain(std::slice::from_ref(&right), (640, 360)),
-        "format=yuva420p,crop=576:360:0:0,pad=640:360:64:0:color=black@0"
+        "format=yuva420p,crop=576:360:0:0:exact=1,pad=640:360:64:0:color=black@0"
     );
     // -5% of 360 = 18 px up.
     let up = Effect::offset(0.0, -5.0);
     assert_eq!(
         Effect::chain(std::slice::from_ref(&up), (640, 360)),
-        "format=yuva420p,crop=640:342:0:18,pad=640:360:0:0:color=black@0"
+        "format=yuva420p,crop=640:342:0:18:exact=1,pad=640:360:0:0:color=black@0"
     );
     assert!(Effect::masks(&[effect], (640, 360)));
 
@@ -365,7 +365,7 @@ fn offset_counts_the_distance_to_the_edge() {
     // 192 px to the right edge is 154 px, leaving a 38 px strip.
     let chain = Effect::chain(&effects, (320, 240));
     assert!(
-        chain.ends_with("crop=38:120:0:0,pad=320:240:282:60:color=black@0"),
+        chain.ends_with("crop=38:120:0:0:exact=1,pad=320:240:282:60:color=black@0"),
         "{chain}"
     );
 

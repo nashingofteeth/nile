@@ -88,6 +88,9 @@ pub(super) fn check_cam(
                     );
                 }
             }
+            FrameSource::Text { id } => {
+                return failed(out, format!("frame {from} is text #{id}"));
+            }
             FrameSource::Black => return failed(out, format!("frame {from} is black")),
         }
     }
@@ -142,6 +145,11 @@ pub(super) fn check_absent(
                         out,
                         format!("frame {from} is blend #{id} with a black side"),
                     );
+                }
+            }
+            FrameSource::Text { id } => {
+                if black {
+                    return failed(out, format!("frame {from} is text #{id}, not black"));
                 }
             }
             FrameSource::Black => {

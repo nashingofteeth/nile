@@ -708,6 +708,11 @@ fn an_image_matte_is_a_discrete_validated_alpha_subgraph() {
         chain.contains("movie=filename='/masks/it\\'\\''s.png'[v0_im0_raw]"),
         "{chain}"
     );
+    let relative = Effect::chain_tagged(&[Effect::image_matte("a:b.png".into())], (320, 240), "v0");
+    assert!(
+        relative.contains("movie=filename='./a\\:b.png'[v0_im0_raw]"),
+        "a relative colon mask must be forced local: {relative}"
+    );
     assert!(
         chain.contains("[v0_im0_raw]format=gray,scale=320:240,setpts=PTS-STARTPTS[v0_im0_mask]"),
         "{chain}"

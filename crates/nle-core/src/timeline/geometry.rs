@@ -322,10 +322,9 @@ pub(super) fn scale_content(
         offset_y: sy as f64 + (picture.map.offset_y - content.y as f64) * ky,
     };
     let mut chain = String::from("format=yuva420p");
-    let exact_flag = if exact { ":exact=1" } else { "" };
     if !content.is_full(canvas) {
         chain += &format!(
-            ",crop={}:{}:{}:{}{exact_flag}",
+            ",crop={}:{}:{}:{}:exact=1",
             content.w, content.h, content.x, content.y
         );
     }
@@ -338,7 +337,7 @@ pub(super) fn scale_content(
     // The scaled picture can stick out of the canvas: crop the overflow.
     if next.x != sx || next.y != sy || next.w != sw || next.h != sh {
         chain += &format!(
-            ",crop={}:{}:{}:{}{exact_flag}",
+            ",crop={}:{}:{}:{}:exact=1",
             next.w,
             next.h,
             next.x - sx,
@@ -367,7 +366,7 @@ pub(super) fn offset_content(
     ypct: f64,
     canvas: (u32, u32),
     picture: Picture,
-    exact: bool,
+    _exact: bool,
 ) -> (String, Picture) {
     let content = picture.content;
     if content.is_empty() {
@@ -429,15 +428,14 @@ pub(super) fn offset_content(
         ..picture.map
     };
     let mut chain = String::from("format=yuva420p");
-    let exact = if exact { ":exact=1" } else { "" };
     if !content.is_full(canvas) {
         chain += &format!(
-            ",crop={}:{}:{}:{}{exact}",
+            ",crop={}:{}:{}:{}:exact=1",
             content.w, content.h, content.x, content.y
         );
     }
     if vw != content.w || vh != content.h {
-        chain += &format!(",crop={vw}:{vh}:{sx}:{sy}{exact}");
+        chain += &format!(",crop={vw}:{vh}:{sx}:{sy}:exact=1");
     }
     chain += &format!(",pad={fw}:{fh}:{}:{}:color=black@0", next.x, next.y);
     (

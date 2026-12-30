@@ -439,6 +439,9 @@ fn check_subject_frame(
                 format!("frame {frame} is a blend; subject-in-frame has no single source picture"),
             ));
         }
+        FrameLocation::Text { id, .. } => {
+            return Err((true, format!("frame {frame} is text #{id}, not a clip")));
+        }
         FrameLocation::Black { .. } => {
             return Err((true, format!("frame {frame} is black")));
         }

@@ -8,13 +8,12 @@
 //! [`build_args`], so both are unit-testable without spawning ffmpeg —
 //! mirroring `trim::build_args`. Only [`detect`] touches a process.
 
+use std::ffi::OsString;
 use std::path::Path;
 use std::process::Command;
 
 use nle_core::time::{Seconds, format_seconds};
 use thiserror::Error;
-
-use crate::paths::local_path_arg;
 
 /// Why a detection pass could not produce a [`Detection`].
 #[derive(Debug, Error)]
@@ -71,7 +70,7 @@ pub struct Detection {
 /// Build the ffmpeg argv. Exposed so tests can inspect the command without
 /// running it. The `-vf` value carries ffmpeg-level `'` quoting around the
 /// `select` expression: its comma would otherwise split the filtergraph.
-pub fn build_args(path: &Path, opts: &DetectOptions) -> Vec<String> {
+pub fn build_args(path: &Path, opts: &DetectOptions) -> Vec<OsString> {
     let filter = format!(
         "blackdetect=d={}:pix_th={},select='gt(scene,{})',showinfo",
         format_seconds(&opts.black_min),
@@ -84,10 +83,10 @@ pub fn build_args(path: &Path, opts: &DetectOptions) -> Vec<String> {
         "-v".into(),
         "info".into(),
         "-i".into(),
-        local_path_arg(path),
+        crate::paths::local_path_arg_os(path),
         "-an".into(),
         "-vf".into(),
-        filter,
+        filter.into(),
         "-f".into(),
         "null".into(),
         "--".into(),
@@ -202,15 +201,16 @@ mod tests {
                 black_pix: 0.08,
             },
         );
-        assert!(args.contains(&"/tmp/a b.mp4".to_string()));
+        assert!(args.contains(&OsString::from("/tmp/a b.mp4")));
         let vf = args.iter().position(|a| a == "-vf").map(|i| &args[i + 1]);
         let vf = vf.expect("-vf present");
+        let vf = vf.to_str().unwrap();
         assert!(vf.contains("blackdetect=d=0.2:pix_th=0.08"));
         assert!(vf.contains("select='gt(scene,0.35)'"));
         assert!(vf.contains("showinfo"));
         assert_eq!(
             &args[args.len() - 2..],
-            ["--".to_string(), "-".to_string()],
+            [OsString::from("--"), OsString::from("-")],
             "the fixed `-` sink still follows the `--` convention"
         );
     }
@@ -221,7 +221,20 @@ mod tests {
         // `a:b.mp4` as protocol `a`. `build_args` must prefix `./`.
         let args = build_args(Path::new("a:b.mp4"), &DetectOptions::default());
         let i = args.iter().position(|a| a == "-i").expect("-i present");
-        assert_eq!(args[i + 1], "./a:b.mp4", "{args:?}");
+        assert_eq!(args[i + 1], OsString::from("./a:b.mp4"), "{args:?}");
         assert!(!args.iter().any(|a| a == "a:b.mp4"), "{args:?}");
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn build_args_preserves_non_utf8_input_path_bytes() {
+    use std::os::unix::ffi::OsStringExt;
+    let path = std::path::PathBuf::from(OsString::from_vec(vec![
+        b'a', 0xff, b':', b'b', b'.', b'm', b'p', b'4',
+    ]));
+    let args = build_args(&path, &DetectOptions::default());
+    let i = args.iter().position(|a| a == "-i").expect("-i present");
+    let raw = args[i + 1].clone().into_vec();
+    assert_eq!(raw, b"./a\xff:b.mp4");
 }

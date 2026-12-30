@@ -193,7 +193,7 @@ editing (`i/o`, `I/O`, `s`, `_`, `dd/D`, `yy/p/P`, `u`), and extend
   F12/F14). The 2026-12-22 audit ledger (S00–S21) is closed with 0 open
   findings after all remediation slices merged; the only environment gap is
   the local gate's missing `shellcheck` (CI runs it), and each fix retains its
-  repro guard against the current tree. The 2026-12-30 ledger's first slice (`T-20261230-audit-keyed-rationals`) landed checked keyed-effect retime/scale/origin arithmetic (origin bound included), `split_left_at`/proxy source checks and typed refusals through core edits, previews and OTIO baking.
+  repro guard against the current tree. The 2026-12-30 ledger's first slice (`T-20261230-audit-keyed-rationals`) landed checked keyed-effect retime/scale/origin arithmetic (origin bound included), `split_left_at`/proxy source checks and typed refusals through core edits, previews and OTIO baking. `T-20261230-audit-render-media` guards matte/detect paths, previews audio-only material and overlapping blends, bumps `RENDER_VERSION`, emits exact static crop filters and reports opaque text cards distinctly.
 - Old fixture-cache keys are never pruned (only `*.tmp-*` debris); `cargo
   clean` is the escape hatch.
 - `AGENTS.md` is capped at 131 lines by `scripts/line-budget.txt`; `docs/standards.toml` + `scripts/standards.sh`/`doc-budget.sh` guard rules and docs ceilings; standards plan `T-20261217-standards-as-checks` closed after Slices 0–4, agent feedback, boundary/invariant follow-ups and a rationale audit (401 enforced, 0 enforceable, 0 code-shape, 26 rationale); ongoing rationale owners are `T-20261217-standards-manual-rationale` (8) and `T-20261217-standards-rationale-maintenance` (18).

@@ -161,3 +161,16 @@ fn a_missing_group_is_unverifiable() {
     assert_eq!(outcome.result, CheckResult::Unverifiable);
     assert!(outcome.detail.unwrap().contains("group #9"));
 }
+
+#[test]
+fn text_cards_are_neither_an_asset_nor_black() {
+    let project = project_with(vec![track(vec![clip(1, 1, 10)])]);
+    let report = report(&[(150, FrameSource::Text { id: 7 })]);
+    let cam_out = evaluate(&project, &report, &range(cam(Some(1), None, 0), 0, 5));
+    assert_eq!(cam_out.result, CheckResult::Fail);
+    assert!(cam_out.detail.unwrap().contains("text #7"));
+    let black_only = absent(None, None, true, 0);
+    let absent_out = evaluate(&project, &report, &range(black_only, 0, 5));
+    assert_eq!(absent_out.result, CheckResult::Fail);
+    assert!(absent_out.detail.unwrap().contains("text #7"));
+}
