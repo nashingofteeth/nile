@@ -363,7 +363,7 @@ pub(super) fn run(
             _ => ready_ranges.push((unit.start, unit.end)),
         }
     }
-    if !ready_ranges.is_empty() {
+    if scope.is_some() && !ready_ranges.is_empty() {
         let segs = assemble(project, units, &rendered)?;
         let build = PreviewBuild {
             url: super::edl_from_segments(project, project_path, &segs)?,
