@@ -7,7 +7,7 @@ use crate::mpv::Mpv;
 
 use super::super::super::App;
 use super::super::super::actions::{
-    persist_and_refresh, persist_with_ui, refresh_after_persist, select_sequence,
+    persist_and_refresh, persist_with_ui, select_sequence, set_audio_and_refresh,
 };
 use super::super::super::sequences::{open_sequences, sequence_line};
 use super::super::pool::leave_pool_command;
@@ -267,18 +267,8 @@ fn sequence_audio(app: &mut App, player: &dyn Mpv, f: &mut action::Flags) -> Opt
     if let Some(fade_out) = fade_out {
         audio.fade_out = fade_out;
     }
-    app.playhead = app.project.set_playhead(app.playhead);
-    match app.project.set_audio(audio) {
-        Ok(desc) => {
-            // `set_audio` already wrote the project and its history;
-            // mark only those two seen before refreshing so it does not
-            // read our own write as foreign. The register was untouched,
-            // so a `nile yank` must stay foreign.
-            app.note_project();
-            app.note_history();
-            refresh_after_persist(app, player);
-            Some(desc)
-        }
+    match set_audio_and_refresh(app, player, audio) {
+        Ok(desc) => Some(desc),
         Err(e) => Some(audio_failed(app, e)),
     }
 }

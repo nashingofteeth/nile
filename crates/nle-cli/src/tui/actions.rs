@@ -486,6 +486,45 @@ fn persist_and_refresh_outcome(app: &mut App, player: &dyn Mpv) -> PersistOutcom
     PersistOutcome::Saved
 }
 
+/// Set the active sequence's audio post and refresh the monitor. Direct
+/// sessions save the pair themselves, so flush the live cursor first and
+/// restore the exact pre-command document/cursor if the change is refused.
+/// Remote sessions move the server cursor only after the audio RPC succeeds,
+/// so a refusal leaves both cursors untouched.
+pub(crate) fn set_audio_and_refresh(
+    app: &mut App,
+    player: &dyn Mpv,
+    audio: nle_core::AudioSettings,
+) -> Result<String, crate::session::SessionError> {
+    let live_before = app.playhead;
+    let remote = app.project.is_remote();
+    let snapshot = if remote {
+        None
+    } else {
+        let snapshot = app.project.snapshot_document();
+        app.playhead = app.project.set_playhead(app.playhead);
+        snapshot
+    };
+    match app.project.set_audio(audio) {
+        Ok(desc) => {
+            if remote {
+                app.playhead = app.project.set_playhead(app.playhead);
+            }
+            app.note_project();
+            app.note_history();
+            refresh_after_persist(app, player);
+            Ok(desc)
+        }
+        Err(error) => {
+            if let Some(snapshot) = snapshot {
+                app.project.restore_document(snapshot);
+            }
+            app.playhead = live_before;
+            Err(error)
+        }
+    }
+}
+
 /// Refresh the caches and monitor after a save that already landed. Also used
 /// by commands whose `Session` write saved the project/history pair itself.
 pub(crate) fn refresh_after_persist(app: &mut App, player: &dyn Mpv) {
