@@ -827,26 +827,25 @@ fn apply_adopting_format(
         )
     });
     let adopted = project.adopt_inserted_format(track, segments)?;
+    let mut adoption_warnings = Vec::new();
     if adopted {
         // Bring pre-existing clips onto the adopted grid before History::apply
         // snapshots the before state; otherwise the next save clamps them
         // outside the stack and undo/redo loses its match. Re-anchor/drop
-        // annotations those clips held, report the clamp notes, and move
-        // existing history snapshots onto the same grid (or re-baseline if
-        // segments drop).
+        // annotations those clips held, hold the clamp notes until the edit
+        // survives so a restore does not report repairs of the restored
+        // project, and move existing history snapshots onto the same grid (or
+        // re-baseline if segments drop).
         let before_tracks = project.timeline.tracks.clone();
-        let clamp_notes = crate::edit::clamp_project(project);
-        let annotation_notes = crate::edit::clamp_annotations(project, &before_tracks);
-        history.extend_warnings(clamp_notes.into_iter().chain(annotation_notes));
+        adoption_warnings.extend(crate::edit::clamp_project(project));
+        adoption_warnings.extend(crate::edit::clamp_annotations(project, &before_tracks));
         if !history.clamp_snapshots(project, old_fps) {
             if let Some((fps, video, tracks, annotations, previous_history)) = previous {
-                let warnings = history.drain_warnings();
                 project.fps = fps;
                 project.video = video;
                 project.timeline.tracks = tracks;
                 project.annotations = annotations;
                 *history = previous_history;
-                history.restore_warnings(warnings);
             }
             return Err(EditError::History(
                 "format adoption could not preserve the in-flight batch history".to_string(),
@@ -856,7 +855,9 @@ fn apply_adopting_format(
     let result = build(project)
         .and_then(|(batch, shift)| apply_shifted(project, history, batch, from, shift));
     let keep_change = result.as_ref().is_ok_and(|outcome| outcome.changed);
-    if !keep_change && let Some((fps, video, tracks, annotations, previous_history)) = previous {
+    if keep_change {
+        history.extend_warnings(adoption_warnings);
+    } else if let Some((fps, video, tracks, annotations, previous_history)) = previous {
         let warnings = history.drain_warnings();
         project.fps = fps;
         project.video = video;
