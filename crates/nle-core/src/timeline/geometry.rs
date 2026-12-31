@@ -1,6 +1,10 @@
 //! The effect chain's geometry tracker: the visible box and source projection
 //! shared by the static chain, checks and the monitor.
 
+use crate::project::Fit;
+
+use super::Effect;
+
 /// One elliptical alpha matte in the tracker's canvas pixels.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct EllipseMask {
@@ -75,6 +79,97 @@ impl EffectGeometry {
         }
         Self { picture }
     }
+    /// Map a source-space geometry (resolved on a `scale`× supersampled
+    /// source canvas) through the sequence fit onto the output `canvas`.
+    /// The box and matte ellipse land in output pixels, and the projection
+    /// maps normalized source coordinates to output pixels, so adjustment
+    /// layers can compose on the composite like export.
+    pub(crate) fn fitted(
+        self,
+        source: (u32, u32),
+        fit: Fit,
+        canvas: (u32, u32),
+        scale: u32,
+    ) -> Self {
+        let compress = f64::from(scale.max(1));
+        let (sw, sh) = (f64::from(source.0), f64::from(source.1));
+        let (cw, ch) = (f64::from(canvas.0), f64::from(canvas.1));
+        if sw <= 0.0 || sh <= 0.0 || cw <= 0.0 || ch <= 0.0 {
+            return Self {
+                picture: Picture {
+                    content: Content::empty(),
+                    changed: true,
+                    ..self.picture
+                },
+            };
+        }
+        let (sx, sy, ox, oy) = match fit {
+            Fit::Stretch => (cw / sw, ch / sh, 0.0, 0.0),
+            Fit::Contain => {
+                let s = (cw / sw).min(ch / sh);
+                (s, s, (cw - sw * s) / 2.0, (ch - sh * s) / 2.0)
+            }
+            Fit::Cover => {
+                let s = (cw / sw).max(ch / sh);
+                (s, s, -(sw * s - cw) / 2.0, -(sh * s - ch) / 2.0)
+            }
+        };
+        let content = self.picture.content;
+        let x0 = (ox + content.x as f64 / compress * sx).round() as i64;
+        let y0 = (oy + content.y as f64 / compress * sy).round() as i64;
+        let x1 = (ox + (content.x + content.w) as f64 / compress * sx).round() as i64;
+        let y1 = (oy + (content.y + content.h) as f64 / compress * sy).round() as i64;
+        let left = x0.clamp(0, i64::from(canvas.0));
+        let top = y0.clamp(0, i64::from(canvas.1));
+        let right = x1.clamp(0, i64::from(canvas.0)).max(left);
+        let bottom = y1.clamp(0, i64::from(canvas.1)).max(top);
+        let (w, h) = (right - left, bottom - top);
+        let content = if w == 0 || h == 0 {
+            Content::empty()
+        } else {
+            Content {
+                x: left,
+                y: top,
+                w,
+                h,
+            }
+        };
+        let map = Map {
+            scale_x: self.picture.map.scale_x / compress * sx,
+            offset_x: ox + self.picture.map.offset_x / compress * sx,
+            scale_y: self.picture.map.scale_y / compress * sy,
+            offset_y: oy + self.picture.map.offset_y / compress * sy,
+        };
+        let mask = MaskState {
+            ellipse: self.picture.mask.ellipse.map(|e| EllipseMask {
+                cx: ox + e.cx / compress * sx,
+                cy: oy + e.cy / compress * sy,
+                rx: e.rx / compress * sx,
+                ry: e.ry / compress * sy,
+            }),
+            unmodeled: self.picture.mask.unmodeled,
+        };
+        Self {
+            picture: Picture {
+                content,
+                map,
+                changed: self.picture.changed,
+                mask,
+            },
+        }
+    }
+
+    /// Apply a resolved static effect stack to this geometry on the output
+    /// `canvas` pixels, reusing the export's picture tracker so adjustment
+    /// crop/scale/offset/matte compose exactly like the graph.
+    pub(crate) fn applied(self, effects: &[Effect], canvas: (u32, u32)) -> Self {
+        let mut picture = self.picture;
+        for effect in effects {
+            picture = effect.apply(canvas, picture, false).1;
+        }
+        Self { picture }
+    }
+
     /// The visible picture box on the canvas: `(x, y, w, h)` in pixels.
     pub fn visible(&self) -> (i64, i64, i64, i64) {
         let content = self.picture.content;

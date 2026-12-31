@@ -738,3 +738,36 @@ fn subject_in_frame_is_unverifiable_when_the_source_moved() {
     assert_eq!(outcome.result, CheckResult::Unverifiable, "{outcome:?}");
     assert!(outcome.detail.unwrap().contains("source changed"));
 }
+
+#[test]
+fn subject_in_frame_accounts_for_adjustment_geometry() {
+    let mut report = report_at(s(5), &[(5, shot(1, 1))]);
+    report.canvas = Some(VideoSettings {
+        width: 1920,
+        height: 1080,
+    });
+    let product = subject_fixture(
+        s(5),
+        5,
+        vec![detected(300_000, 300_000, 200_000, 200_000, 1000)],
+    );
+    let stores = subject_stores(&product);
+    let expect = range(subject(&product.hash(), "face", None, 5.0, 1.0), 0, 1);
+    let run = |effects: Vec<Effect>| {
+        let adjustment = Segment::Adjustment(crate::timeline::AdjustmentSegment {
+            id: 50,
+            duration: s(10),
+            effects,
+        });
+        let project = project_with(vec![track(vec![clip(1, 1, 10)]), track(vec![adjustment])]);
+        evaluate_with(&project, &report, &expect, &stores)
+    };
+    // An inset adjustment crop keeps the centred box inside the visible window.
+    let outcome = run(vec![Effect::crop(10.0, 10.0, 80.0, 80.0)]);
+    assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
+    // The right-half adjustment crop cuts the visible window at 50%, pushing
+    // the 30..50% box onto the edge of the delivered picture.
+    let outcome = run(vec![Effect::crop(0.0, 0.0, 50.0, 100.0)]);
+    assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
+    assert!(outcome.detail.unwrap().contains("margin"));
+}

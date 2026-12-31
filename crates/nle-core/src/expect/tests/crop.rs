@@ -765,7 +765,11 @@ fn crop_stable_handles_an_unrepresentable_key_span() {
         origin: Seconds::from_integer(0),
     };
     let project = project_with(vec![track(vec![clip_with(vec![effect])])]);
-    assert!(project.validate().is_ok(), "the hostile fixture is valid: {:?}", project.validate());
+    assert!(
+        project.validate().is_ok(),
+        "the hostile fixture is valid: {:?}",
+        project.validate()
+    );
     let report = report(&[(150, shot(1, 1))]);
     let expect = Expectation::CropStable {
         max_move_pct_per_sec: 25.0,
@@ -777,4 +781,100 @@ fn crop_stable_handles_an_unrepresentable_key_span() {
         outcome.detail.unwrap().contains("too large to represent"),
         "the detail names the unrepresentable span"
     );
+}
+
+#[test]
+fn work_in_frame_accounts_for_adjustment_geometry() {
+    let mut report = report(&[(150, shot(1, 1))]);
+    report.canvas = Some(VideoSettings {
+        width: 1920,
+        height: 1080,
+    });
+    let expect = range(Expectation::WorkInFrame { margin_pct: 5.0 }, 0, 5);
+    let run = |effects: Vec<Effect>, fit: Fit, canvas: Option<VideoSettings>| {
+        let mut report = report.clone();
+        report.fit = fit;
+        report.canvas = canvas;
+        let adjustment = Segment::Adjustment(crate::timeline::AdjustmentSegment {
+            id: 50,
+            duration: s(10),
+            effects,
+        });
+        let project = project_with(vec![track(vec![clip(1, 1, 10)]), track(vec![adjustment])]);
+        evaluate(&project, &report, &expect)
+    };
+    let canvas = Some(VideoSettings {
+        width: 1920,
+        height: 1080,
+    });
+
+    // The adjustment crop insets the composite evenly: inside the margin.
+    let outcome = run(
+        vec![Effect::crop(10.0, 10.0, 80.0, 80.0)],
+        Fit::Stretch,
+        canvas.clone(),
+    );
+    assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
+    // An edge crop moves the delivered picture onto the canvas edge and fails,
+    // even though the underlying clip itself has no effects.
+    let outcome = run(
+        vec![Effect::crop(0.0, 0.0, 50.0, 100.0)],
+        Fit::Stretch,
+        canvas.clone(),
+    );
+    assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
+    assert!(outcome.detail.unwrap().contains("margin"));
+    // Adjustment scale/offset/matte compose in output canvas pixels too.
+    let outcome = run(
+        vec![Effect::scale(50.0, 50.0)],
+        Fit::Stretch,
+        canvas.clone(),
+    );
+    assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
+    let outcome = run(
+        vec![Effect::offset(50.0, 0.0)],
+        Fit::Stretch,
+        canvas.clone(),
+    );
+    assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
+    assert!(outcome.detail.unwrap().contains("margin"));
+    let outcome = run(
+        vec![Effect::matte(25.0, 25.0, 50.0, 50.0, 0.0)],
+        Fit::Stretch,
+        canvas.clone(),
+    );
+    assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
+    let outcome = run(
+        vec![Effect::matte(0.0, 0.0, 50.0, 50.0, 0.0)],
+        Fit::Stretch,
+        canvas,
+    );
+    assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
+    assert!(outcome.detail.unwrap().contains("margin"));
+
+    // Cover and contain still fit first, then the adjustment applies on the
+    // fitted output; without the report canvas the adjustment is unverifiable.
+    let cover_canvas = Some(VideoSettings {
+        width: 640,
+        height: 480,
+    });
+    let outcome = run(
+        vec![Effect::crop(10.0, 10.0, 80.0, 80.0)],
+        Fit::Cover,
+        cover_canvas.clone(),
+    );
+    assert_eq!(outcome.result, CheckResult::Pass, "cover: {outcome:?}");
+    let outcome = run(
+        vec![Effect::crop(0.0, 0.0, 50.0, 100.0)],
+        Fit::Cover,
+        cover_canvas,
+    );
+    assert_eq!(outcome.result, CheckResult::Fail, "cover: {outcome:?}");
+    let outcome = run(
+        vec![Effect::crop(10.0, 10.0, 80.0, 80.0)],
+        Fit::Stretch,
+        None,
+    );
+    assert_eq!(outcome.result, CheckResult::Unverifiable, "{outcome:?}");
+    assert!(outcome.detail.unwrap().contains("canvas"));
 }
