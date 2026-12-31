@@ -112,6 +112,9 @@ pub enum AtemError {
     /// No part produced a program cut.
     #[error("switcher log has no program cuts")]
     NoCuts,
+    /// An unindexed re-declared source cannot get a fresh `u32` index.
+    #[error("switcher log source index overflows")]
+    SourceIndexOverflow,
 }
 
 fn records(text: &str) -> Result<Vec<Record>, AtemError> {
@@ -361,7 +364,7 @@ pub fn parse_log(text: &str, fps: Seconds) -> Result<Log, AtemError> {
         if let Some(prev) = headers.last() {
             match (media_start, prev.media_start) {
                 (Some(now), Some(before)) if now >= 0 && before >= 0 => {
-                    if now <= before + 1 {
+                    if now <= before.saturating_add(1) {
                         continue;
                     }
                 }
@@ -410,7 +413,10 @@ pub fn parse_log(text: &str, fps: Seconds) -> Result<Log, AtemError> {
             let index = match source.index {
                 Some(index) => index,
                 None if is_header => pos as u32,
-                None => sources.keys().next_back().map_or(0, |max| max + 1),
+                None => match sources.keys().next_back() {
+                    None => 0,
+                    Some(max) => max.checked_add(1).ok_or(AtemError::SourceIndexOverflow)?,
+                },
             };
             let entry = sources.entry(index).or_insert_with(|| source.clone());
             if source.name.is_some() {
@@ -495,6 +501,9 @@ fn parse_sessions(records: &[Record], headers: &[Header], fps: Seconds) -> Vec<S
     }
     sessions
 }
+
+#[cfg(test)]
+mod overflow_tests;
 
 #[cfg(test)]
 mod tests {

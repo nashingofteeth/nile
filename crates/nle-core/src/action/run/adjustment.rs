@@ -2,7 +2,7 @@
 
 use crate::edit::{self, EditError, History};
 use crate::project::Project;
-use crate::time::{checked_frames_to_seconds, secs_f64};
+use crate::time::{Seconds, checked_frames_to_seconds, secs_f64};
 use crate::timeline::MAX_TIMELINE_SECONDS;
 
 use super::super::{AdjustmentLen, Outcome};
@@ -31,6 +31,9 @@ pub(super) fn add(
     }
     let duration =
         checked_frames_to_seconds(frames, fps).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+    if duration > Seconds::from_integer(MAX_TIMELINE_SECONDS) {
+        return Err(EditError::TooLong(MAX_TIMELINE_SECONDS));
+    }
     let batch = edit::add_adjustment_on(project, track, at, duration)?;
     apply_synced(project, history, track, batch, from)
 }

@@ -71,6 +71,16 @@ impl Track {
             .fold(Seconds::from_integer(0), |acc, s| acc + s.duration())
     }
 
+    /// Start time of the segment at `index`, with checked arithmetic.
+    pub(crate) fn checked_start_of(&self, index: usize) -> Option<Seconds> {
+        self.segments
+            .iter()
+            .take(index)
+            .try_fold(Seconds::from_integer(0), |acc, s| {
+                checked_add(&acc, &s.checked_duration()?)
+            })
+    }
+
     /// [`Track::end`] with checked arithmetic: `None` when a partial sum
     /// can't be represented. A validated track is always representable, but
     /// an edit's *intermediate* track can hold durations (a one-frame

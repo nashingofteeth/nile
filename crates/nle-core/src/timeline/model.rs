@@ -163,7 +163,10 @@ pub fn clip_position(tracks: &[Track], clip: u32, source: Seconds) -> Option<Sec
         for (index, segment) in track.segments.iter().enumerate() {
             match segment {
                 Segment::Clip(c) if c.id == clip => {
-                    return Some(track.start_of(index) + c.timeline_offset_of(source));
+                    return checked_add(
+                        &track.checked_start_of(index)?,
+                        &checked_offset_of_source(c.asset_in, c.speed, source)?,
+                    );
                 }
                 Segment::Transition(t) => {
                     for side in [&t.a, &t.b] {
@@ -182,7 +185,7 @@ pub fn clip_position(tracks: &[Track], clip: u32, source: Seconds) -> Option<Sec
                         let span = checked_sub(src_out, src_in)?;
                         let speed = checked_div(&span, &t.dur)?;
                         let offset = checked_offset_of_source(*src_in, speed, source)?;
-                        return Some(track.start_of(index) + offset);
+                        return checked_add(&track.checked_start_of(index)?, &offset);
                     }
                 }
                 _ => {}

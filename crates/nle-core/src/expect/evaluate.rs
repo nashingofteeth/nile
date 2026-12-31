@@ -66,15 +66,13 @@ pub fn evaluate_with(
         end: span.1,
     });
 
-    let (start, end) = frame_range(&span, &report.fps);
-    let tolerance = expect.tolerance().max(0);
-    let (start, wanted) = (start + tolerance, end - tolerance);
-    if wanted <= start {
-        out.detail = Some(format!(
-            "tolerance_frames {tolerance} leaves no frames to check"
-        ));
-        return out;
-    }
+    let (start, wanted) = match checked_frame_range(&span, &report.fps, expect.tolerance().max(0)) {
+        Ok(range) => range,
+        Err(detail) => {
+            out.detail = Some(detail);
+            return out;
+        }
+    };
     // `frame_count` is probed from the finished file; the map is planned from
     // the project. A truncated export must not pass on frames that are not
     // there, so the checked range stops at the real last frame.
@@ -163,6 +161,27 @@ pub fn evaluate_with(
     }
 }
 
+fn checked_frame_range(
+    span: &(Seconds, Seconds),
+    fps: &Seconds,
+    tolerance: i64,
+) -> Result<(i64, i64), String> {
+    let Some((start, end)) = frame_range(span, fps) else {
+        return Err("anchor frame range overflows i64".to_string());
+    };
+    let Some((start, wanted)) = start.checked_add(tolerance).zip(end.checked_sub(tolerance)) else {
+        return Err(format!(
+            "tolerance_frames {tolerance} exceeds the anchor frame range"
+        ));
+    };
+    if wanted <= start {
+        return Err(format!(
+            "tolerance_frames {tolerance} leaves no frames to check"
+        ));
+    }
+    Ok((start, wanted))
+}
+
 /// The report's spans intersected with `[f0, f1)`, or the first frame the map
 /// does not cover. `validate` only requires spans to be ordered, not packed,
 /// so a hand-edited report can still have a hole; that is a failed check, not
@@ -195,12 +214,12 @@ fn sections(report: &RenderReport, f0: i64, f1: i64) -> Result<Vec<Section<'_>>,
 /// ([`frame_edge`]) — a second quantiser here would disagree with the map by a
 /// frame on 29.97 material. A point is one frame; a range that rounds to zero
 /// width widens to one frame rather than vanishing.
-fn frame_range(span: &(Seconds, Seconds), fps: &Seconds) -> (i64, i64) {
+fn frame_range(span: &(Seconds, Seconds), fps: &Seconds) -> Option<(i64, i64)> {
     let (start, end) = *span;
     let first = frame_edge(&start, fps);
     if start == end {
-        return (first, first + 1);
+        return Some((first, first.checked_add(1)?));
     }
     let last = frame_edge(&end, fps);
-    (first, last.max(first + 1))
+    Some((first, last.max(first.checked_add(1)?)))
 }
