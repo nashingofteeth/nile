@@ -91,3 +91,4 @@ and `git diff --check` passed. Follow-up fix verification: `behaviour_action_bat
 budgets, standards, tickets check and `git diff --check` passed.
 
 Not done: quick/full gate pending (primary runs); no push or merge.
+- Quick gate (`scripts/check.sh --quick`): 5,079 passed, 0 failed, 0 ignored.
