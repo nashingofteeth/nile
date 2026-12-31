@@ -22,6 +22,11 @@ use nle_protocol::Client;
 /// shortens it for tests and unusual harnesses.
 const DEFAULT_READ_TIMEOUT: Duration = Duration::from_secs(120);
 
+/// Default write deadline for sending one call to the server. A server or
+/// proxy that stops draining the socket must fail the write, not wedge the
+/// bridge forever; `NILE_MCP_WRITE_TIMEOUT_MS` overrides it.
+const DEFAULT_WRITE_TIMEOUT: Duration = Duration::from_secs(30);
+
 const USAGE: &str = "\
 nile-mcp — a thin read-only MCP bridge over a running `nile serve`
 
@@ -64,6 +69,9 @@ fn run() -> Result<()> {
     reader
         .set_read_timeout(Some(read_timeout()))
         .context("set the nile socket read timeout")?;
+    stream
+        .set_write_timeout(Some(write_timeout()))
+        .context("set the nile socket write timeout")?;
     let mut client = Client::new(BufReader::new(reader), stream);
     let hello = client.hello().map_err(anyhow::Error::msg)?;
     let _ = client.drain_buffered_events();
@@ -76,12 +84,20 @@ fn run() -> Result<()> {
 }
 
 fn read_timeout() -> Duration {
-    std::env::var("NILE_MCP_READ_TIMEOUT_MS")
+    timeout_from_env("NILE_MCP_READ_TIMEOUT_MS", DEFAULT_READ_TIMEOUT)
+}
+
+fn write_timeout() -> Duration {
+    timeout_from_env("NILE_MCP_WRITE_TIMEOUT_MS", DEFAULT_WRITE_TIMEOUT)
+}
+
+fn timeout_from_env(name: &str, default: Duration) -> Duration {
+    std::env::var(name)
         .ok()
         .and_then(|value| value.parse::<u64>().ok())
         .filter(|millis| *millis > 0)
         .map(Duration::from_millis)
-        .unwrap_or(DEFAULT_READ_TIMEOUT)
+        .unwrap_or(default)
 }
 
 /// Return `Ok(None)` after printing `--help`/`--version`.

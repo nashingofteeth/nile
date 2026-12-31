@@ -14,19 +14,22 @@ pub(crate) type RpcClient = Client<BufReader<UnixStream>, UnixStream>;
 /// block the TUI or a CLI command forever.
 pub(crate) const CLIENT_READ_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// Wrap a connected socket in a blocking client with a bounded read timeout.
+/// Wrap a connected socket in a blocking client with bounded read and write
+/// timeouts.
 ///
 /// `nle-protocol` deliberately owns no timeouts: the process that owns the
-/// socket sets one on the read half *before* the reader can buffer a frame.
-/// A timeout arrives as [`ClientError::Io`] with `TimedOut`/`WouldBlock`; the
-/// stream may now be mid-frame, so the caller must drop the connection rather
-/// than retry it.
+/// socket sets them on both halves *before* wrapping it. A stalled server
+/// times out the read; a peer that stops reading times out `write_all` instead
+/// of wedging the call. A timeout arrives as [`ClientError::Io`] with
+/// `TimedOut`/`WouldBlock`; the stream may now be mid-frame, so the caller
+/// must drop the connection rather than retry it.
 pub(crate) fn client_from_stream(
     stream: UnixStream,
     timeout: Duration,
 ) -> std::io::Result<RpcClient> {
     let reader = stream.try_clone()?;
     reader.set_read_timeout(Some(timeout))?;
+    stream.set_write_timeout(Some(timeout))?;
     Ok(Client::new(BufReader::new(reader), stream))
 }
 
@@ -235,6 +238,75 @@ mod tests {
         assert_eq!(server.requests.load(Ordering::SeqCst), 1);
         drop(server.client);
         server.thread.join().expect("server thread");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_stalled_reader_times_out_the_client_write() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("stalled-reader.sock");
+        let listener = UnixListener::bind(&path).expect("bind");
+        let (accepted_tx, accepted_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        let thread = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().expect("accept");
+            let _ = accepted_tx.send(());
+            // Hold the connection open without reading: the client's large
+            // request fills the socket buffer and must hit its write timeout.
+            let _ = release_rx.recv();
+            drop(stream);
+        });
+        let stream = UnixStream::connect(&path).expect("connect");
+        let client =
+            client_from_stream(stream, Duration::from_millis(100)).expect("wrap the socket");
+        accepted_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("server accepted");
+        let mut remote = RemoteSession {
+            client,
+            project: Project::new(),
+            revision: 0,
+            depth: 0,
+            last_poll: Instant::now(),
+            failed: None,
+            save_error: None,
+        };
+        let huge = nle_protocol::Call::IntentPropose {
+            expert: "review-test".into(),
+            expert_version: "0.1.0".into(),
+            sequence: 1,
+            title: "large request".into(),
+            brief: "stalled reader".into(),
+            scope: nle_core::IntentScope::default(),
+            sequence_plan: None,
+            payload: serde_json::Value::String("x".repeat(1024 * 1024)),
+            actions: Vec::new(),
+            expectations: Vec::new(),
+            alternate: None,
+            artifacts: Vec::new(),
+            base_revision: 0,
+        };
+        let error = remote
+            .call(|client| client.call(huge))
+            .expect_err("a reader that never drains must time out the write");
+        assert!(
+            matches!(
+                &error,
+                ClientError::Io(e)
+                    if matches!(
+                        e.kind(),
+                        std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+                    )
+            ),
+            "{error}"
+        );
+        assert!(
+            remote.failed.is_some(),
+            "a timed-out write may leave the stream mid-frame, so the session must be failed"
+        );
+        drop(remote);
+        let _ = release_tx.send(());
+        thread.join().expect("server thread");
     }
 
     #[cfg(unix)]
