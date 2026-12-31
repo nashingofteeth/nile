@@ -70,17 +70,26 @@ class StandardsMaintenanceContract(unittest.TestCase):
 
     def test_agents_11_cites_round_trip_guards(self):
         rule = next(r for r in rules() if r["id"] == "AGENTS.11")
-        self.assertIn("test:crates/nle-store/src/tests/project_io.rs", rule["enforced_by"])
-        self.assertIn("test:crates/nle-core/src/time.rs", rule["enforced_by"])
+        self.assertTrue(
+            cites_test(rule, "crates/nle-store/src/tests/project_io.rs"),
+            rule["enforced_by"],
+        )
+        self.assertTrue(
+            cites_test(rule, "crates/nle-core/src/time.rs"),
+            rule["enforced_by"],
+        )
 
     def test_agents_28_cites_settings_write_guard(self):
         rule = next(r for r in rules() if r["id"] == "AGENTS.28")
-        self.assertIn("test:crates/nle-core/src/document/tests/sequence.rs", rule["enforced_by"])
+        self.assertTrue(
+            cites_test(rule, "crates/nle-core/src/document/tests/sequence.rs"),
+            rule["enforced_by"],
+        )
 
     def test_annotations_035_cites_source_word_guards(self):
         rule = next(r for r in rules() if r["id"] == "PITFALLS.annotations.035")
-        self.assertIn(
-            "test:crates/nle-core/src/expect/tests/words.rs",
+        self.assertTrue(
+            cites_test(rule, "crates/nle-core/src/expect/tests/words.rs"),
             rule["enforced_by"],
         )
 
@@ -292,7 +301,41 @@ class StandardsMaintenanceContract(unittest.TestCase):
         for rule_id, paths in required.items():
             refs = by_id[rule_id]["enforced_by"]
             for path in paths:
-                self.assertIn(f"test:{path}", refs, f"{rule_id} must cite {path}")
+                self.assertTrue(
+                    any(ref.startswith(f"test:{path}::") for ref in refs),
+                    f"{rule_id} must cite {path} with a test name",
+                )
+
+    def test_registry_enforced_by_citations_name_real_tests(self):
+        for rule in rules():
+            if rule["kind"] != "enforced":
+                continue
+            refs = rule.get("enforced_by") or []
+            self.assertTrue(refs, rule["id"])
+            for ref in refs:
+                if ref.startswith("script:"):
+                    continue
+                self.assertTrue(
+                    ref.startswith("test:"),
+                    f"{rule['id']} has unexpected enforced_by {ref!r}",
+                )
+                body = ref[len("test:") :]
+                self.assertIn(
+                    "::",
+                    body,
+                    f"{rule['id']} test citation must name a test: {ref}",
+                )
+                path_text, _, fn_name = body.partition("::")
+                target = ROOT / path_text
+                self.assertTrue(
+                    target.is_file(),
+                    f"{rule['id']} cites missing test file {path_text}",
+                )
+                self.assertIn(
+                    fn_name,
+                    test_functions(target),
+                    f"{rule['id']} cites {fn_name!r}, not a #[test] in {path_text}",
+                )
 
     def test_boundary_guard_checks_mpv_spawn_args_not_test_code(self):
         with tempfile.TemporaryDirectory() as td:
@@ -653,6 +696,43 @@ class StandardsMaintenanceContract(unittest.TestCase):
         self.assertIn("full `scripts/check.sh` gate", text)
         self.assertIn("after merge", text)
         self.assertNotIn("full gate passes", text)
+
+
+def cites_test(rule: dict, path: str) -> bool:
+    return any(
+        ref.startswith(f"test:{path}::") for ref in rule["enforced_by"]
+    )
+
+
+TEST_ATTR_RE = re.compile(r"#\s*\[\s*(?:[A-Za-z_][\w:]*::)?test\b[^\]]*\]")
+ATTR_RE = re.compile(r"#\s*\[[^\]]*\]\s*")
+FN_RE = re.compile(
+    r"(?:pub(?:\s*\([^)]*\))?\s+)?(?:async\s+)?fn\s+([A-Za-z_]\w*)"
+)
+
+
+def test_functions(path: Path) -> set[str]:
+    text = path.read_text()
+    names: set[str] = set()
+    for match in TEST_ATTR_RE.finditer(text):
+        i = match.end()
+        while True:
+            while i < len(text):
+                if text[i].isspace():
+                    i += 1
+                elif text.startswith("//", i):
+                    nl = text.find("\n", i)
+                    i = len(text) if nl == -1 else nl + 1
+                else:
+                    break
+            attr = ATTR_RE.match(text, i)
+            if attr is None:
+                break
+            i = attr.end()
+        fn = FN_RE.match(text, i)
+        if fn is not None:
+            names.add(fn.group(1))
+    return names
 
 
 def copy_repo(dst: Path) -> None:

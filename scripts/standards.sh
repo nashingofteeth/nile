@@ -8,11 +8,11 @@
 # every scope doc needs at least one rule. `scripts/standards-required.txt`
 # locks the rule ids so deleting or renaming a rule fails until the lock is
 # updated deliberately. Each rule is classified `enforced` (cites existing
-# script/test paths), `enforceable`, `code-shape` or `rationale` (cites an open
-# ticket). Paragraph rules point at a Markdown heading slug; bullet rules at
-# `#N` (1-based list item in document order). `--report` lists unenforced
-# rules grouped by ticket for /audit; default check fails on schema, refs,
-# coverage, dropped rules, stubs or duplicates.
+# scripts or a real `#[test]` by `test:path::fn`), `enforceable`, `code-shape`
+# or `rationale` (cites an open ticket). Paragraph rules point at a Markdown
+# heading slug; bullet rules at `#N` (1-based list item in document order).
+# `--report` lists unenforced rules grouped by ticket for /audit; default check
+# fails on schema, refs, coverage, dropped rules, stubs or duplicates.
 # Requires Python >= 3.11 (stdlib tomllib).
 set -euo pipefail
 set -f
@@ -148,22 +148,34 @@ EOF
   expect_fail "missing enforced_by script"
 
   mkdir -p "$tmp/experts/clip/tests" "$tmp/experts/_template/tests"
-  printf '#[test]\nfn starts_proposed() {}\n' \
+  printf '#[test]\nfn starts_proposed() {}\nfn helper() {}\n' \
     > "$tmp/experts/clip/tests/run.rs"
   printf '#[test]\nfn ghost() {}\n' \
     > "$tmp/experts/_template/tests/ghost.rs"
-  sed 's|script:scripts/check.sh|test:experts/clip/tests/run.rs|' \
+  sed 's|script:scripts/check.sh|test:experts/clip/tests/run.rs::starts_proposed|' \
     "$tmp/registry.keep" > "$tmp/docs/standards.toml"
   run >/dev/null || {
     echo "standards: self-test: workspace expert test ref was rejected" >&2
     exit 1
   }
 
-  sed 's|script:scripts/check.sh|test:experts/clip/tests/gone.rs|' \
+  sed 's|script:scripts/check.sh|test:experts/clip/tests/run.rs::ghost|' \
+    "$tmp/registry.keep" > "$tmp/docs/standards.toml"
+  expect_fail "test ref names a missing test function"
+
+  sed 's|script:scripts/check.sh|test:experts/clip/tests/run.rs::helper|' \
+    "$tmp/registry.keep" > "$tmp/docs/standards.toml"
+  expect_fail "test ref names a non-test helper function"
+
+  sed 's|script:scripts/check.sh|test:experts/clip/tests/run.rs|' \
+    "$tmp/registry.keep" > "$tmp/docs/standards.toml"
+  expect_fail "test ref without a test function name"
+
+  sed 's|script:scripts/check.sh|test:experts/clip/tests/gone.rs::starts_proposed|' \
     "$tmp/registry.keep" > "$tmp/docs/standards.toml"
   expect_fail "missing enforced_by workspace expert test"
 
-  sed 's|script:scripts/check.sh|test:experts/_template/tests/ghost.rs|' \
+  sed 's|script:scripts/check.sh|test:experts/_template/tests/ghost.rs::ghost|' \
     "$tmp/registry.keep" > "$tmp/docs/standards.toml"
   expect_fail "non-workspace expert test ref"
 
@@ -437,6 +449,40 @@ def workspace_member(path_text: str) -> bool:
             return True
     return False
 
+
+test_attr_re = re.compile(r"#\s*\[\s*(?:[A-Za-z_][\w:]*::)?test\b[^\]]*\]")
+attr_re = re.compile(r"#\s*\[[^\]]*\]\s*")
+fn_re = re.compile(
+    r"(?:pub(?:\s*\([^)]*\))?\s+)?(?:async\s+)?fn\s+([A-Za-z_]\w*)"
+)
+test_fn_cache: dict[str, set[str]] = {}
+
+
+def test_fns_in(path_text: str) -> set[str]:
+    if path_text not in test_fn_cache:
+        text = (root / path_text).read_text()
+        names: set[str] = set()
+        for m in test_attr_re.finditer(text):
+            i = m.end()
+            while True:
+                while i < len(text):
+                    if text[i].isspace():
+                        i += 1
+                    elif text.startswith("//", i):
+                        nl = text.find("\n", i)
+                        i = len(text) if nl == -1 else nl + 1
+                    else:
+                        break
+                attr = attr_re.match(text, i)
+                if attr is None:
+                    break
+                i = attr.end()
+            fn = fn_re.match(text, i)
+            if fn is not None:
+                names.add(fn.group(1))
+        test_fn_cache[path_text] = names
+    return test_fn_cache[path_text]
+
 for idx, rule in enumerate(rules, 1):
     label = f"rule {idx}"
     if not isinstance(rule, dict):
@@ -520,6 +566,17 @@ for idx, rule in enumerate(rules, 1):
                             f"{rid}: script ref must be an existing scripts/*.sh|py: {ref}"
                         )
                 elif flavor == "test":
+                    if "::" not in path_text:
+                        errors.append(
+                            f"{rid}: test ref must name a test function"
+                            f" (test:path::fn): {ref}"
+                        )
+                        continue
+                    path_text, _, fn_name = path_text.partition("::")
+                    if not re.fullmatch(r"[A-Za-z_]\w*", fn_name):
+                        errors.append(f"{rid}: bad test function name in {ref!r}")
+                        continue
+                    target = root / path_text
                     if (
                         target.suffix != ".rs"
                         or not path_text.startswith(("crates/", "experts/"))
@@ -535,13 +592,11 @@ for idx, rule in enumerate(rules, 1):
                             errors.append(
                                 f"{rid}: test ref is not in a workspace expert member: {ref}"
                             )
-                        text = target.read_text()
-                        if (
-                            "#[test]" not in text
-                            and "#[cfg(test)]" not in text
-                            and "/tests/" not in path_text
-                        ):
-                            errors.append(f"{rid}: test ref has no test marker: {ref}")
+                        if fn_name not in test_fns_in(path_text):
+                            errors.append(
+                                f"{rid}: test function {fn_name!r} is not a"
+                                f" #[test] in {path_text}: {ref}"
+                            )
                 else:
                     errors.append(
                         f"{rid}: enforced_by must be script: or test:, got {ref!r}"
