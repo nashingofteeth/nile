@@ -98,6 +98,13 @@ pub enum CompileError {
     /// A keyed-effect pass spans a range the exact rational cannot represent.
     #[error("a keyed effect pass has a span too large to represent")]
     CropSpan,
+    /// A keyed clip stack or adjustment span needs more frame passes than
+    /// the graph compiler's bounded pass cap.
+    #[error("a keyed effect needs more than {limit} frame passes — split the clip")]
+    KeyedPassLimit {
+        /// Maximum frame passes one keyed stack or adjustment span compiles.
+        limit: i64,
+    },
     /// A text segment sits on an audio track.
     #[error("a text is on an audio track — text is video-only")]
     TextOnAudioTrack,

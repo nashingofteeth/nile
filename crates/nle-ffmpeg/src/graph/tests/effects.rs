@@ -487,3 +487,72 @@ fn an_image_matte_alpha_and_invert_compiles_to_tagged_subgraph() {
         "transition side carries invert: {g}"
     );
 }
+
+#[test]
+fn keyed_stack_refuses_an_unbounded_frame_pass_count() {
+    // The accepted fps ceiling is i64::MAX/MAX_TIMELINE_SECONDS; a one-second
+    // keyed clip or adjustment at that rate asks for ~1e14 frame passes. The
+    // compiler must refuse with a typed limit before building split labels.
+    let fps = Seconds::new(i64::MAX, nle_core::timeline::MAX_TIMELINE_SECONDS);
+    let crop = || Effect::Crop {
+        x: 0.0,
+        y: 0.0,
+        w: 100.0,
+        h: 100.0,
+        keys: vec![CropKey::of(
+            Seconds::new(1, 2),
+            50.0,
+            0.0,
+            50.0,
+            100.0,
+            Ease::Linear,
+        )],
+        origin: Seconds::from_integer(0),
+    };
+
+    let mut clip_project = TestProject::new().with_canvas(320, 180);
+    clip_project.project_mut().fps = Some(fps);
+    let asset = clip_project.add_media(
+        "/media/cam.mp4",
+        probe_report("10", 320, 180, "30/1", false),
+    );
+    let mut clip = Clip::new(1, asset, Seconds::from_integer(0), Seconds::from_integer(1));
+    clip.effects = vec![crop()];
+    clip_project.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(clip)];
+    let Err(err) = compile_export(&clip_project) else {
+        panic!("clip pass count must be refused");
+    };
+    match err {
+        CompileError::KeyedPassLimit { limit } => {
+            assert_eq!(limit, super::super::stack::MAX_KEYED_PASSES)
+        }
+        other => panic!("expected KeyedPassLimit, got {other:?}"),
+    }
+
+    let mut adjustment_project = TestProject::new().with_canvas(320, 180);
+    adjustment_project.project_mut().fps = Some(fps);
+    let asset = adjustment_project.add_media(
+        "/media/cam.mp4",
+        probe_report("10", 320, 180, "30/1", false),
+    );
+    let clip = Clip::new(1, asset, Seconds::from_integer(0), Seconds::from_integer(1));
+    adjustment_project
+        .timeline
+        .video_track_mut()
+        .unwrap()
+        .segments = vec![Segment::Clip(clip)];
+    let ti = adjustment_project.timeline.add_track(TrackKind::Video);
+    adjustment_project.timeline.tracks[ti].segments =
+        vec![Segment::Adjustment(AdjustmentSegment {
+            id: 60,
+            duration: Seconds::from_integer(1),
+            effects: vec![crop()],
+        })];
+    let Err(err) = compile_export(&adjustment_project) else {
+        panic!("adjustment pass count must be refused");
+    };
+    assert!(
+        matches!(err, CompileError::KeyedPassLimit { .. }),
+        "expected KeyedPassLimit, got {err:?}"
+    );
+}
