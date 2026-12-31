@@ -100,6 +100,35 @@ each sampled frame even though it reads the legacy authored pass planner
   (434 rules: 408 enforced, 0 enforceable, 0 code-shape, 26 rationale),
   `scripts/standards-boundaries.sh`, `scripts/tickets.sh check` and
   `git diff --check` pass.
-- Not done: quick gate (`scripts/check.sh --quick`) was not run per the
-  slice instruction; it is pending the primary session after merge.
-- Quick gate (`scripts/check.sh --quick`): 5,075 passed, 0 failed, 0 ignored.
+- Review fixes (commit `882df080` plus this docs/ticket commit):
+  - F01.1: adjustment geometry now composes as a full-canvas operator
+    tracked from `Picture::full(canvas)` (`EffectGeometry::adjusted`), then
+    maps/intersects the clip box, map and mask; non-full clip crops plus
+    adjustment crop/scale/offset/matte agree with export in work/subject.
+    Guards:
+    `expect/tests/crop.rs::work_in_frame_tracks_adjustment_geometry_on_the_canvas`
+    and
+    `expect/tests/subject.rs::subject_in_frame_tracks_adjustment_geometry_on_the_canvas`
+    (two uncited work-in-frame tests moved to `work_in_frame_rounding.rs`
+    to keep `crop.rs` within its line budget).
+  - F01.2: `MAX_DENSE_CROP_PASSES = 10_000` bounds the legacy dense crop
+    planner; checked densification returns `None` at the fps ceiling and
+    `crop_stable` answers Unverifiable. Guard:
+    `expect/tests/crop.rs::crop_stable_refuses_a_dense_plan_at_the_fps_ceiling`.
+  - F01.3: `docs/pitfalls/render-report.md` records that work/subject
+    checks require the report canvas for `contain`/`cover` and active
+    adjustment geometry even under `stretch`.
+  - F01.4: removed the stale pending-gate lines; quick gate below is the
+    pre-review run.
+- Quick gate (`scripts/check.sh --quick`): 5,075 passed, 0 failed, 0 ignored
+  before the review fixes; rerun pending the primary session after these
+  review fixes (not run in this slice).
+- Review-fix verification observed: `cargo test -p nle-core --lib` 1,134
+  passed, 0 failed; `cargo test -p nle-ffmpeg --lib` 157 passed, 0 failed;
+  `cargo clippy -p nle-core -p nle-ffmpeg --all-targets -- -D warnings`,
+  `RUSTDOCFLAGS="-D warnings" cargo doc -p nle-core -p nle-ffmpeg --no-deps`,
+  `cargo fmt --all -- --check`, `scripts/line-budget.sh`,
+  `scripts/complexity-budget.sh`, `scripts/doc-budget.sh` (31 docs, 4,682
+  lines), `scripts/standards.sh` (434 rules: 408 enforced, 0 enforceable,
+  0 code-shape, 26 rationale), `scripts/standards-boundaries.sh`,
+  `scripts/tickets.sh check` and `git diff --check` pass.
