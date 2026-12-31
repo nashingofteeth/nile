@@ -94,6 +94,11 @@ close commit:
   and rolls back the stamp on pair failure, so a foreign legacy edit or
   creation refuses before writing or shadowing; guard
   `a_foreign_legacy_history_write_is_stale`.
+- `f6d2256b` `fix(tui): watch legacy history and clipboard sidecars`
+  (final review F01.1). TUI `Seen` stamps/checks current and legacy history
+  and clipboard paths, `foreign_file` names the actual legacy file, and
+  reload adopts it; guards `a_foreign_legacy_history_write_is_seen_and_adopted`
+  and `a_foreign_legacy_register_write_is_seen`.
 - Deferred: the older `.nile/<stem>/history.json` layout remains refused on
   load (never read) and is not stamped by guards.
 - Docs updated in `docs/pitfalls/annotations.md` and
@@ -135,3 +140,8 @@ budgets, standards, tickets check and `git diff --check` passed.
   `behaviour_history` 15, `behaviour_import` 22, `behaviour_project` 22,
   `behaviour_sequence` 14 all passed; fmt, budgets, standards, tickets check
   and `git diff --check` passed.
+- Final TUI legacy-watch verification:
+  `a_foreign_legacy_history_write_is_seen_and_adopted` 1 passed (`sync` 28),
+  `a_foreign_legacy_register_write_is_seen` 1 passed, `sync_persistence` 10
+  passed, `nle-store --lib` 167 passed, `nile --bin nile` 1043 passed; fmt,
+  budgets, standards, tickets check and `git diff --check` passed.
