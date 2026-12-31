@@ -88,6 +88,14 @@ close commit:
   sidecar too, and `save_with_guard` loads/clamps/commits it through the
   current path without creating a sidecar when none exists; guard
   `raw_save_with_guard_persists_a_legacy_sidecar`.
+- `fd5b0875` `fix(cli): stale-check legacy history sidecar in sessions`
+  (final review F01.1). Session stamps the legacy adjacent sidecar on
+  load/reload, compares it in `changed_on_disk`/`ensure_history_current`
+  and rolls back the stamp on pair failure, so a foreign legacy edit or
+  creation refuses before writing or shadowing; guard
+  `a_foreign_legacy_history_write_is_stale`.
+- Deferred: the older `.nile/<stem>/history.json` layout remains refused on
+  load (never read) and is not stamped by guards.
 - Docs updated in `docs/pitfalls/annotations.md` and
   `docs/pitfalls/sequences.md`; fit tests moved to
   `crates/nle-core/src/project/tests/fit.rs` to stay within the line budget.
@@ -117,6 +125,13 @@ budgets, standards, tickets check and `git diff --check` passed.
 - Final review verification: `raw_save_with_guard_persists_a_legacy_sidecar`
   1 passed; `nle-store --lib` 167 passed; `nle-core --lib` 1129 passed;
   `nile --bin nile` 1040 passed; `behaviour_action_batch` 10,
+  `behaviour_history` 15, `behaviour_import` 22, `behaviour_project` 22,
+  `behaviour_sequence` 14 all passed; fmt, budgets, standards, tickets check
+  and `git diff --check` passed.
+- Final session-staleness verification:
+  `a_foreign_legacy_history_write_is_stale` 1 passed (`save_guard` 2);
+  `nle-store --lib` 167 passed; `nle-core --lib` 1129 passed;
+  `nile --bin nile` 1041 passed; `behaviour_action_batch` 10,
   `behaviour_history` 15, `behaviour_import` 22, `behaviour_project` 22,
   `behaviour_sequence` 14 all passed; fmt, budgets, standards, tickets check
   and `git diff --check` passed.
