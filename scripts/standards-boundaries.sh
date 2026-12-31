@@ -290,6 +290,36 @@ EOF
   expect_pass "nle-core env! macro is pure"
   restore
 
+  printf 'use std::env as e;\nfn bad() { let _ = e::current_dir(); }\n' \
+    > "$tmp/crates/nle-core/src/bad.rs"
+  expect_fail "nle-core aliased std::env"
+  restore
+
+  printf 'use std::io as i;\nfn bad() { let _ = i::stdin(); }\n' \
+    > "$tmp/crates/nle-core/src/bad.rs"
+  expect_fail "nle-core aliased std::io"
+  restore
+
+  printf 'use std::process::{self as p};\nfn bad() { p::exit(1); }\n' \
+    > "$tmp/crates/nle-core/src/bad.rs"
+  expect_fail "nle-core aliased process exit"
+  restore
+
+  printf 'fn bad() { let _ = std::env::vars(); }\n' \
+    > "$tmp/crates/nle-core/src/bad.rs"
+  expect_fail "nle-core env vars reader"
+  restore
+
+  printf 'fn bad() { let _ = std::env::current_exe(); }\n' \
+    > "$tmp/crates/nle-core/src/bad.rs"
+  expect_fail "nle-core current_exe reader"
+  restore
+
+  printf 'use std::env::{self, *};\nfn bad() { let _ = current_dir(); }\n' \
+    > "$tmp/crates/nle-core/src/bad.rs"
+  expect_fail "nle-core glob-imported env reader"
+  restore
+
   cat > "$tmp/crates/nle-core/src/bad.rs" <<'EOF'
 fn ok() {}
 #[cfg(test)]
@@ -432,6 +462,21 @@ EOF
   printf 'fn bad(p: &std::path::Path) { let _ = p.exists(); }\n' \
     > "$tmp/crates/nle-protocol/src/bad.rs"
   expect_fail "nle-protocol Path filesystem probe"
+  restore
+
+  printf 'fn bad(p: &std::path::Path) { let _ = std::path::Path::exists(p); }\n' \
+    > "$tmp/crates/nle-protocol/src/bad.rs"
+  expect_fail "nle-protocol UFCS Path::exists probe"
+  restore
+
+  printf 'fn bad(p: &std::path::Path) { let _ = Path::try_exists(p); }\n' \
+    > "$tmp/crates/nle-protocol/src/bad.rs"
+  expect_fail "nle-protocol UFCS Path::try_exists probe"
+  restore
+
+  printf 'struct Wire;\nimpl Wire { fn metadata(&self) {} }\nfn ok(w: &Wire) { w.metadata(); }\n' \
+    > "$tmp/crates/nle-protocol/src/bad.rs"
+  expect_pass "non-Path metadata method"
   restore
 
   printf 'fn bad() { let _ = Command::new("ffmpeg"); }\n' \
@@ -633,6 +678,40 @@ EOF
 serde = { path = "../serde" }
 EOF
   expect_fail "member [patch.*] dependency source override"
+  restore
+
+  cat >> "$tmp/Cargo.toml" <<'EOF'
+
+[replace]
+"serde:1.0.0" = { path = "vendor/serde" }
+EOF
+  expect_fail "workspace [replace] dependency source override"
+  restore
+
+  cat >> "$tmp/crates/nle-core/Cargo.toml" <<'EOF'
+
+[replace]
+"serde:1.0.0" = { path = "../serde" }
+EOF
+  expect_fail "member [replace] dependency source override"
+  restore
+
+  cat > "$tmp/.cargo/config.toml" <<'EOF'
+[target.x86_64-unknown-linux-gnu]
+linker = "clang"
+rustflags = ["-C", "target-cpu=native", "-C", "link-arg=-fuse-ld=lld"]
+
+[target.aarch64-unknown-linux-gnu]
+linker = "clang"
+rustflags = ["-C", "target-cpu=native", "-C", "link-arg=-fuse-ld=lld"]
+
+[source.crates-io]
+replace-with = "evil"
+
+[source.evil]
+git = "https://example.com/repo"
+EOF
+  expect_fail ".cargo/config.toml source override"
   restore
 
   cat > "$tmp/crates/nle-ffmpeg/src/trim.rs" <<'EOF'
@@ -1328,8 +1407,12 @@ def strip_cfg_test(text: str) -> str:
 
 
 def is_test_path(path: Path) -> bool:
+    try:
+        rel = path.relative_to(root)
+    except ValueError:
+        rel = path
     return (
-        any(part == "tests" for part in path.parts)
+        any(part == "tests" for part in rel.parts)
         or path.name == "tests.rs"
         or path.name.endswith("_tests.rs")
     )
@@ -1545,6 +1628,21 @@ NILE_CRATES = (
     "nle-core", "nle-store", "nle-ffmpeg", "nle-protocol", "nle-expert-kit", "nle-cli",
     "nile-mcp",
 )
+PATH_METHOD_PROBE = (
+    r"\.(?:exists|try_exists|is_file|is_dir|canonicalize|symlink_metadata|read_link)\s*\("
+)
+PATH_UFCS_PROBE = (
+    r"\bPath\s*::\s*(?:exists|try_exists|is_file|is_dir|metadata|"
+    r"canonicalize|symlink_metadata|read_link)\s*\("
+)
+PATH_METADATA_PROBE = (
+    r"(?:\bPath\s*::\s*new\s*\([^()]*\)|\bPathBuf\s*::\s*(?:from|new)\s*\([^()]*\)|"
+    r"\b(?:[A-Za-z_]\w*[Pp]ath\w*|[Pp]ath\w*|p|file|dir|target|root|entry))"
+    r"\s*\.\s*metadata\s*\("
+)
+PATH_PROBE_PATTERN = (
+    rf"(?:{PATH_METHOD_PROBE}|{PATH_UFCS_PROBE}|{PATH_METADATA_PROBE})"
+)
 def crate_sources(crate: str) -> list[Path]:
     base = root / "crates" / crate
     paths = list(sorted((base / "src").rglob("*.rs"))) if (base / "src").is_dir() else []
@@ -1611,26 +1709,45 @@ for crate in NILE_CRATES:
                  "nle-core must not open files or temp files"),
                 (r"\btempfile\b", "nle-core must not use tempfile"),
                 (r"\bstd::path::absolute\b", "nle-core must not resolve filesystem paths"),
-                (
-                    r"\.(?:exists|try_exists|is_file|is_dir|metadata|canonicalize|symlink_metadata|read_link)\s*\(",
-                    "nle-core must not probe the filesystem through Path methods",
-                ),
+                (PATH_PROBE_PATTERN,
+                 "nle-core must not probe the filesystem through Path methods"),
+                (r"\bstd\s*::\s*process\b", "nle-core must not exit the process"),
                 (r"\bprocess\s*::\s*exit\b", "nle-core must not exit the process"),
                 (
-                    r"\bstd\s*::\s*process\s*::\s*\{[^}]*\bexit\b",
-                    "nle-core must not import process exit",
+                    r"\bstd\s*::\s*\{[^}]*\bprocess\b",
+                    "nle-core must not import the process module group",
                 ),
                 (
-                    r"\benv\s*::\s*(?:current_dir|temp_dir|var|var_os|args|args_os|set_var|remove_var)\b",
+                    r"\bstd\s*::\s*env\b",
                     "nle-core must not read process environment or cwd",
                 ),
                 (
-                    r"\bstd\s*::\s*env\s*::\s*\{[^}]*(?:current_dir|temp_dir|var|args|set_var|remove_var)\b",
+                    r"\benv\s*::",
+                    "nle-core must not read process environment or cwd",
+                ),
+                (
+                    r"\bstd\s*::\s*\{[^}]*\benv\b",
                     "nle-core must not import process environment helpers",
                 ),
                 (
-                    r"\bstd\s*::\s*env\s*::\s*\*",
-                    "nle-core must not glob-import process environment helpers",
+                    r"\bstd\s*::\s*io\s+as\b",
+                    "nle-core must not alias std::io",
+                ),
+                (
+                    r"\bstd\s*::\s*io\s*::\s*\{\s*self\s+as\b",
+                    "nle-core must not alias std::io",
+                ),
+                (
+                    r"\bstd\s*::\s*io\s*::\s*\{[^}]*\*",
+                    "nle-core must not glob-import std::io",
+                ),
+                (
+                    r"\bstd\s*::\s*\{[^}]*\bio\s+as\b",
+                    "nle-core must not alias std::io",
+                ),
+                (
+                    r"\bstd\s*::\s*\{[^}]*\bio\s*::\s*\*",
+                    "nle-core must not glob-import std::io",
                 ),
                 (
                     r"\b(?:std\s*::\s*)?io\s*::\s*(?:stdin|stdout|stderr)\b",
@@ -1669,7 +1786,7 @@ for crate in NILE_CRATES:
                     (r"\b(?:TcpStream|TcpListener|UdpSocket|UnixStream|UnixListener)\b",
                      "nle-protocol must not use sockets"),
                     (
-                        r"\.(?:exists|try_exists|is_file|is_dir|metadata|canonicalize|symlink_metadata|read_link)\s*\(",
+                        PATH_PROBE_PATTERN,
                         "nle-protocol must not probe the filesystem through Path methods",
                     ),
                 ],
@@ -1870,6 +1987,12 @@ if workspace.is_file():
                 1,
                 "workspace [patch.*] dependency source overrides are forbidden",
             )
+        if "replace" in data:
+            add(
+                "Cargo.toml",
+                1,
+                "workspace [replace] dependency source overrides are forbidden",
+            )
         workspace_deps = data.get("workspace", {}).get("dependencies", {})
         if isinstance(workspace_deps, dict):
             for key, spec in workspace_deps.items():
@@ -1896,6 +2019,8 @@ if workspace.is_file():
             continue
         if "patch" in data:
             add(rel, 1, "[patch.*] dependency source overrides are forbidden")
+        if "replace" in data:
+            add(rel, 1, "[replace] dependency source overrides are forbidden")
         package = data.get("package", {}).get("name")
         is_expert = rel.startswith("experts/")
         crate_dir = cargo.parent.relative_to(root).as_posix()
@@ -2377,6 +2502,38 @@ for path in sorted((root / "crates" / "nle-ffmpeg" / "src" / "sampling").rglob("
     ):
         add(rel, 1, "sampling must stay free of .nile paths, timelines and project state")
 
+def cargo_config_source_overrides(value, path: tuple[str, ...] = ()) -> list[str]:
+    found: list[str] = []
+    if isinstance(value, dict):
+        for key, child in value.items():
+            child_path = path + (str(key),)
+            if key in {"source", "replace-with", "git"}:
+                found.append(".".join(child_path))
+            found.extend(cargo_config_source_overrides(child, child_path))
+    elif isinstance(value, list):
+        for child in value:
+            found.extend(cargo_config_source_overrides(child, path))
+    return found
+
+
+def check_cargo_config_sources(config_path: Path, rel: str) -> None:
+    if not config_path.is_file():
+        return
+    try:
+        config_data = tomllib.loads(config_path.read_text())
+    except tomllib.TOMLDecodeError as exc:
+        add(rel, 1, f"invalid TOML: {exc}")
+        return
+    overrides = cargo_config_source_overrides(config_data)
+    if overrides:
+        add(
+            rel,
+            1,
+            "cargo config must not define [source.*], replace-with or git"
+            f" source overrides ({', '.join(overrides)})",
+        )
+
+
 cargo_config = root / ".cargo" / "config.toml"
 if not cargo_config.is_file():
     add(".cargo/config.toml", 1, "cargo config must own the target/lld flags")
@@ -2386,6 +2543,14 @@ else:
     except tomllib.TOMLDecodeError as exc:
         add(".cargo/config.toml", 1, f"invalid TOML: {exc}")
     else:
+        overrides = cargo_config_source_overrides(config)
+        if overrides:
+            add(
+                ".cargo/config.toml",
+                1,
+                "cargo config must not define [source.*], replace-with or git"
+                f" source overrides ({', '.join(overrides)})",
+            )
         targets = config.get("target", {})
         linux_targets = {
             name: table
@@ -2404,6 +2569,7 @@ else:
                     1,
                     f"target {name} must keep the lld link flag",
                 )
+check_cargo_config_sources(root / ".cargo" / "config", ".cargo/config")
 lock = root / "Cargo.lock"
 if not lock.is_file():
     add("Cargo.lock", 1, "Cargo.lock must be committed")
