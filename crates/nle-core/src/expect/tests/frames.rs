@@ -36,6 +36,25 @@ fn huge_tolerance_and_frame_edge_do_not_overflow() {
 }
 
 #[test]
+fn point_span_at_the_frame_edge_is_unverifiable() {
+    let fps = Seconds::new(i64::MAX, 86400);
+    let mut project = base_project();
+    project.fps = Some(fps);
+    project.timeline.tracks = vec![track(vec![clip(1, 1, 10)])];
+    let report = report_at(fps, &[(1, shot(1, 1))]);
+    let mut annotation = point(cam(Some(1), None, 0), 0);
+    annotation.anchor = crate::annotation::Anchor::Sequence {
+        time: Seconds::from_integer(86400),
+    };
+    let outcome = evaluate(&project, &report, &annotation);
+    assert_eq!(outcome.result, CheckResult::Unverifiable, "{outcome:?}");
+    assert!(
+        outcome.detail.unwrap().contains("overflows"),
+        "an overflowing point frame range must be unverifiable"
+    );
+}
+
+#[test]
 fn a_29_97_range_rounds_with_the_report_builder() {
     let fps = Seconds::new(30000, 1001);
     let mut project = base_project();

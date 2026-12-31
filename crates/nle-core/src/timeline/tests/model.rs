@@ -266,3 +266,18 @@ fn the_source_boundary_round_trips_at_a_retime() {
         "2 s of source at 2×"
     );
 }
+
+#[test]
+fn clip_position_returns_none_when_offsets_overflow() {
+    let track = Track {
+        kind: TrackKind::Video,
+        muted: false,
+        sync: true,
+        segments: vec![gap(i64::MAX), clip(1, 2)],
+    };
+    assert_eq!(
+        clip_position(&[track], 1, Seconds::from_integer(1)),
+        None,
+        "checked prefix + source offset must refuse instead of overflowing"
+    );
+}
