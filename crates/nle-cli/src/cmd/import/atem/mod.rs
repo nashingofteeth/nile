@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use serde_json::Value;
 
-use nle_core::time::{frames_to_seconds, whole_frames};
+use nle_core::time::{checked_add, frames_to_seconds, whole_frames};
 use nle_core::timeline::{Clip, Gap, Segment, Timeline, TrackKind};
 use nle_core::{MediaPart, Project, Seconds};
 use nle_ffmpeg::probe;
@@ -156,12 +156,13 @@ fn import_atem_work(args: AtemImport<'_>) -> Result<CommandReport> {
                         .and_then(|frames| session.start.checked_add(frames))
                         .unwrap_or(start);
                     if end > start {
-                        push_gap(&mut timeline, seconds_between(start, end, fps)?);
+                        push_gap(&mut timeline, seconds_between(start, end, fps)?)?;
                         notes.push(format!(
                             "warning: {} imported as a gap (program graphics/stills are not clips)",
                             cut_name(&log, cut)
                         ));
-                        offset += seconds_between(start, end, fps)?;
+                        offset = checked_add(&offset, &seconds_between(start, end, fps)?)
+                            .context("timeline offset overflows in the switcher log")?;
                     } else {
                         notes.push(format!(
                             "warning: {} has no off-air marker or part length; skipped",
@@ -214,19 +215,21 @@ fn import_atem_work(args: AtemImport<'_>) -> Result<CommandReport> {
                     session.start,
                     fps,
                 )?);
-                offset += seconds_between(start, fallback, fps)?;
+                offset = checked_add(&offset, &seconds_between(start, fallback, fps)?)
+                    .context("timeline offset overflows in the switcher log")?;
                 continue;
             };
             if end <= start {
                 continue;
             }
             if !cut_is_camera(&log, cut) {
-                push_gap(&mut timeline, seconds_between(start, end, fps)?);
+                push_gap(&mut timeline, seconds_between(start, end, fps)?)?;
                 notes.push(format!(
                     "warning: {} imported as a gap (program graphics/stills are not clips)",
                     cut_name(&log, cut)
                 ));
-                offset += seconds_between(start, end, fps)?;
+                offset = checked_add(&offset, &seconds_between(start, end, fps)?)
+                    .context("timeline offset overflows in the switcher log")?;
                 continue;
             }
             let resolved = resolve_source(
@@ -250,7 +253,8 @@ fn import_atem_work(args: AtemImport<'_>) -> Result<CommandReport> {
                 session.start,
                 fps,
             )?);
-            offset += seconds_between(start, end, fps)?;
+            offset = checked_add(&offset, &seconds_between(start, end, fps)?)
+                .context("timeline offset overflows in the switcher log")?;
         }
         session_offsets.push(timeline_start);
         timeline_start = offset;
@@ -307,7 +311,8 @@ fn import_atem_work(args: AtemImport<'_>) -> Result<CommandReport> {
     for (cam, mut parts) in groups {
         parts.sort_by_key(|p| p.group_start);
         for part in &mut parts {
-            part.group_start = append_offset + part.group_start;
+            part.group_start = checked_add(&append_offset, &part.group_start)
+                .context("group start overflows in the switcher log")?;
         }
         if let Err(error) = project.add_group(format!("CAM {cam}"), parts) {
             notes.push(format!("warning: CAM {cam} media group skipped: {error}"));
@@ -445,7 +450,8 @@ fn add_audio_track(
                 Seconds::from_integer(0),
                 len,
             )));
-        at += len;
+        at = checked_add(&at, &len)
+            .context("audio timeline offset overflows in the switcher log")?;
         last_label = path.file_name().map_or_else(
             || path.display().to_string(),
             |n| n.to_string_lossy().into_owned(),
@@ -483,14 +489,16 @@ fn push_clip(timeline: &mut Timeline, clip: Clip) {
     timeline.tracks[0].segments.push(Segment::Clip(clip));
 }
 
-fn push_gap(timeline: &mut Timeline, duration: Seconds) {
+fn push_gap(timeline: &mut Timeline, duration: Seconds) -> Result<()> {
     if let Some(Segment::Gap(gap)) = timeline.tracks[0].segments.last_mut() {
-        gap.duration += duration;
+        gap.duration = checked_add(&gap.duration, &duration)
+            .context("gap duration overflows in the switcher log")?;
     } else {
         timeline.tracks[0]
             .segments
             .push(Segment::Gap(Gap { duration }));
     }
+    Ok(())
 }
 
 fn cut_is_camera(log: &Log, cut: &Cut) -> bool {
@@ -519,7 +527,8 @@ fn clip_for(
     let id = take_clip(next)?;
     let rel = seconds_between(session_start, start, fps)?;
     let dur = seconds_between(start, end, fps)?;
-    Ok(Clip::new(id, asset, rel, rel + dur))
+    let out = checked_add(&rel, &dur).context("clip span overflows in the switcher log")?;
+    Ok(Clip::new(id, asset, rel, out))
 }
 
 fn group_part(

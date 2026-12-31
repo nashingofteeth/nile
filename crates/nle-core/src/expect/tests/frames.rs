@@ -23,6 +23,19 @@ fn a_tolerance_that_swallows_the_span_is_unverifiable() {
 }
 
 #[test]
+fn huge_tolerance_and_frame_edge_do_not_overflow() {
+    let project = project_with(vec![track(vec![clip(1, 1, 10)])]);
+    let report = report(&[(150, shot(1, 1))]);
+    let annotation = range(cam(Some(1), None, i64::MAX), 0, 5);
+    let outcome = evaluate(&project, &report, &annotation);
+    assert_eq!(outcome.result, CheckResult::Unverifiable, "{outcome:?}");
+    assert!(
+        outcome.detail.unwrap().contains("tolerance_frames"),
+        "overflowing tolerance should be refused as unverifiable"
+    );
+}
+
+#[test]
 fn a_29_97_range_rounds_with_the_report_builder() {
     let fps = Seconds::new(30000, 1001);
     let mut project = base_project();

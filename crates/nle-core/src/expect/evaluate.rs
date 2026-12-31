@@ -66,9 +66,17 @@ pub fn evaluate_with(
         end: span.1,
     });
 
-    let (start, end) = frame_range(&span, &report.fps);
+    let Some((start, end)) = frame_range(&span, &report.fps) else {
+        out.detail = Some("anchor frame range overflows i64".to_string());
+        return out;
+    };
     let tolerance = expect.tolerance().max(0);
-    let (start, wanted) = (start + tolerance, end - tolerance);
+    let Some((start, wanted)) = start.checked_add(tolerance).zip(end.checked_sub(tolerance)) else {
+        out.detail = Some(format!(
+            "tolerance_frames {tolerance} exceeds the anchor frame range"
+        ));
+        return out;
+    };
     if wanted <= start {
         out.detail = Some(format!(
             "tolerance_frames {tolerance} leaves no frames to check"
@@ -195,12 +203,12 @@ fn sections(report: &RenderReport, f0: i64, f1: i64) -> Result<Vec<Section<'_>>,
 /// ([`frame_edge`]) — a second quantiser here would disagree with the map by a
 /// frame on 29.97 material. A point is one frame; a range that rounds to zero
 /// width widens to one frame rather than vanishing.
-fn frame_range(span: &(Seconds, Seconds), fps: &Seconds) -> (i64, i64) {
+fn frame_range(span: &(Seconds, Seconds), fps: &Seconds) -> Option<(i64, i64)> {
     let (start, end) = *span;
     let first = frame_edge(&start, fps);
     if start == end {
-        return (first, first + 1);
+        return Some((first, first.checked_add(1)?));
     }
     let last = frame_edge(&end, fps);
-    (first, last.max(first + 1))
+    Some((first, last.max(first.checked_add(1)?)))
 }

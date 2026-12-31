@@ -209,3 +209,177 @@ fn delete_by_id_after_split_differs_from_index() {
     let project: Value = serde_json::from_str(&s.read(P)).expect("project");
     assert_eq!(ids(&project), vec![1, 2], "deleted the split clip, kept #2");
 }
+
+#[test]
+fn atem_source_index_max_plus_one_refuses() {
+    let s = Sandbox::new();
+    s.base();
+    s.write(
+        "idx.jsonl",
+        "{\"version\":1,\"masterTimecode\":\"00:00:00:00\",\"videoMode\":\"1080p24\",\"mixEffectBlocks\":[{\"source\":0,\"onAir\":true}],\"sources\":[{\"_index_\":0,\"name\":\"Camera 1\",\"file\":\"CAM 1 01.mp4\",\"startTimecode\":\"00:00:00:00\"}]}\n{\"sources\":[{\"_index_\":4294967295,\"name\":\"x\"},{\"name\":\"y\"}]}\n",
+    );
+    let out = s.run_on(
+        "idx-out.json",
+        &["import-atem", "idx.jsonl", "--media", ".", "--force"],
+    );
+    let text = merged(&out);
+    assert!(!text.contains("panicked"), "{text}");
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    assert!(text.to_ascii_lowercase().contains("overflow"), "{text}");
+}
+
+#[test]
+fn atem_extreme_fps_header_compare_refuses() {
+    let s = Sandbox::new();
+    s.base();
+    s.write(
+        "fps-hdr.jsonl",
+        "{\"version\":1,\"masterTimecode\":\"00:00:01:00\",\"mixEffectBlocks\":[{\"source\":0,\"onAir\":true}],\"sources\":[{\"_index_\":0,\"name\":\"Camera 1\",\"file\":\"CAM 1 01.mp4\",\"startTimecode\":\"00:00:01:00\"}]}\n{\"version\":1,\"masterTimecode\":\"00:00:01:00\",\"mixEffectBlocks\":[{\"source\":0,\"onAir\":true}],\"sources\":[{\"_index_\":0,\"name\":\"Camera 1\",\"file\":\"CAM 1 01.mp4\",\"startTimecode\":\"00:00:01:00\"}]}\n{\"masterTimecode\":\"00:00:01:00\",\"mixEffectBlocks\":[{\"source\":0,\"onAir\":false}]}\n",
+    );
+    let out = s.run_on(
+        "fps-hdr-out.json",
+        &[
+            "import-atem",
+            "fps-hdr.jsonl",
+            "--media",
+            ".",
+            "--fps",
+            "9223372036854775807/1",
+            "--force",
+        ],
+    );
+    let text = merged(&out);
+    assert!(!text.contains("panicked"), "{text}");
+    assert_ne!(out.status.code(), Some(101), "{text}");
+    if s.file("fps-hdr-out.json").exists() {
+        assert_loads_on(&s, "atem header compare", "fps-hdr-out.json", &text);
+    }
+}
+
+#[test]
+fn atem_dve_key_index_max_refuses() {
+    let s = Sandbox::new();
+    s.base();
+    std::fs::copy(s.file("red.mp4"), s.file("CAM 1 01.mp4")).unwrap();
+    s.write(
+        "key.jsonl",
+        "{\"version\":1,\"masterTimecode\":\"00:00:00:00\",\"videoMode\":\"1080p24\",\"mixEffectBlocks\":[{\"source\":0,\"onAir\":true,\"upstreamKeys\":[{\"_index_\":4294967295,\"keyType\":\"Luma\",\"onAir\":true}]}],\"sources\":[{\"_index_\":0,\"name\":\"Camera 1\",\"file\":\"CAM 1 01.mp4\",\"startTimecode\":\"00:00:00:00\"}]}\n{\"masterTimecode\":\"00:00:01:00\",\"mixEffectBlocks\":[{\"source\":0,\"onAir\":true,\"upstreamKeys\":[{\"_index_\":4294967295,\"onAir\":false}]}]}\n{\"masterTimecode\":\"00:00:02:00\",\"mixEffectBlocks\":[{\"source\":0,\"onAir\":false}]}\n",
+    );
+    let out = s.run_on(
+        "key-out.json",
+        &["import-atem", "key.jsonl", "--media", ".", "--force"],
+    );
+    let text = merged(&out);
+    assert!(!text.contains("panicked"), "{text}");
+    assert_ne!(out.status.code(), Some(101), "{text}");
+    if s.file("key-out.json").exists() {
+        assert_loads_on(&s, "atem dve key max", "key-out.json", &text);
+    }
+}
+
+#[test]
+fn expectation_tolerance_overflow_refuses() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&["import", "red.mp4"]);
+    s.ok(&["add", "red.mp4", "--in", "0", "--out", "0.5"]);
+    s.ok(&["export", "-o", "tol.mp4"]);
+    s.ok(&[
+        "annotation",
+        "add",
+        "--expect",
+        "cam",
+        "--asset",
+        "1",
+        "--timeline",
+        "--at",
+        "0.2",
+        "--to",
+        "0.4",
+        "--tolerance-frames",
+        "9223372036854775807",
+    ]);
+    let out = s.run(&["annotation", "check", "--report", "tol.mp4"]);
+    let text = merged(&out);
+    assert!(!text.contains("panicked"), "{text}");
+    assert_ne!(out.status.code(), Some(101), "{text}");
+    assert!(
+        text.to_ascii_lowercase().contains("tolerance"),
+        "check should refuse the overflowing tolerance: {text}"
+    );
+}
+
+#[test]
+fn huge_text_and_adjustment_durations_refuse() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&["import", "red.mp4"]);
+    s.ok(&["add", "red.mp4", "--in", "0", "--out", "0.5"]);
+    s.ok(&[
+        "annotation",
+        "add",
+        "--expect",
+        "cam",
+        "--asset",
+        "1",
+        "--timeline",
+        "--at",
+        "0.2",
+        "--to",
+        "0.4",
+    ]);
+    for argv in [
+        &[
+            "text",
+            "add",
+            "hi",
+            "--at",
+            "0",
+            "--dur",
+            "9223372036854775807",
+        ][..],
+        &[
+            "adjustment",
+            "add",
+            "--at",
+            "0",
+            "--dur",
+            "9223372036854775807",
+        ][..],
+    ] {
+        let out = s.run(argv);
+        let text = merged(&out);
+        assert!(!text.contains("panicked"), "{argv:?}: {text}");
+        assert_eq!(out.status.code(), Some(1), "{argv:?}: {text}");
+        s.assert_loads("huge text/adjustment duration", &text);
+    }
+}
+
+#[test]
+fn atem_extreme_fps_clip_span_refuses() {
+    let s = Sandbox::new();
+    s.base();
+    std::fs::copy(s.file("red.mp4"), s.file("CAM 1 01.mp4")).unwrap();
+    s.write(
+        "big.jsonl",
+        "{\"version\":1,\"masterTimecode\":\"00:00:00:00\",\"mixEffectBlocks\":[{\"source\":0,\"onAir\":true}],\"sources\":[{\"_index_\":0,\"name\":\"Camera 1\",\"file\":\"CAM 1 01.mp4\",\"startTimecode\":\"00:00:00:00\"},{\"_index_\":1,\"name\":\"Camera 2\",\"file\":\"CAM 1 01.mp4\",\"startTimecode\":\"00:00:00:00\"}]}\n{\"masterTimecode\":\"00:00:00:2000000000\",\"mixEffectBlocks\":[{\"source\":1,\"onAir\":true}]}\n{\"masterTimecode\":\"00:00:00:3500000000\",\"mixEffectBlocks\":[{\"source\":0,\"onAir\":true}]}\n{\"masterTimecode\":\"00:00:00:4000000000\",\"mixEffectBlocks\":[{\"source\":0,\"onAir\":false}]}\n",
+    );
+    let out = s.run_on(
+        "big-out.json",
+        &[
+            "import-atem",
+            "big.jsonl",
+            "--media",
+            ".",
+            "--fps",
+            "1/3000000000",
+            "--force",
+        ],
+    );
+    let text = merged(&out);
+    assert!(!text.contains("panicked"), "{text}");
+    assert_ne!(out.status.code(), Some(101), "{text}");
+    if s.file("big-out.json").exists() {
+        assert_loads_on(&s, "atem extreme fps clip span", "big-out.json", &text);
+    }
+}

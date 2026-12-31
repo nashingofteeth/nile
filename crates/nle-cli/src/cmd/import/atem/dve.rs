@@ -7,7 +7,7 @@ use anyhow::{Context, Result};
 use serde_json::Value;
 
 use nle_core::atem::{DveOverlay, DveTransform, Log};
-use nle_core::time::frames_to_seconds;
+use nle_core::time::{checked_add, checked_sub, frames_to_seconds};
 use nle_core::timeline::{
     Clip, Ease, Effect, Gap, OffsetKey, OffsetParams, ScaleKey, ScaleParams, Segment, Timeline,
     TrackKind,
@@ -47,7 +47,7 @@ pub(super) fn add_overlay_tracks(
                 if warned_non_dve.insert(overlay.key) {
                     notes.push(format!(
                         "warning: upstream key {} ({}) not imported (only DVE keys map to overlay clips)",
-                        overlay.key + 1,
+                        u64::from(overlay.key) + 1,
                         overlay.key_type
                     ));
                 }
@@ -67,7 +67,7 @@ pub(super) fn add_overlay_tracks(
                 Err(error) => {
                     notes.push(format!(
                         "warning: DVE key {} fill source {} skipped: {error}",
-                        overlay.key + 1,
+                        u64::from(overlay.key) + 1,
                         overlay.fill_source
                     ));
                     continue;
@@ -81,13 +81,16 @@ pub(super) fn add_overlay_tracks(
                     .get(si + 1)
                     .copied()
                     .unwrap_or_else(|| timeline.end());
-                end = program_end - timeline_start;
+                end = checked_sub(&program_end, &timeline_start)
+                    .context("program end underflows in the switcher log")?;
             }
             if end <= start {
                 continue;
             }
-            let timeline_in = timeline_start + start;
-            let timeline_out = timeline_start + end;
+            let timeline_in = checked_add(&timeline_start, &start)
+                .context("overlay start overflows in the switcher log")?;
+            let timeline_out = checked_add(&timeline_start, &end)
+                .context("overlay end overflows in the switcher log")?;
             let mut clip = Clip::new(take_clip(next_clip)?, asset, start, end);
             clip.effects = overlay_effects(overlay, fps, canvas)?;
             tracks
@@ -104,14 +107,15 @@ pub(super) fn add_overlay_tracks(
             if start < cursor {
                 notes.push(format!(
                     "warning: overlapping DVE key {} spans skipped at {}",
-                    key + 1,
+                    u64::from(key) + 1,
                     nle_core::format_seconds(&start)
                 ));
                 continue;
             }
             if start > cursor {
                 timeline.tracks[track].segments.push(Segment::Gap(Gap {
-                    duration: start - cursor,
+                    duration: checked_sub(&start, &cursor)
+                        .context("gap span underflows in the switcher log")?,
                 }));
             }
             cursor = end;
