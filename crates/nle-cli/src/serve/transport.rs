@@ -28,11 +28,11 @@ impl Drop for SocketGuard {
 }
 
 /// Default grace period between the first byte of a frame and its newline.
-pub(super) const PARTIAL_FRAME_DEADLINE: Duration = Duration::from_secs(5);
+pub(crate) const PARTIAL_FRAME_DEADLINE: Duration = Duration::from_secs(5);
 
 /// Read timeout. The adapter wakes this often to poll for the partial
 /// deadline; it is not an idle timeout.
-pub(super) const FRAME_POLL: Duration = Duration::from_millis(100);
+pub(crate) const FRAME_POLL: Duration = Duration::from_millis(100);
 
 /// A socket peer that stops draining replies eventually fills the write
 /// queue and kernel buffer; without a write deadline its writer thread (and
@@ -58,7 +58,7 @@ pub(super) const SOCKET_WRITE_TIMEOUT: Duration = Duration::from_secs(2);
 /// The inner reader is a type parameter so tests can script reads instead of
 /// waiting on a real peer. `new` takes both durations so tests use tens of
 /// milliseconds.
-pub(super) struct FrameDeadline<S> {
+pub(crate) struct FrameDeadline<S> {
     inner: S,
     deadline: Duration,
     poll: Duration,
@@ -67,7 +67,7 @@ pub(super) struct FrameDeadline<S> {
 }
 
 impl<S> FrameDeadline<S> {
-    pub(super) fn new(inner: S, deadline: Duration, poll: Duration) -> Self {
+    pub(crate) fn new(inner: S, deadline: Duration, poll: Duration) -> Self {
         Self {
             inner,
             deadline,
@@ -142,17 +142,23 @@ impl<S: Read> Read for FrameDeadline<S> {
 
 /// A pollable stdin. `Stdin` has no `set_read_timeout`, so a helper thread owns
 /// the blocking read and forwards each non-empty chunk over a one-slot channel;
-/// an empty channel is `WouldBlock` and a closed one is EOF. That lets
+/// an empty channel is `WouldBlock` and a closed one is EOF. The short wait
+/// lets an active writer keep streaming large frames without hitting
+/// [`FrameDeadline`]'s 100 ms poll sleep between chunks. That lets
 /// [`FrameDeadline`] apply the same partial-frame policy to `--stdio` as to a
 /// socket without ever letting an idle pipe wedge the process.
-pub(super) struct StdinPump {
+pub(crate) struct StdinPump {
     chunks: std::sync::mpsc::Receiver<io::Result<Vec<u8>>>,
     pending: Vec<u8>,
     eof: bool,
 }
 
+/// How long a pollable stdin waits for the next chunk before reporting
+/// `WouldBlock`; active writers refill the channel well inside this window.
+const STDIN_WAIT: Duration = Duration::from_millis(50);
+
 impl StdinPump {
-    pub(super) fn spawn() -> Result<Self> {
+    pub(crate) fn spawn() -> Result<Self> {
         let (tx, chunks) = std::sync::mpsc::sync_channel(1);
         thread::Builder::new()
             .name("nile-stdin".into())
@@ -200,13 +206,13 @@ impl Read for StdinPump {
             if self.eof {
                 return Ok(0);
             }
-            match self.chunks.try_recv() {
+            match self.chunks.recv_timeout(STDIN_WAIT) {
                 Ok(Ok(chunk)) => self.pending = chunk,
                 Ok(Err(e)) => return Err(e),
-                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
                     return Err(io::ErrorKind::WouldBlock.into());
                 }
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => self.eof = true,
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => self.eof = true,
             }
         }
     }
@@ -315,7 +321,7 @@ fn spawn_connection(
     }
     thread::spawn(move || {
         let (sender, receiver) = std::sync::mpsc::sync_channel(events::WRITER_QUEUE);
-        let writer = match events::spawn_writer(writer, receiver) {
+        let (writer, _progress) = match events::spawn_writer(writer, receiver) {
             Ok(writer) => writer,
             Err(e) => {
                 log::line(&format!("project socket writer failed to start: {e}"));

@@ -22,6 +22,7 @@ pub mod behaviour;
 pub mod fixtures;
 pub mod hostile;
 pub mod rpc;
+pub mod stdio;
 pub mod wav;
 
 use std::fs;

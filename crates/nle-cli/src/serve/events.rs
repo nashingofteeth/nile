@@ -30,6 +30,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
 
 use nle_protocol::Event;
 
@@ -37,6 +38,17 @@ use nle_protocol::Event;
 /// must not make the bus (or a long render) grow without bound; progress is
 /// advisory and is dropped first.
 pub(crate) const WRITER_QUEUE: usize = 256;
+
+/// Grace without writer progress after which a stalled stdio writer is
+/// detached. A live slow reader keeps resetting the timer as chunks flush,
+/// so its reply is not truncated; a reader that stops draining detaches after
+/// this idle period instead of wedging shutdown.
+pub(crate) const STDIO_WRITER_DRAIN: Duration = Duration::from_secs(2);
+
+/// Chunk size for writer output and progress reporting. 512 bytes is the
+/// POSIX minimum `PIPE_BUF`, so a blocking pipe write completes as soon as
+/// that much pipe space is free, giving slow readers fine-grained progress.
+const WRITE_CHUNK: usize = 512;
 
 /// One item on a connection's writer channel. The server sends reply bytes; the
 /// bus sends an event for the writer thread to encode as one NDJSON line.
@@ -248,19 +260,34 @@ impl Write for ChannelWriter {
     }
 }
 
+/// Write bytes in bounded flushed chunks and publish progress after each
+/// chunk reaches the sink, so a slow consumer's activity is observable while
+/// a blocked write is not.
+fn write_chunks<W: Write>(sink: &mut W, bytes: &[u8], progress: &AtomicU64) -> io::Result<()> {
+    for chunk in bytes.chunks(WRITE_CHUNK) {
+        sink.write_all(chunk)?;
+        sink.flush()?;
+        progress.fetch_add(chunk.len() as u64, Ordering::SeqCst);
+    }
+    Ok(())
+}
+
 /// Spawn the one thread that owns a connection's write half. It writes
 /// `Outgoing::Bytes` verbatim and encodes `Outgoing::Event` as `line\n`,
-/// flushing after each item, until the channel closes.
+/// flushing in progress-reported chunks until the channel closes. Returns
+/// the writer thread and its flushed-byte counter.
 pub(crate) fn spawn_writer<W: Write + Send + 'static>(
     mut sink: W,
     receiver: Receiver<Outgoing>,
-) -> io::Result<JoinHandle<()>> {
-    thread::Builder::new()
+) -> io::Result<(JoinHandle<()>, Arc<AtomicU64>)> {
+    let progress = Arc::new(AtomicU64::new(0));
+    let written = Arc::clone(&progress);
+    let thread = thread::Builder::new()
         .name("nile-writer".into())
         .spawn(move || {
             while let Ok(item) = receiver.recv() {
                 let wrote = match item {
-                    Outgoing::Bytes(bytes) => sink.write_all(&bytes),
+                    Outgoing::Bytes(bytes) => write_chunks(&mut sink, &bytes, &written),
                     Outgoing::Event(event) => {
                         let Ok(notification) = event.notification() else {
                             continue;
@@ -268,15 +295,43 @@ pub(crate) fn spawn_writer<W: Write + Send + 'static>(
                         let Ok(line) = serde_json::to_string(&notification) else {
                             continue;
                         };
-                        sink.write_all(line.as_bytes())
-                            .and_then(|()| sink.write_all(b"\n"))
+                        write_chunks(&mut sink, line.as_bytes(), &written)
+                            .and_then(|()| write_chunks(&mut sink, b"\n", &written))
                     }
                 };
-                if wrote.is_err() || sink.flush().is_err() {
+                if wrote.is_err() {
                     break;
                 }
             }
-        })
+        })?;
+    Ok((thread, progress))
+}
+
+/// Join a writer after a clean loop exit, but never wait forever: a peer
+/// that stops reading stdout blocks the writer mid-`write_all` even with an
+/// empty queue. While the flushed-byte counter keeps advancing, extend the
+/// wait so a live slow reader gets the whole reply; detach only after
+/// `grace` with no progress. Returns false when the blocked thread was
+/// detached, so process exit reclaims it instead of wedging shutdown.
+pub(crate) fn drain_writer(writer: JoinHandle<()>, progress: &AtomicU64, grace: Duration) -> bool {
+    let mut last = progress.load(Ordering::SeqCst);
+    let mut idle_since = Instant::now();
+    loop {
+        if writer.is_finished() {
+            let _ = writer.join();
+            return true;
+        }
+        let now = Instant::now();
+        let current = progress.load(Ordering::SeqCst);
+        if current != last {
+            last = current;
+            idle_since = now;
+        } else if now.duration_since(idle_since) >= grace {
+            drop(writer);
+            return false;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
 }
 
 /// The bus every `ServeHandler` carries. A separate constructor keeps the two
@@ -416,7 +471,7 @@ mod tests {
 
         let bus = EventBus::new();
         let (tx, rx) = sync_channel(WRITER_QUEUE);
-        let writer = spawn_writer(Sink(Arc::clone(&written)), rx).expect("writer");
+        let (writer, _progress) = spawn_writer(Sink(Arc::clone(&written)), rx).expect("writer");
         let id = bus.connect(tx.clone());
         tx.send(Outgoing::Bytes(b"{\"id\":1}\n".to_vec()))
             .expect("server bytes");

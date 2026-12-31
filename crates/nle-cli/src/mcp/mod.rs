@@ -33,7 +33,9 @@ use serde_json::{Value, json};
 
 mod tools;
 
-use crate::serve::build_read_only_handler;
+use crate::serve::{
+    FRAME_POLL, FrameDeadline, PARTIAL_FRAME_DEADLINE, StdinPump, build_read_only_handler,
+};
 
 #[cfg(unix)]
 use crate::session::lock::{Owner, SessionLock};
@@ -58,9 +60,15 @@ pub(crate) fn cmd_mcp(project_path: &Path) -> Result<()> {
         .session
         .set_actor(Actor::Agent("nile-mcp-editor".into()));
 
-    let stdin = io::stdin();
     let stdout = io::stdout();
-    let mut reader = BufReader::new(stdin.lock());
+    // Same partial-frame policy as `nile serve --stdio`: stdin has no
+    // `set_read_timeout`, so the pump makes it pollable and a frame with no
+    // newline cannot wedge the MCP loop.
+    let mut reader = BufReader::new(FrameDeadline::new(
+        StdinPump::spawn()?,
+        PARTIAL_FRAME_DEADLINE,
+        FRAME_POLL,
+    ));
     let mut server = McpServer::new(handler, stdout.lock())
         .map_err(|e| anyhow::anyhow!("initialize the MCP handler: {e}"))?;
     server

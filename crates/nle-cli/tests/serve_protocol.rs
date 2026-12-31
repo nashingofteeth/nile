@@ -4,6 +4,7 @@
 mod common;
 
 use common::rpc::{active, call};
+use common::stdio::{large_project, spawn_stdio, wait_for_child};
 use common::{P, Sandbox};
 use serde_json::{Value, json};
 
@@ -473,19 +474,11 @@ fn socket_is_the_default_and_is_single_writer() {
 #[test]
 fn stdio_backpressure_does_not_wedge_the_loop() {
     use std::io::Write;
-    use std::process::{Command, Stdio};
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     let sandbox = Sandbox::new();
     sandbox.ok(&["init"]);
-    let mut child = Command::new(env!("CARGO_BIN_EXE_nile"))
-        .current_dir(sandbox.path())
-        .args(["--project", P, "serve", "--stdio"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .expect("spawn nile serve --stdio");
+    let mut child = spawn_stdio(&sandbox, true);
     let mut stdin = child.stdin.take().expect("piped stdin");
     let stdout = child.stdout.take().expect("piped stdout");
     // Write far more than the 256-slot writer queue + pipe buffer, and never
@@ -501,16 +494,7 @@ fn stdio_backpressure_does_not_wedge_the_loop() {
         std::thread::sleep(Duration::from_secs(30));
     });
 
-    let deadline = Instant::now() + Duration::from_secs(15);
-    let status = loop {
-        if let Some(status) = child.try_wait().expect("try_wait") {
-            break Some(status);
-        }
-        if Instant::now() >= deadline {
-            break None;
-        }
-        std::thread::sleep(Duration::from_millis(25));
-    };
+    let status = wait_for_child(&mut child, Duration::from_secs(15));
     // Keep stdout open (above) until the verdict so the writer cannot just
     // see EPIPE; that is the wedge this test is about.
     drop(stdout);
@@ -531,19 +515,11 @@ fn stdio_backpressure_does_not_wedge_the_loop() {
 #[test]
 fn stdio_partial_frame_cannot_wedge() {
     use std::io::Write;
-    use std::process::{Command, Stdio};
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     let sandbox = Sandbox::new();
     sandbox.ok(&["init"]);
-    let mut child = Command::new(env!("CARGO_BIN_EXE_nile"))
-        .current_dir(sandbox.path())
-        .args(["--project", P, "serve", "--stdio"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .expect("spawn nile serve --stdio");
+    let mut child = spawn_stdio(&sandbox, false);
     let mut stdin = child.stdin.take().expect("piped stdin");
     // Bytes, no newline. Keep the pipe open so only the deadline can end it.
     stdin
@@ -551,16 +527,7 @@ fn stdio_partial_frame_cannot_wedge() {
         .expect("write a partial frame");
     stdin.flush().expect("flush");
 
-    let deadline = Instant::now() + Duration::from_secs(15);
-    let status = loop {
-        if let Some(status) = child.try_wait().expect("try_wait") {
-            break Some(status);
-        }
-        if Instant::now() >= deadline {
-            break None;
-        }
-        std::thread::sleep(Duration::from_millis(25));
-    };
+    let status = wait_for_child(&mut child, Duration::from_secs(15));
     if status.is_none() {
         let _ = child.kill();
         let _ = child.wait();
@@ -571,6 +538,96 @@ fn stdio_partial_frame_cannot_wedge() {
         status.success(),
         "a partial frame ends the stdio server cleanly: {status:?}"
     );
+}
+
+/// A single reply larger than the stdout pipe buffer blocks the writer inside
+/// `write_all` while the writer queue stays empty, so the old full-queue
+/// detach never ran. A following partial frame ends the serve loop; shutdown
+/// must still exit instead of joining the blocked writer forever.
+#[test]
+fn stdio_large_reply_with_unread_stdout_exits() {
+    use std::io::Write;
+    use std::time::Duration;
+
+    let sandbox = Sandbox::new();
+    large_project(&sandbox, 600);
+    let mut child = spawn_stdio(&sandbox, true);
+    let mut stdin = child.stdin.take().expect("piped stdin");
+    let stdout = child.stdout.take().expect("piped stdout");
+    stdin
+        .write_all(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"project.show\"}\n")
+        .expect("write project.show");
+    stdin
+        .write_all(b"{\"jsonrpc\":\"2.0\",\"id\":2")
+        .expect("write partial frame");
+    stdin.flush().expect("flush");
+
+    let status = wait_for_child(&mut child, Duration::from_secs(15));
+    // Keep stdout open until the verdict so the writer cannot just see EPIPE.
+    drop(stdout);
+    drop(stdin);
+    if status.is_none() {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    let status = status.expect("serve must exit despite a blocked stdout writer");
+    assert!(
+        status.success(),
+        "a blocked stdout writer ends cleanly: {status:?}"
+    );
+}
+
+/// A live reader that drains a large reply slowly past the old fixed 2 s
+/// shutdown grace must keep the writer blocked with progress and still receive
+/// the whole JSON frame; shutdown waits while flushed bytes keep advancing.
+#[test]
+fn stdio_slow_reader_receives_whole_reply() {
+    use std::io::{Read, Write};
+    use std::time::{Duration, Instant};
+
+    let sandbox = Sandbox::new();
+    large_project(&sandbox, 300);
+    let mut child = spawn_stdio(&sandbox, true);
+    let mut stdin = child.stdin.take().expect("piped stdin");
+    let mut stdout = child.stdout.take().expect("piped stdout");
+    stdin
+        .write_all(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"project.show\"}\n")
+        .expect("write project.show");
+    stdin.flush().expect("flush");
+    drop(stdin);
+    let started = Instant::now();
+    let mut reply = Vec::new();
+    let mut small = [0u8; 512];
+    while started.elapsed() < Duration::from_millis(2600) {
+        let read = stdout.read(&mut small).expect("read slow reply");
+        assert!(read > 0, "serve closed stdout before the full reply");
+        reply.extend_from_slice(&small[..read]);
+        assert!(
+            child.try_wait().expect("try_wait").is_none(),
+            "serve exited while the slow reader was still making progress"
+        );
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    let mut chunk = [0u8; 64 * 1024];
+    while !reply.contains(&b'\n') {
+        let read = stdout.read(&mut chunk).expect("drain reply");
+        assert!(read > 0, "serve closed stdout before the full reply");
+        reply.extend_from_slice(&chunk[..read]);
+    }
+    let value: Value = serde_json::from_slice(&reply).expect("whole JSON reply");
+    let media = value["result"]["media"].as_array().expect("media");
+    assert_eq!(
+        media.len(),
+        300,
+        "the reply must contain every pooled asset"
+    );
+    assert!(
+        media.last().expect("last asset")["path"]
+            .as_str()
+            .is_some_and(|path| path.starts_with("/media/0299-")),
+        "the final asset must survive the drain"
+    );
+    assert!(child.wait().expect("wait").success());
 }
 
 // The socket transport's partial-frame deadline is wired by

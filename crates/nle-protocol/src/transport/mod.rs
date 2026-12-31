@@ -6,9 +6,10 @@
 //! handler produced. That is enough for a stdio or Unix-socket front-end to
 //! share a [`Document`] without a second scheduler.
 //!
-//! Timeouts are not imposed here. The owner of a socket sets
-//! `set_read_timeout` before wrapping it in a `BufReader`; a stdio peer waits
-//! until it closes.
+//! Timeouts are not imposed here; this crate stays timeout-free. The
+//! front-end transport owns them: socket owners set read and write timeouts
+//! before wrapping the halves, and stdio/MCP front-ends drive input through a
+//! pump thread with a partial-frame deadline.
 //!
 //! [`Document`]: nle_core::Document
 

@@ -48,7 +48,7 @@ pub(crate) use analysis::AnalyzerAllowlist;
 
 pub(crate) use events::{EventBus, new_bus};
 
-use transport::{FRAME_POLL, FrameDeadline, PARTIAL_FRAME_DEADLINE, StdinPump};
+pub(crate) use transport::{FRAME_POLL, FrameDeadline, PARTIAL_FRAME_DEADLINE, StdinPump};
 #[cfg(unix)]
 use transport::{bind_socket, serve_bound};
 
@@ -75,7 +75,7 @@ pub(crate) fn cmd_serve(project_path: &Path, stdio: bool, no_lock: bool) -> Resu
         let mut handler = build_handler(project_path)?;
         let bus = Arc::clone(&handler.bus);
         let (sender, receiver) = std::sync::mpsc::sync_channel(events::WRITER_QUEUE);
-        let writer =
+        let (writer, progress) =
             events::spawn_writer(io::stdout(), receiver).context("spawn the stdout writer")?;
         let id = bus.connect(sender.clone());
         handler.ownership.client = Some(id);
@@ -94,13 +94,18 @@ pub(crate) fn cmd_serve(project_path: &Path, stdio: bool, no_lock: bool) -> Resu
         bus.disconnect(id);
         // A full queue means the peer stopped draining stdout, so the writer
         // may be blocked in `write_all`; joining would wedge the process.
-        // Detach it and let process exit reclaim the thread.
+        // A large reply can block `write_all` while the queue is still empty
+        // (for example after EOF or a partial frame), so wait while flushed
+        // bytes keep advancing and detach only after a stalled grace period.
+        // Process exit reclaims the detached thread.
         let stalled = matches!(
             &result,
             Err(nle_protocol::ServerError::Io(e)) if e.kind() == io::ErrorKind::WouldBlock
         );
-        if !stalled {
-            let _ = writer.join();
+        if stalled {
+            drop(writer);
+        } else if !events::drain_writer(writer, &progress, events::STDIO_WRITER_DRAIN) {
+            log::line("stdio writer made no progress before the shutdown deadline; detaching it");
         }
         match result {
             Ok(()) => {}
