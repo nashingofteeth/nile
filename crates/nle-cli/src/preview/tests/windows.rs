@@ -613,7 +613,11 @@ fn a_scoped_build_keeps_needs_proxy_for_a_far_effect() {
     )
     .expect("scoped build");
     assert!(build.needs_proxy, "the far effect needs a proxy");
-    assert_eq!(readies, vec![(secs(0), secs(1))], "the raw focus is ready");
+    assert_eq!(
+        readies,
+        vec![(secs(0), secs(10))],
+        "the raw focus and the touching gap are announced ready together"
+    );
 }
 
 // A raw unit's offset is in timeline seconds; the EDL start is source time.

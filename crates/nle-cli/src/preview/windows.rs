@@ -352,21 +352,27 @@ pub(super) fn run(
 
     // `None` means "not rendered yet"; raw/gap units never need a render.
     let mut rendered: Vec<Option<Segment>> = vec![None; units.len()];
-    // A raw or gap unit at the focus is already playable: hand the EDL over
-    // before any render, so Play there uses it instead of the mid-clip stream.
-    if scope.is_some()
-        && let Some(unit) = units.iter().find(|u| focus >= u.start && focus < u.end)
-        && !unit.needs_render()
-    {
+    // Every raw or gap unit is already playable: announce all of them before
+    // any render, so Play at a raw focus uses the EDL instead of the mid-clip
+    // stream, and the TUI's ready union still covers raw/gap windows after
+    // Done. Merge touching units so a raw/gap run is one range.
+    let mut ready_ranges: Vec<(Seconds, Seconds)> = Vec::new();
+    for unit in units.iter().filter(|u| !u.needs_render()) {
+        match ready_ranges.last_mut() {
+            Some(last) if last.1 == unit.start => last.1 = unit.end,
+            _ => ready_ranges.push((unit.start, unit.end)),
+        }
+    }
+    if !ready_ranges.is_empty() {
         let segs = assemble(project, units, &rendered)?;
-        ready(
-            PreviewBuild {
-                url: super::edl_from_segments(project, project_path, &segs)?,
-                audio: audio.clone(),
-                needs_proxy,
-            },
-            (unit.start, unit.end),
-        );
+        let build = PreviewBuild {
+            url: super::edl_from_segments(project, project_path, &segs)?,
+            audio: audio.clone(),
+            needs_proxy,
+        };
+        for range in ready_ranges {
+            ready(build.clone(), range);
+        }
     }
     for (done, i) in order.into_iter().enumerate() {
         if cancel.is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Relaxed)) {
