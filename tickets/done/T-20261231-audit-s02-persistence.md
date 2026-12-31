@@ -38,7 +38,7 @@ id (F01.6); and clearing the register ignores non-NotFound removal failures
 - [x] Clearing a register propagates non-NotFound removal errors; guard
       `clearing_a_register_reports_a_removal_failure`.
 - [x] Focused tests, affected suites, fmt, budgets, standards, tickets check
-      and `git diff --check` pass; quick gate is left pending for the primary.
+      and `git diff --check` pass; branch quick gate passes.
 
 ## Plan
 - Reconcile each clamped sequence in `clamp_project_all` with the existing
@@ -90,5 +90,5 @@ and `git diff --check` passed. Follow-up fix verification: `behaviour_action_bat
 `nle-core --lib` (including `edit::tests::history` 60) 1129 passed; fmt,
 budgets, standards, tickets check and `git diff --check` passed.
 
-Not done: quick/full gate pending (primary runs); no push or merge.
 - Quick gate (`scripts/check.sh --quick`): 5,079 passed, 0 failed, 0 ignored.
+  Full gate runs on merged `main`; no push or merge on the branch.
