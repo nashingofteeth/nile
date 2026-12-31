@@ -230,6 +230,7 @@ impl Session {
     pub fn save_project(&mut self) -> Result<(), SessionError> {
         let has_sidecar = !self.is_remote()
             && (self.history_stamp.is_some()
+                || self.legacy_history_stamp.is_some()
                 || file_stamp(&Histories::sidecar_path(&self.path)).is_some()
                 || nle_store::state::legacy_history_path(&self.path).exists());
         if has_sidecar {
@@ -289,7 +290,11 @@ impl Session {
                 return Err(error.into());
             }
         };
-        let stamps = (self.project_stamp, self.history_stamp);
+        let stamps = (
+            self.project_stamp,
+            self.history_stamp,
+            self.legacy_history_stamp,
+        );
         if let Err(error) = self.write_project() {
             self.restore_baseline_document();
             return Err(error);
@@ -303,6 +308,7 @@ impl Session {
                 let restored = restore_project(&self.path, &before);
                 self.restore_baseline_document();
                 self.history_stamp = stamps.1;
+                self.legacy_history_stamp = stamps.2;
                 match restored {
                     Ok(()) => {
                         // The in-place restore has the old bytes but a fresh
@@ -333,6 +339,7 @@ impl Session {
                 .reset_history(&self.path)
                 .expect("reset history in test helper");
             self.history_stamp = None;
+            self.legacy_history_stamp = None;
         }
         self.refresh_baseline();
     }

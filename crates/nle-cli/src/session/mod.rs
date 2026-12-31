@@ -252,6 +252,9 @@ pub struct Session {
     /// a call, so a stale apply conflicts instead of overwriting the edit.
     project_stamp: Option<FileStamp>,
     history_stamp: Option<FileStamp>,
+    /// The legacy adjacent history sidecar stamp too: a load may read it
+    /// without migrating, so a foreign edit or creation there is stale too.
+    legacy_history_stamp: Option<FileStamp>,
     /// The register sidecar as we last read/wrote it; a different stamp is a
     /// file writer's yank and must not be clobbered by our next save.
     register_stamp: Option<FileStamp>,
@@ -298,6 +301,7 @@ impl Session {
                 path: path.to_path_buf(),
                 project_stamp: None,
                 history_stamp: None,
+                legacy_history_stamp: None,
                 register_stamp: None,
                 register_saved: None,
                 register_touched: false,
@@ -331,6 +335,7 @@ impl Session {
                 path: path.to_path_buf(),
                 project_stamp: None,
                 history_stamp: None,
+                legacy_history_stamp: None,
                 register_stamp: None,
                 register_saved: None,
                 register_touched: false,
@@ -355,6 +360,7 @@ impl Session {
         let register_stamp = file_stamp(&register_path(&path));
         let project_stamp = file_stamp(&path);
         let history_stamp = file_stamp(&Histories::sidecar_path(&path));
+        let legacy_history_stamp = file_stamp(&nle_store::state::legacy_history_path(&path));
         let mut session = Self {
             backend: Backend::Direct {
                 document: Document::with_histories(project, histories),
@@ -363,6 +369,7 @@ impl Session {
             path,
             project_stamp,
             history_stamp,
+            legacy_history_stamp,
             register_stamp,
             register_saved,
             register_touched: false,
@@ -405,6 +412,7 @@ impl Session {
             path: path.to_path_buf(),
             project_stamp: file_stamp(path),
             history_stamp: file_stamp(&Histories::sidecar_path(path)),
+            legacy_history_stamp: file_stamp(&nle_store::state::legacy_history_path(path)),
             register_stamp,
             register_saved,
             register_touched: false,
@@ -426,6 +434,8 @@ impl Session {
         }
         file_stamp(&self.path) != self.project_stamp
             || file_stamp(&Histories::sidecar_path(&self.path)) != self.history_stamp
+            || file_stamp(&nle_store::state::legacy_history_path(&self.path))
+                != self.legacy_history_stamp
     }
 
     /// A save may only write a project it loaded (or a genuinely new project
@@ -452,10 +462,13 @@ impl Session {
         }
         let sidecar = Histories::sidecar_path(&self.path);
         if file_stamp(&sidecar) != self.history_stamp {
-            Err(SessionError::Stale(sidecar.display().to_string()))
-        } else {
-            Ok(())
+            return Err(SessionError::Stale(sidecar.display().to_string()));
         }
+        let legacy = nle_store::state::legacy_history_path(&self.path);
+        if file_stamp(&legacy) != self.legacy_history_stamp {
+            return Err(SessionError::Stale(legacy.display().to_string()));
+        }
+        Ok(())
     }
 
     /// Adopt the project, sidecars and register now on disk when a foreign
@@ -480,12 +493,14 @@ impl Session {
         let register_saved = register.clone();
         let project_stamp = file_stamp(&self.path);
         let history_stamp = file_stamp(&Histories::sidecar_path(&self.path));
+        let legacy_history_stamp = file_stamp(&nle_store::state::legacy_history_path(&self.path));
         let register_stamp = file_stamp(&register_path(&self.path));
         let mut document = Document::with_histories(project, histories);
         document.set_actor(actor);
         self.backend = Backend::Direct { document, register };
         self.project_stamp = project_stamp;
         self.history_stamp = history_stamp;
+        self.legacy_history_stamp = legacy_history_stamp;
         self.register_stamp = register_stamp;
         self.register_saved = register_saved;
         self.register_touched = false;
