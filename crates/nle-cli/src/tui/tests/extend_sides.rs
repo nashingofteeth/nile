@@ -7,6 +7,75 @@ use super::*;
 use nle_core::time::Seconds;
 use nle_core::{Armed, CommitKind, VideoSettings, clip_span, plan_commit, resolve_armed};
 
+// Adjacent gaps are one region: an internal seam is not armable, region
+// edges plan/commit using the whole region's bounds, and an opposite-end
+// delete removes the whole region.
+#[test]
+fn extend_adjacent_gap_region_uses_region_bounds() {
+    let mut p = asset_project();
+    let a = p.media[0].id;
+    let gap = |n: i64| {
+        TimelineSegment::Gap(TimelineGap {
+            duration: Seconds::from_integer(n),
+        })
+    };
+    let clip = TimelineSegment::Clip(nle_core::Clip {
+        id: 1,
+        asset: a,
+        asset_in: Seconds::from_integer(0),
+        asset_out: Seconds::from_integer(2),
+        speed: Seconds::from_integer(1),
+        effects: Vec::new(),
+        link: None,
+    });
+    p.timeline.tracks[0].segments = vec![gap(1), gap(1), clip];
+    assert!(
+        resolve_armed(&p, 1.0, 0).is_err(),
+        "internal gap seam is not a boundary"
+    );
+    assert_eq!(armed_on_side(&p, 1.0, Side::Left, 0), None);
+    assert_eq!(armed_on_side(&p, 1.0, Side::Right, 0), None);
+    assert_eq!(
+        armed_on_side(&p, 0.0, Side::Right, 0),
+        Some((Armed::GapHead { index: 0 }, 0.0))
+    );
+    assert_eq!(
+        armed_on_side(&p, 2.0, Side::Left, 0),
+        Some((Armed::GapTail { index: 0 }, 2.0)),
+        "region tail canonicalizes to its first fragment"
+    );
+    let head = plan_for_armed(&p, Armed::GapHead { index: 1 }, 0.0, 0).unwrap();
+    assert_eq!(head.edge_pos, 0.0);
+    assert_eq!(head.lo, f64::NEG_INFINITY);
+    assert_eq!(head.hi, Some(2.0), "shrink bound is the region end");
+    assert!(
+        matches!(head.preview, ExtendPreviewSpec::Black { origin } if origin == Seconds::from_integer(0))
+    );
+    let tail = plan_for_armed(&p, Armed::GapTail { index: 1 }, 2.0, 0).unwrap();
+    assert_eq!(tail.edge_pos, 2.0);
+    assert_eq!(tail.lo, 0.0, "shrink bound is the region start");
+    assert_eq!(
+        flip_target(&p, Armed::GapHead { index: 0 }, false, 0),
+        Some((Armed::GapTail { index: 0 }, 2.0)),
+        "flip uses the region end, not the fragment end"
+    );
+
+    let mut app = App::new(p, temp_project_path("t"));
+    app.playhead = 2.0;
+    let batch = run_commit_action(
+        &app,
+        &Armed::GapTail { index: 1 },
+        CommitKind::Delete,
+        false,
+    )
+    .unwrap();
+    app.project.apply(batch, 0).unwrap();
+    assert_eq!(app.project.timeline.end(), Seconds::from_integer(2));
+    let segs = &app.project.timeline.video_track().unwrap().segments;
+    assert_eq!(segs.len(), 1, "the whole gap region was removed: {segs:?}");
+    assert!(matches!(&segs[0], TimelineSegment::Clip(c) if c.id == 1));
+}
+
 // Any gap (here a middle one) can be armed at either edge and
 // extended. The tail ripples/overwrites what follows; the head
 // overwrites the preceding segment.
@@ -459,7 +528,7 @@ fn plan_bounds_beside_a_blend_leave_room_for_the_shifted_side() {
         "the blend needs the only 1 s before C2's in-point"
     );
     let armed = Armed::Clip { id: 2, head: true };
-    app.playhead = 3.0 - 1.0 / 30.0;
+    app.playhead = 2.0 - 1.0 / 30.0;
     let kind = plan_commit(&app.project, &armed, 2.0, app.playhead, 0).unwrap();
     assert!(
         run_commit_action(&app, &armed, kind, true).is_err(),

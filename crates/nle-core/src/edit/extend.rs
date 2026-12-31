@@ -109,8 +109,10 @@ pub(super) fn extend_gap_ending_at(
     let Some(si) = raw_index_at(tr, secs_f64(&t), false)? else {
         return Ok(None);
     };
-    let seg_end = checked_time_add(&tr.start_of(si), &tr.segments[si].duration())?;
-    if seg_end != t || !matches!(tr.segments.get(si), Some(Segment::Gap(_))) {
+    let Some((_, _, _, region_end)) = gap_region(tr, si)? else {
+        return Ok(None);
+    };
+    if region_end != t {
         return Ok(None);
     }
     let end = secs_f64(&t) + secs_f64(&extra);
@@ -310,8 +312,59 @@ fn reconcile_gap_head_boundary(
     })
 }
 
+/// The adjacent-gap region containing `index`: `(first, last, start, end)`.
+/// Adjacent gaps read as one gap, so every gap-edge op addresses the region.
+fn gap_region(
+    track: &Track,
+    index: usize,
+) -> Result<Option<(usize, usize, Seconds, Seconds)>, EditError> {
+    if !matches!(track.segments.get(index), Some(Segment::Gap(_))) {
+        return Ok(None);
+    }
+    let mut first = index;
+    while first > 0 && matches!(track.segments[first - 1], Segment::Gap(_)) {
+        first -= 1;
+    }
+    let mut last = index;
+    while last + 1 < track.segments.len() && matches!(track.segments[last + 1], Segment::Gap(_)) {
+        last += 1;
+    }
+    let start = track.start_of(first);
+    let end = checked_time_add(&track.start_of(last), &track.segments[last].duration())?;
+    Ok(Some((first, last, start, end)))
+}
+
+/// Replace a gap region `[first..=last]` with one gap of `duration`, removing
+/// its other fragments descending.
+fn resize_gap_region(
+    ti: usize,
+    first: usize,
+    last: usize,
+    segs: &[Segment],
+    duration: Seconds,
+) -> Vec<EditOp> {
+    let mut ops = vec![EditOp::Replace {
+        track: ti,
+        index: first,
+        before: segs[first].clone(),
+        after: Segment::Gap(Gap { duration }),
+    }];
+    for k in (first..=last).rev() {
+        if k == first {
+            break;
+        }
+        ops.push(EditOp::Remove {
+            track: ti,
+            index: k,
+            segment: segs[k].clone(),
+        });
+    }
+    ops
+}
+
 /// Move a gap's tail (right edge) to `playhead`, for ANY gap — not just
-/// the trailing one.
+/// the trailing one. Adjacent gaps are one region, so any fragment index
+/// addresses the whole run.
 ///
 /// Shrinking always just reduces the gap (followers follow the prefix
 /// sum). Growing splits by `ripple`: `E` (`ripple`) inserts empty space
@@ -329,31 +382,22 @@ pub fn extend_gap_tail_on(
     let t = snap(project, playhead)?;
     let ti = track;
     let track = track_at(project, ti)?;
-    let g = match track.segments.get(index) {
-        Some(Segment::Gap(g)) => g.clone(),
-        _ => return Err(EditError::NoGap),
+    let Some((first, last, gap_start, gap_end)) = gap_region(track, index)? else {
+        return Err(EditError::NoGap);
     };
-    let gap_start = track.start_of(index);
     if t <= gap_start {
         return Err(EditError::NothingToTrim(stamp(project, &t)));
     }
-    let gap_end = checked_time_add(&gap_start, &g.duration)?;
 
-    // Shrinking, or ripple-growth: just resize the gap. Followers (prefix
-    // sum) shift on their own.
+    // Shrinking, or ripple-growth: collapse the region to one gap ending at `t`.
+    // Followers (prefix sum) shift on their own.
     if t <= gap_end || ripple {
+        let duration = checked_time_sub(&t, &gap_start)?;
         let batch = coalesce_gaps_in_batch(
             project,
             ti,
             Batch {
-                ops: vec![EditOp::Replace {
-                    track: ti,
-                    index,
-                    before: Segment::Gap(g),
-                    after: Segment::Gap(Gap {
-                        duration: checked_time_sub(&t, &gap_start)?,
-                    }),
-                }],
+                ops: resize_gap_region(ti, first, last, &track.segments, duration),
                 desc: format!("extend gap to {}", stamp(project, &t)),
                 ..Batch::default()
             },
@@ -362,16 +406,16 @@ pub fn extend_gap_tail_on(
     }
 
     // Replace-growth: the gap overwrites everything up to `t`. Split the
-    // duration, then remove wholly-covered followers (descending) and
-    // reconcile a straddled one — the same shape as absorb_outward, but
-    // the grower is a gap with no material bound.
+    // duration, then remove wholly-covered followers (descending) and the
+    // region's other fragments, and reconcile a straddled one — the same
+    // shape as absorb_outward, but the grower is a gap with no material bound.
     let gap_after = Segment::Gap(Gap {
         duration: checked_time_sub(&t, &gap_start)?,
     });
     let mut ops = vec![EditOp::Replace {
         track: ti,
-        index,
-        before: Segment::Gap(g),
+        index: first,
+        before: track.segments[first].clone(),
         after: gap_after.clone(),
     }];
     let mut absorbed: Vec<String> = Vec::new();
@@ -379,7 +423,7 @@ pub fn extend_gap_tail_on(
     let mut straddler: Option<usize> = None;
     let mut boundary: Option<usize> = None;
     let mut acc = gap_end;
-    for (k, segment) in track.segments.iter().enumerate().skip(index + 1) {
+    for (k, segment) in track.segments.iter().enumerate().skip(last + 1) {
         let dur = segment.duration();
         let next = checked_time_add(&acc, &dur)?;
         if next <= t {
@@ -403,6 +447,16 @@ pub fn extend_gap_tail_on(
             segment: track.segments[*k].clone(),
         });
     }
+    for k in (first..=last).rev() {
+        if k == first {
+            break;
+        }
+        ops.push(EditOp::Remove {
+            track: ti,
+            index: k,
+            segment: track.segments[k].clone(),
+        });
+    }
     if let Some(m) = boundary {
         push_boundary_reconcile(BoundaryReconcile {
             track,
@@ -411,19 +465,19 @@ pub fn extend_gap_tail_on(
             left_side: true,
             neighbour: &gap_after,
             other: track.segments.get(m + 1),
-            replace_index: index + 1,
+            replace_index: first + 1,
             ops: &mut ops,
         })?;
     }
     if let Some(m) = straddler {
-        // All covered followers sat between `index` and `m`, so it lands
-        // right after the gap.
+        // All covered followers and extra region fragments sat between
+        // `first` and `m`, so it lands right after the gap.
         let seg = track.segments[m].clone();
         trim_or_absorb_head(
             project,
             ti,
             Straddle {
-                index: index + 1,
+                index: first + 1,
                 start: track.start_of(m),
                 seg,
             },
@@ -455,7 +509,7 @@ pub fn extend_gap_tail_on(
 /// precedes it, so moving it left can only be done by shrinking/removing
 /// predecessors (there is nothing to ripple — the prefix is anchored at
 /// 0). The gap overwrites them: covered gaps merge, a straddled clip is
-/// trimmed at its tail.
+/// trimmed at its tail. Adjacent gaps read as one region.
 pub fn extend_gap_head_on(
     project: &Project,
     track: usize,
@@ -466,12 +520,9 @@ pub fn extend_gap_head_on(
     let t = snap(project, playhead)?;
     let ti = track;
     let track = track_at(project, ti)?;
-    let g = match track.segments.get(index) {
-        Some(Segment::Gap(g)) => g.clone(),
-        _ => return Err(EditError::NoGap),
+    let Some((first, last, gap_start, gap_end)) = gap_region(track, index)? else {
+        return Err(EditError::NoGap);
     };
-    let gap_start = track.start_of(index);
-    let gap_end = checked_time_add(&gap_start, &g.duration)?;
     if t > gap_start && t < gap_end {
         // Inward trim of the head: ripple. A gap's start is the prefix sum
         // of what precedes it, so it cannot move on its own — the gap just
@@ -484,44 +535,33 @@ pub fn extend_gap_head_on(
     }
     // Ripple: insert empty space at the gap's head. The gap's start is the
     // prefix sum (anchored), so the inserted space merges into the gap —
-    // its duration grows by `delta` and everything after shifts right; the
-    // preceding segment is left untouched. (There is nowhere to shift the
-    // prefix to, so a plain "push the predecessors left" is impossible.)
+    // its duration grows and everything after shifts right; the preceding
+    // segment is left untouched. (There is nowhere to shift the prefix to,
+    // so a plain "push the predecessors left" is impossible.)
     if ripple {
-        let delta = checked_time_sub(&gap_start, &t)?;
+        let duration = checked_time_sub(&gap_end, &t)?;
         let batch = coalesce_gaps_in_batch(
             project,
             ti,
             Batch {
-                ops: vec![EditOp::Replace {
-                    track: ti,
-                    index,
-                    before: Segment::Gap(g.clone()),
-                    after: Segment::Gap(Gap {
-                        duration: checked_time_add(&g.duration, &delta)?,
-                    }),
-                }],
+                ops: resize_gap_region(ti, first, last, &track.segments, duration),
                 desc: format!("insert gap at {}", stamp(project, &t)),
                 ..Batch::default()
             },
         )?;
         return planned(project, ti, batch);
     }
-    let gap_after = Segment::Gap(Gap {
-        duration: checked_time_sub(&gap_end, &t)?,
-    });
-    let mut ops = vec![EditOp::Replace {
-        track: ti,
-        index,
-        before: Segment::Gap(g),
-        after: gap_after.clone(),
-    }];
+    let duration = checked_time_sub(&gap_end, &t)?;
+    let gap_after = Segment::Gap(Gap { duration });
+    // Replace the region (its extra fragments are > `first`, so remove them
+    // before the lower-index predecessor removals).
+    let mut ops = resize_gap_region(ti, first, last, &track.segments, duration);
     let mut absorbed: Vec<String> = Vec::new();
     let mut covered: Vec<usize> = Vec::new();
     let mut straddler: Option<usize> = None;
     let mut boundary: Option<usize> = None;
     let mut acc = gap_start;
-    for k in (0..index).rev() {
+    for k in (0..first).rev() {
         let dur = track.segments[k].duration();
         let ks = checked_time_sub(&acc, &dur)?;
         if ks >= t {

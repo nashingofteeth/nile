@@ -52,28 +52,24 @@ pub(crate) fn plan_for_armed(
             })
         }
         Armed::GapTail { index } => {
-            let g = match track.segments.get(index) {
-                Some(TimelineSegment::Gap(g)) => g,
-                _ => return Err("gap vanished".to_string()),
+            let Some((start, end)) = gap_region_bounds(track, index) else {
+                return Err("gap vanished".to_string());
             };
-            let start = track.start_of(index);
-            let gap_start = secs(&start);
             Ok(ExtendPlan {
                 track: ti,
                 armed,
-                edge_pos: gap_start + secs(&g.duration),
-                lo: gap_start,
+                edge_pos: secs(&end),
+                lo: secs(&start),
                 hi: None,
                 mat: None,
                 preview: ExtendPreviewSpec::Black { origin: start },
             })
         }
         Armed::GapHead { index } => {
-            let g = match track.segments.get(index) {
-                Some(TimelineSegment::Gap(g)) => g,
-                _ => return Err("gap vanished".to_string()),
+            let Some((start, end)) = gap_region_bounds(track, index) else {
+                return Err("gap vanished".to_string());
             };
-            let gap_start = secs(&track.start_of(index));
+            let gap_start = secs(&start);
             // Gaps have no material, so the head reaches back without
             // bound: extending it left inserts empty space (growing the
             // gap), even past time 0. The gap's own end bounds shrinking.
@@ -82,7 +78,7 @@ pub(crate) fn plan_for_armed(
                 armed,
                 edge_pos: gap_start,
                 lo: f64::NEG_INFINITY,
-                hi: Some(gap_start + secs(&g.duration)),
+                hi: Some(secs(&end)),
                 mat: None,
                 preview: ExtendPreviewSpec::Black {
                     origin: Seconds::from_integer(0),
@@ -90,6 +86,27 @@ pub(crate) fn plan_for_armed(
             })
         }
     }
+}
+
+/// Adjacent gaps are one gap: return the containing region's exact bounds.
+fn gap_region_bounds(track: &Track, index: usize) -> Option<(Seconds, Seconds)> {
+    if !matches!(track.segments.get(index), Some(TimelineSegment::Gap(_))) {
+        return None;
+    }
+    let mut first = index;
+    while first > 0 && matches!(track.segments[first - 1], TimelineSegment::Gap(_)) {
+        first -= 1;
+    }
+    let mut last = index;
+    while last + 1 < track.segments.len()
+        && matches!(track.segments[last + 1], TimelineSegment::Gap(_))
+    {
+        last += 1;
+    }
+    Some((
+        track.start_of(first),
+        track.start_of(last) + track.segments[last].duration(),
+    ))
 }
 
 struct ClipPlanFields {

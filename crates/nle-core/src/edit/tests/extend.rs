@@ -448,12 +448,16 @@ fn ripple_gap_growth_coalesces_adjacent_region() {
         );
     };
 
+    // The leading [Gap 1][Gap 1] region spans [0, 2): moving its tail to 3
+    // makes one 3 s gap (not 1 s + the untouched fragment).
     let p = adjacent_gap_growth_fixture();
     let batch = extend_gap_tail_on(&p, 0, 0, 3.0, true).unwrap();
-    check(p, batch, Seconds::from_integer(4));
+    check(p, batch, Seconds::from_integer(3));
 
+    // Its head starts at 0; rippling it one second left grows the region to
+    // 3 s and folds both fragments.
     let p = adjacent_gap_growth_fixture();
-    let batch = extend_gap_head_on(&p, 0, 1, 0.0, true).unwrap();
+    let batch = extend_gap_head_on(&p, 0, 1, -1.0, true).unwrap();
     check(p, batch, Seconds::from_integer(3));
 
     let p = adjacent_gap_growth_fixture();

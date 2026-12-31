@@ -9,8 +9,8 @@
 
 use crate::edit::{self, Batch, EditError};
 use crate::project::Project;
-use crate::time::secs_f64;
-use crate::timeline::Segment;
+use crate::time::{Seconds, secs_f64};
+use crate::timeline::{Segment, Track};
 
 /// The boundary an extend session works on: a clip's head/tail (by clip
 /// id — stable while the mode is active), or a gap's left/right edge (by
@@ -72,15 +72,30 @@ fn approx(a: f64, b: f64) -> bool {
     (a - b).abs() < 1e-9
 }
 
-/// The timeline span of a gap by segment index.
+/// The adjacent-gap region containing `index`: `(first, last, start, end)`.
+fn gap_region_bounds(track: &Track, index: usize) -> Option<(usize, usize, Seconds, Seconds)> {
+    if !matches!(track.segments.get(index), Some(Segment::Gap(_))) {
+        return None;
+    }
+    let mut first = index;
+    while first > 0 && matches!(track.segments[first - 1], Segment::Gap(_)) {
+        first -= 1;
+    }
+    let mut last = index;
+    while last + 1 < track.segments.len() && matches!(track.segments[last + 1], Segment::Gap(_)) {
+        last += 1;
+    }
+    let start = track.start_of(first);
+    let end = track.start_of(last) + track.segments[last].duration();
+    Some((first, last, start, end))
+}
+
+/// The timeline span of the adjacent-gap region containing the gap at `index`
+/// (adjacent gaps read as one gap).
 pub fn gap_span(project: &Project, index: usize, ti: usize) -> Option<(f64, f64)> {
     let track = project.timeline.track(ti)?;
-    let g = match track.segments.get(index) {
-        Some(Segment::Gap(g)) => g,
-        _ => return None,
-    };
-    let s = secs_f64(&track.start_of(index));
-    Some((s, s + secs_f64(&g.duration)))
+    let (_, _, start, end) = gap_region_bounds(track, index)?;
+    Some((secs_f64(&start), secs_f64(&end)))
 }
 
 /// The timeline span of a clip by id.
@@ -163,7 +178,16 @@ fn resolve_armed_raw(project: &Project, t: f64, ti: usize) -> Result<(Armed, f64
                         acc,
                     ));
                 }
-                Segment::Gap(_) => return Ok((Armed::GapHead { index: i }, acc)),
+                Segment::Gap(_) => {
+                    // Only the region's start is a boundary; an internal seam of
+                    // adjacent gaps is inside one gap.
+                    let Some((first, ..)) = gap_region_bounds(track, i) else {
+                        unreachable!("matched a gap")
+                    };
+                    if first == i {
+                        return Ok((Armed::GapHead { index: first }, acc));
+                    }
+                }
                 Segment::Text(_) => {
                     return Err("a text segment can't be extended — trim it instead".to_string());
                 }
@@ -184,22 +208,28 @@ fn resolve_armed_raw(project: &Project, t: f64, ti: usize) -> Result<(Armed, f64
                             },
                             far,
                         )),
-                        Some(Segment::Gap(_)) => Ok((Armed::GapHead { index: i + 1 }, far)),
-                        // A trailing blend: the clip before it reaches its end.
-                        _ => {
-                            match i.checked_sub(1).and_then(|p| track.segments.get(p)) {
-                                Some(Segment::Clip(c)) => Ok((
-                                    Armed::Clip {
-                                        id: c.id,
-                                        head: false,
-                                    },
-                                    far,
-                                )),
-                                Some(Segment::Gap(_)) => Ok((Armed::GapTail { index: i - 1 }, far)),
-                                _ => Err("a transition can't be armed — remove it (dd) instead"
-                                    .to_string()),
-                            }
+                        Some(Segment::Gap(_)) => {
+                            let first = gap_region_bounds(track, i + 1).map_or(i + 1, |r| r.0);
+                            Ok((Armed::GapHead { index: first }, far))
                         }
+                        // A trailing blend: the clip before it reaches its end.
+                        _ => match i.checked_sub(1).and_then(|p| track.segments.get(p)) {
+                            Some(Segment::Clip(c)) => Ok((
+                                Armed::Clip {
+                                    id: c.id,
+                                    head: false,
+                                },
+                                far,
+                            )),
+                            Some(Segment::Gap(_)) => {
+                                let first = gap_region_bounds(track, i - 1).map_or(i - 1, |r| r.0);
+                                Ok((Armed::GapTail { index: first }, far))
+                            }
+                            _ => {
+                                Err("a transition can't be armed — remove it (dd) instead"
+                                    .to_string())
+                            }
+                        },
                     };
                 }
             }
@@ -234,12 +264,19 @@ fn resolve_armed_raw(project: &Project, t: f64, ti: usize) -> Result<(Armed, f64
             }
         }
     }
-    // Pass 3: gap ends (the trailing gap at the timeline end).
+    // Pass 3: gap ends (the trailing gap at the timeline end). An internal
+    // seam of adjacent gaps is not a boundary; report the region's start
+    // index so any gap op handles the whole region.
     let mut acc = 0.0;
     for (i, seg) in track.segments.iter().enumerate() {
         acc += secs_f64(&seg.duration());
         if matches!(seg, Segment::Gap(_)) && (acc - t).abs() < eps {
-            return Ok((Armed::GapTail { index: i }, acc));
+            let Some((first, last, ..)) = gap_region_bounds(track, i) else {
+                unreachable!("matched a gap")
+            };
+            if last == i {
+                return Ok((Armed::GapTail { index: first }, acc));
+            }
         }
     }
     Err("extend starts at a boundary — j/k to a cut".to_string())
@@ -295,7 +332,8 @@ pub fn plan_commit(
                     // absorb (which removes the covered span).
                     let in_gap = si > 0
                         && matches!(track.segments[si - 1], Segment::Gap(_))
-                        && ph > s - secs_f64(&track.segments[si - 1].duration()) + 1e-9;
+                        && gap_span(project, si - 1, ti)
+                            .is_some_and(|(start, _)| ph > start + 1e-9);
                     if in_gap {
                         Ok(CommitKind::GrowHeadIntoGap)
                     } else {
@@ -312,7 +350,7 @@ pub fn plan_commit(
                 // removes it and trims/removes any clip the span reaches).
                 let in_gap = si + 1 < track.segments.len()
                     && matches!(track.segments[si + 1], Segment::Gap(_))
-                    && ph < e + secs_f64(&track.segments[si + 1].duration()) - 1e-9;
+                    && gap_span(project, si + 1, ti).is_some_and(|(_, end)| ph < end - 1e-9);
                 if in_gap {
                     Ok(CommitKind::GrowTailIntoGap)
                 } else if si + 1 >= track.segments.len() {
@@ -437,7 +475,18 @@ fn commit_non_trim(
             // index.
             match armed {
                 Armed::GapTail { index } | Armed::GapHead { index } => {
-                    edit::delete_segment_on(project, ti, *index, true)
+                    let track = project
+                        .timeline
+                        .track(ti)
+                        .ok_or(EditError::TrackNotFound(ti))?;
+                    let Some((first, last, ..)) = gap_region_bounds(track, *index) else {
+                        return Err(EditError::NoGap);
+                    };
+                    if first == last {
+                        edit::delete_segment_on(project, ti, first, true)
+                    } else {
+                        edit::delete_range_on(project, ti, first, last, true)
+                    }
                 }
                 _ if ripple => edit::delete_clip_ripple_by_id_on(project, ti, id),
                 _ => edit::delete_clip_by_id_on(project, ti, id),
