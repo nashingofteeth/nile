@@ -112,3 +112,22 @@ dependency sources and `[patch.*]` overrides (F01.5).
   passed; `tickets.sh check`, `line-budget.sh`, `doc-budget.sh` (31 docs,
   4682 lines) and `git diff --check` pass. Quick gate is pending the primary
   session after merge.
+- Second review follow-up (commit `5fde6a91`): fixed F01.1/F02.1/F03.1/
+  F04.1. AGENTS.13 now cites the sub-frame drop, hostile frame clamp, save
+  clip clamp and History::apply clamp tests; AGENTS.14 cites sequence
+  switching/undo, migrate active refusal, inactive-sequence save clamp and
+  scoped undo tests; both are pinned by
+  `test_agents_13_and_14_cite_clamp_and_select_sequence_guards`. Other
+  obvious citation mismatches in sequence/protocol/import rules were remapped
+  within their cited files. Protocol/core Path probes now flag any
+  `.metadata()` call and generic UFCS probe prefixes (including aliased
+  `P::exists`). Core stdio guards reject direct/group `std::io` glob imports
+  and bare `stdin`/`stdout`/`stderr` calls.
+- Second review follow-up verification observed: boundary and standards
+  self-tests and live runs pass; standards report remains 434 rules (408
+  enforced, 0 enforceable, 0 code-shape, 26 rationale); maintenance contract
+  suite passed 41 tests and all eight `scripts/tests/test_*.py` modules passed
+  (90 tests total); `tickets.sh check`, `line-budget.sh`, `doc-budget.sh`
+  (31 docs, 4682 lines), `bash -n` and `git diff --check` pass. Quick gate
+  5,071 passed prior to this follow-up; the next quick gate is pending the
+  primary session after merge.
