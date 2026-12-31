@@ -173,6 +173,38 @@ fn extend_seam_on_adjacent_gap_region_uses_region_bounds() {
     assert!(matches!(&segs[1], Segment::Gap(g) if g.duration == Seconds::from_integer(3)));
     assert_eq!(p.timeline.end(), Seconds::from_integer(7));
 
+    // Non-ripple head overwrite to 1.0: the region grows left over Clip #7's
+    // tail (trimmed to 1 s), folding both fragments into one 3 s gap.
+    let mut p = middle();
+    let batch = extend_gap_head_on(&p, 0, 1, 1.0, false).expect("region head overwrite");
+    History::default().apply(&mut p, batch, 0).unwrap();
+    assert!(p.invariants().is_ok(), "{:?}", p.invariants());
+    let segs = &p.timeline.video_track().unwrap().segments;
+    assert_eq!(segs.len(), 3, "head overwrite folded the region: {segs:?}");
+    assert!(matches!(&segs[1], Segment::Gap(g) if g.duration == Seconds::from_integer(3)));
+    let c7 = clip_by_id(&p, 7);
+    assert_eq!(
+        (c7.duration(), c7.asset_out),
+        (Seconds::from_integer(1), Seconds::from_integer(1))
+    );
+    assert_eq!(p.timeline.end(), Seconds::from_integer(6));
+
+    // Non-ripple tail overwrite to 5.0: the region overwrites Clip #9's head
+    // (trimmed to 1 s), folding both fragments into one 3 s gap.
+    let mut p = middle();
+    let batch = extend_gap_tail_on(&p, 0, 1, 5.0, false).expect("region tail overwrite");
+    History::default().apply(&mut p, batch, 0).unwrap();
+    assert!(p.invariants().is_ok(), "{:?}", p.invariants());
+    let segs = &p.timeline.video_track().unwrap().segments;
+    assert_eq!(segs.len(), 3, "tail overwrite folded the region: {segs:?}");
+    assert!(matches!(&segs[1], Segment::Gap(g) if g.duration == Seconds::from_integer(3)));
+    let c9 = clip_by_id(&p, 9);
+    assert_eq!(
+        (c9.duration(), c9.asset_in),
+        (Seconds::from_integer(1), Seconds::from_integer(1))
+    );
+    assert_eq!(p.timeline.end(), Seconds::from_integer(6));
+
     for armed in [Armed::GapTail { index: 2 }, Armed::GapHead { index: 1 }] {
         let p = middle();
         let edge = armed_edge(&p, &armed, 0).unwrap();

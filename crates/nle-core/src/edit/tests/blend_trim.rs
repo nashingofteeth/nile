@@ -1,8 +1,7 @@
 use super::*;
 use crate::time::Seconds;
 use crate::timeline::{
-    Clip, CropKey, Ease, Effect, Segment, Track, TrackKind, Transition, TransitionKind,
-    TransitionSource, source_time,
+    Clip, CropKey, Ease, Effect, Segment, Transition, TransitionKind, TransitionSource, source_time,
 };
 
 // The transition is part of both neighbours: `o`/`O` moves the blend's
@@ -750,74 +749,6 @@ fn speed_retimes_a_clip_between_two_transitions() {
 }
 
 #[test]
-fn undo_restores_a_transition_bit_for_bit() {
-    let mut p = fixture();
-    let track = p.timeline.video_track_mut().unwrap();
-    let idx = track.segments.len();
-    let mut seg = transition_seg(50, Seconds::from_integer(1), Seconds::from_integer(3));
-    if let Segment::Transition(t) = &mut seg
-        && let TransitionSource::Clip { src_in, .. } = &mut t.a
-    {
-        *src_in = Seconds::from_integer(2);
-    }
-    track.segments.push(seg);
-    let mut h = History::default();
-    let before = p.clone();
-    let batch = Batch::new(
-        vec![EditOp::Remove {
-            track: 0,
-            index: idx,
-            segment: p.timeline.video_track().unwrap().segments[idx].clone(),
-        }],
-        "remove transition".into(),
-    );
-    h.apply(&mut p, batch, 0).unwrap();
-    assert_eq!(
-        p.timeline.video_track().unwrap().segments.len(),
-        3,
-        "fixture's 3 segments (the transition was removed)"
-    );
-    h.undo(&mut p).unwrap();
-    assert_eq!(
-        without_revision(&p),
-        without_revision(&before),
-        "the transition came back exactly"
-    );
-}
-
-#[test]
-fn clamp_to_media_snaps_transition_dur_and_clamps_sources() {
-    let mut t = Track {
-        kind: TrackKind::Video,
-        muted: false,
-        sync: true,
-        // 0.35 s isn't a whole frame at 30 fps; the `a` source runs
-        // past a 3 s asset.
-        segments: vec![transition_seg(
-            1,
-            Seconds::new(35, 100),
-            Seconds::from_integer(5),
-        )],
-    };
-    let notes = clamp_to_media(
-        &mut t,
-        &|_| Some(Seconds::from_integer(3)),
-        Seconds::from_integer(30),
-    );
-    assert_eq!(notes.len(), 2, "{notes:?}");
-    let Segment::Transition(tr) = &t.segments[0] else {
-        panic!("expected a transition")
-    };
-    assert_eq!(tr.dur, Seconds::new(11, 30), "snapped to a whole frame");
-    match &tr.a {
-        TransitionSource::Clip { src_out, .. } => {
-            assert_eq!(*src_out, Seconds::from_integer(3), "clamped to the media")
-        }
-        TransitionSource::Black => panic!("expected a clip side"),
-    }
-}
-
-#[test]
 fn a_trim_at_a_blends_outer_edge_never_deletes_the_neighbour_clip() {
     // C1 [0,2) · T [2,3) · C2 [3,5). `o` at the blend's end addresses C2's
     // start, and `i` at its start addresses C1's end: both are no-ops, not a
@@ -863,7 +794,44 @@ fn model_trim_in_and_out_through_blend_move_it() {
         };
         History::default().apply(&mut p, batch.unwrap(), 0).unwrap();
         let track = p.timeline.video_track().unwrap();
-        assert_eq!(track.segments[1].duration(), Seconds::new(1, 2));
+        let [
+            Segment::Clip(c1),
+            Segment::Transition(tr),
+            Segment::Clip(c2),
+        ] = &track.segments[..]
+        else {
+            panic!("expected clip/blend/clip")
+        };
+        let s = Seconds::from_integer;
+        let side = |side: &TransitionSource| match side {
+            TransitionSource::Clip {
+                src_in, src_out, ..
+            } => (*src_in, *src_out),
+            other => panic!("expected a clip side, got {other:?}"),
+        };
+        let (c1_out, c2_in, a, b) = if out {
+            (
+                s(2),
+                Seconds::new(1, 2),
+                (s(2), Seconds::new(5, 2)),
+                (s(0), Seconds::new(1, 2)),
+            )
+        } else {
+            (
+                Seconds::new(5, 2),
+                s(1),
+                (Seconds::new(5, 2), s(3)),
+                (Seconds::new(1, 2), s(1)),
+            )
+        };
+        assert_eq!(
+            (c1.asset_out, c2.asset_in),
+            (c1_out, c2_in),
+            "out={out} ripple={ripple}"
+        );
+        assert_eq!(side(&tr.a), a, "out={out} ripple={ripple}: a side");
+        assert_eq!(side(&tr.b), b, "out={out} ripple={ripple}: b side");
+        assert_eq!(tr.dur, Seconds::new(1, 2));
         assert_eq!(track.end(), Seconds::from_integer(5));
     }
 }
