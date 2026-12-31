@@ -138,6 +138,33 @@ fn register_save_and_legacy_copy_use_a_private_state_dir() {
 }
 
 #[test]
+fn clearing_a_register_reports_a_removal_failure() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("nile.json");
+    let path = register_path(&project);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::create_dir(&path).unwrap();
+
+    let error = save_register(&project, None).expect_err("a directory blocks removal");
+    assert!(
+        error.kind() == std::io::ErrorKind::IsADirectory || error.raw_os_error().is_some(),
+        "{error}"
+    );
+    assert!(path.is_dir(), "the failing path was not treated as absent");
+
+    let legacy_project = dir.path().join("other.json");
+    let legacy = dir.path().join("other.clipboard.json");
+    std::fs::create_dir(&legacy).unwrap();
+    let error =
+        save_register(&legacy_project, None).expect_err("a directory blocks legacy removal");
+    assert!(
+        error.kind() == std::io::ErrorKind::IsADirectory || error.raw_os_error().is_some(),
+        "{error}"
+    );
+    assert!(legacy.is_dir());
+}
+
+#[test]
 fn the_read_only_loader_leaves_a_legacy_register_in_place() {
     let dir = tempfile::tempdir().unwrap();
     let project = dir.path().join("nile.json");

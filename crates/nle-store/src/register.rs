@@ -82,8 +82,8 @@ pub fn save_register(project_path: &Path, register: Option<&Register>) -> std::i
     use std::io::Write as _;
     let path = register_path(project_path);
     let Some(register) = register.filter(|register| !register.entries.is_empty()) else {
-        let _ = std::fs::remove_file(&path);
-        let _ = std::fs::remove_file(state::legacy_clipboard_path(project_path));
+        remove_if_present(&path)?;
+        remove_if_present(&state::legacy_clipboard_path(project_path))?;
         return Ok(());
     };
     let file = RegisterFile {
@@ -109,6 +109,14 @@ pub fn save_register(project_path: &Path, register: Option<&Register>) -> std::i
     tmp.write_all(json.as_bytes())?;
     tmp.persist(path).map_err(|e| e.error)?;
     Ok(())
+}
+
+fn remove_if_present(path: &Path) -> std::io::Result<()> {
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
+    }
 }
 
 /// Copy a legacy adjacent register atomically into the private state
