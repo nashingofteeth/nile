@@ -65,7 +65,7 @@ in MCP; experts never render; `nile-expert-kit` owns manifest/capability checks,
 ## Model invariants
 
 Guards: `Project::invariants`/`Document::invariants` (`crates/nle-core/src/project/invariants.rs`),
-`History::apply`/`Document::save` debug asserts and `crates/nle-core/src/document/tests/invariants*.rs`; registry
+`History::apply` debug asserts, `Document::save` returns `ProjectError::Invariant`, and `crates/nle-core/src/document/tests/invariants*.rs`; registry
 `AGENTS.11`–`AGENTS.24`.
 
 Compatibility is none: `nile.json` v37 and history v40 reject old files, never migrate silently (`nile project migrate`
