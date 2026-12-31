@@ -51,7 +51,7 @@ id (F01.6); and clearing the register ignores non-NotFound removal failures
   spec like audio-source/preset; add one focused guard per finding.
 
 ## Outcome
-Landed on `fix/audit-s02-persistence` in `dd8da033..180b47dd` plus the docs/ticket
+Landed on `fix/audit-s02-persistence` in `dd8da033..8e3acf96` plus the docs/ticket
 close commit:
 - `dd8da033` `fix(core): keep saved annotations and undo snapshots clamp-consistent`
   (F01.1/F01.2). `clamp_project_all` reconciles changed sequences'
@@ -100,7 +100,7 @@ and `git diff --check` passed. Follow-up fix verification: `behaviour_action_bat
 `nle-core --lib` (including `edit::tests::history` 60) 1129 passed; fmt,
 budgets, standards, tickets check and `git diff --check` passed.
 
-- Quick gate (`scripts/check.sh --quick`): 5,079 passed, 0 failed, 0 ignored.
+- Quick gate (`scripts/check.sh --quick`): 5,082 passed, 0 failed, 0 ignored.
   Full gate runs on merged `main`; no push or merge on the branch.
 - Review follow-up verification: `playhead_save_persists_clamped_history_sidecar`
   1 passed (`sync_persistence` 10); `kumquat_batch_undoes_after_an_off_grid_save_clamp`
