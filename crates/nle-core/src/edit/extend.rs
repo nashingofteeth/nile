@@ -861,10 +861,14 @@ pub fn absorb_outward_on(
     if !absorbed.is_empty() {
         desc += &format!(" (absorbed {})", absorbed.join(", "));
     }
-    let batch = Batch {
-        ops,
-        desc,
-        ..Batch::default()
-    };
+    let batch = coalesce_gaps_in_batch(
+        project,
+        ti,
+        Batch {
+            ops,
+            desc,
+            ..Batch::default()
+        },
+    )?;
     planned(project, ti, batch)
 }

@@ -23,6 +23,60 @@ fn adjacent_gap_region_fixture() -> Project {
 }
 
 #[test]
+fn absorb_into_adjacent_gap_region_folds() {
+    // [Clip #7 0..2][Gap 1][Gap 1][Clip #9 4..6], #9 with 1 s of head room:
+    // absorbing into either side of the two-fragment region must fold it.
+    let region = || {
+        let mut p = Project::new();
+        p.fps = Some(Seconds::from_integer(30));
+        let (a, _) = p
+            .add_asset("/media/red.mp4".into(), probe_report("10"))
+            .expect("asset");
+        p.timeline.video_track_mut().unwrap().segments = vec![
+            crate::testing::clip(7, a, 0, 2),
+            crate::testing::gap(1),
+            crate::testing::gap(1),
+            crate::testing::clip(9, a, 1, 3),
+        ];
+        p
+    };
+    for (head, at, clip, duration) in [
+        (false, 2.5, 7, Seconds::new(5, 2)),
+        (true, 3.5, 9, Seconds::new(5, 2)),
+    ] {
+        let mut p = region();
+        let batch = absorb_outward_on(&p, 0, clip, head, at).expect("absorb into gap region");
+        assert!(
+            batch
+                .desc
+                .contains(if head { "extend head" } else { "extend tail" }),
+            "{head}: {}",
+            batch.desc
+        );
+        let mut h = History::default();
+        h.apply(&mut p, batch, 0).unwrap();
+        assert!(p.invariants().is_ok(), "{:?}", p.invariants());
+        let segs = &p.timeline.video_track().unwrap().segments;
+        assert_eq!(
+            segs.len(),
+            3,
+            "{head}: the adjacent gap region folded to one gap: {segs:?}"
+        );
+        assert!(
+            segs.windows(2)
+                .all(|pair| !matches!((&pair[0], &pair[1]), (Segment::Gap(_), Segment::Gap(_)))),
+            "{head}: no adjacent gaps: {segs:?}"
+        );
+        assert!(
+            matches!(&segs[1], Segment::Gap(g) if g.duration == Seconds::new(3, 2)),
+            "{head}: surviving gap is 1.5 s: {segs:?}"
+        );
+        assert_eq!(clip_by_id(&p, clip).duration(), duration);
+        assert_eq!(p.timeline.end(), Seconds::from_integer(6), "{head}");
+    }
+}
+
+#[test]
 fn ripple_trim_on_gap_matches_trim_at_on() {
     use crate::testing::without_revision;
 
