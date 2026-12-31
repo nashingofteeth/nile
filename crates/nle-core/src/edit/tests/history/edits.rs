@@ -573,3 +573,39 @@ fn a_master_sync_repair_on_another_track_is_recorded() {
     assert!(h.undo(&mut p).is_err());
     assert!(p.timeline.tracks[0].sync, "the invalid flag stays repaired");
 }
+
+#[test]
+fn undo_restores_a_transition_bit_for_bit() {
+    let mut p = fixture();
+    let track = p.timeline.video_track_mut().unwrap();
+    let idx = track.segments.len();
+    let mut seg = transition_seg(50, Seconds::from_integer(1), Seconds::from_integer(3));
+    if let Segment::Transition(t) = &mut seg
+        && let TransitionSource::Clip { src_in, .. } = &mut t.a
+    {
+        *src_in = Seconds::from_integer(2);
+    }
+    track.segments.push(seg);
+    let mut h = History::default();
+    let before = p.clone();
+    let batch = Batch::new(
+        vec![EditOp::Remove {
+            track: 0,
+            index: idx,
+            segment: p.timeline.video_track().unwrap().segments[idx].clone(),
+        }],
+        "remove transition".into(),
+    );
+    h.apply(&mut p, batch, 0).unwrap();
+    assert_eq!(
+        p.timeline.video_track().unwrap().segments.len(),
+        3,
+        "fixture's 3 segments (the transition was removed)"
+    );
+    h.undo(&mut p).unwrap();
+    assert_eq!(
+        without_revision(&p),
+        without_revision(&before),
+        "the transition came back exactly"
+    );
+}

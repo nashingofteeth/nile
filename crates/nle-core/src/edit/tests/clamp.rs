@@ -731,3 +731,35 @@ fn clamp_to_media_aligns_transition_side_across_gap() {
             if *src_in == Seconds::from_integer(1) && *src_out == Seconds::from_integer(2)
     ));
 }
+
+#[test]
+fn clamp_to_media_snaps_transition_dur_and_clamps_sources() {
+    let mut t = Track {
+        kind: TrackKind::Video,
+        muted: false,
+        sync: true,
+        // 0.35 s isn't a whole frame at 30 fps; the `a` source runs
+        // past a 3 s asset.
+        segments: vec![transition_seg(
+            1,
+            Seconds::new(35, 100),
+            Seconds::from_integer(5),
+        )],
+    };
+    let notes = clamp_to_media(
+        &mut t,
+        &|_| Some(Seconds::from_integer(3)),
+        Seconds::from_integer(30),
+    );
+    assert_eq!(notes.len(), 2, "{notes:?}");
+    let Segment::Transition(tr) = &t.segments[0] else {
+        panic!("expected a transition")
+    };
+    assert_eq!(tr.dur, Seconds::new(11, 30), "snapped to a whole frame");
+    match &tr.a {
+        TransitionSource::Clip { src_out, .. } => {
+            assert_eq!(*src_out, Seconds::from_integer(3), "clamped to the media")
+        }
+        TransitionSource::Black => panic!("expected a clip side"),
+    }
+}

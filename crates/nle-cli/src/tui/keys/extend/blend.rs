@@ -9,6 +9,15 @@ pub(crate) enum Side {
     Right,
 }
 
+/// First segment index of the adjacent-gap region containing `index`.
+fn gap_region_first(track: &Track, index: usize) -> usize {
+    let mut first = index;
+    while first > 0 && matches!(track.segments[first - 1], TimelineSegment::Gap(_)) {
+        first -= 1;
+    }
+    first
+}
+
 /// The clip boundary on `side` of the cut at `t`, with its exact edge
 /// position. `None` when no clip sits on that side (a gap, or nothing).
 pub(crate) fn armed_on_side(
@@ -77,13 +86,26 @@ pub(crate) fn armed_on_side(
                 }
                 _ => {}
             },
-            // A gap presents the edge at the cut: its tail where it ends
-            // (left side) or its head where it starts (right side).
+            // A gap region presents the edge at the cut: its tail where the
+            // region ends (left side) or its head where the region starts
+            // (right side). Internal seams between adjacent gaps are not cuts.
             TimelineSegment::Gap(_) => match side {
-                Side::Left if (end - t).abs() < eps => {
-                    return Some((Armed::GapTail { index: i }, end));
+                Side::Left
+                    if (end - t).abs() < eps
+                        && !matches!(track.segments.get(i + 1), Some(TimelineSegment::Gap(_))) =>
+                {
+                    return Some((
+                        Armed::GapTail {
+                            index: gap_region_first(track, i),
+                        },
+                        end,
+                    ));
                 }
-                Side::Right if (start - t).abs() < eps => {
+                Side::Right
+                    if (start - t).abs() < eps
+                        && (i == 0
+                            || !matches!(track.segments[i - 1], TimelineSegment::Gap(_))) =>
+                {
                     return Some((Armed::GapHead { index: i }, start));
                 }
                 _ => {}

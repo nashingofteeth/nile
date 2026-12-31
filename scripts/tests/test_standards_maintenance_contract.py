@@ -151,7 +151,11 @@ class StandardsMaintenanceContract(unittest.TestCase):
         self.assertIn("contain adds the letterbox padding", doc)
         self.assertIn("stretch needs no canvas", doc)
         rule = next(r for r in rules() if r["id"] == "PITFALLS.annotations.035")
-        self.assertIn("fit and canvas geometry for cover/contain", rule["statement"])
+        self.assertIn(
+            "Work-in-frame needs canvas for contain/cover or adjustment geometry; "
+            "subject-in-frame only for cover or adjustment geometry",
+            rule["statement"],
+        )
         self.assertNotIn("cover fit and canvas", rule["statement"])
 
     def test_plan_registry_totals_match_report(self):
