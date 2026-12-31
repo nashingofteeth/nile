@@ -74,3 +74,25 @@ Verification (final tree): `serve_protocol` 15 passed, `serve_socket_backpressur
 check` and `git diff --check` passed. Quick gate (`scripts/check.sh --quick`)
 was not run per slice instruction; primary session runs it before merge.
 - Quick gate (`scripts/check.sh --quick`): 5,097 passed, 0 failed, 0 ignored.
+
+### Review follow-ups
+- F01.1 (drift, `f085c4aa`): `crates/nle-protocol/src/transport/mod.rs` module
+  doc now states the current ownership rule: read+write socket timeouts,
+  MCP/stdio front-end pump + partial-frame deadline, protocol crate stays
+  timeout-free.
+- F02.1 (risk, `41af6b41`): writer output is flushed in 512-byte
+  (`PIPE_BUF`) chunks with an `AtomicU64` flushed-byte progress counter;
+  `drain_writer` resets its idle grace when progress advances and detaches
+  only after `STDIO_WRITER_DRAIN` without progress. Guards:
+  `serve_protocol::stdio_slow_reader_receives_whole_reply` (slow reader over
+  >2 s gets the whole JSON reply with all 150 assets) and existing
+  `stdio_large_reply_with_unread_stdout_exits`.
+- F03.1 (risk, `0f81033f`): `nile_mcp_bounds_server_write_timeout` stops
+  `nile serve` with SIGSTOP, sends a 2 MiB `listen_levels` request through a
+  `NILE_MCP_WRITE_TIMEOUT_MS=100` bridge, and asserts the fast tool error plus
+  non-success exit; shared server/signal helpers kept `bridge.rs` under cap.
+- Follow-up verification: `serve_protocol` 16 passed, `serve_socket_backpressure`
+  1 passed, `mcp` 4 passed, `session::remote::tests` 3 passed, `nile-mcp`
+  bridge 6 passed (30 total, 0 failed); clippy, fmt, line/complexity/doc/
+  standards (and boundaries self-test)/tickets/diff checks passed. Quick gate
+  was not rerun per follow-up instruction; primary reruns it.
