@@ -30,6 +30,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
 
 use nle_protocol::Event;
 
@@ -37,6 +38,11 @@ use nle_protocol::Event;
 /// must not make the bus (or a long render) grow without bound; progress is
 /// advisory and is dropped first.
 pub(crate) const WRITER_QUEUE: usize = 256;
+
+/// Grace for queued stdio replies to drain after the serve loop ends. A
+/// peer that stops reading stdout can block the writer inside `write_all`
+/// with an empty queue, so joining without a bound would still wedge exit.
+pub(crate) const STDIO_WRITER_DRAIN: Duration = Duration::from_secs(2);
 
 /// One item on a connection's writer channel. The server sends reply bytes; the
 /// bus sends an event for the writer thread to encode as one NDJSON line.
@@ -277,6 +283,25 @@ pub(crate) fn spawn_writer<W: Write + Send + 'static>(
                 }
             }
         })
+}
+
+/// Join a writer after a clean loop exit, but never wait forever: a peer
+/// that stops reading stdout blocks the writer mid-`write_all` even with an
+/// empty queue. Returns false when the still-blocked thread was detached,
+/// so process exit reclaims it instead of wedging shutdown.
+pub(crate) fn drain_writer(writer: JoinHandle<()>, grace: Duration) -> bool {
+    let deadline = Instant::now() + grace;
+    loop {
+        if writer.is_finished() {
+            let _ = writer.join();
+            return true;
+        }
+        if Instant::now() >= deadline {
+            drop(writer);
+            return false;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
 }
 
 /// The bus every `ServeHandler` carries. A separate constructor keeps the two

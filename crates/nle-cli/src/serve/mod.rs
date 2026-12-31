@@ -94,13 +94,18 @@ pub(crate) fn cmd_serve(project_path: &Path, stdio: bool, no_lock: bool) -> Resu
         bus.disconnect(id);
         // A full queue means the peer stopped draining stdout, so the writer
         // may be blocked in `write_all`; joining would wedge the process.
-        // Detach it and let process exit reclaim the thread.
+        // A large reply can block `write_all` while the queue is still empty
+        // (for example a partial frame ending the loop), so bound the drain
+        // too and detach a writer that does not finish. Process exit reclaims
+        // the thread.
         let stalled = matches!(
             &result,
             Err(nle_protocol::ServerError::Io(e)) if e.kind() == io::ErrorKind::WouldBlock
         );
-        if !stalled {
-            let _ = writer.join();
+        if stalled {
+            drop(writer);
+        } else if !events::drain_writer(writer, events::STDIO_WRITER_DRAIN) {
+            log::line("stdio writer did not drain before the shutdown deadline; detaching it");
         }
         match result {
             Ok(()) => {}

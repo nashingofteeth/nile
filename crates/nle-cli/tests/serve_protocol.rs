@@ -7,6 +7,22 @@ use common::rpc::{active, call};
 use common::{P, Sandbox};
 use serde_json::{Value, json};
 
+fn wait_for_child(
+    child: &mut std::process::Child,
+    timeout: std::time::Duration,
+) -> Option<std::process::ExitStatus> {
+    let deadline = std::time::Instant::now() + timeout;
+    loop {
+        if let Some(status) = child.try_wait().expect("try_wait") {
+            return Some(status);
+        }
+        if std::time::Instant::now() >= deadline {
+            return None;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+}
+
 #[test]
 fn protocol_server_round_trip() {
     let sandbox = Sandbox::new();
@@ -474,7 +490,7 @@ fn socket_is_the_default_and_is_single_writer() {
 fn stdio_backpressure_does_not_wedge_the_loop() {
     use std::io::Write;
     use std::process::{Command, Stdio};
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     let sandbox = Sandbox::new();
     sandbox.ok(&["init"]);
@@ -501,16 +517,7 @@ fn stdio_backpressure_does_not_wedge_the_loop() {
         std::thread::sleep(Duration::from_secs(30));
     });
 
-    let deadline = Instant::now() + Duration::from_secs(15);
-    let status = loop {
-        if let Some(status) = child.try_wait().expect("try_wait") {
-            break Some(status);
-        }
-        if Instant::now() >= deadline {
-            break None;
-        }
-        std::thread::sleep(Duration::from_millis(25));
-    };
+    let status = wait_for_child(&mut child, Duration::from_secs(15));
     // Keep stdout open (above) until the verdict so the writer cannot just
     // see EPIPE; that is the wedge this test is about.
     drop(stdout);
@@ -532,7 +539,7 @@ fn stdio_backpressure_does_not_wedge_the_loop() {
 fn stdio_partial_frame_cannot_wedge() {
     use std::io::Write;
     use std::process::{Command, Stdio};
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     let sandbox = Sandbox::new();
     sandbox.ok(&["init"]);
@@ -551,16 +558,7 @@ fn stdio_partial_frame_cannot_wedge() {
         .expect("write a partial frame");
     stdin.flush().expect("flush");
 
-    let deadline = Instant::now() + Duration::from_secs(15);
-    let status = loop {
-        if let Some(status) = child.try_wait().expect("try_wait") {
-            break Some(status);
-        }
-        if Instant::now() >= deadline {
-            break None;
-        }
-        std::thread::sleep(Duration::from_millis(25));
-    };
+    let status = wait_for_child(&mut child, Duration::from_secs(15));
     if status.is_none() {
         let _ = child.kill();
         let _ = child.wait();
@@ -570,6 +568,61 @@ fn stdio_partial_frame_cannot_wedge() {
     assert!(
         status.success(),
         "a partial frame ends the stdio server cleanly: {status:?}"
+    );
+}
+
+/// A single reply larger than the stdout pipe buffer blocks the writer inside
+/// `write_all` while the writer queue stays empty, so the old full-queue
+/// detach never ran. A following partial frame ends the serve loop; shutdown
+/// must still exit instead of joining the blocked writer forever.
+#[test]
+fn stdio_large_reply_with_unread_stdout_exits() {
+    use nle_core::Seconds;
+    use nle_store::ProjectStore;
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    use std::time::Duration;
+
+    let sandbox = Sandbox::new();
+    let mut project = nle_core::Project::new();
+    project.fps = Some(Seconds::from_integer(30));
+    let probe = nle_core::testing::Probe::new().duration("4.0").build();
+    for i in 0..600u32 {
+        let path = format!("/media/{i:04}-{}.mp4", "x".repeat(160)).into();
+        project.add_asset(path, probe.clone()).expect("pool asset");
+    }
+    project.save(&sandbox.file(P)).expect("save large project");
+
+    let mut child = Command::new(env!("CARGO_BIN_EXE_nile"))
+        .current_dir(sandbox.path())
+        .args(["--project", P, "serve", "--stdio"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn nile serve --stdio");
+    let mut stdin = child.stdin.take().expect("piped stdin");
+    let stdout = child.stdout.take().expect("piped stdout");
+    stdin
+        .write_all(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"project.show\"}\n")
+        .expect("write project.show");
+    stdin
+        .write_all(b"{\"jsonrpc\":\"2.0\",\"id\":2")
+        .expect("write partial frame");
+    stdin.flush().expect("flush");
+
+    let status = wait_for_child(&mut child, Duration::from_secs(15));
+    // Keep stdout open until the verdict so the writer cannot just see EPIPE.
+    drop(stdout);
+    drop(stdin);
+    if status.is_none() {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    let status = status.expect("serve must exit despite a blocked stdout writer");
+    assert!(
+        status.success(),
+        "a blocked stdout writer ends cleanly: {status:?}"
     );
 }
 
