@@ -134,14 +134,24 @@ fn stamp(path: &std::path::Path) -> Option<Stamp> {
     })
 }
 
-/// The files a session shares with the shell — `nile.json`, its undo
-/// sidecar, and the yank register — and how we last saw them. A foreign
-/// stamp means a shell command got there first.
+fn sidecar_name(path: &std::path::Path, fallback: &str) -> String {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or(fallback)
+        .to_string()
+}
+
+/// The files a session shares with the shell — `nile.json`, its current and
+/// legacy adjacent undo sidecars, and the current and legacy yank registers —
+/// and how we last saw them. A foreign stamp means a shell command got there
+/// first.
 #[derive(Debug, Default)]
 struct Seen {
     project: Option<Stamp>,
     history: Option<Stamp>,
+    legacy_history: Option<Stamp>,
     register: Option<Stamp>,
+    legacy_register: Option<Stamp>,
 }
 
 /// TUI-only cursor/view state restored when a failed save rolls the Session
@@ -443,7 +453,11 @@ impl App {
         self.seen = Seen {
             project: stamp(self.project.path()),
             history: stamp(&Histories::sidecar_path(self.project.path())),
+            legacy_history: stamp(&nle_store::state::legacy_history_path(self.project.path())),
             register: stamp(&nle_store::register_path(self.project.path())),
+            legacy_register: stamp(&nle_store::state::legacy_clipboard_path(
+                self.project.path(),
+            )),
         };
     }
 
@@ -453,6 +467,8 @@ impl App {
 
     fn note_history(&mut self) {
         self.seen.history = stamp(&Histories::sidecar_path(self.project.path()));
+        self.seen.legacy_history =
+            stamp(&nle_store::state::legacy_history_path(self.project.path()));
     }
 
     /// After a failed save rolled the disk back, re-baseline the Seen stamps
@@ -484,6 +500,9 @@ impl App {
 
     fn note_register(&mut self) {
         self.seen.register = stamp(&nle_store::register_path(self.project.path()));
+        self.seen.legacy_register = stamp(&nle_store::state::legacy_clipboard_path(
+            self.project.path(),
+        ));
     }
 
     /// The project file's name as the refusal notice shows it. A project is
@@ -501,7 +520,9 @@ impl App {
     fn project_changed(&self) -> bool {
         !self.project.is_remote()
             && (stamp(self.project.path()) != self.seen.project
-                || stamp(&Histories::sidecar_path(self.project.path())) != self.seen.history)
+                || stamp(&Histories::sidecar_path(self.project.path())) != self.seen.history
+                || stamp(&nle_store::state::legacy_history_path(self.project.path()))
+                    != self.seen.legacy_history)
     }
 
     /// Whether a shell wrote the yank register under us. Kept separate from
@@ -509,24 +530,35 @@ impl App {
     /// write, not an unrelated timeline save.
     fn register_changed(&self) -> bool {
         !self.project.is_remote()
-            && stamp(&nle_store::register_path(self.project.path())) != self.seen.register
+            && (stamp(&nle_store::register_path(self.project.path())) != self.seen.register
+                || stamp(&nle_store::state::legacy_clipboard_path(
+                    self.project.path(),
+                )) != self.seen.legacy_register)
     }
 
     /// The shared session file a shell wrote since we last read or wrote it,
     /// named as the sidecar on disk. `None` = in sync. The name is what the
     /// refusal notice shows, so it must match the file that actually changed.
-    fn foreign_file(&self) -> Option<&str> {
+    fn foreign_file(&self) -> Option<String> {
         if self.project.is_remote() {
             return None;
         }
         if stamp(self.project.path()) != self.seen.project {
-            return Some(self.project_name());
+            return Some(self.project_name().to_string());
         }
         if stamp(&Histories::sidecar_path(self.project.path())) != self.seen.history {
-            return Some("history.json");
+            return Some("history.json".to_string());
         }
-        if self.register_changed() {
-            return Some("clipboard.json");
+        let legacy_history = nle_store::state::legacy_history_path(self.project.path());
+        if stamp(&legacy_history) != self.seen.legacy_history {
+            return Some(sidecar_name(&legacy_history, "history.json"));
+        }
+        if stamp(&nle_store::register_path(self.project.path())) != self.seen.register {
+            return Some("clipboard.json".to_string());
+        }
+        let legacy_register = nle_store::state::legacy_clipboard_path(self.project.path());
+        if stamp(&legacy_register) != self.seen.legacy_register {
+            return Some(sidecar_name(&legacy_register, "clipboard.json"));
         }
         None
     }

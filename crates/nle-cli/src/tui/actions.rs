@@ -288,7 +288,9 @@ pub(crate) fn run_action(app: &mut App, player: &dyn Mpv, action: &Action) -> bo
                         // `watch_foreign`, because reloading would invalidate
                         // the mode's indices.
                         if matches!(app.mode, Mode::Normal) {
-                            let file = app.foreign_file().unwrap_or("a session file").to_string();
+                            let file = app
+                                .foreign_file()
+                                .unwrap_or_else(|| "a session file".to_string());
                             return adopt_foreign(app, player, &file);
                         }
                         return false;
@@ -468,7 +470,9 @@ fn persist_and_refresh_outcome(app: &mut App, player: &dyn Mpv) -> PersistOutcom
         Ok(false) => {
             // A shell wrote the project or history first: adopt theirs rather
             // than clobber it, and say so — this edit was not saved.
-            let file = app.foreign_file().unwrap_or("a session file").to_string();
+            let file = app
+                .foreign_file()
+                .unwrap_or_else(|| "a session file".to_string());
             let _ = adopt_foreign(app, player, &file);
             return PersistOutcome::Foreign;
         }
