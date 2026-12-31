@@ -32,7 +32,7 @@ and ATEM `clip_for` rational addition at extreme `--fps`.
 - Run focused tests, quick gate and review; update docs/ticket/PLAN if needed.
 
 ## Outcome
-- Branch `fix/audit-panics`, commits `3a0801a9`, `9d52243e`, `30b02bf7` (plus this ticket commit).
+- Branch `fix/audit-panics`, commits `3a0801a9`, `9d52243e`, `30b02bf7` (plus test/ticket follow-ups).
 - ATEM core now refuses an unindexed source-index overflow (`AtemError::SourceIndexOverflow`)
   and saturates the header comparison at `i64::MAX`; import labels use `u64` key numbers,
   clip spans/gaps/offsets use checked rational arithmetic.
@@ -45,6 +45,8 @@ and ATEM `clip_for` rational addition at extreme `--fps`.
   `hostile_audit_coverage::{atem_source_index_max_plus_one_refuses,
   atem_extreme_fps_header_compare_refuses, atem_dve_key_index_max_refuses,
   expectation_tolerance_overflow_refuses, huge_text_and_adjustment_durations_refuse,
-  atem_extreme_fps_clip_span_refuses}`.
+  atem_extreme_fps_clip_span_refuses}`; review follow-ups add core
+  `expect::tests::frames::point_span_at_the_frame_edge_is_unverifiable` and
+  `timeline::tests::model::clip_position_returns_none_when_offsets_overflow`.
 - Focused tests: core lib 1,126 passed, 0 failed; hostile_audit_coverage 11 passed, 0 failed.
-- Quick gate (`scripts/check.sh --quick`): 5,069 passed, 0 failed, 0 ignored.
+- Quick gate (`scripts/check.sh --quick`): pending rerun after review follow-up tests.
