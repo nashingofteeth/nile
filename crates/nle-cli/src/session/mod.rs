@@ -242,6 +242,9 @@ pub struct Session {
     /// Failed saves restore this pair so a rolled-back disk write never leaves
     /// a mutated in-memory project/history behind.
     baseline: Option<DocumentSnapshot>,
+    /// Test-only count of paired project/history save attempts.
+    #[cfg(test)]
+    pub(crate) save_pairs: usize,
 }
 
 impl Session {
@@ -275,6 +278,8 @@ impl Session {
                 register_saved: None,
                 register_touched: false,
                 baseline: None,
+                #[cfg(test)]
+                save_pairs: 0,
             }),
             Ok(None) => match Self::load(path) {
                 Ok(session) => Ok(session),
@@ -306,6 +311,8 @@ impl Session {
                 register_saved: None,
                 register_touched: false,
                 baseline: None,
+                #[cfg(test)]
+                save_pairs: 0,
             }),
             Ok(None) if readonly => Self::load_readonly_with_legacy(path),
             Ok(None) => Self::load(path),
@@ -336,6 +343,8 @@ impl Session {
             register_saved,
             register_touched: false,
             baseline: None,
+            #[cfg(test)]
+            save_pairs: 0,
         };
         session.refresh_baseline();
         session
@@ -376,6 +385,8 @@ impl Session {
             register_saved,
             register_touched: false,
             baseline: None,
+            #[cfg(test)]
+            save_pairs: 0,
         };
         session.refresh_baseline();
         Ok(session)

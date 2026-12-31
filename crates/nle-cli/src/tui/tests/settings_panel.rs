@@ -88,8 +88,13 @@ fn enter_and_space_cycle_fit_preset_sound_and_normalize() {
     assert_eq!(app.project.audio_source, AudioSource::Tracks);
 
     handle_key(&mut app, &fake, key('j'));
+    app.project.save_pairs = 0;
     handle_key(&mut app, &fake, enter());
     assert!(app.project.audio.normalize, "normalize toggled on");
+    assert_eq!(
+        app.project.save_pairs, 1,
+        "normalize saves the project/history pair once"
+    );
 
     // The audio write is undoable; close first so `u` is the normal key.
     handle_key(&mut app, &fake, key('S'));

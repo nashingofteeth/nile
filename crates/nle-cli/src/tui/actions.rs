@@ -478,6 +478,13 @@ fn persist_and_refresh_outcome(app: &mut App, player: &dyn Mpv) -> PersistOutcom
             return PersistOutcome::Failed;
         }
     }
+    refresh_after_persist(app, player);
+    PersistOutcome::Saved
+}
+
+/// Refresh the caches and monitor after a save that already landed. Also used
+/// by commands whose `Session` write saved the project/history pair itself.
+pub(crate) fn refresh_after_persist(app: &mut App, player: &dyn Mpv) {
     // An asset removed (or an undone import) frees its id; drop any cache
     // entries so a later import that reuses the id starts clean.
     forget_missing_assets(app);
@@ -500,7 +507,6 @@ fn persist_and_refresh_outcome(app: &mut App, player: &dyn Mpv) -> PersistOutcom
         // let the status row show progress. A newer edit supersedes this one.
         start_preview(app);
     }
-    PersistOutcome::Saved
 }
 
 /// Switch the active sequence and its undo stack. Session state, not an
@@ -509,6 +515,13 @@ fn persist_and_refresh_outcome(app: &mut App, player: &dyn Mpv) -> PersistOutcom
 /// monitor reloads the new timeline. Tracks are per sequence, so the active
 /// track resets to the first rather than pointing into another timeline.
 pub(crate) fn select_sequence(app: &mut App, player: &dyn Mpv, id: u32) -> bool {
+    // Validate before flushing the live cursor: a refused switch must not
+    // mutate the sequence we are currently on.
+    if app.project.sequence(id).is_none() {
+        let msg = nle_core::project::ProjectError::SequenceNotFound(id).to_string();
+        app.fail(&msg);
+        return false;
+    }
     let ui_before = app.snapshot_ui();
     // Flush the cursor into the sequence we are leaving; otherwise a move
     // since the last idle save is lost when it is reloaded later.

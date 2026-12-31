@@ -6,7 +6,7 @@ use nle_core::{AudioSource, ExportPreset, Fit};
 
 use crate::mpv::Mpv;
 
-use super::super::actions::persist_and_refresh;
+use super::super::actions::{persist_and_refresh, refresh_after_persist};
 use super::super::settings::{SettingField, close_settings, move_sel, selected, set_sel};
 use super::super::{App, Mode};
 
@@ -52,13 +52,13 @@ fn apply_selected(app: &mut App, player: &dyn Mpv) {
         SettingField::Normalize => {
             let mut audio = app.project.audio;
             audio.normalize = !audio.normalize;
+            app.playhead = app.project.set_playhead(app.playhead);
             match app.project.set_audio(audio) {
                 Ok(desc) => {
                     app.note_project();
                     app.note_history();
-                    if persist_and_refresh(app, player) {
-                        app.set_message(&desc);
-                    }
+                    refresh_after_persist(app, player);
+                    app.set_message(&desc);
                 }
                 Err(e) => {
                     app.note_if_current();

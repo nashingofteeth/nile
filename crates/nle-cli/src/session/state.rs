@@ -258,6 +258,10 @@ impl Session {
     /// document/histories on any failure. A stale sidecar or history I/O error
     /// therefore leaves disk and memory agreeing on the old state.
     pub fn save_project_and_history(&mut self) -> Result<(), SessionError> {
+        #[cfg(test)]
+        {
+            self.save_pairs += 1;
+        }
         if let Backend::Remote(remote) = &mut self.backend {
             return match remote.take_save_error() {
                 Some(reason) => Err(SessionError::Remote(reason)),
