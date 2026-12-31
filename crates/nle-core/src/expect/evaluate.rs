@@ -66,23 +66,13 @@ pub fn evaluate_with(
         end: span.1,
     });
 
-    let Some((start, end)) = frame_range(&span, &report.fps) else {
-        out.detail = Some("anchor frame range overflows i64".to_string());
-        return out;
+    let (start, wanted) = match checked_frame_range(&span, &report.fps, expect.tolerance().max(0)) {
+        Ok(range) => range,
+        Err(detail) => {
+            out.detail = Some(detail);
+            return out;
+        }
     };
-    let tolerance = expect.tolerance().max(0);
-    let Some((start, wanted)) = start.checked_add(tolerance).zip(end.checked_sub(tolerance)) else {
-        out.detail = Some(format!(
-            "tolerance_frames {tolerance} exceeds the anchor frame range"
-        ));
-        return out;
-    };
-    if wanted <= start {
-        out.detail = Some(format!(
-            "tolerance_frames {tolerance} leaves no frames to check"
-        ));
-        return out;
-    }
     // `frame_count` is probed from the finished file; the map is planned from
     // the project. A truncated export must not pass on frames that are not
     // there, so the checked range stops at the real last frame.
@@ -169,6 +159,27 @@ pub fn evaluate_with(
             transcript,
         } => check_words_complete(&ctx, out, *min_coverage, transcript),
     }
+}
+
+fn checked_frame_range(
+    span: &(Seconds, Seconds),
+    fps: &Seconds,
+    tolerance: i64,
+) -> Result<(i64, i64), String> {
+    let Some((start, end)) = frame_range(span, fps) else {
+        return Err("anchor frame range overflows i64".to_string());
+    };
+    let Some((start, wanted)) = start.checked_add(tolerance).zip(end.checked_sub(tolerance)) else {
+        return Err(format!(
+            "tolerance_frames {tolerance} exceeds the anchor frame range"
+        ));
+    };
+    if wanted <= start {
+        return Err(format!(
+            "tolerance_frames {tolerance} leaves no frames to check"
+        ));
+    }
+    Ok((start, wanted))
 }
 
 /// The report's spans intersected with `[f0, f1)`, or the first frame the map

@@ -156,13 +156,13 @@ fn import_atem_work(args: AtemImport<'_>) -> Result<CommandReport> {
                         .and_then(|frames| session.start.checked_add(frames))
                         .unwrap_or(start);
                     if end > start {
-                        push_gap(&mut timeline, seconds_between(start, end, fps)?)?;
-                        notes.push(format!(
-                            "warning: {} imported as a gap (program graphics/stills are not clips)",
-                            cut_name(&log, cut)
-                        ));
-                        offset = checked_add(&offset, &seconds_between(start, end, fps)?)
-                            .context("timeline offset overflows in the switcher log")?;
+                        record_graphic_gap(
+                            &mut timeline,
+                            &mut offset,
+                            seconds_between(start, end, fps)?,
+                            &cut_name(&log, cut),
+                            &mut notes,
+                        )?;
                     } else {
                         notes.push(format!(
                             "warning: {} has no off-air marker or part length; skipped",
@@ -215,21 +215,20 @@ fn import_atem_work(args: AtemImport<'_>) -> Result<CommandReport> {
                     session.start,
                     fps,
                 )?);
-                offset = checked_add(&offset, &seconds_between(start, fallback, fps)?)
-                    .context("timeline offset overflows in the switcher log")?;
+                offset = advance_offset(offset, seconds_between(start, fallback, fps)?)?;
                 continue;
             };
             if end <= start {
                 continue;
             }
             if !cut_is_camera(&log, cut) {
-                push_gap(&mut timeline, seconds_between(start, end, fps)?)?;
-                notes.push(format!(
-                    "warning: {} imported as a gap (program graphics/stills are not clips)",
-                    cut_name(&log, cut)
-                ));
-                offset = checked_add(&offset, &seconds_between(start, end, fps)?)
-                    .context("timeline offset overflows in the switcher log")?;
+                record_graphic_gap(
+                    &mut timeline,
+                    &mut offset,
+                    seconds_between(start, end, fps)?,
+                    &cut_name(&log, cut),
+                    &mut notes,
+                )?;
                 continue;
             }
             let resolved = resolve_source(
@@ -253,8 +252,7 @@ fn import_atem_work(args: AtemImport<'_>) -> Result<CommandReport> {
                 session.start,
                 fps,
             )?);
-            offset = checked_add(&offset, &seconds_between(start, end, fps)?)
-                .context("timeline offset overflows in the switcher log")?;
+            offset = advance_offset(offset, seconds_between(start, end, fps)?)?;
         }
         session_offsets.push(timeline_start);
         timeline_start = offset;
@@ -305,19 +303,7 @@ fn import_atem_work(args: AtemImport<'_>) -> Result<CommandReport> {
         project.timeline = timeline;
     }
 
-    // One group per camera, with its parts in show order. A group whose parts
-    // share one asset would overlap inside that file; skip it with a notice
-    // instead of refusing an otherwise good import.
-    for (cam, mut parts) in groups {
-        parts.sort_by_key(|p| p.group_start);
-        for part in &mut parts {
-            part.group_start = checked_add(&append_offset, &part.group_start)
-                .context("group start overflows in the switcher log")?;
-        }
-        if let Err(error) = project.add_group(format!("CAM {cam}"), parts) {
-            notes.push(format!("warning: CAM {cam} media group skipped: {error}"));
-        }
-    }
+    add_camera_groups(&mut project, groups, append_offset, &mut notes)?;
 
     for n in nle_core::edit::clamp_project(&mut project) {
         notes.push(format!("warning: {n}"));
@@ -342,6 +328,25 @@ fn import_atem_work(args: AtemImport<'_>) -> Result<CommandReport> {
     ));
     report.warnings = notes;
     Ok(report)
+}
+
+fn add_camera_groups(
+    project: &mut Project,
+    groups: BTreeMap<u32, Vec<MediaPart>>,
+    append_offset: Seconds,
+    notes: &mut Vec<String>,
+) -> Result<()> {
+    for (cam, mut parts) in groups {
+        parts.sort_by_key(|p| p.group_start);
+        for part in &mut parts {
+            part.group_start = checked_add(&append_offset, &part.group_start)
+                .context("group start overflows in the switcher log")?;
+        }
+        if let Err(error) = project.add_group(format!("CAM {cam}"), parts) {
+            notes.push(format!("warning: CAM {cam} media group skipped: {error}"));
+        }
+    }
+    Ok(())
 }
 
 /// Programme audio for the import: `--audio` wins, `--no-audio` disables the
@@ -489,7 +494,25 @@ fn push_clip(timeline: &mut Timeline, clip: Clip) {
     timeline.tracks[0].segments.push(Segment::Clip(clip));
 }
 
-fn push_gap(timeline: &mut Timeline, duration: Seconds) -> Result<()> {
+fn record_graphic_gap(
+    timeline: &mut Timeline,
+    offset: &mut Seconds,
+    duration: Seconds,
+    label: &str,
+    notes: &mut Vec<String>,
+) -> Result<()> {
+    push_gap(timeline, offset, duration)?;
+    notes.push(format!(
+        "warning: {label} imported as a gap (program graphics/stills are not clips)"
+    ));
+    Ok(())
+}
+
+fn advance_offset(offset: Seconds, delta: Seconds) -> Result<Seconds> {
+    checked_add(&offset, &delta).context("timeline offset overflows in the switcher log")
+}
+
+fn push_gap(timeline: &mut Timeline, offset: &mut Seconds, duration: Seconds) -> Result<()> {
     if let Some(Segment::Gap(gap)) = timeline.tracks[0].segments.last_mut() {
         gap.duration = checked_add(&gap.duration, &duration)
             .context("gap duration overflows in the switcher log")?;
@@ -498,6 +521,7 @@ fn push_gap(timeline: &mut Timeline, duration: Seconds) -> Result<()> {
             .segments
             .push(Segment::Gap(Gap { duration }));
     }
+    *offset = advance_offset(*offset, duration)?;
     Ok(())
 }
 
