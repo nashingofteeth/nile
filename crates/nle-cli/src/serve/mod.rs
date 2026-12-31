@@ -48,7 +48,7 @@ pub(crate) use analysis::AnalyzerAllowlist;
 
 pub(crate) use events::{EventBus, new_bus};
 
-use transport::{FRAME_POLL, FrameDeadline, PARTIAL_FRAME_DEADLINE, StdinPump};
+pub(crate) use transport::{FRAME_POLL, FrameDeadline, PARTIAL_FRAME_DEADLINE, StdinPump};
 #[cfg(unix)]
 use transport::{bind_socket, serve_bound};
 

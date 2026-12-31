@@ -8,6 +8,7 @@
 //! without becoming another writer.
 
 mod bridge;
+mod stdio;
 mod tools;
 
 use std::io::{self, BufReader};
@@ -77,10 +78,13 @@ fn run() -> Result<()> {
     let _ = client.drain_buffered_events();
     bridge::check_server(&hello)?;
     let stdout = io::stdout();
+    let mut reader = BufReader::new(stdio::FrameDeadline::new(
+        stdio::StdinPump::spawn()?,
+        stdio::PARTIAL_FRAME_DEADLINE,
+        stdio::FRAME_POLL,
+    ));
     let mut bridge = bridge::Bridge::new(client, stdout.lock());
-    bridge
-        .serve(&mut io::stdin().lock())
-        .context("serve MCP on stdio")
+    bridge.serve(&mut reader).context("serve MCP on stdio")
 }
 
 fn read_timeout() -> Duration {

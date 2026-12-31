@@ -448,6 +448,40 @@ fn mcp_reads_queued_jobs_without_dispatching() {
     assert!(mcp.finish().success());
 }
 
+#[test]
+fn mcp_partial_frame_cannot_wedge() {
+    use std::time::{Duration, Instant};
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let project_path = seed_project(dir.path());
+    let mut mcp = Mcp::spawn(&project_path);
+    let stdin = mcp.stdin.as_mut().expect("stdin is open");
+    stdin
+        .write_all(b"{\"jsonrpc\":\"2.0\",\"id\":1")
+        .expect("write partial frame");
+    stdin.flush().expect("flush partial frame");
+    // Keep stdin open: only the partial-frame deadline can end the process.
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let status = loop {
+        if let Some(status) = mcp.child.try_wait().expect("try_wait") {
+            break Some(status);
+        }
+        if Instant::now() >= deadline {
+            break None;
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    };
+    if status.is_none() {
+        let _ = mcp.child.kill();
+        let _ = mcp.child.wait();
+    }
+    let status = status.expect("nile mcp must not wedge on a partial frame");
+    assert!(
+        !status.success(),
+        "a partial frame is reported instead of hanging: {status:?}"
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn a_second_session_refuses_while_mcp_owns_the_project() {
