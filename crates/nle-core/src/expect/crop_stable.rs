@@ -97,7 +97,7 @@ pub(super) fn check_crop_stable(
         if hold_size {
             let Some(dense) = checked_crop_passes_at(crop, clip.duration(), ctx.report.fps) else {
                 out.detail = Some(format!(
-                    "clip #{id} crop pass plan has a key span too large to represent"
+                    "clip #{id} crop pass plan is unrepresentable or has too many dense passes"
                 ));
                 return out;
             };

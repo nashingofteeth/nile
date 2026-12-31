@@ -94,8 +94,9 @@ pub(super) fn adjustments_have_geometry(chains: &[Vec<Effect>]) -> bool {
 
 /// The clip's geometry after the report fit and every active adjustment
 /// stack, in output-canvas pixels. The clip resolves in source pixels (with
-/// the keyed 2× supersample), is fitted onto `canvas`, then each adjustment
-/// resolved chain applies through the export's picture tracker.
+/// the keyed 2× supersample) and is fitted onto `canvas`; each adjustment
+/// resolves as a full-canvas operator through the export's picture tracker
+/// and composes with the clip box/map/mask.
 pub(super) fn output_geometry_at(
     clip_effects: &[Effect],
     clip_local: Seconds,
@@ -109,7 +110,8 @@ pub(super) fn output_geometry_at(
     let mut geometry =
         EffectGeometry::scaled(&chain, source, scale).fitted(source, fit, canvas, scale);
     for chain in adjustments {
-        geometry = geometry.applied(chain, canvas);
+        let adjustment = EffectGeometry::scaled(chain, canvas, 1);
+        geometry = geometry.adjusted(adjustment, canvas);
     }
     geometry
 }
