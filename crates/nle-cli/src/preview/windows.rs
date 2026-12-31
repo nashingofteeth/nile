@@ -49,8 +49,9 @@ pub(super) enum UnitKind<'a> {
         /// Offset into `seg` (timeline time).
         offset: Seconds,
     },
-    /// A proxy-needed segment slice (owned: a clip is re-clipped per window,
-    /// its JSON is the proxy's cache key; a transition stays whole).
+    /// A proxy-needed segment slice (owned: clips, text and adjustments are
+    /// re-sliced per window, so their JSON is the proxy's cache key; a
+    /// transition stays whole).
     Proxy {
         seg: TimelineSegment,
         /// Where this unit starts inside the rendered proxy (timeline
@@ -147,8 +148,9 @@ pub(super) fn plan_focus(
                 }
                 // A transition is atomic: a partial crossfade isn't
                 // expressible, so it stays one (possibly longer) window.
+                // Text and adjustment proxies are sliced like clips.
                 let bounds = match &w.kind {
-                    WindowKind::Segment(seg, _) if !matches!(seg, TimelineSegment::Clip(_)) => {
+                    WindowKind::Segment(TimelineSegment::Transition(_), _) => {
                         vec![(w.start, w.end)]
                     }
                     // Only spans render other tracks, so their transitions are
@@ -159,12 +161,7 @@ pub(super) fn plan_focus(
                     let kind = match &w.kind {
                         WindowKind::Segment(seg, offset) => {
                             let offset = *offset + (start - w.start);
-                            if matches!(seg, TimelineSegment::Clip(_)) {
-                                UnitKind::Proxy {
-                                    seg: crate::proxy::trim_segment(seg, offset, end - start)?,
-                                    origin: Seconds::from_integer(0),
-                                }
-                            } else {
+                            match seg {
                                 // A window can be a slice of a transition when
                                 // another track cuts inside it (`composite_`
                                 // `windows` splits at every track's boundaries).
@@ -172,10 +169,14 @@ pub(super) fn plan_focus(
                                 // segment and seek into it — never trim a
                                 // transition (a partial crossfade can't render,
                                 // and the fallback would replay the head).
-                                UnitKind::Proxy {
+                                TimelineSegment::Transition(_) => UnitKind::Proxy {
                                     seg: (*seg).clone(),
                                     origin: offset,
-                                }
+                                },
+                                _ => UnitKind::Proxy {
+                                    seg: crate::proxy::trim_segment(seg, offset, end - start)?,
+                                    origin: Seconds::from_integer(0),
+                                },
                             }
                         }
                         // Only a proxy-needed segment reaches here.
