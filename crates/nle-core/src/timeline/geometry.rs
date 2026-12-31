@@ -1,6 +1,8 @@
 //! The effect chain's geometry tracker: the visible box and source projection
 //! shared by the static chain, checks and the monitor.
 
+use crate::project::Fit;
+
 /// One elliptical alpha matte in the tracker's canvas pixels.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct EllipseMask {
@@ -75,6 +77,168 @@ impl EffectGeometry {
         }
         Self { picture }
     }
+    /// Map a source-space geometry (resolved on a `scale`× supersampled
+    /// source canvas) through the sequence fit onto the output `canvas`.
+    /// The box and matte ellipse land in output pixels, and the projection
+    /// maps normalized source coordinates to output pixels, so adjustment
+    /// layers can compose on the composite like export.
+    pub(crate) fn fitted(
+        self,
+        source: (u32, u32),
+        fit: Fit,
+        canvas: (u32, u32),
+        scale: u32,
+    ) -> Self {
+        let compress = f64::from(scale.max(1));
+        let (sw, sh) = (f64::from(source.0), f64::from(source.1));
+        let (cw, ch) = (f64::from(canvas.0), f64::from(canvas.1));
+        if sw <= 0.0 || sh <= 0.0 || cw <= 0.0 || ch <= 0.0 {
+            return Self {
+                picture: Picture {
+                    content: Content::empty(),
+                    changed: true,
+                    ..self.picture
+                },
+            };
+        }
+        let (sx, sy, ox, oy) = match fit {
+            Fit::Stretch => (cw / sw, ch / sh, 0.0, 0.0),
+            Fit::Contain => {
+                let s = (cw / sw).min(ch / sh);
+                (s, s, (cw - sw * s) / 2.0, (ch - sh * s) / 2.0)
+            }
+            Fit::Cover => {
+                let s = (cw / sw).max(ch / sh);
+                (s, s, -(sw * s - cw) / 2.0, -(sh * s - ch) / 2.0)
+            }
+        };
+        let content = self.picture.content;
+        let x0 = (ox + content.x as f64 / compress * sx).round() as i64;
+        let y0 = (oy + content.y as f64 / compress * sy).round() as i64;
+        let x1 = (ox + (content.x + content.w) as f64 / compress * sx).round() as i64;
+        let y1 = (oy + (content.y + content.h) as f64 / compress * sy).round() as i64;
+        let left = x0.clamp(0, i64::from(canvas.0));
+        let top = y0.clamp(0, i64::from(canvas.1));
+        let right = x1.clamp(0, i64::from(canvas.0)).max(left);
+        let bottom = y1.clamp(0, i64::from(canvas.1)).max(top);
+        let (w, h) = (right - left, bottom - top);
+        let content = if w == 0 || h == 0 {
+            Content::empty()
+        } else {
+            Content {
+                x: left,
+                y: top,
+                w,
+                h,
+            }
+        };
+        let map = Map {
+            scale_x: self.picture.map.scale_x / compress * sx,
+            offset_x: ox + self.picture.map.offset_x / compress * sx,
+            scale_y: self.picture.map.scale_y / compress * sy,
+            offset_y: oy + self.picture.map.offset_y / compress * sy,
+        };
+        let mask = MaskState {
+            ellipse: self.picture.mask.ellipse.map(|e| EllipseMask {
+                cx: ox + e.cx / compress * sx,
+                cy: oy + e.cy / compress * sy,
+                rx: e.rx / compress * sx,
+                ry: e.ry / compress * sy,
+            }),
+            unmodeled: self.picture.mask.unmodeled,
+        };
+        Self {
+            picture: Picture {
+                content,
+                map,
+                changed: self.picture.changed,
+                mask,
+            },
+        }
+    }
+
+    /// Compose this picture with an active adjustment layer's geometry.
+    /// `adjustment` is the picture tracker run from `Picture::full(canvas)`
+    /// through the adjustment's resolved chain (the export's adjustment
+    /// operator), so its crop/scale/offset/matte act relative to the full
+    /// output canvas rather than this clip's content box. The clip box and
+    /// mask are mapped through the adjustment and intersected with the
+    /// region the adjustment leaves visible.
+    pub(crate) fn adjusted(self, adjustment: Self, canvas: (u32, u32)) -> Self {
+        let cw = f64::from(canvas.0);
+        let ch = f64::from(canvas.1);
+        let base = self.picture;
+        let adj = adjustment.picture;
+        let changed = base.changed || adj.changed;
+        if cw <= 0.0 || ch <= 0.0 || base.content.is_empty() || adj.content.is_empty() {
+            return Self {
+                picture: Picture {
+                    content: Content::empty(),
+                    changed,
+                    ..base
+                },
+            };
+        }
+        let kx = adj.map.scale_x / cw;
+        let ky = adj.map.scale_y / ch;
+        let tx = |x: f64| adj.map.scale_x * (x / cw) + adj.map.offset_x;
+        let ty = |y: f64| adj.map.scale_y * (y / ch) + adj.map.offset_y;
+        let content = base.content;
+        let x0 = tx(content.x as f64).round() as i64;
+        let x1 = tx((content.x + content.w) as f64).round() as i64;
+        let y0 = ty(content.y as f64).round() as i64;
+        let y1 = ty((content.y + content.h) as f64).round() as i64;
+        let keep = adj.content;
+        let left = x0.max(keep.x).max(0);
+        let top = y0.max(keep.y).max(0);
+        let right = x1.min(keep.x + keep.w).min(i64::from(canvas.0)).max(left);
+        let bottom = y1.min(keep.y + keep.h).min(i64::from(canvas.1)).max(top);
+        let (w, h) = (right - left, bottom - top);
+        let content = if w == 0 || h == 0 {
+            Content::empty()
+        } else {
+            Content {
+                x: left,
+                y: top,
+                w,
+                h,
+            }
+        };
+        let map = Map {
+            scale_x: base.map.scale_x * kx,
+            offset_x: base.map.offset_x * kx + adj.map.offset_x,
+            scale_y: base.map.scale_y * ky,
+            offset_y: base.map.offset_y * ky + adj.map.offset_y,
+        };
+        let mut mask = MaskState {
+            ellipse: base.mask.ellipse.map(|e| EllipseMask {
+                cx: tx(e.cx),
+                cy: ty(e.cy),
+                rx: e.rx * kx,
+                ry: e.ry * ky,
+            }),
+            unmodeled: base.mask.unmodeled,
+        };
+        if adj.mask.unmodeled {
+            mask.unmodeled = true;
+        }
+        if let Some(ellipse) = adj.mask.ellipse {
+            if mask.ellipse.is_some() {
+                mask.unmodeled = true;
+            } else {
+                mask.ellipse = Some(ellipse);
+            }
+        }
+        Self {
+            picture: Picture {
+                content,
+                map,
+                changed,
+                mask,
+            },
+        }
+    }
+
     /// The visible picture box on the canvas: `(x, y, w, h)` in pixels.
     pub fn visible(&self) -> (i64, i64, i64, i64) {
         let content = self.picture.content;

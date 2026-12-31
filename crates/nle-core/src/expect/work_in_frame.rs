@@ -5,9 +5,14 @@
 
 use crate::project::{Fit, VideoSettings};
 use crate::report::FrameLocation;
+use crate::time::Seconds;
+use crate::timeline::{Clip, Effect};
 
-use super::geometry::{geometry_chain_at, geometry_scale};
-use super::run::clip_start;
+use super::geometry::{
+    adjustment_chains_at, adjustments_have_geometry, geometry_chain_at, geometry_scale,
+    output_geometry_at,
+};
+use super::run::clip_on;
 use super::{CheckOutcome, Ctx, failed, passed};
 
 pub(super) fn check_work_in_frame(
@@ -27,22 +32,49 @@ pub(super) fn check_work_in_frame(
     // it, but the crop is deterministic (scale to fill, cut the overflow), so
     // `canvas_box` can still project the source box onto the delivered picture.
     let limit = 100.0 - margin;
+    // Static geometry is exact integer source pixels under stretch/contain;
+    // keyed 2x passes keep half-pixel source precision. Only `cover`
+    // re-samples it, and its error is the fit's **canvas** rounding — not
+    // a source pixel — so this path gets one canvas pixel of slack.
+    let tolerance = canvas_tolerance(fit, ctx.report.canvas.as_ref());
     for frame in ctx.f0..ctx.f1 {
         let Some(location) = ctx.report.locate(frame) else {
             out.detail = Some(format!("no frame map entry covers frame {frame}"));
             return out;
         };
         let FrameLocation::Clip {
-            clip: id, source, ..
+            timeline,
+            clip: id,
+            source,
+            ..
         } = location
         else {
             continue; // a blend/black run has no single clip geometry to judge
         };
-        let Some((clip, _)) = clip_start(sequence, id) else {
+        let Some((track_index, clip, _)) = clip_on(sequence, id) else {
             out.detail = Some(format!("clip #{id} is not in sequence #{}", ctx.sequence));
             return out;
         };
         let at = clip.timeline_offset_of(source);
+        let adjustments = adjustment_chains_at(sequence, track_index, timeline);
+        if adjustments_have_geometry(&adjustments) {
+            match output_frame_box(ctx, id, clip, at, frame, fit, &adjustments) {
+                Ok(None) => continue,
+                Ok(Some(projected)) => {
+                    if let Some(detail) =
+                        margin_failure(frame, id, &projected, margin, limit, tolerance)
+                    {
+                        return failed(out, detail);
+                    }
+                    continue;
+                }
+                Err((true, detail)) => return failed(out, detail),
+                Err((false, detail)) => {
+                    out.detail = Some(detail);
+                    return out;
+                }
+            }
+        }
         // Resolve the time-varying stack at this frame. Crop/scale/offset
         // and matte windows compose through the export's own tracker; colour
         // effects leave the geometry alone.
@@ -111,35 +143,124 @@ pub(super) fn check_work_in_frame(
                 format!("clip #{id} leaves no picture on the cover canvas"),
             );
         };
-        // Static geometry is exact integer source pixels under stretch/contain;
-        // keyed 2x passes keep half-pixel source precision. Only `cover`
-        // re-samples it, and its error is the fit's **canvas** rounding — not
-        // a source pixel — so this path gets one canvas pixel of slack.
-        let (tol_x, tol_y) = match (fit, ctx.report.canvas.as_ref()) {
-            (Fit::Cover, Some(canvas)) => (
-                100.0 / f64::from(canvas.width),
-                100.0 / f64::from(canvas.height),
-            ),
-            _ => (0.0, 0.0),
-        };
-        if projected.left + tol_x < margin
-            || projected.top + tol_y < margin
-            || projected.right - tol_x > limit
-            || projected.bottom - tol_y > limit
-        {
-            return failed(
-                out,
-                format!(
-                    "frame {frame}: clip #{id} picture leaves the {margin}% margin: x {:.1}, y {:.1}, w {:.1}, h {:.1}",
-                    projected.left,
-                    projected.top,
-                    projected.right - projected.left,
-                    projected.bottom - projected.top
-                ),
-            );
+        if let Some(detail) = margin_failure(frame, id, &projected, margin, limit, tolerance) {
+            return failed(out, detail);
         }
     }
     passed(out)
+}
+
+fn canvas_tolerance(fit: Fit, canvas: Option<&VideoSettings>) -> (f64, f64) {
+    match (fit, canvas) {
+        (Fit::Cover, Some(canvas)) => (
+            100.0 / f64::from(canvas.width),
+            100.0 / f64::from(canvas.height),
+        ),
+        _ => (0.0, 0.0),
+    }
+}
+
+fn margin_failure(
+    frame: i64,
+    id: u32,
+    projected: &CanvasBox,
+    margin: f64,
+    limit: f64,
+    (tol_x, tol_y): (f64, f64),
+) -> Option<String> {
+    if projected.left + tol_x < margin
+        || projected.top + tol_y < margin
+        || projected.right - tol_x > limit
+        || projected.bottom - tol_y > limit
+    {
+        Some(format!(
+            "frame {frame}: clip #{id} picture leaves the {margin}% margin: x {:.1}, y {:.1}, w {:.1}, h {:.1}",
+            projected.left,
+            projected.top,
+            projected.right - projected.left,
+            projected.bottom - projected.top
+        ))
+    } else {
+        None
+    }
+}
+
+/// Geometry for a frame under active adjustment layers: the clip and fit are
+/// tracked on the output canvas, then each adjustment stack applies in export
+/// order. Returns the visible box as canvas percentages.
+#[allow(clippy::too_many_arguments)]
+fn output_frame_box(
+    ctx: &Ctx<'_>,
+    id: u32,
+    clip: &Clip,
+    at: Seconds,
+    frame: i64,
+    fit: Fit,
+    adjustments: &[Vec<Effect>],
+) -> Result<Option<CanvasBox>, (bool, String)> {
+    let Some(source_size) = ctx
+        .project
+        .asset(clip.asset)
+        .and_then(|asset| asset.video_size())
+    else {
+        return Err((
+            false,
+            format!(
+                "clip #{id} has geometry effects but asset #{} has no frame size",
+                clip.asset
+            ),
+        ));
+    };
+    let Some(canvas) = ctx.report.canvas.as_ref() else {
+        return Err((
+            false,
+            format!("clip #{id}: report carries no canvas; re-export"),
+        ));
+    };
+    let (cw, ch) = (canvas.width, canvas.height);
+    let geometry = output_geometry_at(&clip.effects, at, source_size, fit, (cw, ch), adjustments);
+    if geometry.is_empty() {
+        return Err((
+            true,
+            format!("frame {frame}: clip #{id} has no picture left on the canvas"),
+        ));
+    }
+    if geometry.has_unmodeled_mask() {
+        return Err((
+            false,
+            format!(
+                "frame {frame}: clip #{id} has an unmodeled matte (image matte or multiple ellipses) whose alpha coverage is unverifiable"
+            ),
+        ));
+    }
+    if !geometry.changes_picture() && !geometry.has_mask() {
+        return Ok(None);
+    }
+    let (x, y, w, h) = geometry.visible();
+    let (mut x, mut y, mut w, mut h) = (x as f64, y as f64, w as f64, h as f64);
+    if let Some((cx, cy, rx, ry)) = geometry.ellipse_scaled(1) {
+        let left = x.max(cx - rx);
+        let top = y.max(cy - ry);
+        let right = (x + w).min(cx + rx);
+        let bottom = (y + h).min(cy + ry);
+        if right <= left || bottom <= top {
+            return Err((
+                true,
+                format!("frame {frame}: clip #{id} has no picture left on the canvas"),
+            ));
+        }
+        x = left;
+        y = top;
+        w = right - left;
+        h = bottom - top;
+    }
+    let (cw, ch) = (f64::from(cw), f64::from(ch));
+    Ok(Some(CanvasBox {
+        left: x * 100.0 / cw,
+        top: y * 100.0 / ch,
+        right: (x + w) * 100.0 / cw,
+        bottom: (y + h) * 100.0 / ch,
+    }))
 }
 
 /// A source-pixel box as percentages of the canvas the render produced.

@@ -7,9 +7,50 @@ use crate::project::Fit;
 use crate::report::FrameLocation;
 use crate::time::format_seconds;
 
-use super::geometry::{geometry_chain_at, geometry_scale};
-use super::run::clip_start;
+use super::geometry::{
+    adjustment_chains_at, adjustments_have_geometry, geometry_chain_at, geometry_scale,
+    output_geometry_at,
+};
+use super::run::clip_on;
 use super::{CheckOutcome, Ctx, failed, passed};
+
+/// Geometry resolved either in source pixels (no active adjustment geometry)
+/// or output-canvas pixels (after fit and active adjustment stacks).
+enum FrameGeometry {
+    Source {
+        geometry: crate::timeline::EffectGeometry,
+        scale: u32,
+    },
+    Output(crate::timeline::EffectGeometry),
+}
+
+impl FrameGeometry {
+    fn project(&self, x: f64, y: f64, w: f64, h: f64) -> (f64, f64, f64, f64) {
+        match self {
+            FrameGeometry::Source { geometry, scale } => {
+                geometry.project_scaled(x, y, w, h, *scale)
+            }
+            FrameGeometry::Output(geometry) => geometry.project(x, y, w, h),
+        }
+    }
+
+    fn visible(&self) -> (f64, f64, f64, f64) {
+        match self {
+            FrameGeometry::Source { geometry, scale } => geometry.visible_scaled(*scale),
+            FrameGeometry::Output(geometry) => {
+                let (x, y, w, h) = geometry.visible();
+                (x as f64, y as f64, w as f64, h as f64)
+            }
+        }
+    }
+
+    fn ellipse(&self) -> Option<(f64, f64, f64, f64)> {
+        match self {
+            FrameGeometry::Source { geometry, scale } => geometry.ellipse_scaled(*scale),
+            FrameGeometry::Output(geometry) => geometry.ellipse_scaled(1),
+        }
+    }
+}
 
 pub(super) struct SubjectCheck<'a> {
     pub(super) product: &'a str,
@@ -68,8 +109,7 @@ fn check_subject_boxes(
     ctx: &Ctx<'_>,
     clip_asset: u32,
     clip_id: u32,
-    static_geometry: Option<&crate::timeline::EffectGeometry>,
-    supersample: u32,
+    static_geometry: Option<&FrameGeometry>,
     frame: i64,
     source: &crate::time::Seconds,
     boxes: &[crate::analysis::DetectedBox],
@@ -98,15 +138,7 @@ fn check_subject_boxes(
             f64::from(detected.rect.w) / 1_000_000.0,
             f64::from(detected.rect.h) / 1_000_000.0,
         );
-        let (bx, by, bw, bh) = project_box(
-            ctx,
-            clip_asset,
-            clip_id,
-            rect,
-            static_geometry,
-            supersample,
-            frame,
-        )?;
+        let (bx, by, bw, bh) = project_box(ctx, clip_asset, clip_id, rect, static_geometry, frame)?;
         let limit = 100.0 - margin;
         if bx < margin || by < margin || bx + bw > limit || by + bh > limit {
             return Err((
@@ -123,10 +155,9 @@ fn check_subject_boxes(
             ));
         }
         if let Some(geometry) = static_geometry
-            && let Some((cx, cy, rx, ry)) = geometry.ellipse_scaled(supersample)
+            && let Some((cx, cy, rx, ry)) = geometry.ellipse()
         {
-            let (sx, sy, sw, sh) =
-                geometry.project_scaled(rect.0, rect.1, rect.2, rect.3, supersample);
+            let (sx, sy, sw, sh) = geometry.project(rect.0, rect.1, rect.2, rect.3);
             let inset = (1.0 - 2.0 * margin / 100.0).max(0.0);
             let corners = [(sx, sy), (sx + sw, sy), (sx + sw, sy + sh), (sx, sy + sh)];
             let outside = corners.iter().any(|(px, py)| {
@@ -275,15 +306,71 @@ fn load_subject_product(
     Ok((stored, offline))
 }
 
-/// Resolve the clip's time-varying effect geometry at one frame. Errors carry
+/// Resolve the clip's time-varying effect geometry at one frame, including
+/// active adjustment stacks on the output canvas. Errors carry
 /// `(is_fail, detail)`: `true` is a failed check, `false` unverifiable.
+#[allow(clippy::too_many_arguments)]
 fn frame_geometry(
     ctx: &Ctx<'_>,
+    sequence: &crate::project::Sequence,
     clip: &crate::timeline::Clip,
+    track_index: usize,
     at: crate::time::Seconds,
-    supersample: u32,
+    timeline: crate::time::Seconds,
     frame: i64,
-) -> Result<Option<crate::timeline::EffectGeometry>, (bool, String)> {
+) -> Result<Option<FrameGeometry>, (bool, String)> {
+    let adjustments = adjustment_chains_at(sequence, track_index, timeline);
+    if adjustments_have_geometry(&adjustments) {
+        let Some(canvas) = ctx.report.canvas.as_ref() else {
+            return Err((
+                false,
+                format!(
+                    "frame {frame}: clip #{}: report carries no canvas; re-export",
+                    clip.id
+                ),
+            ));
+        };
+        let Some(source_size) = ctx
+            .project
+            .asset(clip.asset)
+            .and_then(|asset| asset.video_size())
+        else {
+            return Err((
+                false,
+                format!(
+                    "frame {frame}: clip #{} has geometry effects but asset #{} has no frame size",
+                    clip.id, clip.asset
+                ),
+            ));
+        };
+        let geometry = output_geometry_at(
+            &clip.effects,
+            at,
+            source_size,
+            ctx.report.fit,
+            (canvas.width, canvas.height),
+            &adjustments,
+        );
+        if geometry.is_empty() {
+            return Err((
+                true,
+                format!(
+                    "frame {frame}: clip #{} leaves no picture on the canvas",
+                    clip.id
+                ),
+            ));
+        }
+        if geometry.has_unmodeled_mask() {
+            return Err((
+                false,
+                format!(
+                    "frame {frame}: clip #{} has an unmodeled matte (image matte or multiple ellipses) whose alpha coverage is unverifiable",
+                    clip.id
+                ),
+            ));
+        }
+        return Ok(Some(FrameGeometry::Output(geometry)));
+    }
     // Crop/scale/offset compose through the export's own geometry tracker in
     // list order, so any resolved effect kind is judged against the picture
     // actually left on the canvas.
@@ -303,6 +390,7 @@ fn frame_geometry(
             ),
         ));
     };
+    let supersample = geometry_scale(&clip.effects);
     let geometry = crate::timeline::EffectGeometry::scaled(&chain, canvas, supersample);
     if geometry.is_empty() {
         return Err((
@@ -322,7 +410,10 @@ fn frame_geometry(
             ),
         ));
     }
-    Ok(Some(geometry))
+    Ok(Some(FrameGeometry::Source {
+        geometry,
+        scale: supersample,
+    }))
 }
 
 /// Project one detected box into percentages of the visible output window.
@@ -331,16 +422,14 @@ fn project_box(
     clip_asset: u32,
     clip_id: u32,
     rect: (f64, f64, f64, f64),
-    geometry: Option<&crate::timeline::EffectGeometry>,
-    supersample: u32,
+    geometry: Option<&FrameGeometry>,
     frame: i64,
 ) -> Result<(f64, f64, f64, f64), (bool, String)> {
-    if ctx.report.fit != Fit::Cover {
+    if matches!(geometry, Some(FrameGeometry::Output(_))) || ctx.report.fit != Fit::Cover {
         return Ok(match geometry {
             Some(geometry) => {
-                let (x, y, w, h) =
-                    geometry.project_scaled(rect.0, rect.1, rect.2, rect.3, supersample);
-                let (vx, vy, vw, vh) = geometry.visible_scaled(supersample);
+                let (x, y, w, h) = geometry.project(rect.0, rect.1, rect.2, rect.3);
+                let (vx, vy, vw, vh) = geometry.visible();
                 (
                     (x - vx) * 100.0 / vw,
                     (y - vy) * 100.0 / vh,
@@ -377,11 +466,10 @@ fn project_box(
     let (vw, vh) = (cw / scale, ch / scale);
     let viewport = ((sw - vw) / 2.0, (sh - vh) / 2.0, vw, vh);
     let (projected, content) = match geometry {
-        Some(geometry) => {
-            let pixels = geometry.project_scaled(rect.0, rect.1, rect.2, rect.3, supersample);
-            let content = geometry.visible_scaled(supersample);
-            (pixels, content)
-        }
+        Some(geometry) => (
+            geometry.project(rect.0, rect.1, rect.2, rect.3),
+            geometry.visible(),
+        ),
         None => (
             (rect.0 * sw, rect.1 * sh, rect.2 * sw, rect.3 * sh),
             (0.0, 0.0, sw, sh),
@@ -426,13 +514,14 @@ fn check_subject_frame(
     let Some(location) = ctx.report.locate(frame) else {
         return Err((false, format!("no frame map entry covers frame {frame}")));
     };
-    let (clip_id, visible_asset, source) = match location {
+    let (clip_id, visible_asset, source, timeline) = match location {
         FrameLocation::Clip {
             clip,
             asset,
             source,
+            timeline,
             ..
-        } => (clip, asset, source),
+        } => (clip, asset, source, timeline),
         FrameLocation::Blend { .. } => {
             return Err((
                 false,
@@ -452,15 +541,14 @@ fn check_subject_frame(
             format!("frame {frame} shows asset #{visible_asset}, not #{asset}"),
         ));
     }
-    let Some((clip, _)) = clip_start(sequence, clip_id) else {
+    let Some((track_index, clip, _)) = clip_on(sequence, clip_id) else {
         return Err((
             false,
             format!("clip #{clip_id} is not in sequence #{}", ctx.sequence),
         ));
     };
     let at = clip.timeline_offset_of(source);
-    let supersample = geometry_scale(&clip.effects);
-    let static_geometry = frame_geometry(ctx, clip, at, supersample, frame)?;
+    let static_geometry = frame_geometry(ctx, sequence, clip, track_index, at, timeline, frame)?;
     let Some(index) = grid.index_at(source) else {
         return Err((
             false,
@@ -485,7 +573,6 @@ fn check_subject_frame(
         clip.asset,
         clip_id,
         static_geometry.as_ref(),
-        supersample,
         frame,
         &source,
         &sample.boxes,

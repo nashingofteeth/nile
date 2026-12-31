@@ -276,55 +276,6 @@ fn work_in_frame_accepts_a_cover_reframe_stack_at_zero_margin() {
     assert!(outcome.detail.unwrap().contains("margin"));
 }
 
-#[test]
-fn work_in_frame_measures_the_padded_frame_under_contain() {
-    let mut report = report(&[(150, shot(1, 1))]);
-    report.canvas = Some(VideoSettings {
-        width: 1280,
-        height: 720,
-    });
-    let expect = range(Expectation::WorkInFrame { margin_pct: 5.0 }, 0, 5);
-    let mut project = Project::new();
-    project.fps = Some(Seconds::from_integer(30));
-    project.video = Some(VideoSettings {
-        width: 1280,
-        height: 720,
-    });
-    let probe = crate::testing::Probe::new()
-        .size(640, 480)
-        .duration("60")
-        .build();
-    let (asset, _) = project
-        .add_asset("/media/4x3.mp4".into(), probe)
-        .expect("asset");
-    project.timeline.tracks = vec![track(vec![Segment::Clip(Clip {
-        effects: vec![Effect::Crop {
-            x: 0.0,
-            y: 10.0,
-            w: 50.0,
-            h: 80.0,
-            keys: Vec::new(),
-            origin: s(0),
-        }],
-        ..Clip::new(1, asset, s(0), s(10))
-    })])];
-    report.fit = Fit::Contain;
-    let outcome = evaluate(&project, &report, &expect);
-    assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
-
-    // Stretch keeps the source percentages on the same 4:3-in-16:9 fixture,
-    // so the left edge still fails. Cover scales further (2x vs contain's
-    // 1.5x) and the same x=0 crop still touches the edge: fail.
-    report.fit = Fit::Stretch;
-    let outcome = evaluate(&project, &report, &expect);
-    assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
-    assert!(outcome.detail.unwrap().contains("margin"));
-    report.fit = Fit::Cover;
-    let outcome = evaluate(&project, &report, &expect);
-    assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
-    assert!(outcome.detail.unwrap().contains("margin"));
-}
-
 /// A hand-edited `project.fit`/`project.video` must not move the verdict: the
 /// report records what the render actually applied.
 #[test]
@@ -579,59 +530,6 @@ fn work_in_frame_resolves_keyed_offset_geometry() {
 }
 
 #[test]
-fn a_cut_pass_window_equals_the_uncut_window_on_the_same_frame() {
-    // The CV checks sample `CropPass::window_at`; a right half must expose the
-    // same window the un-cut plan does at the authored frame.
-    let un_cut = Effect::Crop {
-        x: 0.0,
-        y: 0.0,
-        w: 50.0,
-        h: 100.0,
-        keys: vec![key(2, 42.5, 0.0, 50.0, 100.0)],
-        origin: Seconds::from_integer(0),
-    };
-    let cut = Seconds::new(7, 24);
-    let Effect::Crop {
-        x, y, w, h, keys, ..
-    } = un_cut.clone()
-    else {
-        panic!("crop");
-    };
-    let cut_effect = Effect::Crop {
-        x,
-        y,
-        w,
-        h,
-        keys,
-        origin: cut,
-    };
-    let whole_duration = Seconds::from_integer(2);
-    for local in [
-        Seconds::from_integer(0),
-        Seconds::new(1, 24),
-        Seconds::new(1, 2),
-    ] {
-        let whole_at = cut + local;
-        let whole = crop_passes(&un_cut, whole_duration)
-            .into_iter()
-            .rev()
-            .find(|pass| pass.render_start <= whole_at)
-            .expect("the un-cut plan covers the frame")
-            .window_at(whole_at);
-        let right = crop_passes(&cut_effect, whole_duration - cut)
-            .into_iter()
-            .rev()
-            .find(|pass| pass.render_start <= local)
-            .expect("the cut plan covers the frame")
-            .window_at(local);
-        assert_eq!(
-            right, whole,
-            "local {local} samples the same authored frame"
-        );
-    }
-}
-
-#[test]
 fn work_in_frame_checks_a_point_anchor() {
     let report = report(&[(150, shot(1, 1))]);
     let outside = with_crop(Effect::Crop {
@@ -742,4 +640,249 @@ fn crop_stable_refuses_duplicate_crop_effects() {
     assert_eq!(outcome.result, CheckResult::Fail);
     let detail = outcome.detail.clone().unwrap();
     assert!(detail.contains("multiple crop effects"), "{outcome:?}");
+}
+
+#[test]
+fn crop_stable_handles_an_unrepresentable_key_span() {
+    // Validated keys can sit at 1/i64::MAX and i64::MAX: their exact span
+    // overflows Ratio<i64>. The check must answer unverifiable instead of
+    // panicking in unchecked subtraction.
+    let tiny = Seconds::new(1, i64::MAX);
+    let huge = Seconds::from_integer(i64::MAX);
+    let effect = Effect::Crop {
+        x: 0.0,
+        y: 0.0,
+        w: 100.0,
+        h: 100.0,
+        keys: vec![
+            // The first key matches the base so the tiny head ramp is a
+            // zero-move pass and the huge key span is what gets judged.
+            CropKey::of(tiny, 0.0, 0.0, 80.0, 80.0, Ease::Linear),
+            CropKey::of(huge, 20.0, 0.0, 80.0, 80.0, Ease::Linear),
+        ],
+        origin: Seconds::from_integer(0),
+    };
+    let project = project_with(vec![track(vec![clip_with(vec![effect])])]);
+    assert!(
+        project.validate().is_ok(),
+        "the hostile fixture is valid: {:?}",
+        project.validate()
+    );
+    let report = report(&[(150, shot(1, 1))]);
+    let expect = Expectation::CropStable {
+        max_move_pct_per_sec: 25.0,
+        hold_size: true,
+    };
+    let outcome = evaluate(&project, &report, &range(expect, 0, 5));
+    assert_eq!(outcome.result, CheckResult::Unverifiable, "{outcome:?}");
+    assert!(
+        outcome.detail.unwrap().contains("too large to represent"),
+        "the detail names the unrepresentable span"
+    );
+}
+
+#[test]
+fn work_in_frame_accounts_for_adjustment_geometry() {
+    let mut report = report(&[(150, shot(1, 1))]);
+    report.canvas = Some(VideoSettings {
+        width: 1920,
+        height: 1080,
+    });
+    let expect = range(Expectation::WorkInFrame { margin_pct: 5.0 }, 0, 5);
+    let run = |effects: Vec<Effect>, fit: Fit, canvas: Option<VideoSettings>| {
+        let mut report = report.clone();
+        report.fit = fit;
+        report.canvas = canvas;
+        let adjustment = Segment::Adjustment(crate::timeline::AdjustmentSegment {
+            id: 50,
+            duration: s(10),
+            effects,
+        });
+        let project = project_with(vec![track(vec![clip(1, 1, 10)]), track(vec![adjustment])]);
+        evaluate(&project, &report, &expect)
+    };
+    let canvas = Some(VideoSettings {
+        width: 1920,
+        height: 1080,
+    });
+
+    // The adjustment crop insets the composite evenly: inside the margin.
+    let outcome = run(
+        vec![Effect::crop(10.0, 10.0, 80.0, 80.0)],
+        Fit::Stretch,
+        canvas.clone(),
+    );
+    assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
+    // An edge crop moves the delivered picture onto the canvas edge and fails,
+    // even though the underlying clip itself has no effects.
+    let outcome = run(
+        vec![Effect::crop(0.0, 0.0, 50.0, 100.0)],
+        Fit::Stretch,
+        canvas.clone(),
+    );
+    assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
+    assert!(outcome.detail.unwrap().contains("margin"));
+    // Adjustment scale/offset/matte compose in output canvas pixels too.
+    let outcome = run(
+        vec![Effect::scale(50.0, 50.0)],
+        Fit::Stretch,
+        canvas.clone(),
+    );
+    assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
+    let outcome = run(
+        vec![Effect::offset(50.0, 0.0)],
+        Fit::Stretch,
+        canvas.clone(),
+    );
+    assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
+    assert!(outcome.detail.unwrap().contains("margin"));
+    let outcome = run(
+        vec![Effect::matte(25.0, 25.0, 50.0, 50.0, 0.0)],
+        Fit::Stretch,
+        canvas.clone(),
+    );
+    assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
+    let outcome = run(
+        vec![Effect::matte(0.0, 0.0, 50.0, 50.0, 0.0)],
+        Fit::Stretch,
+        canvas,
+    );
+    assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
+    assert!(outcome.detail.unwrap().contains("margin"));
+
+    // Cover and contain still fit first, then the adjustment applies on the
+    // fitted output; without the report canvas the adjustment is unverifiable.
+    let cover_canvas = Some(VideoSettings {
+        width: 640,
+        height: 480,
+    });
+    let outcome = run(
+        vec![Effect::crop(10.0, 10.0, 80.0, 80.0)],
+        Fit::Cover,
+        cover_canvas.clone(),
+    );
+    assert_eq!(outcome.result, CheckResult::Pass, "cover: {outcome:?}");
+    let outcome = run(
+        vec![Effect::crop(0.0, 0.0, 50.0, 100.0)],
+        Fit::Cover,
+        cover_canvas,
+    );
+    assert_eq!(outcome.result, CheckResult::Fail, "cover: {outcome:?}");
+    let outcome = run(
+        vec![Effect::crop(10.0, 10.0, 80.0, 80.0)],
+        Fit::Stretch,
+        None,
+    );
+    assert_eq!(outcome.result, CheckResult::Unverifiable, "{outcome:?}");
+    assert!(outcome.detail.unwrap().contains("canvas"));
+}
+
+#[test]
+fn work_in_frame_tracks_adjustment_geometry_on_the_canvas() {
+    let mut report = report(&[(150, shot(1, 1))]);
+    report.canvas = Some(VideoSettings {
+        width: 1920,
+        height: 1080,
+    });
+    let expect = range(Expectation::WorkInFrame { margin_pct: 5.0 }, 0, 5);
+    let run = |clip_effects: Vec<Effect>, adjustment_effects: Vec<Effect>| {
+        let adjustment = Segment::Adjustment(crate::timeline::AdjustmentSegment {
+            id: 50,
+            duration: s(10),
+            effects: adjustment_effects,
+        });
+        let project = project_with(vec![
+            track(vec![clip_with(clip_effects)]),
+            track(vec![adjustment]),
+        ]);
+        evaluate(&project, &report, &expect)
+    };
+    let clip_crop = |x: f64, y: f64, w: f64, h: f64| Effect::Crop {
+        x,
+        y,
+        w,
+        h,
+        keys: Vec::new(),
+        origin: s(0),
+    };
+
+    // The clip occupies canvas x 1152..1920; the adjustment crops the full
+    // canvas to x 0..960, so their delivered intersection is empty.
+    let outcome = run(
+        vec![clip_crop(60.0, 20.0, 40.0, 60.0)],
+        vec![Effect::crop(0.0, 0.0, 50.0, 100.0)],
+    );
+    assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
+    assert!(outcome.detail.unwrap().contains("no picture left"));
+
+    // The clip occupies canvas x 384..1152; the adjustment offset moves the
+    // full canvas 25% left (dx -480), pushing the clip onto the left edge.
+    // Applying the offset relative to the clip box instead would leave a 5%
+    // margin and wrongly pass.
+    let outcome = run(
+        vec![clip_crop(20.0, 20.0, 40.0, 60.0)],
+        vec![Effect::offset(-25.0, 0.0)],
+    );
+    assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
+    assert!(outcome.detail.unwrap().contains("margin"));
+
+    // The adjustment scale shrinks the full canvas about its centre; the clip
+    // box maps into the scaled canvas and keeps the margin.
+    let outcome = run(
+        vec![clip_crop(20.0, 20.0, 40.0, 60.0)],
+        vec![Effect::scale(50.0, 50.0)],
+    );
+    assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
+
+    // The adjustment matte is relative to the full canvas (window 0..960 by
+    // 0..540); its intersection with the clip stays inside the margin.
+    // Applying it to the clip box would put the matte on the clip's left/top
+    // edge and wrongly fail.
+    let outcome = run(
+        vec![clip_crop(20.0, 20.0, 40.0, 60.0)],
+        vec![Effect::matte(0.0, 0.0, 50.0, 50.0, 0.0)],
+    );
+    assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
+}
+
+#[test]
+fn crop_stable_refuses_a_dense_plan_at_the_fps_ceiling() {
+    let fps = Seconds::new(i64::MAX, crate::timeline::MAX_TIMELINE_SECONDS);
+    let mut project = base_project();
+    project.fps = Some(fps);
+    project.timeline.tracks = vec![track(vec![clip_with(vec![crop(vec![
+        key(0, 10.0, 10.0, 80.0, 80.0),
+        key(1, 10.0, 10.0, 50.0, 80.0),
+    ])])])];
+    let frames = crate::report::frame_edge(&s(5), &fps);
+    let report = crate::report::RenderReport {
+        version: REPORT_VERSION,
+        sequence: 1,
+        revision: project.revision,
+        output: "out.mp4".into(),
+        fit: Fit::Stretch,
+        canvas: None,
+        fps,
+        duration: s(5),
+        frame_count: frames,
+        windows: vec![RenderWindow {
+            start_frame: 0,
+            frames,
+            encoder: None,
+        }],
+        frame_map: vec![crate::report::FrameSpan {
+            start_frame: 0,
+            frames,
+            timeline_start: s(0),
+            timeline_end: s(5),
+            source: shot(1, 1),
+        }],
+    };
+    let expect = Expectation::CropStable {
+        max_move_pct_per_sec: 25.0,
+        hold_size: true,
+    };
+    let outcome = evaluate(&project, &report, &range(expect, 0, 5));
+    assert_eq!(outcome.result, CheckResult::Unverifiable, "{outcome:?}");
+    assert!(outcome.detail.unwrap().contains("dense passes"));
 }

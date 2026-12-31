@@ -6,7 +6,6 @@
 
 use nle_core::Seconds;
 use nle_core::format_seconds;
-use nle_core::time::secs_f64;
 use nle_core::timeline::{Effect, Segment, Track};
 
 use super::CompileError;
@@ -252,11 +251,7 @@ fn keyed_span(
     fps_s: &str,
     tag: &str,
 ) -> Result<String, CompileError> {
-    let frames = (secs_f64(&span) * secs_f64(&fps)).round() as i64;
-    if frames <= 0 {
-        return Err(CompileError::CropSpan);
-    }
-    let n = frames as usize;
+    let n = super::stack::keyed_pass_count(span, fps)?;
     let base = format!("{tag}_kbase");
     graph.push_str(&format!("[{input}]format=yuva420p[{base}];\n"));
     if n > 1 {

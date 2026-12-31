@@ -112,3 +112,105 @@ fn keyed_geometry_matches_two_x_export_pass_rounding() {
     assert_eq!(projected.0, 80.25);
     assert_eq!(projected.2, 160.5);
 }
+
+#[test]
+fn work_in_frame_measures_the_padded_frame_under_contain() {
+    let mut report = report(&[(150, shot(1, 1))]);
+    report.canvas = Some(VideoSettings {
+        width: 1280,
+        height: 720,
+    });
+    let expect = range(Expectation::WorkInFrame { margin_pct: 5.0 }, 0, 5);
+    let mut project = Project::new();
+    project.fps = Some(Seconds::from_integer(30));
+    project.video = Some(VideoSettings {
+        width: 1280,
+        height: 720,
+    });
+    let probe = crate::testing::Probe::new()
+        .size(640, 480)
+        .duration("60")
+        .build();
+    let (asset, _) = project
+        .add_asset("/media/4x3.mp4".into(), probe)
+        .expect("asset");
+    project.timeline.tracks = vec![track(vec![Segment::Clip(Clip {
+        effects: vec![Effect::Crop {
+            x: 0.0,
+            y: 10.0,
+            w: 50.0,
+            h: 80.0,
+            keys: Vec::new(),
+            origin: s(0),
+        }],
+        ..Clip::new(1, asset, s(0), s(10))
+    })])];
+    report.fit = Fit::Contain;
+    let outcome = evaluate(&project, &report, &expect);
+    assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
+
+    // Stretch keeps the source percentages on the same 4:3-in-16:9 fixture,
+    // so the left edge still fails. Cover scales further (2x vs contain's
+    // 1.5x) and the same x=0 crop still touches the edge: fail.
+    report.fit = Fit::Stretch;
+    let outcome = evaluate(&project, &report, &expect);
+    assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
+    assert!(outcome.detail.unwrap().contains("margin"));
+    report.fit = Fit::Cover;
+    let outcome = evaluate(&project, &report, &expect);
+    assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
+    assert!(outcome.detail.unwrap().contains("margin"));
+}
+
+#[test]
+fn a_cut_pass_window_equals_the_uncut_window_on_the_same_frame() {
+    // The CV checks sample `CropPass::window_at`; a right half must expose the
+    // same window the un-cut plan does at the authored frame.
+    let un_cut = Effect::Crop {
+        x: 0.0,
+        y: 0.0,
+        w: 50.0,
+        h: 100.0,
+        keys: vec![key(2, 42.5, 0.0, 50.0, 100.0)],
+        origin: Seconds::from_integer(0),
+    };
+    let cut = Seconds::new(7, 24);
+    let Effect::Crop {
+        x, y, w, h, keys, ..
+    } = un_cut.clone()
+    else {
+        panic!("crop");
+    };
+    let cut_effect = Effect::Crop {
+        x,
+        y,
+        w,
+        h,
+        keys,
+        origin: cut,
+    };
+    let whole_duration = Seconds::from_integer(2);
+    for local in [
+        Seconds::from_integer(0),
+        Seconds::new(1, 24),
+        Seconds::new(1, 2),
+    ] {
+        let whole_at = cut + local;
+        let whole = crop_passes(&un_cut, whole_duration)
+            .into_iter()
+            .rev()
+            .find(|pass| pass.render_start <= whole_at)
+            .expect("the un-cut plan covers the frame")
+            .window_at(whole_at);
+        let right = crop_passes(&cut_effect, whole_duration - cut)
+            .into_iter()
+            .rev()
+            .find(|pass| pass.render_start <= local)
+            .expect("the cut plan covers the frame")
+            .window_at(local);
+        assert_eq!(
+            right, whole,
+            "local {local} samples the same authored frame"
+        );
+    }
+}

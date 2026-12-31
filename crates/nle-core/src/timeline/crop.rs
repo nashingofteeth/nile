@@ -431,6 +431,12 @@ fn crop_passes_checked(effect: &Effect, duration: Seconds) -> Option<Vec<CropPas
     Some(passes)
 }
 
+/// Maximum dense one-frame passes the legacy `crop_passes_at` planner will
+/// materialise for one size-changing pass. Matches the graph compiler's
+/// keyed-pass bound (10,000) so a validated extreme fps returns `None` from
+/// the checked planner instead of hanging or OOMing `crop_stable`.
+pub(crate) const MAX_DENSE_CROP_PASSES: i64 = 10_000;
+
 /// The **dense** legacy plan at `fps`: a pass whose window size changes is
 /// split into one-frame passes. `crop_stable` uses it for rate checks; the
 /// exporter now uses the general stack compiler (`Effect::at` per frame).
@@ -439,8 +445,8 @@ pub fn crop_passes_at(effect: &Effect, duration: Seconds, fps: Seconds) -> Vec<C
 }
 
 /// [`crop_passes_at`] with checked timestamps: `None` when the authored line
-/// or a dense pass span is unrepresentable (used by `crop_stable`'s dense
-/// rate checks).
+/// or a dense pass span is unrepresentable, or the dense plan would exceed
+/// `MAX_DENSE_CROP_PASSES` (used by `crop_stable`'s dense checks).
 pub fn checked_crop_passes_at(
     effect: &Effect,
     duration: Seconds,
@@ -492,8 +498,12 @@ fn densify_pass(pass: CropPass, w1: f64, h1: f64, fps: Seconds) -> Option<Vec<Cr
     }
     let start_frame = frame_of(Some(&fps), secs_f64(&visible_start));
     let end_frame = frame_of(Some(&fps), secs_f64(&visible_end));
-    if end_frame - start_frame < 2 {
+    let frames = end_frame.checked_sub(start_frame)?;
+    if frames < 2 {
         return Some(vec![pass]);
+    }
+    if frames > MAX_DENSE_CROP_PASSES {
+        return None;
     }
     let mut out = Vec::new();
     for frame in start_frame..end_frame {

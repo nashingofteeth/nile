@@ -738,3 +738,101 @@ fn subject_in_frame_is_unverifiable_when_the_source_moved() {
     assert_eq!(outcome.result, CheckResult::Unverifiable, "{outcome:?}");
     assert!(outcome.detail.unwrap().contains("source changed"));
 }
+
+#[test]
+fn subject_in_frame_accounts_for_adjustment_geometry() {
+    let mut report = report_at(s(5), &[(5, shot(1, 1))]);
+    report.canvas = Some(VideoSettings {
+        width: 1920,
+        height: 1080,
+    });
+    let product = subject_fixture(
+        s(5),
+        5,
+        vec![detected(300_000, 300_000, 200_000, 200_000, 1000)],
+    );
+    let stores = subject_stores(&product);
+    let expect = range(subject(&product.hash(), "face", None, 5.0, 1.0), 0, 1);
+    let run = |effects: Vec<Effect>| {
+        let adjustment = Segment::Adjustment(crate::timeline::AdjustmentSegment {
+            id: 50,
+            duration: s(10),
+            effects,
+        });
+        let project = project_with(vec![track(vec![clip(1, 1, 10)]), track(vec![adjustment])]);
+        evaluate_with(&project, &report, &expect, &stores)
+    };
+    // An inset adjustment crop keeps the centred box inside the visible window.
+    let outcome = run(vec![Effect::crop(10.0, 10.0, 80.0, 80.0)]);
+    assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
+    // The right-half adjustment crop cuts the visible window at 50%, pushing
+    // the 30..50% box onto the edge of the delivered picture.
+    let outcome = run(vec![Effect::crop(0.0, 0.0, 50.0, 100.0)]);
+    assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
+    assert!(outcome.detail.unwrap().contains("margin"));
+}
+
+#[test]
+fn subject_in_frame_tracks_adjustment_geometry_on_the_canvas() {
+    let mut report = report_at(s(5), &[(5, shot(1, 1))]);
+    report.canvas = Some(VideoSettings {
+        width: 1920,
+        height: 1080,
+    });
+    let clip_crop = |x: f64, y: f64, w: f64, h: f64| Effect::Crop {
+        x,
+        y,
+        w,
+        h,
+        keys: Vec::new(),
+        origin: s(0),
+    };
+    let run =
+        |clip_effects: Vec<Effect>, adjustment_effects: Vec<Effect>, boxes: Vec<DetectedBox>| {
+            let product = subject_fixture(s(5), 5, boxes);
+            let stores = subject_stores(&product);
+            let adjustment = Segment::Adjustment(crate::timeline::AdjustmentSegment {
+                id: 50,
+                duration: s(10),
+                effects: adjustment_effects,
+            });
+            let project = project_with(vec![
+                track(vec![clip_with(clip_effects)]),
+                track(vec![adjustment]),
+            ]);
+            let expect = range(subject(&product.hash(), "face", None, 5.0, 1.0), 0, 1);
+            evaluate_with(&project, &report, &expect, &stores)
+        };
+    let box_at = |x: u32, y: u32, w: u32, h: u32| detected(x, y, w, h, 1000);
+
+    // The clip occupies canvas x 1152..1920; the adjustment's full-canvas
+    // crop keeps x 0..960, so no delivered picture remains.
+    let outcome = run(
+        vec![clip_crop(60.0, 20.0, 40.0, 60.0)],
+        vec![Effect::crop(0.0, 0.0, 50.0, 100.0)],
+        vec![box_at(400_000, 400_000, 200_000, 200_000)],
+    );
+    assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
+    assert!(outcome.detail.unwrap().contains("no picture"));
+
+    // The full-canvas offset moves the clip content to canvas x 0..672; a box
+    // at source 25..45% lands at 0..384 and touches the delivered left edge.
+    // Applying the offset relative to the clip box would keep a margin.
+    let outcome = run(
+        vec![clip_crop(20.0, 20.0, 40.0, 60.0)],
+        vec![Effect::offset(-25.0, 0.0)],
+        vec![box_at(250_000, 400_000, 200_000, 200_000)],
+    );
+    assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
+    assert!(outcome.detail.unwrap().contains("margin"));
+
+    // The full-canvas matte ellipse covers source 0..50% both axes; the clip
+    // content and box stay inside its inset corner. Applying the matte to the
+    // clip box would shrink it around the box's edge and wrongly fail.
+    let outcome = run(
+        vec![clip_crop(20.0, 20.0, 40.0, 60.0)],
+        vec![Effect::matte(0.0, 0.0, 50.0, 50.0, 0.0)],
+        vec![box_at(300_000, 300_000, 100_000, 100_000)],
+    );
+    assert_eq!(outcome.result, CheckResult::Pass, "{outcome:?}");
+}

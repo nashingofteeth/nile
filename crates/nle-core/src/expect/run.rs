@@ -110,19 +110,25 @@ pub(super) fn check_no_sliver(
     passed(out)
 }
 
-/// The clip with `id` in `sequence` and its timeline start, for the checks
-/// that need the project's effects.
-pub(super) fn clip_start(sequence: &Sequence, id: u32) -> Option<(&Clip, Seconds)> {
-    for track in &sequence.timeline.tracks {
+/// The clip with `id` in `sequence`, its track index and timeline start, for
+/// the checks that need the project's effects and adjustment tracks.
+pub(super) fn clip_on(sequence: &Sequence, id: u32) -> Option<(usize, &Clip, Seconds)> {
+    for (track_index, track) in sequence.timeline.tracks.iter().enumerate() {
         for (index, segment) in track.segments.iter().enumerate() {
             if let Segment::Clip(clip) = segment
                 && clip.id == id
             {
-                return Some((clip, track.start_of(index)));
+                return Some((track_index, clip, track.start_of(index)));
             }
         }
     }
     None
+}
+
+/// The clip with `id` in `sequence` and its timeline start, for the checks
+/// that need the project's effects.
+pub(super) fn clip_start(sequence: &Sequence, id: u32) -> Option<(&Clip, Seconds)> {
+    clip_on(sequence, id).map(|(_, clip, start)| (clip, start))
 }
 
 /// The part of `run` that overlaps the anchor, in clip-relative seconds. A

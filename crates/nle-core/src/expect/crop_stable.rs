@@ -1,8 +1,8 @@
 //! `crop_stable`: the crop window must not jump or resize faster than the
 //! payload allows.
 
-use crate::time::{format_seconds, secs_f64};
-use crate::timeline::{Effect, crop_passes, crop_passes_at};
+use crate::time::{checked_sub, format_seconds, secs_f64};
+use crate::timeline::{Effect, checked_crop_passes_at, crop_passes};
 
 use super::run::{RunId, clip_start, run_window, runs};
 use super::{CheckOutcome, Ctx, failed, passed};
@@ -59,7 +59,14 @@ pub(super) fn check_crop_stable(
             if !overlaps {
                 continue;
             }
-            let dt = secs_f64(&(pass.end - pass.start));
+            let Some(span) = checked_sub(&pass.end, &pass.start) else {
+                out.detail = Some(format!(
+                    "clip #{id} crop pass at {} s has a key span too large to represent",
+                    format_seconds(&pass.render_start)
+                ));
+                return out;
+            };
+            let dt = secs_f64(&span);
             if dt <= 0.0 {
                 return failed(
                     out,
@@ -88,7 +95,12 @@ pub(super) fn check_crop_stable(
         // splits a size change into one-frame passes. Judge those sizes so a
         // zoom cannot pass `hold_size` just because no sparse boundary steps.
         if hold_size {
-            let dense = crop_passes_at(crop, clip.duration(), ctx.report.fps);
+            let Some(dense) = checked_crop_passes_at(crop, clip.duration(), ctx.report.fps) else {
+                out.detail = Some(format!(
+                    "clip #{id} crop pass plan is unrepresentable or has too many dense passes"
+                ));
+                return out;
+            };
             for pair in dense.windows(2) {
                 let at = pair[1].render_start;
                 if at <= from || at >= to {

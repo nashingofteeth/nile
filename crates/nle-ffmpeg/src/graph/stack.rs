@@ -16,7 +16,6 @@
 
 use nle_core::Seconds;
 use nle_core::project::Fit;
-use nle_core::secs_f64;
 use nle_core::timeline::Effect;
 
 use super::CompileError;
@@ -24,6 +23,34 @@ use super::filter::{fit_chain_flags, video_setpts};
 
 pub(super) fn has_keyed(effects: &[Effect]) -> bool {
     effects.iter().any(Effect::is_keyed)
+}
+
+/// Maximum frame passes one keyed clip stack or adjustment span may compile.
+/// Each pass is a split branch with its own resolved filter chain and graph
+/// line, so 10,000 bounds split fan-out and `filter_complex` text/memory (tens
+/// of MB) without rejecting realistic keyed clips; extreme validated rates
+/// otherwise ask for `round(duration * fps)` passes up to `i64::MAX`.
+pub(super) const MAX_KEYED_PASSES: i64 = 10_000;
+
+/// `round(duration * fps)` as a bounded pass count for both keyed clip stacks
+/// and keyed adjustment spans, refusing before any graph text or split labels
+/// are allocated.
+pub(super) fn keyed_pass_count(duration: Seconds, fps: Seconds) -> Result<usize, CompileError> {
+    let frames =
+        nle_core::time::whole_frames(duration, fps).ok_or(CompileError::KeyedPassLimit {
+            limit: MAX_KEYED_PASSES,
+        })?;
+    if frames <= 0 {
+        return Err(CompileError::CropSpan);
+    }
+    if frames > MAX_KEYED_PASSES {
+        return Err(CompileError::KeyedPassLimit {
+            limit: MAX_KEYED_PASSES,
+        });
+    }
+    usize::try_from(frames).map_err(|_| CompileError::KeyedPassLimit {
+        limit: MAX_KEYED_PASSES,
+    })
 }
 
 /// The inputs one keyed clip graph needs. `canvas` is the source picture box
@@ -57,10 +84,7 @@ pub(super) fn keyed_stack_video(args: StackArgs<'_>) -> Result<String, CompileEr
     {
         return Err(CompileError::CropSpan);
     }
-    let frames = (secs_f64(&args.duration) * secs_f64(&args.fps)).round() as i64;
-    if frames <= 0 {
-        return Err(CompileError::CropSpan);
-    }
+    let n = keyed_pass_count(args.duration, args.fps)?;
     // Deliverables supersample the source at 2x so a keyed geometry move has
     // sub-pixel headroom; previews (proxies, stills, monitor) render at 1x.
     let factor: i64 = if args.preview { 1 } else { 2 };
@@ -78,7 +102,6 @@ pub(super) fn keyed_stack_video(args: StackArgs<'_>) -> Result<String, CompileEr
         video_setpts(args.speed),
         args.fps_s,
     );
-    let n = frames as usize;
     if n > 1 {
         let outputs: String = (0..n).map(|i| format!("[{label}_p{i}]")).collect();
         graph.push_str(&format!("[{base}]split={n}{outputs};\n"));
