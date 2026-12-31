@@ -96,3 +96,15 @@ was not run per slice instruction; primary session runs it before merge.
   bridge 6 passed (30 total, 0 failed); clippy, fmt, line/complexity/doc/
   standards (and boundaries self-test)/tickets/diff checks passed. Quick gate
   was not rerun per follow-up instruction; primary reruns it.
+- F03.1 flake fix (`02ef76c4`): the quick gate saw `BrokenPipe` writing the
+  2 MiB MCP request because `StdinPump` returned `WouldBlock` between chunks
+  and `FrameDeadline` slept its 100 ms poll, letting the 5 s partial-frame
+  deadline expire under load. Both front-end pumps now wait up to 50 ms for
+  the next chunk before `WouldBlock`; the guard uses a fake hello server that
+  stops reading after the handshake, a prewritten stdin file (no parent pipe
+  write race), and a 5 s reply bound. Verified it fails without
+  `set_write_timeout`; `cargo test --locked --offline -p nile-mcp --test bridge
+  -- --test-threads=1` passed 6/6, the guard passed 10/10 repeats and the
+  parallel bridge run passed 6/6; `serve_protocol` 16, `mcp` 4,
+  `serve_socket_backpressure` 1, clippy/fmt/budgets/standards/boundaries/
+  tickets/diff checks passed. Quick gate not rerun; primary reruns it.
