@@ -83,6 +83,11 @@ close commit:
   `playhead_save_persists_clamped_history_sidecar`.
 - `e85e33e3` `docs(core): clarify set_fit derived-spec pin semantics`
   (review F01.3).
+- `849e8d4e` `fix(cli): cover legacy history sidecars in raw save guards`
+  (final review F01.1). `WriteGuard` stamps/checks the legacy adjacent
+  sidecar too, and `save_with_guard` loads/clamps/commits it through the
+  current path without creating a sidecar when none exists; guard
+  `raw_save_with_guard_persists_a_legacy_sidecar`.
 - Docs updated in `docs/pitfalls/annotations.md` and
   `docs/pitfalls/sequences.md`; fit tests moved to
   `crates/nle-core/src/project/tests/fit.rs` to stay within the line budget.
@@ -107,5 +112,11 @@ budgets, standards, tickets check and `git diff --check` passed.
   1 passed (`behaviour_action_batch` 10); fit tests 2 passed; `nle-store --lib`
   167 passed; `nle-core --lib` 1129 passed; `nile --bin nile` 1039 passed;
   `behaviour_edit` 19, `behaviour_history` 15, `behaviour_project` 22,
+  `behaviour_sequence` 14 all passed; fmt, budgets, standards, tickets check
+  and `git diff --check` passed.
+- Final review verification: `raw_save_with_guard_persists_a_legacy_sidecar`
+  1 passed; `nle-store --lib` 167 passed; `nle-core --lib` 1129 passed;
+  `nile --bin nile` 1040 passed; `behaviour_action_batch` 10,
+  `behaviour_history` 15, `behaviour_import` 22, `behaviour_project` 22,
   `behaviour_sequence` 14 all passed; fmt, budgets, standards, tickets check
   and `git diff --check` passed.
