@@ -190,6 +190,60 @@ fn failed_edit_save_leaves_memory_matching_disk_on_next_playhead_save() {
 }
 
 #[test]
+fn playhead_save_persists_clamped_history_sidecar() {
+    let path = temp_project_path("playhead-clamped-history");
+    let mut p = Project::new();
+    p.fps = Some(Seconds::new(30, 1));
+    let (asset, _) = p
+        .add_asset(
+            "/media/red.mp4".into(),
+            nle_core::testing::probe_video("10"),
+        )
+        .unwrap();
+    p.timeline.video_track_mut().unwrap().segments = vec![TimelineSegment::Clip(nle_core::Clip {
+        id: 1,
+        asset,
+        asset_in: Seconds::from_integer(0),
+        asset_out: Seconds::new(301, 100),
+        speed: Seconds::from_integer(1),
+        effects: Vec::new(),
+        link: None,
+    })];
+    p.save(&path).unwrap();
+
+    let mut doc = nle_core::Document::new(Project::load(&path).unwrap());
+    doc.edit(
+        &nle_core::Action::Split { track: 0, at: 1.0 },
+        0.0,
+        &mut None,
+    )
+    .unwrap();
+    doc.undo().unwrap();
+    // The sidecar records the raw off-grid before state; the project file is
+    // still the off-grid source the undo restored.
+    doc.save_history(&path).unwrap();
+
+    let mut app = App::with_session(Session::load(&path).unwrap());
+    app.playhead = 1.0;
+    assert!(persist_playhead(&mut app).unwrap());
+    let disk = Project::load(&path).unwrap();
+    let TimelineSegment::Clip(clip) = &disk.timeline.video_track().unwrap().segments[0] else {
+        panic!("expected clip");
+    };
+    assert_eq!(clip.asset_out, Seconds::from_integer(3), "project clamped");
+
+    let mut reopened = Session::load(&path).unwrap();
+    reopened
+        .apply_action(&nle_core::Action::Redo, 0.0)
+        .expect("redo matches the clamped sidecar snapshot");
+    reopened
+        .apply_action(&nle_core::Action::Undo, 0.0)
+        .expect("undo still applies after redo");
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
+}
+
+#[test]
 fn failed_sequence_switch_save_restores_app_sequence_state() {
     let path = temp_project_path("failed-seq-switch");
     let mut p = watchable_project();

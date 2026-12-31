@@ -155,13 +155,28 @@ pub(crate) fn action_touches_register(action: &Action) -> bool {
 }
 
 /// Check the guard, then save the project. The raw-path counterpart of
-/// `Session::save_project`.
+/// `Session::save_project`: when an undo sidecar exists, clamp and persist it
+/// alongside the project (loading it first if the caller started with an
+/// empty document history); without one, leave the save project-only.
 pub fn save_with_guard(
     doc: &mut Document,
     path: &Path,
     guard: &mut WriteGuard,
 ) -> Result<(), SessionError> {
     guard.check(path)?;
+    if guard.history.is_some() {
+        let empty = doc
+            .histories()
+            .state()
+            .stacks
+            .values()
+            .all(|stack| stack.done.is_empty() && stack.undone.is_empty());
+        if empty {
+            let histories = Histories::load_project_or_empty(path)?;
+            doc.set_histories(histories);
+        }
+        return save_project_and_history_with_guard(doc, path, guard);
+    }
     doc.save(path)?;
     // Our own project save must not read as foreign to a later sidecar save.
     guard.project = file_stamp(path);

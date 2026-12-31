@@ -221,10 +221,19 @@ impl Session {
         }
     }
 
-    /// Save only the project (a playhead move, a TUI reload). A foreign save
-    /// that landed after this session loaded is refused, not overwritten; a
-    /// failed write restores the last-saved in-memory baseline.
+    /// Save the project (a playhead move, a TUI reload). When an undo sidecar
+    /// exists it is persisted too: `Document::save` clamps recorded snapshots
+    /// in memory, and a project-only save must not leave the old sidecar on
+    /// disk. With no sidecar this stays project-only and creates none. A
+    /// foreign save that landed after this session loaded is refused, not
+    /// overwritten; a failed write restores the last-saved in-memory baseline.
     pub fn save_project(&mut self) -> Result<(), SessionError> {
+        let has_sidecar = !self.is_remote()
+            && (self.history_stamp.is_some()
+                || nle_store::state::legacy_history_path(&self.path).exists());
+        if has_sidecar {
+            return self.save_project_and_history();
+        }
         match self.write_project() {
             Ok(()) => {
                 self.refresh_baseline();
