@@ -230,6 +230,7 @@ impl Session {
     pub fn save_project(&mut self) -> Result<(), SessionError> {
         let has_sidecar = !self.is_remote()
             && (self.history_stamp.is_some()
+                || file_stamp(&Histories::sidecar_path(&self.path)).is_some()
                 || nle_store::state::legacy_history_path(&self.path).exists());
         if has_sidecar {
             return self.save_project_and_history();

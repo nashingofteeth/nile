@@ -120,6 +120,7 @@ fn file_stamp(path: &Path) -> Option<FileStamp> {
 pub struct WriteGuard {
     project: Option<FileStamp>,
     history: Option<FileStamp>,
+    legacy_history: Option<FileStamp>,
 }
 
 impl WriteGuard {
@@ -127,13 +128,15 @@ impl WriteGuard {
         Self {
             project: file_stamp(path),
             history: file_stamp(&Histories::sidecar_path(path)),
+            legacy_history: file_stamp(&nle_store::state::legacy_history_path(path)),
         }
     }
 
-    /// Refuse when either shared file moved since [`Self::capture`]. A
-    /// missing project is a change too when one existed at capture, so a
-    /// mutation cannot silently recreate a deleted file; a project created
-    /// from nothing still captures and saves `None`.
+    /// Refuse when either shared file (including the legacy adjacent history
+    /// sidecar) moved since [`Self::capture`]. A missing project is a change
+    /// too when one existed at capture, so a mutation cannot silently recreate
+    /// a deleted file; a project created from nothing still captures and
+    /// saves `None`.
     pub fn check(&self, path: &Path) -> Result<(), SessionError> {
         let project = file_stamp(path);
         if project != self.project {
@@ -142,6 +145,10 @@ impl WriteGuard {
         let sidecar = Histories::sidecar_path(path);
         if file_stamp(&sidecar) != self.history {
             return Err(SessionError::Stale(sidecar.display().to_string()));
+        }
+        let legacy = nle_store::state::legacy_history_path(path);
+        if file_stamp(&legacy) != self.legacy_history {
+            return Err(SessionError::Stale(legacy.display().to_string()));
         }
         Ok(())
     }
@@ -164,7 +171,7 @@ pub fn save_with_guard(
     guard: &mut WriteGuard,
 ) -> Result<(), SessionError> {
     guard.check(path)?;
-    if guard.history.is_some() {
+    if guard.history.is_some() || guard.legacy_history.is_some() {
         let empty = doc
             .histories()
             .state()
@@ -204,12 +211,14 @@ pub fn save_project_and_history_with_guard(
     match history_result {
         Ok(()) => {
             guard.history = file_stamp(&Histories::sidecar_path(path));
+            guard.legacy_history = file_stamp(&nle_store::state::legacy_history_path(path));
             Ok(())
         }
         Err(error) => {
             let restored = restore_project_if_unchanged(path, saved_project, &before);
             guard.project = file_stamp(path);
             guard.history = file_stamp(&Histories::sidecar_path(path));
+            guard.legacy_history = file_stamp(&nle_store::state::legacy_history_path(path));
             match restored {
                 Ok(()) => Err(error),
                 Err(rollback) => Err(SessionError::Io(std::io::Error::other(format!(
