@@ -68,6 +68,11 @@ close commit:
   single-pair guard.
 - `180b47dd` `fix(cli): bump revision when project migrate rewrites or clamps`
   (F01.4).
+- `85cd8a92` `fix(core): skip history annotation filtering when save clamp is a no-op`
+  (regression follow-up). `History::clamp_snapshots` now filters recorded
+  annotations only when geometry or the grid actually changed, so saving a
+  deferred action batch no longer rewrites repaired annotation snapshots
+  outside its undo stack.
 - Docs updated in `docs/pitfalls/annotations.md` and
   `docs/pitfalls/sequences.md`; fit tests moved to
   `crates/nle-core/src/project/tests/fit.rs` to stay within the line budget.
@@ -80,6 +85,9 @@ integration suites `behaviour_annotation` 19, `behaviour_fit` 4,
 `hostile_load_invariants` 2 (76 passed, 0 failed). `cargo fmt --all`,
 `scripts/line-budget.sh`, `scripts/complexity-budget.sh`,
 `scripts/standards.sh`, `scripts/doc-budget.sh`, `scripts/tickets.sh check`
-and `git diff --check` passed.
+and `git diff --check` passed. Follow-up fix verification: `behaviour_action_batch`
+9 passed; `nle-store --lib` (including `document_persist` 33) 167 passed;
+`nle-core --lib` (including `edit::tests::history` 60) 1129 passed; fmt,
+budgets, standards, tickets check and `git diff --check` passed.
 
 Not done: quick/full gate pending (primary runs); no push or merge.
