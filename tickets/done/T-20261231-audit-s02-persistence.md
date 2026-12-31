@@ -118,7 +118,7 @@ and `git diff --check` passed. Follow-up fix verification: `behaviour_action_bat
 `nle-core --lib` (including `edit::tests::history` 60) 1129 passed; fmt,
 budgets, standards, tickets check and `git diff --check` passed.
 
-- Quick gate (`scripts/check.sh --quick`): 5,086 passed, 0 failed, 0 ignored.
+- Quick gate (`scripts/check.sh --quick`): 5,088 passed, 0 failed, 0 ignored.
   Full gate runs on merged `main`; no push or merge on the branch.
 - Review follow-up verification: `playhead_save_persists_clamped_history_sidecar`
   1 passed (`sync_persistence` 10); `kumquat_batch_undoes_after_an_off_grid_save_clamp`
