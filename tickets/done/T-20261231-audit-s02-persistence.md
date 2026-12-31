@@ -1,0 +1,85 @@
+kind: ticket
+status: done
+area: tooling
+branch: fix/audit-s02-persistence
+parent:
+blocked-by:
+
+# Fix S02 persistence and sequence-setting audit findings
+
+## Context
+The audit of slice S02 found seven persistence/sequence-setting issues:
+`Document::save` clamps clips in every sequence but leaves timeline
+annotations stale (F01.1); `History::apply` records un-clamped before snapshots
+of loaded off-grid clips so undo/save/redo loses the match (F01.2);
+`Session::set_audio` already saves the pair but the TUI saves it again (F01.3);
+`nile project migrate` rewrites/clamps without bumping the revision (F01.4);
+`Project::set_fit` ignores the derived-sequence origin spec (F01.5);
+TUI `select_sequence` mutates the stored playhead before validating the target
+id (F01.6); and clearing the register ignores non-NotFound removal failures
+(F01.7).
+
+## Acceptance
+- [x] `Document::save` reconciles timeline annotations (re-anchor or drop) in
+      every sequence after clamping; guard
+      `save_clamp_reanchors_or_drops_timeline_annotations`.
+- [x] `History::apply` records clamp-consistent before/after snapshots across
+      tracks/sequences so undo+save keeps redo; guard
+      `undo_save_keeps_redo_after_restoring_a_loaded_off_grid_clip`.
+- [x] TUI `:sequence audio` and the settings normalize toggle refresh the
+      monitor without a second save; guard
+      `sequence_audio_writes_the_pair_once`.
+- [x] `project migrate` bumps the revision when it rewrites/clamps; guard
+      `migrate_bumps_revision_when_it_rewrites_or_clamps`.
+- [x] `Project::set_fit` records a derived sequence override in its spec;
+      guard `set_fit_records_a_derived_sequence_override`.
+- [x] A refused TUI sequence switch leaves the stored playhead unchanged; guard
+      `a_refused_switch_leaves_the_stored_playhead_unchanged`.
+- [x] Clearing a register propagates non-NotFound removal errors; guard
+      `clearing_a_register_reports_a_removal_failure`.
+- [x] Focused tests, affected suites, fmt, budgets, standards, tickets check
+      and `git diff --check` pass; quick gate is left pending for the primary.
+
+## Plan
+- Reconcile each clamped sequence in `clamp_project_all` with the existing
+  `reanchor_timeline` undo rule, and clamp recorded before snapshots with the
+  same track clamp helper so `Change` snapshots are fixed points of save
+  (Rust concept: one canonical normalization path, no parallel rules).
+- Share the post-save monitor refresh in the TUI, validate the target sequence
+  before mutating session state, and propagate non-NotFound removal errors.
+- Bump the revision in the one migration rewrite path; pin fit in the derived
+  spec like audio-source/preset; add one focused guard per finding.
+
+## Outcome
+Landed on `fix/audit-s02-persistence` in `dd8da033..180b47dd` plus the docs/ticket
+close commit:
+- `dd8da033` `fix(core): keep saved annotations and undo snapshots clamp-consistent`
+  (F01.1/F01.2). `clamp_project_all` reconciles changed sequences'
+  timeline annotations with `reanchor_timeline`; `Document::save` clamps
+  recorded snapshots across every sequence stack (including rate-less
+  sequences) against the saved model. Keeping the clamp at save time
+  preserves exact/lossless pre-edit history and the undoable `PurgeStumps`
+  drift repair instead of rewriting `History::apply` snapshots.
+- `e0642942` `fix(core): pin set_fit in a derived sequence's origin spec`
+  (F01.5).
+- `26213828` `fix(store): report register clear removal failures` (F01.7).
+- `494e0a2b` `fix(tui): save sequence audio once and validate switches first`
+  (F01.3/F01.6). Added a test-only `Session::save_pairs` counter for the
+  single-pair guard.
+- `180b47dd` `fix(cli): bump revision when project migrate rewrites or clamps`
+  (F01.4).
+- Docs updated in `docs/pitfalls/annotations.md` and
+  `docs/pitfalls/sequences.md`; fit tests moved to
+  `crates/nle-core/src/project/tests/fit.rs` to stay within the line budget.
+
+Focused guards: each of the seven named guards passed individually (7 × 1
+passed; 0 failed). Affected suites: `nle-store --lib` 167 passed,
+`nle-core --lib` 1129 passed, `nile --bin nile` 1038 passed; selected
+integration suites `behaviour_annotation` 19, `behaviour_fit` 4,
+`behaviour_history` 15, `behaviour_project` 22, `behaviour_sequence` 14 and
+`hostile_load_invariants` 2 (76 passed, 0 failed). `cargo fmt --all`,
+`scripts/line-budget.sh`, `scripts/complexity-budget.sh`,
+`scripts/standards.sh`, `scripts/doc-budget.sh`, `scripts/tickets.sh check`
+and `git diff --check` passed.
+
+Not done: quick/full gate pending (primary runs); no push or merge.
