@@ -2413,10 +2413,10 @@ enforced_by = ["test:crates/nle-protocol/tests/wire_transport.rs::an_over_cap_li
 
 [[rule]]
 id = "PITFALLS.protocol.012"
-statement = "Timeouts belong to the transport owner, not this crate: the socket uses set_read_timeout, --stdio polls a pump thread."
+statement = "Timeouts live in each front-end transport, not nle-protocol: sockets bound reads/writes, MCP/stdio input polls a pump thread with a partial-frame deadline."
 kind = "enforced"
 doc = "docs/pitfalls/protocol.md#transport"
-enforced_by = ["script:scripts/standards-boundaries.sh", "test:crates/nle-cli/tests/serve_protocol.rs::socket_is_the_default_and_is_single_writer", "test:crates/nle-cli/src/serve/tests/transport.rs::bind_socket_makes_the_state_directory_owner_only"]
+enforced_by = ["script:scripts/standards-boundaries.sh", "test:crates/nle-cli/tests/serve_protocol.rs::socket_is_the_default_and_is_single_writer", "test:crates/nle-cli/src/serve/tests/transport.rs::bind_socket_makes_the_state_directory_owner_only", "test:crates/nle-cli/tests/serve_protocol.rs::stdio_large_reply_with_unread_stdout_exits", "test:crates/nle-cli/tests/serve_protocol.rs::stdio_partial_frame_cannot_wedge", "test:crates/nle-cli/tests/serve_socket_backpressure.rs::socket_backpressure_does_not_wedge_a_connection", "test:crates/nle-cli/src/session/remote.rs::a_stalled_reader_times_out_the_client_write", "test:crates/nle-cli/tests/mcp.rs::mcp_partial_frame_cannot_wedge", "test:crates/nile-mcp/tests/bridge.rs::mcp_partial_frame_cannot_wedge"]
 
 [[rule]]
 id = "PITFALLS.protocol.013"
