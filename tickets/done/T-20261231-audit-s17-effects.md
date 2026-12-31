@@ -102,3 +102,4 @@ each sampled frame even though it reads the legacy authored pass planner
   `git diff --check` pass.
 - Not done: quick gate (`scripts/check.sh --quick`) was not run per the
   slice instruction; it is pending the primary session after merge.
+- Quick gate (`scripts/check.sh --quick`): 5,075 passed, 0 failed, 0 ignored.
