@@ -90,3 +90,25 @@ dependency sources and `[patch.*]` overrides (F01.5).
 - Not done: quick gate (`scripts/check.sh --quick`) was not run per the
   slice instruction; it is pending the primary session after merge.
 - Quick gate (`scripts/check.sh --quick`): 5,071 passed, 0 failed, 0 ignored.
+- Review follow-up (commit `e5d5e400`, ticket follow-up): fixed all six
+  review findings. Core purity now catches aliased env/io/process modules,
+  glob/direct imports and `vars`/`vars_os`/`current_exe`/`set_current_dir`;
+  protocol Path probes cover UFCS (`Path::exists`/`try_exists`/`is_file`/
+  `is_dir`/`metadata`) while non-path `.metadata()` stays allowed; dependency
+  checks reject `[replace]` and `.cargo/config.toml`/`.cargo/config`
+  `[source.*]`/`replace-with`/`git` overrides; standards test-symbol
+  validation uses a length-preserving Rust comment/string/char scanner so
+  doc/comment/string ghost tests fail and block-comment/string-attribute
+  tests pass; 71 mismatched citations were remapped within their original
+  path lists (AGENTS.23 now cites pool source marks, filmstrip pool-open,
+  parse_track boundary, timeline shorter-track pad and edit track-zero) and
+  locked by `test_agents_23_cites_pool_and_gap_guards`; expert source
+  discovery uses repo-relative test paths so an ancestor `tests` directory
+  cannot hide `experts/clip/build.rs`.
+- Review follow-up verification observed: boundary and standards self-tests
+  and live runs pass; standards report is unchanged at 434 rules (408
+  enforced, 0 enforceable, 0 code-shape, 26 rationale); maintenance contract
+  suite passed 40 tests and all eight `scripts/tests/test_*.py` modules
+  passed; `tickets.sh check`, `line-budget.sh`, `doc-budget.sh` (31 docs,
+  4682 lines) and `git diff --check` pass. Quick gate is pending the primary
+  session after merge.
