@@ -2,10 +2,13 @@
 //! keep its lock/ownership untouched, expose the read-only review/perception
 //! tools and map server refusals to MCP tool errors.
 
+mod common;
+
+use common::Mcp;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
@@ -171,69 +174,6 @@ fn hello(project: &Path) -> nle_protocol::Hello {
     let reader = stream.try_clone().expect("clone socket");
     let mut client = Client::new(BufReader::new(reader), stream);
     client.hello().expect("hello")
-}
-
-struct Mcp {
-    child: Child,
-    stdin: Option<ChildStdin>,
-    stdout: BufReader<ChildStdout>,
-}
-
-impl Mcp {
-    fn spawn(dir: &Path, project: &Path) -> Self {
-        Self::spawn_with_timeouts(dir, project, None, None)
-    }
-
-    fn spawn_with_timeouts(
-        dir: &Path,
-        project: &Path,
-        read_ms: Option<u64>,
-        write_ms: Option<u64>,
-    ) -> Self {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_nile-mcp"));
-        command
-            .current_dir(dir)
-            .arg("--project")
-            .arg(project)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::inherit());
-        if let Some(read_ms) = read_ms {
-            command.env("NILE_MCP_READ_TIMEOUT_MS", read_ms.to_string());
-        }
-        if let Some(write_ms) = write_ms {
-            command.env("NILE_MCP_WRITE_TIMEOUT_MS", write_ms.to_string());
-        }
-        let mut child = command.spawn().expect("spawn nile-mcp");
-        Self {
-            stdin: child.stdin.take(),
-            stdout: BufReader::new(child.stdout.take().expect("piped stdout")),
-            child,
-        }
-    }
-
-    fn send_raw(&mut self, line: &str) {
-        let stdin = self.stdin.as_mut().expect("stdin");
-        writeln!(stdin, "{line}").expect("write");
-        stdin.flush().expect("flush");
-    }
-
-    fn read(&mut self) -> Value {
-        let mut line = String::new();
-        let n = self.stdout.read_line(&mut line).expect("read nile-mcp");
-        assert!(n > 0, "nile-mcp closed stdout");
-        serde_json::from_str(&line).unwrap_or_else(|e| panic!("non-JSON {line:?}: {e}"))
-    }
-
-    fn request(&mut self, value: Value) -> Value {
-        self.send_raw(&value.to_string());
-        self.read()
-    }
-
-    fn finish(mut self) -> std::process::ExitStatus {
-        drop(self.stdin.take());
-        self.child.wait().expect("wait nile-mcp")
-    }
 }
 
 fn tool_call(id: u64, name: &str, arguments: Option<Value>) -> Value {
@@ -831,20 +771,50 @@ fn timeout_drops_the_desynced_connection() {
 fn nile_mcp_bounds_server_write_timeout() {
     let dir = tempdir();
     let project = dir.path().join("nile.json");
-    run_nile(dir.path(), &project, &["init", "--force"]);
-    let mut server = spawn_server(dir.path(), &project);
-    let mut mcp = Mcp::spawn_with_timeouts(dir.path(), &project, Some(5000), Some(100));
-    let ping = mcp.request(json!({"jsonrpc": "2.0", "id": 1, "method": "ping"}));
-    assert_eq!(ping["result"], json!({}));
-
-    signal(server.id(), "-STOP");
+    let socket = nle_store::state::session_socket_path(&project);
+    std::fs::create_dir_all(socket.parent().expect("socket parent")).expect("state dir");
+    let listener = std::os::unix::net::UnixListener::bind(&socket).expect("bind fake server");
+    let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+    let server = std::thread::spawn(move || {
+        let (stream, _) = listener.accept().expect("accept");
+        let mut reader = BufReader::new(stream.try_clone().expect("clone"));
+        let mut line = String::new();
+        reader.read_line(&mut line).expect("read hello");
+        let request: Value = serde_json::from_str(&line).expect("hello request JSON");
+        let hello = nle_protocol::Hello::new(0, 0, 1);
+        let response = json!({"jsonrpc": "2.0", "id": request["id"], "result": hello});
+        let mut writer = stream;
+        writeln!(writer, "{response}").expect("write hello");
+        writer.flush().expect("flush hello");
+        // Never read the next request: its write must hit the client timeout.
+        let _ = release_rx.recv();
+        drop(writer);
+        drop(reader);
+    });
+    let input = dir.path().join("input.jsonl");
+    let product = "p".repeat(1024 * 1024);
+    let request = tool_call(1, "listen_levels", Some(json!({"product": product})));
+    std::fs::write(&input, format!("{request}\n")).expect("write input");
+    let mut mcp = Mcp::spawn_with_input(dir.path(), &project, Some(5000), Some(100), &input);
+    let pid = mcp.child.id();
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+    let reader = std::thread::spawn(move || {
+        let response = mcp.read();
+        let status = mcp.finish();
+        let _ = done_tx.send((response, status));
+    });
     let started = Instant::now();
-    let product = "p".repeat(2 * 1024 * 1024);
-    let response = mcp.request(tool_call(
-        2,
-        "listen_levels",
-        Some(json!({"product": product})),
-    ));
+    let (response, status) = match done_rx.recv_timeout(Duration::from_secs(5)) {
+        Ok(done) => done,
+        Err(_) => {
+            let _ = Command::new("kill")
+                .args(["-KILL", &pid.to_string()])
+                .status();
+            let _ = reader.join();
+            panic!("write timeout did not return a reply within 5s");
+        }
+    };
+    reader.join().expect("reader thread");
     assert!(
         started.elapsed() < Duration::from_secs(5),
         "write timeout did not bound the stalled reader: {:?}",
@@ -858,11 +828,10 @@ fn nile_mcp_bounds_server_write_timeout() {
         }),
         "{body}"
     );
-    signal(server.id(), "-CONT");
     assert!(
-        !mcp.finish().success(),
+        !status.success(),
         "the bridge closes its broken connection after a write timeout"
     );
-    let _ = server.kill();
-    let _ = server.wait();
+    let _ = release_tx.send(());
+    server.join().expect("fake server thread");
 }

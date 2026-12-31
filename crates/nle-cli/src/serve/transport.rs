@@ -142,7 +142,9 @@ impl<S: Read> Read for FrameDeadline<S> {
 
 /// A pollable stdin. `Stdin` has no `set_read_timeout`, so a helper thread owns
 /// the blocking read and forwards each non-empty chunk over a one-slot channel;
-/// an empty channel is `WouldBlock` and a closed one is EOF. That lets
+/// an empty channel is `WouldBlock` and a closed one is EOF. The short wait
+/// lets an active writer keep streaming large frames without hitting
+/// [`FrameDeadline`]'s 100 ms poll sleep between chunks. That lets
 /// [`FrameDeadline`] apply the same partial-frame policy to `--stdio` as to a
 /// socket without ever letting an idle pipe wedge the process.
 pub(crate) struct StdinPump {
@@ -150,6 +152,10 @@ pub(crate) struct StdinPump {
     pending: Vec<u8>,
     eof: bool,
 }
+
+/// How long a pollable stdin waits for the next chunk before reporting
+/// `WouldBlock`; active writers refill the channel well inside this window.
+const STDIN_WAIT: Duration = Duration::from_millis(50);
 
 impl StdinPump {
     pub(crate) fn spawn() -> Result<Self> {
@@ -200,13 +206,13 @@ impl Read for StdinPump {
             if self.eof {
                 return Ok(0);
             }
-            match self.chunks.try_recv() {
+            match self.chunks.recv_timeout(STDIN_WAIT) {
                 Ok(Ok(chunk)) => self.pending = chunk,
                 Ok(Err(e)) => return Err(e),
-                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
                     return Err(io::ErrorKind::WouldBlock.into());
                 }
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => self.eof = true,
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => self.eof = true,
             }
         }
     }
