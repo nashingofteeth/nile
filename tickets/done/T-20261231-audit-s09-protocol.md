@@ -85,7 +85,7 @@ was not run per slice instruction; primary session runs it before merge.
   `drain_writer` resets its idle grace when progress advances and detaches
   only after `STDIO_WRITER_DRAIN` without progress. Guards:
   `serve_protocol::stdio_slow_reader_receives_whole_reply` (slow reader over
-  >2 s gets the whole JSON reply with all 150 assets) and existing
+  >2 s gets the whole JSON reply with all pooled assets) and existing
   `stdio_large_reply_with_unread_stdout_exits`.
 - F03.1 (risk, `0f81033f`): `nile_mcp_bounds_server_write_timeout` stops
   `nile serve` with SIGSTOP, sends a 2 MiB `listen_levels` request through a
@@ -109,3 +109,11 @@ was not run per slice instruction; primary session runs it before merge.
   `serve_socket_backpressure` 1, clippy/fmt/budgets/standards/boundaries/
   tickets/diff checks passed. Quick gate (`scripts/check.sh --quick`): 5,100
 passed, 0 failed, 0 ignored.
+- F04.1 (risk, `2a159d4a`): `stdio_slow_reader_receives_whole_reply` now uses
+  a 300-asset (>128 KiB) reply and reads 512 bytes every 200 ms for 2.6 s,
+  asserting the child stays alive while the writer makes progress, then drains
+  quickly and checks all assets including the final `/media/0299-` marker.
+  Reverting `drain_writer` to the old fixed 2 s deadline fails at 2.43 s.
+  Verification: `serve_protocol` 16 passed; guard 8/8 exact repeats; fmt,
+  line/complexity/doc/standards/tickets/diff checks passed. Quick gate not
+  rerun; primary reruns it.
