@@ -99,6 +99,16 @@ close commit:
   and clipboard paths, `foreign_file` names the actual legacy file, and
   reload adopts it; guards `a_foreign_legacy_history_write_is_seen_and_adopted`
   and `a_foreign_legacy_register_write_is_seen`.
+- `d680fffb` `test(tui): prove legacy history adoption uses the sidecar stack`
+  (review follow-up). Seed the foreign legacy sidecar with depth 2 and an
+  `added track` entry instead of depth 0, and assert reload adopts both; move
+  the legacy watcher tests to `sync_legacy.rs` for the line budget.
+- `c3cb2e1d` `fix(tui): make refused audio commands leave the cursor unchanged`
+  (review F01.2). A shared `set_audio_and_refresh` helper snapshots/restores
+  the direct document and live cursor on refusal, and only moves the remote
+  server cursor after audio succeeds; guards
+  `a_refused_audio_command_leaves_the_stored_playhead_unchanged` and
+  `a_refused_remote_audio_command_leaves_the_stored_playhead_unchanged`.
 - Deferred: the older `.nile/<stem>/history.json` layout remains refused on
   load (never read) and is not stamped by guards.
 - Docs updated in `docs/pitfalls/annotations.md` and
@@ -145,3 +155,10 @@ budgets, standards, tickets check and `git diff --check` passed.
   `a_foreign_legacy_register_write_is_seen` 1 passed, `sync_persistence` 10
   passed, `nle-store --lib` 167 passed, `nile --bin nile` 1043 passed; fmt,
   budgets, standards, tickets check and `git diff --check` passed.
+- Final TUI audio-refusal verification:
+  `a_refused_audio_command_leaves_the_stored_playhead_unchanged` and
+  `a_refused_remote_audio_command_leaves_the_stored_playhead_unchanged`
+  2 passed (`command::audio`), `sequence_audio_writes_the_pair_once` 1
+  passed, TUI `sync*` filter 38 passed (`sync_legacy` 2), `nile --bin nile`
+  1045 passed; fmt, budgets, standards, tickets check and `git diff --check`
+  passed.
