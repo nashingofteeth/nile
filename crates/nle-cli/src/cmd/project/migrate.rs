@@ -212,6 +212,10 @@ fn migrate(project_path: &Path) -> Result<()> {
         .validate()
         .context("migrated project body is invalid")?;
     let notes = nle_core::edit::clamp_project_all(&mut migrated);
+    // A migration rewrites the whole body (and may clamp it); bump once like
+    // `Document::rebuild`, so CAS clients never see the new file under the old
+    // revision.
+    migrated.bump_revision();
     // Validate everything and plan the history reset before touching disk, so
     // a refused body or unreadable sidecar creates no backup and rewrites
     // nothing.
@@ -841,5 +845,37 @@ mod tests {
         assert!(!sidecar.exists());
         assert!(sidecar.with_extension("json.v39.bak").exists());
         Project::load(&path).expect("migrated v37 project loads");
+    }
+
+    #[test]
+    fn migrate_bumps_revision_when_it_rewrites_or_clamps() {
+        let dir = tempfile::tempdir().unwrap();
+        let (path, _) = v25_fixture(dir.path());
+        let mut value: Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        value["revision"] = json!(5);
+        value["sequences"][0]["timeline"]["tracks"][0]["segments"][0]["Clip"]["asset_out"] =
+            json!("301/100");
+        rewrite(&path, &value);
+
+        cmd_project(&path, &ProjectCmd::Migrate).unwrap();
+        let migrated = Project::load(&path).unwrap();
+        assert_eq!(migrated.revision, 6, "rewrite + clamp is one revision bump");
+        let clip = match &migrated.timeline.video_track().unwrap().segments[0] {
+            Segment::Clip(clip) => clip,
+            other => panic!("expected a clip, got {other:?}"),
+        };
+        assert_eq!(clip.asset_out, Seconds::from_integer(3), "the clamp ran");
+
+        let current = dir.path().join("current.json");
+        let mut p = Project::new();
+        p.revision = 9;
+        p.save(&current).unwrap();
+        cmd_project(&current, &ProjectCmd::Migrate).unwrap();
+        assert_eq!(
+            Project::load(&current).unwrap().revision,
+            9,
+            "a current-version no-op does not bump the revision"
+        );
     }
 }
