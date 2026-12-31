@@ -70,19 +70,78 @@ class StandardsMaintenanceContract(unittest.TestCase):
 
     def test_agents_11_cites_round_trip_guards(self):
         rule = next(r for r in rules() if r["id"] == "AGENTS.11")
-        self.assertIn("test:crates/nle-store/src/tests/project_io.rs", rule["enforced_by"])
-        self.assertIn("test:crates/nle-core/src/time.rs", rule["enforced_by"])
+        self.assertTrue(
+            cites_test(rule, "crates/nle-store/src/tests/project_io.rs"),
+            rule["enforced_by"],
+        )
+        self.assertTrue(
+            cites_test(rule, "crates/nle-core/src/time.rs"),
+            rule["enforced_by"],
+        )
 
     def test_agents_28_cites_settings_write_guard(self):
         rule = next(r for r in rules() if r["id"] == "AGENTS.28")
-        self.assertIn("test:crates/nle-core/src/document/tests/sequence.rs", rule["enforced_by"])
+        self.assertTrue(
+            cites_test(rule, "crates/nle-core/src/document/tests/sequence.rs"),
+            rule["enforced_by"],
+        )
 
     def test_annotations_035_cites_source_word_guards(self):
         rule = next(r for r in rules() if r["id"] == "PITFALLS.annotations.035")
-        self.assertIn(
-            "test:crates/nle-core/src/expect/tests/words.rs",
+        self.assertTrue(
+            cites_test(rule, "crates/nle-core/src/expect/tests/words.rs"),
             rule["enforced_by"],
         )
+
+    def test_agents_13_and_14_cite_clamp_and_select_sequence_guards(self):
+        by_id = {r["id"]: r for r in rules()}
+        refs13 = by_id["AGENTS.13"]["enforced_by"]
+        for expected in (
+            "test:crates/nle-cli/tests/behaviour_project.rs::"
+            "a_sub_frame_video_clip_is_dropped_with_a_note",
+            "test:crates/nle-cli/tests/hostile_project.rs::hostile_frame_fields",
+            "test:crates/nle-store/src/tests/document_persist.rs::"
+            "save_clamps_a_clip_that_reads_past_its_media",
+            "test:crates/nle-core/src/edit/tests/history/edits.rs::"
+            "edit_tracks_clamps_clip_bounds_before_recording",
+        ):
+            self.assertIn(expected, refs13)
+        refs14 = by_id["AGENTS.14"]["enforced_by"]
+        for expected in (
+            "test:crates/nle-cli/tests/behaviour_sequence.rs::"
+            "cli_undo_follows_the_active_sequence",
+            "test:crates/nle-cli/tests/hostile_project.rs::"
+            "migrate_refuses_an_invalid_active_without_panicking",
+            "test:crates/nle-store/src/tests/document_persist.rs::"
+            "save_clamps_sequences_that_are_not_active",
+            "test:crates/nle-core/src/document/tests/sequence.rs::"
+            "undo_is_scoped_to_the_active_sequence",
+        ):
+            self.assertIn(expected, refs14)
+
+    def test_agents_23_cites_pool_and_gap_guards(self):
+        rule = next(r for r in rules() if r["id"] == "AGENTS.23")
+        refs = rule["enforced_by"]
+        for expected in (
+            "test:crates/nle-cli/src/tui/tests/pool.rs::pool_source_marks_are_per_asset",
+            "test:crates/nle-cli/src/tui/tests/command/filmstrip.rs::"
+            "filmstrip_command_from_the_pool_keeps_the_pool_open",
+            "test:crates/nle-core/src/action/tests/parse_track.rs::"
+            "track_zero_is_refused_at_the_boundary_and_stale_indices_stay_not_found",
+            "test:crates/nle-cli/src/tui/tests/render/timeline.rs::"
+            "shorter_track_pads_with_a_trailing_gap",
+            "test:crates/nle-cli/src/tui/tests/command/edit.rs::"
+            "colon_add_refuses_track_zero",
+        ):
+            self.assertIn(expected, refs)
+        for unrelated in (
+            "a_yank_writes_the_shared_register_file",
+            "crop_keys_mode_marks_keyframes_on_the_marker_row",
+        ):
+            self.assertFalse(
+                any(unrelated in ref for ref in refs),
+                f"AGENTS.23 still cites unrelated test {unrelated}",
+            )
 
     def test_annotations_doc_matches_work_in_frame_rule(self):
         doc = read("docs/pitfalls/annotations.md")
@@ -292,7 +351,91 @@ class StandardsMaintenanceContract(unittest.TestCase):
         for rule_id, paths in required.items():
             refs = by_id[rule_id]["enforced_by"]
             for path in paths:
-                self.assertIn(f"test:{path}", refs, f"{rule_id} must cite {path}")
+                self.assertTrue(
+                    any(ref.startswith(f"test:{path}::") for ref in refs),
+                    f"{rule_id} must cite {path} with a test name",
+                )
+
+    def test_registry_enforced_by_citations_name_real_tests(self):
+        for rule in rules():
+            if rule["kind"] != "enforced":
+                continue
+            refs = rule.get("enforced_by") or []
+            self.assertTrue(refs, rule["id"])
+            for ref in refs:
+                if ref.startswith("script:"):
+                    continue
+                self.assertTrue(
+                    ref.startswith("test:"),
+                    f"{rule['id']} has unexpected enforced_by {ref!r}",
+                )
+                body = ref[len("test:") :]
+                self.assertIn(
+                    "::",
+                    body,
+                    f"{rule['id']} test citation must name a test: {ref}",
+                )
+                path_text, _, fn_name = body.partition("::")
+                target = ROOT / path_text
+                self.assertTrue(
+                    target.is_file(),
+                    f"{rule['id']} cites missing test file {path_text}",
+                )
+                self.assertIn(
+                    fn_name,
+                    test_functions(target),
+                    f"{rule['id']} cites {fn_name!r}, not a #[test] in {path_text}",
+                )
+
+    def test_registry_validation_ignores_comment_and_string_test_ghosts(self):
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td) / "repo"
+            copy_repo(repo)
+            registry = repo / "docs" / "standards.toml"
+            text = registry.read_text()
+            old = (
+                "test:crates/nle-core/src/time.rs::"
+                "checked_frame_conversion_refuses_an_unrepresentable_grid"
+            )
+            self.assertIn(old, text)
+            ghost = repo / "crates/nle-core/src/ghost.rs"
+            ghost.write_text(
+                "/// #[test]\n"
+                "/// fn ghost_doc() {}\n"
+                'const GHOST: &str = "#[test] fn ghost_str() {}";\n'
+            )
+            for fn_name in ("ghost_doc", "ghost_str"):
+                registry.write_text(
+                    text.replace(
+                        old,
+                        f"test:crates/nle-core/src/ghost.rs::{fn_name}",
+                        1,
+                    )
+                )
+                result = run_standards(repo)
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertIn(
+                    f"test function '{fn_name}' is not a #[test]",
+                    result.stderr,
+                )
+            real = repo / "crates/nle-core/src/real_tests.rs"
+            real.write_text(
+                "#[test] /* comment */\n"
+                "fn real_block() {}\n"
+                "#[test]\n"
+                '#[should_panic(expected = "a ] b")]\n'
+                "fn real_panic_attr() {}\n"
+            )
+            for fn_name in ("real_block", "real_panic_attr"):
+                registry.write_text(
+                    text.replace(
+                        old,
+                        f"test:crates/nle-core/src/real_tests.rs::{fn_name}",
+                        1,
+                    )
+                )
+                result = run_standards(repo)
+                self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_boundary_guard_checks_mpv_spawn_args_not_test_code(self):
         with tempfile.TemporaryDirectory() as td:
@@ -469,6 +612,277 @@ class StandardsMaintenanceContract(unittest.TestCase):
                 result.stderr,
             )
 
+    def test_boundary_guard_rejects_protocol_path_probe(self):
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td) / "repo"
+            copy_repo(repo)
+            (repo / "crates/nle-protocol/src/bad_probe.rs").write_text(
+                "fn bad(p: &std::path::Path) { let _ = p.try_exists(); }\n"
+                "fn also_bad(p: &std::path::Path) { let _ = p.canonicalize(); }\n"
+            )
+            calls = {
+                "exists": "std::path::Path::exists(p)",
+                "try_exists": "Path::try_exists(p)",
+                "is_file": "Path::is_file(p)",
+                "is_dir": "Path::is_dir(p)",
+                "metadata": "std::path::Path::metadata(p)",
+            }
+            for name, call in calls.items():
+                (repo / f"crates/nle-protocol/src/bad_ufcs_{name}.rs").write_text(
+                    "fn bad(p: &std::path::Path) {"
+                    f" let _ = {call}; }}\n"
+                )
+            (repo / "crates/nle-protocol/src/bad_alias_ufcs.rs").write_text(
+                "use std::path::Path as P;\n"
+                "fn bad(p: &P) { let _ = P::exists(p); }\n"
+            )
+            (repo / "crates/nle-protocol/src/bad_metadata_x.rs").write_text(
+                "fn bad(x: &std::path::Path) { let _ = x.metadata(); }\n"
+            )
+            result = run_boundaries(repo)
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertIn(
+                "nle-protocol must not probe the filesystem through Path methods",
+                result.stderr,
+            )
+            self.assertIn("bad_probe.rs", result.stderr)
+            for name in calls:
+                self.assertIn(f"bad_ufcs_{name}.rs", result.stderr)
+            self.assertIn("bad_alias_ufcs.rs", result.stderr)
+            self.assertIn("bad_metadata_x.rs", result.stderr)
+
+    def test_boundary_guard_scans_expert_build_scripts(self):
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td) / "repo"
+            copy_repo(repo)
+            (repo / "experts/clip/build.rs").write_text(
+                "fn main() {\n"
+                '    let _ = Command::new("ffmpeg");\n'
+                '    std::fs::write(".nile/x", b"x");\n'
+                "}\n"
+            )
+            result = run_boundaries(repo)
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertIn("experts must not spawn ffmpeg/mpv", result.stderr)
+            self.assertIn(
+                "experts must not read/write nile.json or .nile directly",
+                result.stderr,
+            )
+
+    def test_boundary_guard_rejects_core_env_and_stdio(self):
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td) / "repo"
+            copy_repo(repo)
+            (repo / "crates/nle-core/src/bad_exit.rs").write_text(
+                "fn bad() { std::process::exit(1); }\n"
+            )
+            (repo / "crates/nle-core/src/bad_process_alias.rs").write_text(
+                "use std::process::{self as p};\nfn bad() { p::exit(1); }\n"
+            )
+            (repo / "crates/nle-core/src/bad_env.rs").write_text(
+                "fn bad() {\n"
+                "    let _ = std::env::current_dir();\n"
+                "    let _ = std::env::temp_dir();\n"
+                '    let _ = std::env::var("X");\n'
+                "    let _ = std::env::args();\n"
+                "    let _ = std::env::vars();\n"
+                "    let _ = std::env::vars_os();\n"
+                "    let _ = std::env::current_exe();\n"
+                '    let _ = std::env::set_current_dir("/tmp");\n'
+                "}\n"
+            )
+            (repo / "crates/nle-core/src/bad_env_alias.rs").write_text(
+                "use std::env as e;\nfn bad() { let _ = e::current_dir(); }\n"
+            )
+            (repo / "crates/nle-core/src/bad_env_glob.rs").write_text(
+                "use std::env::{self, *};\nfn bad() { let _ = current_dir(); }\n"
+            )
+            (repo / "crates/nle-core/src/bad_stdio.rs").write_text(
+                "fn bad() {\n"
+                "    let _ = std::io::stdin();\n"
+                "    let _ = std::io::stdout();\n"
+                "    let _ = std::io::stderr();\n"
+                "}\n"
+            )
+            (repo / "crates/nle-core/src/bad_io_alias.rs").write_text(
+                "use std::io as i;\nfn bad() { let _ = i::stdin(); }\n"
+            )
+            (repo / "crates/nle-core/src/bad_io_glob.rs").write_text(
+                "use std::io::*;\nfn bad() { let _ = stdin(); }\n"
+            )
+            (repo / "crates/nle-core/src/bad_io_group_glob.rs").write_text(
+                "use std::io::{self, *};\nfn bad() { let _ = stderr(); }\n"
+            )
+            (repo / "crates/nle-core/src/bad_io_bare.rs").write_text(
+                "fn bad() { let _ = stdout(); }\n"
+            )
+            (repo / "crates/nle-core/src/good_macro.rs").write_text(
+                'const V: &str = env!("CARGO_PKG_VERSION");\n'
+                'const O: Option<&str> = option_env!("X");\n'
+                "fn ok(_: std::io::Error) -> (&'static str, Option<&'static str>) { (V, O) }\n"
+            )
+            result = run_boundaries(repo)
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            for name in (
+                "bad_exit.rs",
+                "bad_process_alias.rs",
+                "bad_env.rs",
+                "bad_env_alias.rs",
+                "bad_env_glob.rs",
+                "bad_stdio.rs",
+                "bad_io_alias.rs",
+                "bad_io_glob.rs",
+                "bad_io_group_glob.rs",
+                "bad_io_bare.rs",
+            ):
+                self.assertIn(name, result.stderr)
+            self.assertIn("nle-core must not exit the process", result.stderr)
+            self.assertIn(
+                "nle-core must not read process environment or cwd",
+                result.stderr,
+            )
+            self.assertIn(
+                "nle-core must not use process stdio handles", result.stderr
+            )
+            self.assertNotIn("good_macro.rs", result.stderr)
+
+    def test_boundary_guard_rejects_dependency_source_overrides(self):
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td) / "repo"
+            copy_repo(repo)
+            root_manifest = repo / "Cargo.toml"
+            root_manifest.write_text(
+                root_manifest.read_text()
+                + '\n[patch.crates-io]\nserde = { path = "vendor/serde" }\n'
+                + '\n[replace]\n"serde:1.0.0" = { path = "vendor/serde" }\n'
+            )
+            cli = repo / "crates/nle-cli/Cargo.toml"
+            text = cli.read_text()
+            self.assertIn("clap.workspace = true", text)
+            cli.write_text(
+                text.replace(
+                    "clap.workspace = true",
+                    'clap = { git = "https://example.com/clap" }',
+                    1,
+                )
+            )
+            store = repo / "crates/nle-store/Cargo.toml"
+            text = store.read_text()
+            self.assertIn("thiserror.workspace = true", text)
+            store.write_text(
+                text.replace(
+                    "thiserror.workspace = true",
+                    'thiserror = { version = "2", registry = "evil" }',
+                    1,
+                )
+            )
+            ffmpeg = repo / "crates/nle-ffmpeg/Cargo.toml"
+            text = ffmpeg.read_text()
+            self.assertIn("tempfile.workspace = true", text)
+            ffmpeg.write_text(
+                text.replace(
+                    "tempfile.workspace = true",
+                    'tempfile = { path = "../outside-tempfile" }',
+                    1,
+                )
+            )
+            protocol = repo / "crates/nle-protocol/Cargo.toml"
+            text = protocol.read_text()
+            self.assertIn('nle-core = { path = "../nle-core" }', text)
+            protocol.write_text(
+                text.replace(
+                    'nle-core = { path = "../nle-core" }',
+                    'nle-core = { path = "../../../outside/nle-core" }',
+                    1,
+                )
+            )
+            kit = repo / "crates/nle-expert-kit/Cargo.toml"
+            kit.write_text(
+                kit.read_text()
+                + '\n[patch.crates-io]\nserde = { path = "../serde" }\n'
+                + '\n[replace]\n"serde:1.0.0" = { path = "../serde" }\n'
+            )
+            config = repo / ".cargo" / "config.toml"
+            config.write_text(
+                config.read_text()
+                + '\n[source.crates-io]\nreplace-with = "evil"\n'
+                + '\n[source.evil]\ngit = "https://example.com/repo"\n'
+            )
+            legacy_config = repo / ".cargo" / "config"
+            legacy_config.write_text(
+                '[source.crates-io]\nreplace-with = "evil"\n'
+            )
+            result = run_boundaries(repo)
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertIn(
+                "workspace [patch.*] dependency source overrides are forbidden",
+                result.stderr,
+            )
+            self.assertIn(
+                "workspace [replace] dependency source overrides are forbidden",
+                result.stderr,
+            )
+            self.assertIn(
+                "must not use a git source", result.stderr
+            )
+            self.assertIn(
+                "must not override its registry", result.stderr
+            )
+            self.assertIn(
+                "path source must point at an internal workspace crate",
+                result.stderr,
+            )
+            self.assertIn(
+                "path source escapes the workspace", result.stderr
+            )
+            self.assertIn(
+                "[patch.*] dependency source overrides are forbidden",
+                result.stderr,
+            )
+            self.assertIn(
+                "[replace] dependency source overrides are forbidden",
+                result.stderr,
+            )
+            self.assertIn(
+                ".cargo/config.toml:1: cargo config must not define"
+                " [source.*], replace-with or git source overrides",
+                result.stderr,
+            )
+            self.assertIn(
+                ".cargo/config:1: cargo config must not define"
+                " [source.*], replace-with or git source overrides",
+                result.stderr,
+            )
+
+    def test_boundary_guard_expert_scan_ignores_ancestor_tests_dir(self):
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td) / "tests" / "repo"
+            copy_repo(repo)
+            baseline = run_boundaries(repo)
+            self.assertEqual(baseline.returncode, 0, baseline.stderr)
+            (repo / "experts/clip/build.rs").write_text(
+                "fn main() {\n"
+                '    let _ = Command::new("ffmpeg");\n'
+                '    std::fs::write(".nile/x", b"x");\n'
+                "}\n"
+            )
+            result = run_boundaries(repo)
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertIn("experts must not spawn ffmpeg/mpv", result.stderr)
+            self.assertIn(
+                "experts must not read/write nile.json or .nile directly",
+                result.stderr,
+            )
+            violations = [
+                line
+                for line in result.stderr.splitlines()
+                if line.startswith("standards-boundaries: ")
+                and "violation(s)" not in line
+            ]
+            self.assertTrue(violations, result.stderr)
+            for line in violations:
+                self.assertIn("experts/clip/build.rs:", line)
+
     def test_boundary_guard_enforces_expert_internal_allowlist(self):
         with tempfile.TemporaryDirectory() as td:
             repo = Path(td) / "repo"
@@ -503,6 +917,147 @@ class StandardsMaintenanceContract(unittest.TestCase):
         self.assertIn("full `scripts/check.sh` gate", text)
         self.assertIn("after merge", text)
         self.assertNotIn("full gate passes", text)
+
+
+def cites_test(rule: dict, path: str) -> bool:
+    return any(
+        ref.startswith(f"test:{path}::") for ref in rule["enforced_by"]
+    )
+
+
+def rust_code_only(text: str) -> str:
+    """Blank Rust comments and string/char literals, preserving length."""
+    out: list[str] = []
+    i = 0
+    n = len(text)
+
+    def blank(start: int, end: int) -> None:
+        for ch in text[start:end]:
+            out.append("\n" if ch == "\n" else " ")
+
+    while i < n:
+        if text.startswith("//", i):
+            end = text.find("\n", i)
+            end = n if end == -1 else end
+            blank(i, end)
+            i = end
+            continue
+        if text.startswith("/*", i):
+            depth = 1
+            j = i + 2
+            while j < n and depth:
+                if text.startswith("/*", j):
+                    depth += 1
+                    j += 2
+                elif text.startswith("*/", j):
+                    depth -= 1
+                    j += 2
+                else:
+                    j += 1
+            blank(i, j)
+            i = j
+            continue
+        c = text[i]
+        prev_ident = i > 0 and (text[i - 1].isalnum() or text[i - 1] == "_")
+        raw_start = None
+        if not prev_ident:
+            if c == "r":
+                raw_start = i + 1
+            elif c in "bc" and i + 1 < n and text[i + 1] == "r":
+                raw_start = i + 2
+        if raw_start is not None:
+            j = raw_start
+            hashes = 0
+            while j < n and text[j] == "#":
+                hashes += 1
+                j += 1
+            if j < n and text[j] == '"':
+                close = '"' + "#" * hashes
+                end = text.find(close, j + 1)
+                end = n if end == -1 else end + len(close)
+                blank(i, end)
+                i = end
+                continue
+        if c == '"' or (
+            c in "bc" and i + 1 < n and text[i + 1] == '"' and not prev_ident
+        ):
+            start = i
+            j = i + (2 if c in "bc" else 1)
+            while j < n:
+                ch = text[j]
+                if ch == "\\":
+                    j += 2
+                    continue
+                if ch == '"':
+                    j += 1
+                    break
+                j += 1
+            blank(start, min(j, n))
+            i = min(j, n)
+            continue
+        if c == "b" and i + 1 < n and text[i + 1] == "'" and not prev_ident:
+            start = i
+            j = i + 2
+            if j < n and text[j] == "\\":
+                j += 2
+                while j < n and text[j] != "'":
+                    j += 1
+            elif j < n:
+                j += 1
+            if j < n and text[j] == "'":
+                j += 1
+            blank(start, j)
+            i = j
+            continue
+        if c == "'":
+            j = i + 1
+            literal = False
+            if j < n and text[j] == "\\":
+                k = j + 1
+                if k < n and text[k] == "u" and k + 1 < n and text[k + 1] == "{":
+                    close_brace = text.find("}", k + 2)
+                    k = n if close_brace == -1 else close_brace + 1
+                else:
+                    k += 1
+                if k < n and text[k] == "'":
+                    j = k + 1
+                    literal = True
+            elif j + 1 < n and text[j] != "\n" and text[j + 1] == "'":
+                j += 2
+                literal = True
+            if literal:
+                blank(i, j)
+                i = j
+                continue
+        out.append(c)
+        i += 1
+    return "".join(out)
+
+
+TEST_ATTR_RE = re.compile(r"#\s*\[\s*(?:[A-Za-z_][\w:]*::)?test\b[^\]]*\]")
+ATTR_RE = re.compile(r"#\s*\[[^\]]*\]\s*")
+FN_RE = re.compile(
+    r"(?:pub(?:\s*\([^)]*\))?\s+)?(?:async\s+)?(?:unsafe\s+)?"
+    r"fn\s+([A-Za-z_]\w*)"
+)
+
+
+def test_functions(path: Path) -> set[str]:
+    text = rust_code_only(path.read_text())
+    names: set[str] = set()
+    for match in TEST_ATTR_RE.finditer(text):
+        i = match.end()
+        while True:
+            while i < len(text) and text[i].isspace():
+                i += 1
+            attr = ATTR_RE.match(text, i)
+            if attr is None:
+                break
+            i = attr.end()
+        fn = FN_RE.match(text, i)
+        if fn is not None:
+            names.add(fn.group(1))
+    return names
 
 
 def copy_repo(dst: Path) -> None:

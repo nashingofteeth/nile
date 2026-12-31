@@ -8,11 +8,11 @@
 # every scope doc needs at least one rule. `scripts/standards-required.txt`
 # locks the rule ids so deleting or renaming a rule fails until the lock is
 # updated deliberately. Each rule is classified `enforced` (cites existing
-# script/test paths), `enforceable`, `code-shape` or `rationale` (cites an open
-# ticket). Paragraph rules point at a Markdown heading slug; bullet rules at
-# `#N` (1-based list item in document order). `--report` lists unenforced
-# rules grouped by ticket for /audit; default check fails on schema, refs,
-# coverage, dropped rules, stubs or duplicates.
+# scripts or a real `#[test]` by `test:path::fn`), `enforceable`, `code-shape`
+# or `rationale` (cites an open ticket). Paragraph rules point at a Markdown
+# heading slug; bullet rules at `#N` (1-based list item in document order).
+# `--report` lists unenforced rules grouped by ticket for /audit; default check
+# fails on schema, refs, coverage, dropped rules, stubs or duplicates.
 # Requires Python >= 3.11 (stdlib tomllib).
 set -euo pipefail
 set -f
@@ -148,22 +148,60 @@ EOF
   expect_fail "missing enforced_by script"
 
   mkdir -p "$tmp/experts/clip/tests" "$tmp/experts/_template/tests"
-  printf '#[test]\nfn starts_proposed() {}\n' \
-    > "$tmp/experts/clip/tests/run.rs"
+  cat > "$tmp/experts/clip/tests/run.rs" <<'EOF'
+#[test]
+fn starts_proposed() {}
+fn helper() {}
+/// #[test]
+/// fn ghost_doc() {}
+const GHOST: &str = "#[test] fn ghost_str() {}";
+#[test] /* block comment */
+fn real_block() {}
+#[test]
+#[should_panic(expected = "a ] b")]
+fn real_panic_attr() {}
+EOF
   printf '#[test]\nfn ghost() {}\n' \
     > "$tmp/experts/_template/tests/ghost.rs"
-  sed 's|script:scripts/check.sh|test:experts/clip/tests/run.rs|' \
+  sed 's|script:scripts/check.sh|test:experts/clip/tests/run.rs::starts_proposed|' \
     "$tmp/registry.keep" > "$tmp/docs/standards.toml"
   run >/dev/null || {
     echo "standards: self-test: workspace expert test ref was rejected" >&2
     exit 1
   }
 
-  sed 's|script:scripts/check.sh|test:experts/clip/tests/gone.rs|' \
+  sed 's|script:scripts/check.sh|test:experts/clip/tests/run.rs::ghost|' \
+    "$tmp/registry.keep" > "$tmp/docs/standards.toml"
+  expect_fail "test ref names a missing test function"
+
+  sed 's|script:scripts/check.sh|test:experts/clip/tests/run.rs::helper|' \
+    "$tmp/registry.keep" > "$tmp/docs/standards.toml"
+  expect_fail "test ref names a non-test helper function"
+
+  sed 's|script:scripts/check.sh|test:experts/clip/tests/run.rs|' \
+    "$tmp/registry.keep" > "$tmp/docs/standards.toml"
+  expect_fail "test ref without a test function name"
+
+  for ghost in ghost_doc ghost_str; do
+    sed "s|script:scripts/check.sh|test:experts/clip/tests/run.rs::$ghost|" \
+      "$tmp/registry.keep" > "$tmp/docs/standards.toml"
+    expect_fail "test ref names a comment/string ghost: $ghost"
+  done
+
+  for real in real_block real_panic_attr; do
+    sed "s|script:scripts/check.sh|test:experts/clip/tests/run.rs::$real|" \
+      "$tmp/registry.keep" > "$tmp/docs/standards.toml"
+    run >/dev/null || {
+      echo "standards: self-test: real test was rejected: $real" >&2
+      exit 1
+    }
+  done
+
+  sed 's|script:scripts/check.sh|test:experts/clip/tests/gone.rs::starts_proposed|' \
     "$tmp/registry.keep" > "$tmp/docs/standards.toml"
   expect_fail "missing enforced_by workspace expert test"
 
-  sed 's|script:scripts/check.sh|test:experts/_template/tests/ghost.rs|' \
+  sed 's|script:scripts/check.sh|test:experts/_template/tests/ghost.rs::ghost|' \
     "$tmp/registry.keep" > "$tmp/docs/standards.toml"
   expect_fail "non-workspace expert test ref"
 
@@ -437,6 +475,144 @@ def workspace_member(path_text: str) -> bool:
             return True
     return False
 
+
+def rust_code_only(text: str) -> str:
+    """Blank Rust comments and string/char literals, preserving length."""
+    out: list[str] = []
+    i = 0
+    n = len(text)
+
+    def blank(start: int, end: int) -> None:
+        for ch in text[start:end]:
+            out.append("\n" if ch == "\n" else " ")
+
+    while i < n:
+        if text.startswith("//", i):
+            end = text.find("\n", i)
+            end = n if end == -1 else end
+            blank(i, end)
+            i = end
+            continue
+        if text.startswith("/*", i):
+            depth = 1
+            j = i + 2
+            while j < n and depth:
+                if text.startswith("/*", j):
+                    depth += 1
+                    j += 2
+                elif text.startswith("*/", j):
+                    depth -= 1
+                    j += 2
+                else:
+                    j += 1
+            blank(i, j)
+            i = j
+            continue
+        c = text[i]
+        prev_ident = i > 0 and (text[i - 1].isalnum() or text[i - 1] == "_")
+        raw_start = None
+        if not prev_ident:
+            if c == "r":
+                raw_start = i + 1
+            elif c in "bc" and i + 1 < n and text[i + 1] == "r":
+                raw_start = i + 2
+        if raw_start is not None:
+            j = raw_start
+            hashes = 0
+            while j < n and text[j] == "#":
+                hashes += 1
+                j += 1
+            if j < n and text[j] == '"':
+                close = '"' + "#" * hashes
+                end = text.find(close, j + 1)
+                end = n if end == -1 else end + len(close)
+                blank(i, end)
+                i = end
+                continue
+        if c == '"' or (
+            c in "bc" and i + 1 < n and text[i + 1] == '"' and not prev_ident
+        ):
+            start = i
+            j = i + (2 if c in "bc" else 1)
+            while j < n:
+                ch = text[j]
+                if ch == "\\":
+                    j += 2
+                    continue
+                if ch == '"':
+                    j += 1
+                    break
+                j += 1
+            blank(start, min(j, n))
+            i = min(j, n)
+            continue
+        if c == "b" and i + 1 < n and text[i + 1] == "'" and not prev_ident:
+            start = i
+            j = i + 2
+            if j < n and text[j] == "\\":
+                j += 2
+                while j < n and text[j] != "'":
+                    j += 1
+            elif j < n:
+                j += 1
+            if j < n and text[j] == "'":
+                j += 1
+            blank(start, j)
+            i = j
+            continue
+        if c == "'":
+            j = i + 1
+            literal = False
+            if j < n and text[j] == "\\":
+                k = j + 1
+                if k < n and text[k] == "u" and k + 1 < n and text[k + 1] == "{":
+                    close_brace = text.find("}", k + 2)
+                    k = n if close_brace == -1 else close_brace + 1
+                else:
+                    k += 1
+                if k < n and text[k] == "'":
+                    j = k + 1
+                    literal = True
+            elif j + 1 < n and text[j] != "\n" and text[j + 1] == "'":
+                j += 2
+                literal = True
+            if literal:
+                blank(i, j)
+                i = j
+                continue
+        out.append(c)
+        i += 1
+    return "".join(out)
+
+
+test_attr_re = re.compile(r"#\s*\[\s*(?:[A-Za-z_][\w:]*::)?test\b[^\]]*\]")
+attr_re = re.compile(r"#\s*\[[^\]]*\]\s*")
+fn_re = re.compile(
+    r"(?:pub(?:\s*\([^)]*\))?\s+)?(?:async\s+)?(?:unsafe\s+)?"
+    r"fn\s+([A-Za-z_]\w*)"
+)
+test_fn_cache: dict[str, set[str]] = {}
+
+
+def test_fns_in(path_text: str) -> set[str]:
+    if path_text not in test_fn_cache:
+        text = rust_code_only((root / path_text).read_text())
+        names: set[str] = set()
+        for m in test_attr_re.finditer(text):
+            i = m.end()
+            while True:
+                while i < len(text) and text[i].isspace():
+                    i += 1
+                attr = attr_re.match(text, i)
+                if attr is None:
+                    break
+                i = attr.end()
+            fn = fn_re.match(text, i)
+            if fn is not None:
+                names.add(fn.group(1))
+        test_fn_cache[path_text] = names
+    return test_fn_cache[path_text]
+
 for idx, rule in enumerate(rules, 1):
     label = f"rule {idx}"
     if not isinstance(rule, dict):
@@ -520,6 +696,17 @@ for idx, rule in enumerate(rules, 1):
                             f"{rid}: script ref must be an existing scripts/*.sh|py: {ref}"
                         )
                 elif flavor == "test":
+                    if "::" not in path_text:
+                        errors.append(
+                            f"{rid}: test ref must name a test function"
+                            f" (test:path::fn): {ref}"
+                        )
+                        continue
+                    path_text, _, fn_name = path_text.partition("::")
+                    if not re.fullmatch(r"[A-Za-z_]\w*", fn_name):
+                        errors.append(f"{rid}: bad test function name in {ref!r}")
+                        continue
+                    target = root / path_text
                     if (
                         target.suffix != ".rs"
                         or not path_text.startswith(("crates/", "experts/"))
@@ -535,13 +722,11 @@ for idx, rule in enumerate(rules, 1):
                             errors.append(
                                 f"{rid}: test ref is not in a workspace expert member: {ref}"
                             )
-                        text = target.read_text()
-                        if (
-                            "#[test]" not in text
-                            and "#[cfg(test)]" not in text
-                            and "/tests/" not in path_text
-                        ):
-                            errors.append(f"{rid}: test ref has no test marker: {ref}")
+                        if fn_name not in test_fns_in(path_text):
+                            errors.append(
+                                f"{rid}: test function {fn_name!r} is not a"
+                                f" #[test] in {path_text}: {ref}"
+                            )
                 else:
                     errors.append(
                         f"{rid}: enforced_by must be script: or test:, got {ref!r}"
