@@ -60,7 +60,8 @@ record as deferred if it does not fall out of the region fix.
   `3e9fc378` (F03.1 absorb coalesce), `565fbdc0` (F03.2 model trims through
   a blend), `1b8c551e` (F03.3 extend gap-region semantics), `cefb719e` (ticket
   close), `3255bca7` (annotations standards test), `6df02c74` (quick gate),
-  `0396f9e7` (S03 review guard fixes), plus this ticket update.
+  `0396f9e7` (S03 review guard fixes), `11b3a92a` (outcome update),
+  `a074cbb0` (review-fix gate), plus this ticket correction.
 - F03.1: `absorb_outward_on` now runs `coalesce_gaps_in_batch` before planning,
   so head and tail overwrites into an adjacent-gap region fold to one gap and
   keep valid invariants. Guard:
@@ -106,4 +107,3 @@ record as deferred if it does not fall out of the region fix.
   code-shape, 26 rationale), `scripts/standards-boundaries.sh`,
   `scripts/tickets.sh check` and `git diff --check` pass.
 - Quick gate (`scripts/check.sh --quick`): 5,101 passed, 0 failed, 0 ignored.
-  before follow-up review fixes; primary rerun pending.
