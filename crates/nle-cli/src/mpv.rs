@@ -779,9 +779,7 @@ mod tests {
         // Two socket pairs: the loop reads mpv events from one and writes its
         // own commands to the other, exactly like the real plumbing.
         let (_, mut mpv_write, mut commands, handle) =
-            read_loop_fixture(VecDeque::from([Some(PathBuf::from(
-                "/tmp/preview.m4a",
-            ))]));
+            read_loop_fixture(VecDeque::from([Some(PathBuf::from("/tmp/preview.m4a"))]));
         mpv_write
             .write_all(b"{\"event\":\"file-loaded\"}\n")
             .unwrap();

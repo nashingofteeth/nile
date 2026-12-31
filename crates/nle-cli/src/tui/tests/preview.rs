@@ -426,8 +426,8 @@ fn the_warmed_scope_rebuilds_before_its_edge() {
 #[test]
 fn a_finished_proxy_build_leaves_raw_windows_ready() {
     use super::super::jobs::{PreviewJob, PreviewMsg, still_target};
-    use nle_core::timeline::Effect;
     use nle_core::VideoSettings;
+    use nle_core::timeline::Effect;
 
     let dir = tempfile::tempdir().expect("tempdir");
     let media = dir.path().join("raw-and-effect.mp4");
