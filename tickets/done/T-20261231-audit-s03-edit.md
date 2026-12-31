@@ -94,4 +94,4 @@ record as deferred if it does not fall out of the region fix.
   lines), `scripts/standards.sh` (434 rules: 408 enforced, 0 enforceable, 0
   code-shape, 26 rationale), `scripts/standards-boundaries.sh`,
   `scripts/tickets.sh check` and `git diff --check` pass.
-- Quick gate (`scripts/check.sh --quick`): not run here; pending primary.
+- Quick gate (`scripts/check.sh --quick`): 5,101 passed, 0 failed, 0 ignored.
