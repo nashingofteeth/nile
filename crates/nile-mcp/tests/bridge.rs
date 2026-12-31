@@ -142,6 +142,29 @@ fn wait_for_socket(project: &Path, server: &mut Child) -> UnixStream {
     }
 }
 
+fn spawn_server(dir: &Path, project: &Path) -> Child {
+    let mut server = Command::new(nile_bin())
+        .current_dir(dir)
+        .arg("--project")
+        .arg(project)
+        .arg("serve")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn nile serve");
+    let stream = wait_for_socket(project, &mut server);
+    drop(stream);
+    server
+}
+
+fn signal(pid: u32, name: &str) {
+    let status = Command::new("kill")
+        .args([name, &pid.to_string()])
+        .status()
+        .expect("send signal");
+    assert!(status.success(), "send {name} to nile serve");
+}
+
 fn hello(project: &Path) -> nle_protocol::Hello {
     let stream = UnixStream::connect(nle_store::state::session_socket_path(project))
         .expect("connect to nile serve");
@@ -158,10 +181,15 @@ struct Mcp {
 
 impl Mcp {
     fn spawn(dir: &Path, project: &Path) -> Self {
-        Self::spawn_with_timeout(dir, project, None)
+        Self::spawn_with_timeouts(dir, project, None, None)
     }
 
-    fn spawn_with_timeout(dir: &Path, project: &Path, timeout_ms: Option<u64>) -> Self {
+    fn spawn_with_timeouts(
+        dir: &Path,
+        project: &Path,
+        read_ms: Option<u64>,
+        write_ms: Option<u64>,
+    ) -> Self {
         let mut command = Command::new(env!("CARGO_BIN_EXE_nile-mcp"));
         command
             .current_dir(dir)
@@ -170,8 +198,11 @@ impl Mcp {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit());
-        if let Some(timeout_ms) = timeout_ms {
-            command.env("NILE_MCP_READ_TIMEOUT_MS", timeout_ms.to_string());
+        if let Some(read_ms) = read_ms {
+            command.env("NILE_MCP_READ_TIMEOUT_MS", read_ms.to_string());
+        }
+        if let Some(write_ms) = write_ms {
+            command.env("NILE_MCP_WRITE_TIMEOUT_MS", write_ms.to_string());
         }
         let mut child = command.spawn().expect("spawn nile-mcp");
         Self {
@@ -756,27 +787,12 @@ fn timeout_drops_the_desynced_connection() {
         ],
     );
     run_nile(dir.path(), &project, &["sequence", "use", "2"]);
-    let mut server = Command::new(nile_bin())
-        .current_dir(dir.path())
-        .arg("--project")
-        .arg(&project)
-        .arg("serve")
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .expect("spawn nile serve");
-    let stream = wait_for_socket(&project, &mut server);
-    drop(stream);
-    let mut mcp = Mcp::spawn_with_timeout(dir.path(), &project, Some(100));
+    let mut server = spawn_server(dir.path(), &project);
+    let mut mcp = Mcp::spawn_with_timeouts(dir.path(), &project, Some(100), None);
     let ping = mcp.request(json!({"jsonrpc": "2.0", "id": 1, "method": "ping"}));
     assert_eq!(ping["result"], json!({}));
 
-    let pid = server.id().to_string();
-    let stopped = Command::new("kill")
-        .args(["-STOP", &pid])
-        .status()
-        .expect("send SIGSTOP");
-    assert!(stopped.success(), "sigstop nile serve");
+    signal(server.id(), "-STOP");
     let started = Instant::now();
     let response = mcp.request(tool_call(2, "project_show", None));
     assert!(
@@ -801,15 +817,51 @@ fn timeout_drops_the_desynced_connection() {
 
     // Resuming the server must not make the bridge read the stale id 2
     // reply as the answer to a later call: the bridge exits after one error.
-    let resumed = Command::new("kill")
-        .args(["-CONT", &pid])
-        .status()
-        .expect("send SIGCONT");
-    assert!(resumed.success(), "sigcont nile serve");
+    signal(server.id(), "-CONT");
     let status = mcp.finish();
     assert!(
         !status.success(),
         "the bridge closes its broken connection after a timeout: {status:?}"
+    );
+    let _ = server.kill();
+    let _ = server.wait();
+}
+
+#[test]
+fn nile_mcp_bounds_server_write_timeout() {
+    let dir = tempdir();
+    let project = dir.path().join("nile.json");
+    run_nile(dir.path(), &project, &["init", "--force"]);
+    let mut server = spawn_server(dir.path(), &project);
+    let mut mcp = Mcp::spawn_with_timeouts(dir.path(), &project, Some(5000), Some(100));
+    let ping = mcp.request(json!({"jsonrpc": "2.0", "id": 1, "method": "ping"}));
+    assert_eq!(ping["result"], json!({}));
+
+    signal(server.id(), "-STOP");
+    let started = Instant::now();
+    let product = "p".repeat(2 * 1024 * 1024);
+    let response = mcp.request(tool_call(
+        2,
+        "listen_levels",
+        Some(json!({"product": product})),
+    ));
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "write timeout did not bound the stalled reader: {:?}",
+        started.elapsed()
+    );
+    let (is_error, body) = tool_result(&response);
+    assert!(is_error, "{body}");
+    assert!(
+        body["error"]["message"].as_str().is_some_and(|message| {
+            message.contains("nile server call failed") && message.contains("connection is closed")
+        }),
+        "{body}"
+    );
+    signal(server.id(), "-CONT");
+    assert!(
+        !mcp.finish().success(),
+        "the bridge closes its broken connection after a write timeout"
     );
     let _ = server.kill();
     let _ = server.wait();
