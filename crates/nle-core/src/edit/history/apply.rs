@@ -255,11 +255,11 @@ fn filter_annotation_change(change: &mut Change, active: u32, spans: &[(u32, Sec
             filter_annotations(&mut c.before, spans);
             filter_annotations(&mut c.after, spans);
         }
-        Change::Group(c) => {
-            for child in &mut c.changes {
-                filter_annotation_change(child, active, spans);
-            }
-        }
+        // Grouped action batches defer annotation reconciliation across their
+        // child changes until a later retarget repairs the final state. Their
+        // child snapshots intentionally hold transient annotation lists, so a
+        // save-time geometry clamp must not prune them out of the undo group.
+        Change::Group(_) => {}
         _ => {}
     }
 }

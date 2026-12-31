@@ -13,7 +13,8 @@ use common::action_batch::{
 use common::behaviour::model_json;
 use common::merged;
 use nle_core::Action;
-use nle_core::timeline::Effect;
+use nle_core::Seconds;
+use nle_core::timeline::{Effect, Segment};
 use serde_json::{Value, json};
 
 #[test]
@@ -165,6 +166,50 @@ fn the_kumquat_style_batch_previews_applies_reloads_and_undoes() {
     let history: Value = serde_json::from_str(&f.ok(&["history", "--json"])).unwrap();
     assert_eq!(history["depth"], 0, "{history}");
     assert_eq!(history["entries"][0]["state"], "undone");
+}
+
+#[test]
+fn kumquat_batch_undoes_after_an_off_grid_save_clamp() {
+    let mut project = kumquat_project();
+    // Put the mic clip off the 30 fps grid but inside its 10 s media; the
+    // first project save clamps the recorded group snapshots' geometry.
+    let Segment::Clip(mic) = &mut project.timeline.tracks[1].segments[1] else {
+        panic!("expected mic clip");
+    };
+    mic.asset_out = Seconds::new(801, 100);
+    let f = Fixture::from_project(project);
+    let revision = f.revision();
+    let mut actions = keyed_actions();
+    actions.push(retarget_annotation_23());
+    let batch = json!({
+        "base_revision": revision,
+        "from": "0/1",
+        "actions": actions,
+    });
+    let path = f.write("off-grid-batch.json", &batch);
+
+    let applied: Value = serde_json::from_str(&f.ok(&[
+        "action",
+        "apply",
+        "--file",
+        path.to_str().unwrap(),
+        "--json",
+    ]))
+    .expect("apply JSON");
+    assert_eq!(applied["changed"], true, "{applied}");
+    f.ok(&["undo"]);
+    let history: Value = serde_json::from_str(&f.ok(&["history", "--json"])).unwrap();
+    assert_eq!(history["entries"][0]["state"], "undone", "{history}");
+    f.ok(&["redo"]);
+    let shown = f.show();
+    assert_eq!(
+        shown["sequences"][0]["timeline"]["tracks"][0]["segments"]
+            .as_array()
+            .expect("video segments")
+            .len(),
+        4,
+        "redo after save clamp still applies the batch"
+    );
 }
 
 #[test]
