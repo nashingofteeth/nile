@@ -1,5 +1,5 @@
 kind: ticket
-status: active
+status: done
 area: tooling
 branch: fix/audit-s03-edit
 parent:
@@ -56,4 +56,42 @@ record as deferred if it does not fall out of the region fix.
   explicit at the boundary instead of leaving fragment-specific arithmetic.
 
 ## Outcome
-Pending.
+- Branch `fix/audit-s03-edit`, commits `84c79cea` (claim),
+  `3e9fc378` (F03.1 absorb coalesce), `565fbdc0` (F03.2 model trims through
+  a blend), `1b8c551e` (F03.3 extend gap-region semantics), plus this
+  ticket-close commit.
+- F03.1: `absorb_outward_on` now runs `coalesce_gaps_in_batch` before planning,
+  so head and tail overwrites into an adjacent-gap region fold to one gap and
+  keep valid invariants. Guard:
+  `edit/tests/gap_trim.rs::absorb_into_adjacent_gap_region_folds` covers both
+  directions over `[c7][gap1][gap1][c9]`.
+- F03.2: `trim_in_at_on`/`trim_out_at_on` gained the `Segment::Transition` arm
+  delegating to `trim_blend_on`, so `trim_in`/`trim_out` and their ripple forms
+  move a blend like `trim_at_on` instead of falling through to `NoGap`. Guard:
+  `edit/tests/blend_trim.rs::model_trim_in_and_out_through_blend_move_it`
+  exercises all four entry points through a 1 s dissolve.
+- F03.3: `gap_span`, `resolve_armed`, `plan_commit`, `armed_edge`, TUI
+  `armed_on_side`/`plan_for_armed`/`flip_target`, `extend_gap_head_on`/
+  `extend_gap_tail_on`, `extend_gap_ending_at` and gap `CommitKind::Delete`
+  treat adjacent gaps as one region: internal seams are not armable, bounds
+  use region start/end, head/tail moves resize the region, and delete removes
+  the whole region. Guards:
+  `edit/tests/gap_trim.rs::extend_seam_on_adjacent_gap_region_uses_region_bounds`
+  and `tui/tests/extend_sides.rs::extend_adjacent_gap_region_uses_region_bounds`;
+  existing core extend growth and TUI plan-bounds tests updated for region
+  semantics/trim-through-blend behavior.
+- Deferred S03 issue: `Action::Extend` for a clip beside a blend recomputes
+  `armed_edge` from the raw clip edge instead of the `resolve_armed` blend hop
+  (`crates/nle-core/src/action/run/mod.rs` Extend action); not fixed here
+  because it is independent of the gap-region findings.
+- Verification observed: focused core/TUI guards pass; full
+  `cargo test -p nle-core --lib` 1,138 passed, 0 failed, 0 ignored; TUI
+  `tui::tests::extend` filter 37 passed, 0 failed, 0 ignored;
+  `cargo clippy -p nle-core -p nile --all-targets -- -D warnings` pass;
+  `RUSTDOCFLAGS="-D warnings" cargo doc -p nle-core -p nile --no-deps` pass;
+  `cargo fmt --all -- --check`, `scripts/line-budget.sh`,
+  `scripts/complexity-budget.sh`, `scripts/doc-budget.sh` (31 docs, 4,682
+  lines), `scripts/standards.sh` (434 rules: 408 enforced, 0 enforceable, 0
+  code-shape, 26 rationale), `scripts/standards-boundaries.sh`,
+  `scripts/tickets.sh check` and `git diff --check` pass.
+- Quick gate (`scripts/check.sh --quick`): not run here; pending primary.
