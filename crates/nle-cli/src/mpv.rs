@@ -6,6 +6,7 @@
 //! fresh; the TUI reads it every tick and sends commands through a separate
 //! cloned stream (readers and writers don't contend).
 
+use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
@@ -209,7 +210,10 @@ pub struct MpvPlayer {
     socket_path: PathBuf,
     writer: Mutex<UnixStream>,
     state: Arc<Mutex<PlaybackState>>,
-    pending_audio: Arc<Mutex<Option<PathBuf>>>,
+    /// One FIFO entry per `loadfile` (including `None` for no master): mpv
+    /// processes loadfile commands in order and emits one `file-loaded` per
+    /// accepted load, so each event consumes its own load's audio master.
+    pending_audio: Arc<Mutex<VecDeque<Option<PathBuf>>>>,
     reader: Option<std::thread::JoinHandle<()>>,
 }
 
@@ -353,7 +357,7 @@ impl MpvPlayer {
             Err(e) => return Err(cleanup_failed(launch, &socket_path, Failure::Io(e))),
         };
         let state = Arc::new(Mutex::new(PlaybackState::default()));
-        let pending_audio = Arc::new(Mutex::new(None));
+        let pending_audio = Arc::new(Mutex::new(VecDeque::new()));
         let reader_state = Arc::clone(&state);
         let reader_pending = Arc::clone(&pending_audio);
         let reader = std::thread::spawn(move || {
@@ -403,9 +407,7 @@ impl MpvPlayer {
         if let Ok(mut st) = self.state.lock() {
             begin_load(&mut st);
         }
-        if let Ok(mut pending) = self.pending_audio.lock() {
-            *pending = audio.map(Path::to_path_buf);
-        }
+        queue_audio(&self.pending_audio, audio);
         let cmd = match start {
             Some(t) => serde_json::json!(["loadfile", url, "replace", 0, format!("start={t:.6}")]),
             None => serde_json::json!(["loadfile", url, "replace", 0]),
@@ -571,11 +573,17 @@ enum IpcMessage {
     },
 }
 
+fn queue_audio(pending: &Mutex<VecDeque<Option<PathBuf>>>, audio: Option<&Path>) {
+    if let Ok(mut pending) = pending.lock() {
+        pending.push_back(audio.map(Path::to_path_buf));
+    }
+}
+
 fn read_loop(
     stream: UnixStream,
     mut writer: UnixStream,
     state: Arc<Mutex<PlaybackState>>,
-    pending_audio: Arc<Mutex<Option<PathBuf>>>,
+    pending_audio: Arc<Mutex<VecDeque<Option<PathBuf>>>>,
 ) {
     let mut reader = BufReader::new(stream);
     let mut line = String::new();
@@ -611,7 +619,8 @@ fn read_loop(
                             let audio = pending_audio
                                 .lock()
                                 .ok()
-                                .and_then(|mut pending| pending.take());
+                                .and_then(|mut pending| pending.pop_front())
+                                .flatten();
                             if let Some(audio) = audio {
                                 let path = audio.display().to_string();
                                 let _ = writeln!(
@@ -664,6 +673,32 @@ fn apply_property(st: &mut PlaybackState, name: Option<&str>, data: Option<serde
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::{BufRead, BufReader, Write};
+    use std::os::unix::net::UnixStream;
+
+    fn read_loop_fixture(
+        pending: VecDeque<Option<PathBuf>>,
+    ) -> (
+        Arc<Mutex<PlaybackState>>,
+        UnixStream,
+        BufReader<UnixStream>,
+        std::thread::JoinHandle<()>,
+    ) {
+        let (nile_read, mpv_write) = UnixStream::pair().unwrap();
+        let (nile_write, mpv_read) = UnixStream::pair().unwrap();
+        let state = Arc::new(Mutex::new(PlaybackState::default()));
+        let pending = Arc::new(Mutex::new(pending));
+        let loop_state = Arc::clone(&state);
+        let handle =
+            std::thread::spawn(move || read_loop(nile_read, nile_write, loop_state, pending));
+        (state, mpv_write, BufReader::new(mpv_read), handle)
+    }
+
+    fn read_command(reader: &mut impl BufRead) -> serde_json::Value {
+        let mut line = String::new();
+        reader.read_line(&mut line).unwrap();
+        serde_json::from_str(line.trim()).unwrap()
+    }
 
     #[test]
     fn socket_path_falls_back_to_tmp_when_tmpdir_is_too_deep() {
@@ -737,48 +772,26 @@ mod tests {
 
     #[test]
     fn a_loaded_file_adds_the_pending_audio_master() {
-        use std::io::{BufRead, BufReader, Write};
-        use std::os::unix::net::UnixStream;
-
         // Two socket pairs: the loop reads mpv events from one and writes its
         // own commands to the other, exactly like the real plumbing.
-        let (nile_read, mut mpv_write) = UnixStream::pair().unwrap();
-        let (nile_write, mpv_read) = UnixStream::pair().unwrap();
-        let state = Arc::new(Mutex::new(PlaybackState::default()));
-        let pending = Arc::new(Mutex::new(Some(PathBuf::from("/tmp/preview.m4a"))));
-        let loop_state = Arc::clone(&state);
-        let loop_pending = Arc::clone(&pending);
-        let handle =
-            std::thread::spawn(move || read_loop(nile_read, nile_write, loop_state, loop_pending));
-
+        let (_, mut mpv_write, mut commands, handle) =
+            read_loop_fixture(VecDeque::from([Some(PathBuf::from(
+                "/tmp/preview.m4a",
+            ))]));
         mpv_write
             .write_all(b"{\"event\":\"file-loaded\"}\n")
             .unwrap();
-        let mut commands = BufReader::new(mpv_read);
-        let mut line = String::new();
-        commands.read_line(&mut line).unwrap();
-        let msg: serde_json::Value = serde_json::from_str(line.trim()).unwrap();
+        let msg = read_command(&mut commands);
         assert_eq!(msg["command"][0], "audio-add");
         assert_eq!(msg["command"][1], "/tmp/preview.m4a");
         assert_eq!(msg["command"][2], "select");
-
         drop(mpv_write);
         let _ = handle.join();
     }
 
     #[test]
     fn end_file_clears_stale_position_and_eof() {
-        use std::io::Write;
-        use std::os::unix::net::UnixStream;
-
-        let (nile_read, mut mpv_write) = UnixStream::pair().unwrap();
-        let (nile_write, _mpv_read) = UnixStream::pair().unwrap();
-        let state = Arc::new(Mutex::new(PlaybackState::default()));
-        let pending = Arc::new(Mutex::new(None));
-        let loop_state = Arc::clone(&state);
-        let loop_pending = Arc::clone(&pending);
-        let handle =
-            std::thread::spawn(move || read_loop(nile_read, nile_write, loop_state, loop_pending));
+        let (state, mut mpv_write, _, handle) = read_loop_fixture(VecDeque::new());
         mpv_write
             .write_all(
                 b"{\"event\":\"property-change\",\"name\":\"time-pos\",\"data\":12.5}\n\
@@ -800,6 +813,26 @@ mod tests {
             Some("playback ended: error"),
             "an error end keeps its notice"
         );
+    }
+
+    #[test]
+    fn a_second_load_before_file_loaded_keeps_its_audio() {
+        let pending = Mutex::new(VecDeque::new());
+        queue_audio(&pending, Some(Path::new("/tmp/first.m4a")));
+        queue_audio(&pending, Some(Path::new("/tmp/second.m4a")));
+        let (_, mut mpv_write, mut commands, handle) =
+            read_loop_fixture(pending.into_inner().unwrap());
+        mpv_write
+            .write_all(b"{\"event\":\"file-loaded\"}\n{\"event\":\"file-loaded\"}\n")
+            .unwrap();
+        for want in ["/tmp/first.m4a", "/tmp/second.m4a"] {
+            let msg = read_command(&mut commands);
+            assert_eq!(msg["command"][0], "audio-add");
+            assert_eq!(msg["command"][1], want, "each load keeps its own master");
+            assert_eq!(msg["command"][2], "select");
+        }
+        drop(mpv_write);
+        let _ = handle.join();
     }
 
     #[test]
