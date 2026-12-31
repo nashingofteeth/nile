@@ -67,8 +67,7 @@ edits. `crop_stable` also silently inspected only the first `Crop` effect.
   actual clamp paths; core clamp and store save/load guards added.
 - Residual risk: full release/demo integration gate runs once on merged main
   for the audit batch.
-- Open approval item (F02.1): `AGENTS.md:68` still says `Document::save`
-  debug-asserts invariants although it now returns `ProjectError::Invariant`.
-  Editing `AGENTS.md` requires approval, so this stays a documented residual
-  until approved.
+- F02.1 wording: approved by the owner; `AGENTS.md:68` now says
+  `Document::save` returns `ProjectError::Invariant` instead of claiming it
+  only debug-asserts invariants.
 - Quick gate (`scripts/check.sh --quick`): 4,946 passed, 0 failed, 0 ignored.
