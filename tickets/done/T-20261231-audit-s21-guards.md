@@ -89,3 +89,4 @@ dependency sources and `[patch.*]` overrides (F01.5).
   `scripts/doc-budget.sh` (31 docs, 4682 lines) and `git diff --check` pass.
 - Not done: quick gate (`scripts/check.sh --quick`) was not run per the
   slice instruction; it is pending the primary session after merge.
+- Quick gate (`scripts/check.sh --quick`): 5,071 passed, 0 failed, 0 ignored.
