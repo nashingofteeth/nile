@@ -469,6 +469,156 @@ class StandardsMaintenanceContract(unittest.TestCase):
                 result.stderr,
             )
 
+    def test_boundary_guard_rejects_protocol_path_probe(self):
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td) / "repo"
+            copy_repo(repo)
+            (repo / "crates/nle-protocol/src/bad_probe.rs").write_text(
+                "fn bad(p: &std::path::Path) { let _ = p.try_exists(); }\n"
+                "fn also_bad(p: &std::path::Path) { let _ = p.canonicalize(); }\n"
+            )
+            result = run_boundaries(repo)
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertIn(
+                "nle-protocol must not probe the filesystem through Path methods",
+                result.stderr,
+            )
+
+    def test_boundary_guard_scans_expert_build_scripts(self):
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td) / "repo"
+            copy_repo(repo)
+            (repo / "experts/clip/build.rs").write_text(
+                "fn main() {\n"
+                '    let _ = Command::new("ffmpeg");\n'
+                '    std::fs::write(".nile/x", b"x");\n'
+                "}\n"
+            )
+            result = run_boundaries(repo)
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertIn("experts must not spawn ffmpeg/mpv", result.stderr)
+            self.assertIn(
+                "experts must not read/write nile.json or .nile directly",
+                result.stderr,
+            )
+
+    def test_boundary_guard_rejects_core_env_and_stdio(self):
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td) / "repo"
+            copy_repo(repo)
+            (repo / "crates/nle-core/src/bad_exit.rs").write_text(
+                "fn bad() { std::process::exit(1); }\n"
+            )
+            (repo / "crates/nle-core/src/bad_env.rs").write_text(
+                "fn bad() {\n"
+                "    let _ = std::env::current_dir();\n"
+                "    let _ = std::env::temp_dir();\n"
+                '    let _ = std::env::var("X");\n'
+                "    let _ = std::env::args();\n"
+                "}\n"
+            )
+            (repo / "crates/nle-core/src/bad_stdio.rs").write_text(
+                "fn bad() {\n"
+                "    let _ = std::io::stdin();\n"
+                "    let _ = std::io::stdout();\n"
+                "    let _ = std::io::stderr();\n"
+                "}\n"
+            )
+            (repo / "crates/nle-core/src/good_macro.rs").write_text(
+                'const V: &str = env!("CARGO_PKG_VERSION");\n'
+                'const O: Option<&str> = option_env!("X");\n'
+                "fn ok(_: std::io::Error) -> (&'static str, Option<&'static str>) { (V, O) }\n"
+            )
+            result = run_boundaries(repo)
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertIn("nle-core must not exit the process", result.stderr)
+            self.assertIn(
+                "nle-core must not read process environment or cwd",
+                result.stderr,
+            )
+            self.assertIn(
+                "nle-core must not use process stdio handles", result.stderr
+            )
+            self.assertNotIn("good_macro.rs", result.stderr)
+
+    def test_boundary_guard_rejects_dependency_source_overrides(self):
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td) / "repo"
+            copy_repo(repo)
+            root_manifest = repo / "Cargo.toml"
+            root_manifest.write_text(
+                root_manifest.read_text()
+                + '\n[patch.crates-io]\nserde = { path = "vendor/serde" }\n'
+            )
+            cli = repo / "crates/nle-cli/Cargo.toml"
+            text = cli.read_text()
+            self.assertIn("clap.workspace = true", text)
+            cli.write_text(
+                text.replace(
+                    "clap.workspace = true",
+                    'clap = { git = "https://example.com/clap" }',
+                    1,
+                )
+            )
+            store = repo / "crates/nle-store/Cargo.toml"
+            text = store.read_text()
+            self.assertIn("thiserror.workspace = true", text)
+            store.write_text(
+                text.replace(
+                    "thiserror.workspace = true",
+                    'thiserror = { version = "2", registry = "evil" }',
+                    1,
+                )
+            )
+            ffmpeg = repo / "crates/nle-ffmpeg/Cargo.toml"
+            text = ffmpeg.read_text()
+            self.assertIn("tempfile.workspace = true", text)
+            ffmpeg.write_text(
+                text.replace(
+                    "tempfile.workspace = true",
+                    'tempfile = { path = "../outside-tempfile" }',
+                    1,
+                )
+            )
+            protocol = repo / "crates/nle-protocol/Cargo.toml"
+            text = protocol.read_text()
+            self.assertIn('nle-core = { path = "../nle-core" }', text)
+            protocol.write_text(
+                text.replace(
+                    'nle-core = { path = "../nle-core" }',
+                    'nle-core = { path = "../../../outside/nle-core" }',
+                    1,
+                )
+            )
+            kit = repo / "crates/nle-expert-kit/Cargo.toml"
+            kit.write_text(
+                kit.read_text()
+                + '\n[patch.crates-io]\nserde = { path = "../serde" }\n'
+            )
+            result = run_boundaries(repo)
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertIn(
+                "workspace [patch.*] dependency source overrides are forbidden",
+                result.stderr,
+            )
+            self.assertIn(
+                "must not use a git source", result.stderr
+            )
+            self.assertIn(
+                "must not override its registry", result.stderr
+            )
+            self.assertIn(
+                "path source must point at an internal workspace crate",
+                result.stderr,
+            )
+            self.assertIn(
+                "path source escapes the workspace", result.stderr
+            )
+            self.assertIn(
+                "[patch.*] dependency source overrides are forbidden",
+                result.stderr,
+            )
+
     def test_boundary_guard_enforces_expert_internal_allowlist(self):
         with tempfile.TemporaryDirectory() as td:
             repo = Path(td) / "repo"

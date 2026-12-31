@@ -270,6 +270,26 @@ EOF
   expect_fail "nle-core Path filesystem probe"
   restore
 
+  printf 'fn bad() { std::process::exit(1); }\n' \
+    > "$tmp/crates/nle-core/src/bad.rs"
+  expect_fail "nle-core process exit"
+  restore
+
+  printf 'fn bad() { let _ = std::env::current_dir(); }\n' \
+    > "$tmp/crates/nle-core/src/bad.rs"
+  expect_fail "nle-core runtime env access"
+  restore
+
+  printf 'fn bad() { let _ = std::io::stdin(); }\n' \
+    > "$tmp/crates/nle-core/src/bad.rs"
+  expect_fail "nle-core process stdio handle"
+  restore
+
+  printf 'const V: &str = env!("CARGO_PKG_VERSION");\nfn ok() {}\n' \
+    > "$tmp/crates/nle-core/src/bad.rs"
+  expect_pass "nle-core env! macro is pure"
+  restore
+
   cat > "$tmp/crates/nle-core/src/bad.rs" <<'EOF'
 fn ok() {}
 #[cfg(test)]
@@ -409,6 +429,11 @@ EOF
   expect_fail "nle-protocol socket"
   restore
 
+  printf 'fn bad(p: &std::path::Path) { let _ = p.exists(); }\n' \
+    > "$tmp/crates/nle-protocol/src/bad.rs"
+  expect_fail "nle-protocol Path filesystem probe"
+  restore
+
   printf 'fn bad() { let _ = Command::new("ffmpeg"); }\n' \
     > "$tmp/crates/nle-expert-kit/src/bad.rs"
   expect_fail "expert-kit ffmpeg spawn"
@@ -446,6 +471,15 @@ EOF
   printf 'fn bad() { let _ = std::fs::File::open("nile.json"); }\n' \
     > "$tmp/experts/clip/src/bad.rs"
   expect_fail "expert File::open nile.json"
+  restore
+
+  cat > "$tmp/experts/clip/build.rs" <<'EOF'
+fn main() {
+    let _ = Command::new("ffmpeg");
+    std::fs::write(".nile/x", b"x");
+}
+EOF
+  expect_fail "expert build script ffmpeg spawn and .nile write"
   restore
 
   printf 'fn bad() { let _ = std::fs::read_to_string("expert.json"); }\n' \
@@ -516,6 +550,89 @@ members = []
 serde = { package = "nle-store", path = "crates/nle-store" }
 EOF
   expect_fail "renamed workspace dependency uses actual package identity"
+  restore
+
+  cat > "$tmp/crates/nle-core/Cargo.toml" <<'EOF'
+[package]
+name = "nle-core"
+
+[dependencies]
+serde = { version = "1", registry = "evil" }
+EOF
+  expect_fail "registry dependency source override"
+  restore
+
+  cat > "$tmp/crates/nle-core/Cargo.toml" <<'EOF'
+[package]
+name = "nle-core"
+
+[dependencies]
+serde = { git = "https://example.com/serde" }
+EOF
+  expect_fail "git dependency source override"
+  restore
+
+  cat > "$tmp/crates/nle-core/Cargo.toml" <<'EOF'
+[package]
+name = "nle-core"
+
+[dependencies]
+serde = { path = "../outside-serde" }
+EOF
+  expect_fail "external path dependency source"
+  restore
+
+  cat > "$tmp/crates/nle-protocol/Cargo.toml" <<'EOF'
+[package]
+name = "nle-protocol"
+
+[dependencies]
+serde.workspace = true
+nle-core = { path = "../../../outside/nle-core" }
+EOF
+  expect_fail "escaping internal path dependency source"
+  restore
+
+  cat > "$tmp/crates/nle-protocol/Cargo.toml" <<'EOF'
+[package]
+name = "nle-protocol"
+
+[dependencies]
+serde.workspace = true
+nle-core = { path = "../nle-store" }
+EOF
+  expect_fail "internal path dependency pointing at the wrong crate"
+  restore
+
+  cat > "$tmp/Cargo.toml" <<'EOF'
+[workspace]
+members = []
+
+[workspace.dependencies]
+serde = "1"
+
+[patch.crates-io]
+serde = { path = "vendor/serde" }
+EOF
+  expect_fail "workspace [patch.*] dependency source override"
+  restore
+
+  cat > "$tmp/Cargo.toml" <<'EOF'
+[workspace]
+members = []
+
+[workspace.dependencies]
+serde = { git = "https://example.com/serde" }
+EOF
+  expect_fail "workspace git dependency source"
+  restore
+
+  cat >> "$tmp/crates/nle-core/Cargo.toml" <<'EOF'
+
+[patch.crates-io]
+serde = { path = "../serde" }
+EOF
+  expect_fail "member [patch.*] dependency source override"
   restore
 
   cat > "$tmp/crates/nle-ffmpeg/src/trim.rs" <<'EOF'
@@ -1498,6 +1615,31 @@ for crate in NILE_CRATES:
                     r"\.(?:exists|try_exists|is_file|is_dir|metadata|canonicalize|symlink_metadata|read_link)\s*\(",
                     "nle-core must not probe the filesystem through Path methods",
                 ),
+                (r"\bprocess\s*::\s*exit\b", "nle-core must not exit the process"),
+                (
+                    r"\bstd\s*::\s*process\s*::\s*\{[^}]*\bexit\b",
+                    "nle-core must not import process exit",
+                ),
+                (
+                    r"\benv\s*::\s*(?:current_dir|temp_dir|var|var_os|args|args_os|set_var|remove_var)\b",
+                    "nle-core must not read process environment or cwd",
+                ),
+                (
+                    r"\bstd\s*::\s*env\s*::\s*\{[^}]*(?:current_dir|temp_dir|var|args|set_var|remove_var)\b",
+                    "nle-core must not import process environment helpers",
+                ),
+                (
+                    r"\bstd\s*::\s*env\s*::\s*\*",
+                    "nle-core must not glob-import process environment helpers",
+                ),
+                (
+                    r"\b(?:std\s*::\s*)?io\s*::\s*(?:stdin|stdout|stderr)\b",
+                    "nle-core must not use process stdio handles",
+                ),
+                (
+                    r"\bstd\s*::\s*io\s*::\s*\{[^}]*(?:stdin|stdout|stderr)\b",
+                    "nle-core must not import process stdio handles",
+                ),
             ]:
                 m = re.search(pattern, core_text)
                 if m:
@@ -1526,6 +1668,10 @@ for crate in NILE_CRATES:
                     (r"\b(?:OpenOptions|File::)\b", "nle-protocol must not open files"),
                     (r"\b(?:TcpStream|TcpListener|UdpSocket|UnixStream|UnixListener)\b",
                      "nle-protocol must not use sockets"),
+                    (
+                        r"\.(?:exists|try_exists|is_file|is_dir|metadata|canonicalize|symlink_metadata|read_link)\s*\(",
+                        "nle-protocol must not probe the filesystem through Path methods",
+                    ),
                 ],
             )
         elif crate == "nle-expert-kit":
@@ -1564,9 +1710,18 @@ for crate in NILE_CRATES:
                 elif any(re.search(rf"\b{re.escape(v)}\b", args) for v in tainted):
                     add(rel, line, "nile must not run expert binaries")
 
-# 2. Expert sources: no ffmpeg spawn or direct nile-owned reads/writes.
+# 2. Expert sources: no ffmpeg spawn or direct nile-owned reads/writes. Scan
+# every non-test Rust source in each expert crate (src plus build.rs etc.).
 expert_files = (
-    [p for p in sorted((root / "experts").glob("*/src/**/*.rs"))]
+    [
+        p
+        for p in sorted((root / "experts").rglob("*.rs"))
+        if not is_test_path(p)
+        and not any(
+            part in {"target", ".git", ".worktrees", ".review"}
+            for part in p.relative_to(root).parts
+        )
+    ]
     if (root / "experts").is_dir()
     else []
 )
@@ -1631,6 +1786,61 @@ def dependency_package(key: str, spec) -> str:
     return key
 
 
+INTERNAL_CRATE_DIRS = {
+    crate_dir: expected
+    for crate_dir, (expected, _allowed) in ALLOWED_INTERNAL_BY_DIR.items()
+}
+ROOT_RESOLVED = root.resolve()
+
+
+def check_dependency_source(
+    rel: str, table: str, base_dir: Path, dep: str, spec
+) -> None:
+    """Reject dependency source overrides, allowing only internal path deps."""
+    if not isinstance(spec, dict):
+        return
+    if "git" in spec:
+        add(rel, 1, f"{table} dependency {dep!r} must not use a git source")
+    if "registry" in spec:
+        add(rel, 1, f"{table} dependency {dep!r} must not override its registry")
+    if "path" in spec:
+        path_spec = spec.get("path")
+        if not isinstance(path_spec, str):
+            add(rel, 1, f"{table} dependency {dep!r} path source must be a string")
+            return
+        target = (base_dir / path_spec).resolve()
+        if not target.is_relative_to(ROOT_RESOLVED):
+            add(
+                rel,
+                1,
+                f"{table} dependency {dep!r} path source escapes the workspace:"
+                f" {path_spec}",
+            )
+            return
+        matched = next(
+            (
+                expected
+                for crate_dir, expected in INTERNAL_CRATE_DIRS.items()
+                if (root / crate_dir).resolve() == target
+            ),
+            None,
+        )
+        if matched is None:
+            add(
+                rel,
+                1,
+                f"{table} dependency {dep!r} path source must point at an internal"
+                f" workspace crate: {path_spec}",
+            )
+        elif matched != dep:
+            add(
+                rel,
+                1,
+                f"{table} dependency {dep!r} path source points at {matched!r}:"
+                f" {path_spec}",
+            )
+
+
 def dependency_tables(data: dict):
     for table in ("dependencies", "dev-dependencies", "build-dependencies"):
         deps = data.get(table)
@@ -1654,10 +1864,19 @@ if workspace.is_file():
     except tomllib.TOMLDecodeError as exc:
         add("Cargo.toml", 1, f"invalid TOML: {exc}")
     else:
+        if "patch" in data:
+            add(
+                "Cargo.toml",
+                1,
+                "workspace [patch.*] dependency source overrides are forbidden",
+            )
         workspace_deps = data.get("workspace", {}).get("dependencies", {})
         if isinstance(workspace_deps, dict):
             for key, spec in workspace_deps.items():
                 dep = dependency_package(key, spec)
+                check_dependency_source(
+                    "Cargo.toml", "workspace", root, dep, spec
+                )
                 if dep not in ALLOWED_WORKSPACE:
                     add(
                         "Cargo.toml",
@@ -1675,6 +1894,8 @@ if workspace.is_file():
         except tomllib.TOMLDecodeError as exc:
             add(rel, 1, f"invalid TOML: {exc}")
             continue
+        if "patch" in data:
+            add(rel, 1, "[patch.*] dependency source overrides are forbidden")
         package = data.get("package", {}).get("name")
         is_expert = rel.startswith("experts/")
         crate_dir = cargo.parent.relative_to(root).as_posix()
@@ -1692,6 +1913,9 @@ if workspace.is_file():
         for table, deps in dependency_tables(data):
             for key, spec in deps.items():
                 dep = dependency_package(key, spec)
+                check_dependency_source(
+                    rel, table, cargo.parent, dep, spec
+                )
                 if (
                     cargo.parent.name == "nle-core"
                     and dep == "tempfile"
