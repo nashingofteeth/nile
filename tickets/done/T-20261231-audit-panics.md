@@ -49,4 +49,4 @@ and ATEM `clip_for` rational addition at extreme `--fps`.
   `expect::tests::frames::point_span_at_the_frame_edge_is_unverifiable` and
   `timeline::tests::model::clip_position_returns_none_when_offsets_overflow`.
 - Focused tests: core lib 1,126 passed, 0 failed; hostile_audit_coverage 11 passed, 0 failed.
-- Quick gate (`scripts/check.sh --quick`): pending rerun after review follow-up tests.
+- Quick gate (`scripts/check.sh --quick`): 5,071 passed, 0 failed, 0 ignored.
