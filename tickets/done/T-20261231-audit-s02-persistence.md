@@ -73,6 +73,16 @@ close commit:
   annotations only when geometry or the grid actually changed, so saving a
   deferred action batch no longer rewrites repaired annotation snapshots
   outside its undo stack.
+- `277bcd56` `fix(core): retain grouped batch annotations on save clamp`
+  (review F01.2). Grouped deferred batches keep their transient annotation
+  snapshots when save clamps recorded geometry; guard
+  `kumquat_batch_undoes_after_an_off_grid_save_clamp`.
+- `17bf2e7a` `fix(cli): persist clamped history on project-only saves`
+  (review F01.1). `Session::save_project` and raw `save_with_guard` persist
+  an existing clamped sidecar without creating one when absent; guard
+  `playhead_save_persists_clamped_history_sidecar`.
+- `e85e33e3` `docs(core): clarify set_fit derived-spec pin semantics`
+  (review F01.3).
 - Docs updated in `docs/pitfalls/annotations.md` and
   `docs/pitfalls/sequences.md`; fit tests moved to
   `crates/nle-core/src/project/tests/fit.rs` to stay within the line budget.
@@ -92,3 +102,10 @@ budgets, standards, tickets check and `git diff --check` passed.
 
 - Quick gate (`scripts/check.sh --quick`): 5,079 passed, 0 failed, 0 ignored.
   Full gate runs on merged `main`; no push or merge on the branch.
+- Review follow-up verification: `playhead_save_persists_clamped_history_sidecar`
+  1 passed (`sync_persistence` 10); `kumquat_batch_undoes_after_an_off_grid_save_clamp`
+  1 passed (`behaviour_action_batch` 10); fit tests 2 passed; `nle-store --lib`
+  167 passed; `nle-core --lib` 1129 passed; `nile --bin nile` 1039 passed;
+  `behaviour_edit` 19, `behaviour_history` 15, `behaviour_project` 22,
+  `behaviour_sequence` 14 all passed; fmt, budgets, standards, tickets check
+  and `git diff --check` passed.
