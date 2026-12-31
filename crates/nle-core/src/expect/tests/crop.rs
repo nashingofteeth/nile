@@ -743,3 +743,38 @@ fn crop_stable_refuses_duplicate_crop_effects() {
     let detail = outcome.detail.clone().unwrap();
     assert!(detail.contains("multiple crop effects"), "{outcome:?}");
 }
+
+#[test]
+fn crop_stable_handles_an_unrepresentable_key_span() {
+    // Validated keys can sit at 1/i64::MAX and i64::MAX: their exact span
+    // overflows Ratio<i64>. The check must answer unverifiable instead of
+    // panicking in unchecked subtraction.
+    let tiny = Seconds::new(1, i64::MAX);
+    let huge = Seconds::from_integer(i64::MAX);
+    let effect = Effect::Crop {
+        x: 0.0,
+        y: 0.0,
+        w: 100.0,
+        h: 100.0,
+        keys: vec![
+            // The first key matches the base so the tiny head ramp is a
+            // zero-move pass and the huge key span is what gets judged.
+            CropKey::of(tiny, 0.0, 0.0, 80.0, 80.0, Ease::Linear),
+            CropKey::of(huge, 20.0, 0.0, 80.0, 80.0, Ease::Linear),
+        ],
+        origin: Seconds::from_integer(0),
+    };
+    let project = project_with(vec![track(vec![clip_with(vec![effect])])]);
+    assert!(project.validate().is_ok(), "the hostile fixture is valid: {:?}", project.validate());
+    let report = report(&[(150, shot(1, 1))]);
+    let expect = Expectation::CropStable {
+        max_move_pct_per_sec: 25.0,
+        hold_size: true,
+    };
+    let outcome = evaluate(&project, &report, &range(expect, 0, 5));
+    assert_eq!(outcome.result, CheckResult::Unverifiable, "{outcome:?}");
+    assert!(
+        outcome.detail.unwrap().contains("too large to represent"),
+        "the detail names the unrepresentable span"
+    );
+}
