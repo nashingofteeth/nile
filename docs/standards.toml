@@ -1482,10 +1482,10 @@ enforced_by = ["test:crates/nle-core/src/timeline/tests/crop.rs::a_right_rebase_
 
 [[rule]]
 id = "PITFALLS.crop-keyframes.008"
-statement = "Checks resolve the stack at each sampled frame."
+statement = "Subject/work-in-frame resolve the clip stack and active adjustment geometry at each sampled frame; crop-stable reads the legacy authored pass planner."
 kind = "enforced"
 doc = "docs/pitfalls/crop-keyframes.md#effect-keyframes"
-enforced_by = ["test:crates/nle-core/src/expect/tests/crop.rs::work_in_frame_accepts_a_cover_reframe_stack_at_zero_margin", "test:crates/nle-core/src/expect/tests/subject.rs::subject_in_frame_checks_the_box_against_the_crop_window", "test:crates/nle-core/src/expect/tests/matte.rs::subject_in_frame_checks_box_corners_against_the_matte_ellipse"]
+enforced_by = ["test:crates/nle-core/src/expect/tests/crop.rs::work_in_frame_accepts_a_cover_reframe_stack_at_zero_margin", "test:crates/nle-core/src/expect/tests/crop.rs::work_in_frame_accounts_for_adjustment_geometry", "test:crates/nle-core/src/expect/tests/subject.rs::subject_in_frame_checks_the_box_against_the_crop_window", "test:crates/nle-core/src/expect/tests/subject.rs::subject_in_frame_accounts_for_adjustment_geometry", "test:crates/nle-core/src/expect/tests/matte.rs::subject_in_frame_checks_box_corners_against_the_matte_ellipse"]
 
 [[rule]]
 id = "PITFALLS.crop-keyframes.009"
