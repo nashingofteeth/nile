@@ -339,8 +339,9 @@ impl Document {
     }
 
     /// Set a sequence's fit. A settings write like `set_export_preset`
-    /// (revision bump, `manual_edits`, no undo entry); a no-op changes
-    /// nothing.
+    /// (revision bump, `manual_edits`, no undo entry). A same-value set on a
+    /// derived sequence still pins its regenerate spec fit, but does not bump
+    /// the revision or manual-edit count.
     pub fn set_fit(&mut self, id: u32, fit: Fit) -> Result<String, ProjectError> {
         let name = self
             .project
