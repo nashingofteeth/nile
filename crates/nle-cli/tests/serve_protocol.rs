@@ -577,16 +577,16 @@ fn stdio_large_reply_with_unread_stdout_exits() {
     );
 }
 
-/// A live reader that drains a large reply slowly (longer than the old fixed
-/// 2 s shutdown grace) must still receive the whole JSON frame; shutdown waits
-/// while flushed bytes keep advancing.
+/// A live reader that drains a large reply slowly past the old fixed 2 s
+/// shutdown grace must keep the writer blocked with progress and still receive
+/// the whole JSON frame; shutdown waits while flushed bytes keep advancing.
 #[test]
 fn stdio_slow_reader_receives_whole_reply() {
     use std::io::{Read, Write};
     use std::time::{Duration, Instant};
 
     let sandbox = Sandbox::new();
-    large_project(&sandbox, 150);
+    large_project(&sandbox, 300);
     let mut child = spawn_stdio(&sandbox, true);
     let mut stdin = child.stdin.take().expect("piped stdin");
     let mut stdout = child.stdout.take().expect("piped stdout");
@@ -595,27 +595,37 @@ fn stdio_slow_reader_receives_whole_reply() {
         .expect("write project.show");
     stdin.flush().expect("flush");
     drop(stdin);
-
     let started = Instant::now();
     let mut reply = Vec::new();
-    let mut chunk = [0u8; 4096];
+    let mut small = [0u8; 512];
+    while started.elapsed() < Duration::from_millis(2600) {
+        let read = stdout.read(&mut small).expect("read slow reply");
+        assert!(read > 0, "serve closed stdout before the full reply");
+        reply.extend_from_slice(&small[..read]);
+        assert!(
+            child.try_wait().expect("try_wait").is_none(),
+            "serve exited while the slow reader was still making progress"
+        );
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    let mut chunk = [0u8; 64 * 1024];
     while !reply.contains(&b'\n') {
-        let read = stdout.read(&mut chunk).expect("read reply");
+        let read = stdout.read(&mut chunk).expect("drain reply");
         assert!(read > 0, "serve closed stdout before the full reply");
         reply.extend_from_slice(&chunk[..read]);
-        std::thread::sleep(Duration::from_millis(150));
     }
-    assert!(
-        started.elapsed() >= Duration::from_secs(2),
-        "test must outlast the old fixed 2s drain grace: {:?}",
-        started.elapsed()
-    );
     let value: Value = serde_json::from_slice(&reply).expect("whole JSON reply");
-    assert_eq!(value["id"], 1);
+    let media = value["result"]["media"].as_array().expect("media");
     assert_eq!(
-        value["result"]["media"].as_array().map(Vec::len),
-        Some(150),
+        media.len(),
+        300,
         "the reply must contain every pooled asset"
+    );
+    assert!(
+        media.last().expect("last asset")["path"]
+            .as_str()
+            .is_some_and(|path| path.starts_with("/media/0299-")),
+        "the final asset must survive the drain"
     );
     assert!(child.wait().expect("wait").success());
 }
