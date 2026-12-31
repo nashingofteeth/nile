@@ -71,12 +71,12 @@ each sampled frame even though it reads the legacy authored pass planner
   `:202/:205` `frame_range` `first + 1`/`last.max(first + 1)` use
   `checked_add` returning `Option` with the frame-edge overflow test.
 - F17.3: `EffectGeometry::fitted` maps clip geometry through the report fit
-  onto the output canvas and `EffectGeometry::applied` applies resolved
+  onto the output canvas and `EffectGeometry::adjusted` composes resolved
   active adjustment stacks from the clip's track upward (unmuted video
-  tracks, export order, segment-local time) through the export's
-  `Effect::apply` tracker; `work_in_frame` and `subject_in_frame` switch to
-  output-pixel geometry when adjustment geometry is active and require the
-  report canvas. Guards:
+  tracks, export order, segment-local time) as full-canvas operators
+  through the export's picture tracker; `work_in_frame` and
+  `subject_in_frame` switch to output-pixel geometry when adjustment
+  geometry is active and require the report canvas. Guards:
   `expect/tests/crop.rs::work_in_frame_accounts_for_adjustment_geometry`
   (crop/scale/offset/matte, cover, missing canvas) and
   `expect/tests/subject.rs::subject_in_frame_accounts_for_adjustment_geometry`.
@@ -115,13 +115,22 @@ each sampled frame even though it reads the legacy authored pass planner
     planner; checked densification returns `None` at the fps ceiling and
     `crop_stable` answers Unverifiable. Guard:
     `expect/tests/crop.rs::crop_stable_refuses_a_dense_plan_at_the_fps_ceiling`.
-  - F01.3: `docs/pitfalls/render-report.md` records that work/subject
-    checks require the report canvas for `contain`/`cover` and active
-    adjustment geometry even under `stretch`.
-  - F01.4: removed the stale pending-gate lines; quick gate below is the
-    pre-review run.
+  - F01.3: `docs/pitfalls/render-report.md` records that work-in-frame
+    needs the report canvas for `contain`/`cover` or active adjustment
+    geometry (even `stretch`), while subject-in-frame needs it for `cover`
+    or active adjustment geometry (`contain` without adjustments works
+    without one).
+  - F01.4: removed stale pre-review pending-gate wording so the ticket
+    records the current post-review quick gate below.
 - Quick gate (`scripts/check.sh --quick`): 5,078 passed, 0 failed, 0 ignored
-  review fixes (not run in this slice).
+  (post-review; pre-review was 5,075).
+- Final S17 drift/nit fixes (this commit): `render-report.md` and
+  `PITFALLS.annotations.035` distinguish work-in-frame canvas needs
+  (`contain`/`cover` or adjustment geometry) from subject-in-frame (`cover`
+  or adjustment geometry only; `contain` without adjustments works without
+  canvas, pinned by `subject_in_frame_models_cover_fit`); the quick gate is
+  one current post-review 5,078 line; F17.3 names `EffectGeometry::adjusted`;
+  and the fit-from-report doc comment sits back on its test in `crop.rs`.
 - Review-fix verification observed: `cargo test -p nle-core --lib` 1,134
   passed, 0 failed; `cargo test -p nle-ffmpeg --lib` 157 passed, 0 failed;
   `cargo clippy -p nle-core -p nle-ffmpeg --all-targets -- -D warnings`,

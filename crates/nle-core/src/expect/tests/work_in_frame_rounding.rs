@@ -162,9 +162,6 @@ fn work_in_frame_measures_the_padded_frame_under_contain() {
     assert!(outcome.detail.unwrap().contains("margin"));
 }
 
-/// A hand-edited `project.fit`/`project.video` must not move the verdict: the
-/// report records what the render actually applied.
-
 #[test]
 fn a_cut_pass_window_equals_the_uncut_window_on_the_same_frame() {
     // The CV checks sample `CropPass::window_at`; a right half must expose the

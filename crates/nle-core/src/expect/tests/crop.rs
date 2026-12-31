@@ -276,6 +276,8 @@ fn work_in_frame_accepts_a_cover_reframe_stack_at_zero_margin() {
     assert!(outcome.detail.unwrap().contains("margin"));
 }
 
+/// A hand-edited `project.fit`/`project.video` must not move the verdict: the
+/// report records what the render actually applied.
 #[test]
 fn work_in_frame_reads_the_fit_from_the_report_not_the_project() {
     let expect = range(Expectation::WorkInFrame { margin_pct: 5.0 }, 0, 5);
