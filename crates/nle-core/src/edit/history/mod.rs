@@ -649,6 +649,28 @@ impl Histories {
         self.stacks.insert(sequence, history);
     }
 
+    /// Clamp every sequence's recorded snapshots to `project`'s media and
+    /// frame grid, re-anchoring recorded timeline annotations. A stack whose
+    /// snapshot cannot be clamped without dropping a segment is reset because
+    /// it no longer describes the saved timeline.
+    pub fn clamp_snapshots(&mut self, project: &Project) {
+        let ids: Vec<u32> = self.stacks.keys().copied().collect();
+        let mut canonical = project.clone();
+        for id in ids {
+            if canonical.select_sequence(id).is_err() {
+                continue;
+            }
+            let fps = canonical.fps;
+            let ok = match self.stacks.get_mut(&id) {
+                Some(history) => history.clamp_snapshots(&canonical, fps),
+                None => continue,
+            };
+            if !ok {
+                self.reset(id);
+            }
+        }
+    }
+
     /// Set the actor on every existing stack and on future ones.
     pub fn set_actor(&mut self, actor: Actor) {
         self.actor = actor.clone();

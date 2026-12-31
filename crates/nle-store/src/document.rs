@@ -35,13 +35,17 @@ impl DocumentStore for Document {
         // leave the in-memory document exactly as it was; only a persist that
         // succeeded adopts the repaired copy.
         let mut project = self.project().clone();
+        let mut histories = self.histories().clone();
         if !edit::clamp_project_all(&mut project).is_empty() {
             project.bump_revision();
         }
+        // The saved project is canonical: bring recorded undo/redo snapshots
+        // across every sequence onto the same grid/media, so undo restores a
+        // state the next save leaves alone and redo keeps matching.
+        histories.clamp_snapshots(&project);
         project.validate()?;
         project.invariants()?;
         project.save(path)?;
-        let (_, histories) = std::mem::take(self).into_parts();
         *self = Document::with_histories(project, histories);
         Ok(())
     }

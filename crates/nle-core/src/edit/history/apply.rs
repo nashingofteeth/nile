@@ -10,7 +10,7 @@ use crate::project::Project;
 use crate::time::{Seconds, checked_frames_to_seconds, checked_mul};
 use crate::timeline::{Track, TrackKind};
 
-use super::super::clamp::{clamp_project, clamp_to_media};
+use super::super::clamp::{clamp_project, clamp_sources_to_media, clamp_to_media};
 use super::super::util::video_track_index;
 use super::super::{Batch, EditError, EditOp, TimelineShift};
 use super::History;
@@ -31,9 +31,7 @@ impl History {
     /// batch remains one undo step, and a failure to clamp one of those
     /// returns `false` for the caller to roll back the batch.
     pub(crate) fn clamp_snapshots(&mut self, project: &Project, old_fps: Option<Seconds>) -> bool {
-        let Some(fps) = project.fps else {
-            return true;
-        };
+        let fps = project.fps;
         let durations: Vec<(u32, Seconds)> = project
             .media
             .iter()
@@ -275,15 +273,27 @@ fn rescale_change(change: &mut Change, old_fps: Option<Seconds>, new_fps: Option
     }
 }
 
+fn clamp_snapshot_track(
+    track: &mut Track,
+    media: &dyn Fn(u32) -> Option<Seconds>,
+    fps: Option<Seconds>,
+) {
+    if let Some(fps) = fps {
+        clamp_to_media(track, media, fps);
+    } else {
+        clamp_sources_to_media(track, media);
+    }
+}
+
 fn clamp_change(
     change: &mut Change,
     active: u32,
     media: &dyn Fn(u32) -> Option<Seconds>,
-    fps: Seconds,
+    fps: Option<Seconds>,
     old_fps: Option<Seconds>,
     spans: &mut Vec<(u32, Seconds, Seconds)>,
 ) -> bool {
-    rescale_change(change, old_fps, Some(fps));
+    rescale_change(change, old_fps, fps);
     match change {
         Change::Track(c) if c.sequence == active => {
             let old_before = Track::with_segments(
@@ -296,8 +306,8 @@ fn clamp_change(
             );
             let mut new_before = old_before.clone();
             let mut new_after = old_after.clone();
-            clamp_to_media(&mut new_before, media, fps);
-            clamp_to_media(&mut new_after, media, fps);
+            clamp_snapshot_track(&mut new_before, media, fps);
+            clamp_snapshot_track(&mut new_after, media, fps);
             if new_before.segments.len() != old_before.segments.len()
                 || new_after.segments.len() != old_after.segments.len()
             {
@@ -315,10 +325,10 @@ fn clamp_change(
             let mut new_before = old_before.clone();
             let mut new_after = old_after.clone();
             for track in &mut new_before {
-                clamp_to_media(track, media, fps);
+                clamp_snapshot_track(track, media, fps);
             }
             for track in &mut new_after {
-                clamp_to_media(track, media, fps);
+                clamp_snapshot_track(track, media, fps);
             }
             let same_lengths = new_before.len() == old_before.len()
                 && new_after.len() == old_after.len()
