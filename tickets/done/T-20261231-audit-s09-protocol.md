@@ -115,5 +115,5 @@ passed, 0 failed, 0 ignored.
   quickly and checks all assets including the final `/media/0299-` marker.
   Reverting `drain_writer` to the old fixed 2 s deadline fails at 2.43 s.
   Verification: `serve_protocol` 16 passed; guard 8/8 exact repeats; fmt,
-  line/complexity/doc/standards/tickets/diff checks passed. Quick gate not
-  rerun; primary reruns it.
+  line/complexity/doc/standards/tickets/diff checks passed; quick gate
+  (`scripts/check.sh --quick`) 5,100 passed, 0 failed, 0 ignored.
