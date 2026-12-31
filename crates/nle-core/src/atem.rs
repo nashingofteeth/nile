@@ -503,6 +503,9 @@ fn parse_sessions(records: &[Record], headers: &[Header], fps: Seconds) -> Vec<S
 }
 
 #[cfg(test)]
+mod overflow_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -618,40 +621,6 @@ mod tests {
         assert_eq!(log.sources[&1].file.as_deref(), Some("CAM 2 01.mp4"));
         assert_eq!(log.sources[&2].name.as_deref(), Some("Camera 3"));
         assert_eq!(log.sources[&2].file.as_deref(), Some("CAM 3 99.mp4"));
-    }
-
-    #[test]
-    fn source_index_overflow_refuses() {
-        let text = [
-            header(
-                "00:00:00:00",
-                &[("Camera 1", "CAM 1 01.mp4", "00:00:00:00")],
-            ),
-            r#"{"sources":[{"_index_":4294967295,"name":"x"},{"name":"y"}]}"#.to_string(),
-        ]
-        .join("\n");
-        assert!(matches!(
-            parse_log(&text, fps()),
-            Err(AtemError::SourceIndexOverflow)
-        ));
-    }
-
-    #[test]
-    fn header_compare_at_max_frames_does_not_overflow() {
-        let fps = Seconds::new(i64::MAX, 1);
-        let text = [
-            header(
-                "00:00:01:00",
-                &[("Camera 1", "CAM 1 01.mp4", "00:00:01:00")],
-            ),
-            header(
-                "00:00:01:00",
-                &[("Camera 1", "CAM 1 01.mp4", "00:00:01:00")],
-            ),
-            cut("00:00:01:00", 0, false),
-        ]
-        .join("\n");
-        let _ = parse_log(&text, fps);
     }
 
     #[test]
