@@ -53,10 +53,19 @@ impl History {
         };
         let batch_start = self.done.len() - batch_len;
 
+        let mut geometry_changed = old_fps != fps;
         let mut old_ok = true;
         for change in &mut self.undone {
             let mut local = Vec::new();
-            if clamp_change(change, active, &media, fps, old_fps, &mut local) {
+            if clamp_change(
+                change,
+                active,
+                &media,
+                fps,
+                old_fps,
+                &mut local,
+                &mut geometry_changed,
+            ) {
                 spans.extend(local);
             } else {
                 old_ok = false;
@@ -64,7 +73,15 @@ impl History {
         }
         for change in &mut self.done[..batch_start] {
             let mut local = Vec::new();
-            if clamp_change(change, active, &media, fps, old_fps, &mut local) {
+            if clamp_change(
+                change,
+                active,
+                &media,
+                fps,
+                old_fps,
+                &mut local,
+                &mut geometry_changed,
+            ) {
                 spans.extend(local);
             } else {
                 old_ok = false;
@@ -75,6 +92,7 @@ impl History {
         } else {
             self.done.drain(0..batch_start);
             self.undone.clear();
+            geometry_changed = true;
             0
         };
 
@@ -82,7 +100,15 @@ impl History {
         let mut kept_batch = 0usize;
         for change in &mut self.done[batch_start..] {
             let mut local = Vec::new();
-            if clamp_change(change, active, &media, fps, old_fps, &mut local) {
+            if clamp_change(
+                change,
+                active,
+                &media,
+                fps,
+                old_fps,
+                &mut local,
+                &mut geometry_changed,
+            ) {
                 spans.extend(local);
                 kept_batch += 1;
             } else {
@@ -97,9 +123,13 @@ impl History {
         // Reanchoring recorded annotations only shortens/drops anchors whose
         // clip/source vanished in every clamped timeline state. Use the union
         // of spans from current and recorded states, not only current tracks:
-        // historical entries may refer to clips that later splits moved.
-        for change in self.done.iter_mut().chain(self.undone.iter_mut()) {
-            filter_annotation_change(change, active, &spans);
+        // historical entries may refer to clips that later splits moved. Skip
+        // it when geometry did not change, so a save never rewrites a deferred
+        // batch's annotation snapshots outside an undoable edit.
+        if geometry_changed {
+            for change in self.done.iter_mut().chain(self.undone.iter_mut()) {
+                filter_annotation_change(change, active, &spans);
+            }
         }
         true
     }
@@ -292,6 +322,7 @@ fn clamp_change(
     fps: Option<Seconds>,
     old_fps: Option<Seconds>,
     spans: &mut Vec<(u32, Seconds, Seconds)>,
+    changed: &mut bool,
 ) -> bool {
     rescale_change(change, old_fps, fps);
     match change {
@@ -311,10 +342,14 @@ fn clamp_change(
             if new_before.segments.len() != old_before.segments.len()
                 || new_after.segments.len() != old_after.segments.len()
             {
+                *changed = true;
                 return false;
             }
-            c.before = snapshot_track(&new_before);
-            c.after = snapshot_track(&new_after);
+            let before = snapshot_track(&new_before);
+            let after = snapshot_track(&new_after);
+            *changed |= before != c.before || after != c.after;
+            c.before = before;
+            c.after = after;
             spans.extend(clip_spans(std::slice::from_ref(&new_before)));
             spans.extend(clip_spans(std::slice::from_ref(&new_after)));
             true
@@ -341,22 +376,26 @@ fn clamp_change(
                     .zip(&old_after)
                     .all(|(a, b)| a.segments.len() == b.segments.len());
             if !same_lengths {
+                *changed = true;
                 return false;
             }
+            *changed |= new_before != old_before || new_after != old_after;
             c.before = new_before.clone();
             c.after = new_after.clone();
             spans.extend(clip_spans(&new_before));
             spans.extend(clip_spans(&new_after));
             true
         }
-        Change::Group(c) => c.changes.iter_mut().all(|child| {
-            let mut local = Vec::new();
-            let ok = clamp_change(child, active, media, fps, old_fps, &mut local);
-            if ok {
+        Change::Group(c) => {
+            for child in &mut c.changes {
+                let mut local = Vec::new();
+                if !clamp_change(child, active, media, fps, old_fps, &mut local, changed) {
+                    return false;
+                }
                 spans.extend(local);
             }
-            ok
-        }),
+            true
+        }
         _ => true,
     }
 }
