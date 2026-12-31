@@ -4,24 +4,9 @@
 mod common;
 
 use common::rpc::{active, call};
+use common::stdio::{large_project, spawn_stdio, wait_for_child};
 use common::{P, Sandbox};
 use serde_json::{Value, json};
-
-fn wait_for_child(
-    child: &mut std::process::Child,
-    timeout: std::time::Duration,
-) -> Option<std::process::ExitStatus> {
-    let deadline = std::time::Instant::now() + timeout;
-    loop {
-        if let Some(status) = child.try_wait().expect("try_wait") {
-            return Some(status);
-        }
-        if std::time::Instant::now() >= deadline {
-            return None;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(25));
-    }
-}
 
 #[test]
 fn protocol_server_round_trip() {
@@ -489,19 +474,11 @@ fn socket_is_the_default_and_is_single_writer() {
 #[test]
 fn stdio_backpressure_does_not_wedge_the_loop() {
     use std::io::Write;
-    use std::process::{Command, Stdio};
     use std::time::Duration;
 
     let sandbox = Sandbox::new();
     sandbox.ok(&["init"]);
-    let mut child = Command::new(env!("CARGO_BIN_EXE_nile"))
-        .current_dir(sandbox.path())
-        .args(["--project", P, "serve", "--stdio"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .expect("spawn nile serve --stdio");
+    let mut child = spawn_stdio(&sandbox, true);
     let mut stdin = child.stdin.take().expect("piped stdin");
     let stdout = child.stdout.take().expect("piped stdout");
     // Write far more than the 256-slot writer queue + pipe buffer, and never
@@ -538,19 +515,11 @@ fn stdio_backpressure_does_not_wedge_the_loop() {
 #[test]
 fn stdio_partial_frame_cannot_wedge() {
     use std::io::Write;
-    use std::process::{Command, Stdio};
     use std::time::Duration;
 
     let sandbox = Sandbox::new();
     sandbox.ok(&["init"]);
-    let mut child = Command::new(env!("CARGO_BIN_EXE_nile"))
-        .current_dir(sandbox.path())
-        .args(["--project", P, "serve", "--stdio"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .expect("spawn nile serve --stdio");
+    let mut child = spawn_stdio(&sandbox, false);
     let mut stdin = child.stdin.take().expect("piped stdin");
     // Bytes, no newline. Keep the pipe open so only the deadline can end it.
     stdin
@@ -577,30 +546,12 @@ fn stdio_partial_frame_cannot_wedge() {
 /// must still exit instead of joining the blocked writer forever.
 #[test]
 fn stdio_large_reply_with_unread_stdout_exits() {
-    use nle_core::Seconds;
-    use nle_store::ProjectStore;
     use std::io::Write;
-    use std::process::{Command, Stdio};
     use std::time::Duration;
 
     let sandbox = Sandbox::new();
-    let mut project = nle_core::Project::new();
-    project.fps = Some(Seconds::from_integer(30));
-    let probe = nle_core::testing::Probe::new().duration("4.0").build();
-    for i in 0..600u32 {
-        let path = format!("/media/{i:04}-{}.mp4", "x".repeat(160)).into();
-        project.add_asset(path, probe.clone()).expect("pool asset");
-    }
-    project.save(&sandbox.file(P)).expect("save large project");
-
-    let mut child = Command::new(env!("CARGO_BIN_EXE_nile"))
-        .current_dir(sandbox.path())
-        .args(["--project", P, "serve", "--stdio"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .expect("spawn nile serve --stdio");
+    large_project(&sandbox, 600);
+    let mut child = spawn_stdio(&sandbox, true);
     let mut stdin = child.stdin.take().expect("piped stdin");
     let stdout = child.stdout.take().expect("piped stdout");
     stdin
@@ -624,6 +575,49 @@ fn stdio_large_reply_with_unread_stdout_exits() {
         status.success(),
         "a blocked stdout writer ends cleanly: {status:?}"
     );
+}
+
+/// A live reader that drains a large reply slowly (longer than the old fixed
+/// 2 s shutdown grace) must still receive the whole JSON frame; shutdown waits
+/// while flushed bytes keep advancing.
+#[test]
+fn stdio_slow_reader_receives_whole_reply() {
+    use std::io::{Read, Write};
+    use std::time::{Duration, Instant};
+
+    let sandbox = Sandbox::new();
+    large_project(&sandbox, 150);
+    let mut child = spawn_stdio(&sandbox, true);
+    let mut stdin = child.stdin.take().expect("piped stdin");
+    let mut stdout = child.stdout.take().expect("piped stdout");
+    stdin
+        .write_all(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"project.show\"}\n")
+        .expect("write project.show");
+    stdin.flush().expect("flush");
+    drop(stdin);
+
+    let started = Instant::now();
+    let mut reply = Vec::new();
+    let mut chunk = [0u8; 4096];
+    while !reply.contains(&b'\n') {
+        let read = stdout.read(&mut chunk).expect("read reply");
+        assert!(read > 0, "serve closed stdout before the full reply");
+        reply.extend_from_slice(&chunk[..read]);
+        std::thread::sleep(Duration::from_millis(150));
+    }
+    assert!(
+        started.elapsed() >= Duration::from_secs(2),
+        "test must outlast the old fixed 2s drain grace: {:?}",
+        started.elapsed()
+    );
+    let value: Value = serde_json::from_slice(&reply).expect("whole JSON reply");
+    assert_eq!(value["id"], 1);
+    assert_eq!(
+        value["result"]["media"].as_array().map(Vec::len),
+        Some(150),
+        "the reply must contain every pooled asset"
+    );
+    assert!(child.wait().expect("wait").success());
 }
 
 // The socket transport's partial-frame deadline is wired by

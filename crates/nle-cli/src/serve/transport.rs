@@ -315,7 +315,7 @@ fn spawn_connection(
     }
     thread::spawn(move || {
         let (sender, receiver) = std::sync::mpsc::sync_channel(events::WRITER_QUEUE);
-        let writer = match events::spawn_writer(writer, receiver) {
+        let (writer, _progress) = match events::spawn_writer(writer, receiver) {
             Ok(writer) => writer,
             Err(e) => {
                 log::line(&format!("project socket writer failed to start: {e}"));
