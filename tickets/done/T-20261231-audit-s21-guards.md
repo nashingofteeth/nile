@@ -128,6 +128,5 @@ dependency sources and `[patch.*]` overrides (F01.5).
   enforced, 0 enforceable, 0 code-shape, 26 rationale); maintenance contract
   suite passed 41 tests and all eight `scripts/tests/test_*.py` modules passed
   (90 tests total); `tickets.sh check`, `line-budget.sh`, `doc-budget.sh`
-  (31 docs, 4682 lines), `bash -n` and `git diff --check` pass. Quick gate
-  5,071 passed prior to this follow-up; the next quick gate is pending the
-  primary session after merge.
+  (31 docs, 4682 lines), `bash -n` and `git diff --check` pass; quick gate
+  (`scripts/check.sh --quick`) 5,071 passed, 0 failed, 0 ignored.
