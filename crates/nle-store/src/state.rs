@@ -328,7 +328,9 @@ pub fn legacy_history_path(project_path: &Path) -> PathBuf {
     legacy_adjacent(project_path, "history.json")
 }
 
-pub(crate) fn legacy_clipboard_path(project_path: &Path) -> PathBuf {
+/// The pre-state-directory adjacent yank register, resolved beside the real
+/// project file so symlink spellings share it.
+pub fn legacy_clipboard_path(project_path: &Path) -> PathBuf {
     legacy_adjacent(project_path, "clipboard.json")
 }
 

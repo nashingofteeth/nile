@@ -163,9 +163,12 @@ pub struct Fixture {
 
 impl Fixture {
     pub fn new() -> Self {
+        Self::from_project(kumquat_project())
+    }
+
+    pub fn from_project(project: Project) -> Self {
         let dir = tempfile::tempdir().expect("temp dir");
-        let p = kumquat_project();
-        p.save(&dir.path().join(P)).expect("save fixture");
+        project.save(&dir.path().join(P)).expect("save fixture");
         Self { dir }
     }
 

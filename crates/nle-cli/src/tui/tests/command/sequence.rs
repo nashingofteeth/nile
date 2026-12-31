@@ -433,6 +433,31 @@ fn sequence_audio_command_sets_prints_and_undoes() {
     let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
 }
 
+#[test]
+fn sequence_audio_writes_the_pair_once() {
+    let path = temp_project_path("sequence-audio-pair-once");
+    asset_project().save(&path).unwrap();
+    let mut app = App::new(asset_project(), path.clone());
+    app.project.save_pairs = 0;
+
+    let set = cmd(&mut app, "sequence audio --normalize");
+    assert!(set.contains("normalize on"), "{set}");
+    assert_eq!(
+        app.project.save_pairs, 1,
+        "the audio command saves project+history once, not twice"
+    );
+    assert!(
+        Project::load(&path)
+            .unwrap()
+            .active_sequence()
+            .audio
+            .normalize,
+        "the pair reached disk"
+    );
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
+}
+
 // `:sequence audio` writes the project and its history, not the register.
 // Re-stamping all three would hide a `nile yank` that landed first.
 #[test]
@@ -731,6 +756,26 @@ fn switching_flushes_the_outgoing_playhead_and_follows_the_new_one() {
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
     let _ = std::fs::remove_file(nle_store::register_path(&path));
+}
+
+#[test]
+fn a_refused_switch_leaves_the_stored_playhead_unchanged() {
+    let path = temp_project_path("sequence-refused-switch");
+    asset_project().save(&path).unwrap();
+    let mut app = App::new(asset_project(), path.clone());
+    let stored_before = app.project.playhead;
+    app.playhead = 2.0; // moved, not yet flushed into the stored cursor
+
+    let notice = cmd(&mut app, "sequence use 99");
+    assert!(notice.contains("sequence #99"), "{notice}");
+    assert_eq!(
+        app.project.playhead, stored_before,
+        "a refused switch must not flush the live playhead into the active sequence"
+    );
+    assert_eq!(app.project.active_id(), 1);
+
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(nle_core::Histories::sidecar_path(&path));
 }
 
 #[test]

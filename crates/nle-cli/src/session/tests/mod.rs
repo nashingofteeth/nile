@@ -5,6 +5,8 @@ use nle_protocol::Server;
 use std::io::BufReader;
 use std::os::unix::net::UnixListener;
 
+mod save_guard;
+
 fn seeded() -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().expect("tempdir");
     let path = dir.path().join("p.json");

@@ -10,7 +10,7 @@ use crate::project::Project;
 use crate::time::{Seconds, checked_frames_to_seconds, checked_mul};
 use crate::timeline::{Track, TrackKind};
 
-use super::super::clamp::{clamp_project, clamp_to_media};
+use super::super::clamp::{clamp_project, clamp_sources_to_media, clamp_to_media};
 use super::super::util::video_track_index;
 use super::super::{Batch, EditError, EditOp, TimelineShift};
 use super::History;
@@ -31,9 +31,7 @@ impl History {
     /// batch remains one undo step, and a failure to clamp one of those
     /// returns `false` for the caller to roll back the batch.
     pub(crate) fn clamp_snapshots(&mut self, project: &Project, old_fps: Option<Seconds>) -> bool {
-        let Some(fps) = project.fps else {
-            return true;
-        };
+        let fps = project.fps;
         let durations: Vec<(u32, Seconds)> = project
             .media
             .iter()
@@ -55,10 +53,19 @@ impl History {
         };
         let batch_start = self.done.len() - batch_len;
 
+        let mut geometry_changed = old_fps != fps;
         let mut old_ok = true;
         for change in &mut self.undone {
             let mut local = Vec::new();
-            if clamp_change(change, active, &media, fps, old_fps, &mut local) {
+            if clamp_change(
+                change,
+                active,
+                &media,
+                fps,
+                old_fps,
+                &mut local,
+                &mut geometry_changed,
+            ) {
                 spans.extend(local);
             } else {
                 old_ok = false;
@@ -66,7 +73,15 @@ impl History {
         }
         for change in &mut self.done[..batch_start] {
             let mut local = Vec::new();
-            if clamp_change(change, active, &media, fps, old_fps, &mut local) {
+            if clamp_change(
+                change,
+                active,
+                &media,
+                fps,
+                old_fps,
+                &mut local,
+                &mut geometry_changed,
+            ) {
                 spans.extend(local);
             } else {
                 old_ok = false;
@@ -77,6 +92,7 @@ impl History {
         } else {
             self.done.drain(0..batch_start);
             self.undone.clear();
+            geometry_changed = true;
             0
         };
 
@@ -84,7 +100,15 @@ impl History {
         let mut kept_batch = 0usize;
         for change in &mut self.done[batch_start..] {
             let mut local = Vec::new();
-            if clamp_change(change, active, &media, fps, old_fps, &mut local) {
+            if clamp_change(
+                change,
+                active,
+                &media,
+                fps,
+                old_fps,
+                &mut local,
+                &mut geometry_changed,
+            ) {
                 spans.extend(local);
                 kept_batch += 1;
             } else {
@@ -99,9 +123,13 @@ impl History {
         // Reanchoring recorded annotations only shortens/drops anchors whose
         // clip/source vanished in every clamped timeline state. Use the union
         // of spans from current and recorded states, not only current tracks:
-        // historical entries may refer to clips that later splits moved.
-        for change in self.done.iter_mut().chain(self.undone.iter_mut()) {
-            filter_annotation_change(change, active, &spans);
+        // historical entries may refer to clips that later splits moved. Skip
+        // it when geometry did not change, so a save never rewrites a deferred
+        // batch's annotation snapshots outside an undoable edit.
+        if geometry_changed {
+            for change in self.done.iter_mut().chain(self.undone.iter_mut()) {
+                filter_annotation_change(change, active, &spans);
+            }
         }
         true
     }
@@ -227,11 +255,11 @@ fn filter_annotation_change(change: &mut Change, active: u32, spans: &[(u32, Sec
             filter_annotations(&mut c.before, spans);
             filter_annotations(&mut c.after, spans);
         }
-        Change::Group(c) => {
-            for child in &mut c.changes {
-                filter_annotation_change(child, active, spans);
-            }
-        }
+        // Grouped action batches defer annotation reconciliation across their
+        // child changes until a later retarget repairs the final state. Their
+        // child snapshots intentionally hold transient annotation lists, so a
+        // save-time geometry clamp must not prune them out of the undo group.
+        Change::Group(_) => {}
         _ => {}
     }
 }
@@ -275,15 +303,28 @@ fn rescale_change(change: &mut Change, old_fps: Option<Seconds>, new_fps: Option
     }
 }
 
+fn clamp_snapshot_track(
+    track: &mut Track,
+    media: &dyn Fn(u32) -> Option<Seconds>,
+    fps: Option<Seconds>,
+) {
+    if let Some(fps) = fps {
+        clamp_to_media(track, media, fps);
+    } else {
+        clamp_sources_to_media(track, media);
+    }
+}
+
 fn clamp_change(
     change: &mut Change,
     active: u32,
     media: &dyn Fn(u32) -> Option<Seconds>,
-    fps: Seconds,
+    fps: Option<Seconds>,
     old_fps: Option<Seconds>,
     spans: &mut Vec<(u32, Seconds, Seconds)>,
+    changed: &mut bool,
 ) -> bool {
-    rescale_change(change, old_fps, Some(fps));
+    rescale_change(change, old_fps, fps);
     match change {
         Change::Track(c) if c.sequence == active => {
             let old_before = Track::with_segments(
@@ -296,15 +337,19 @@ fn clamp_change(
             );
             let mut new_before = old_before.clone();
             let mut new_after = old_after.clone();
-            clamp_to_media(&mut new_before, media, fps);
-            clamp_to_media(&mut new_after, media, fps);
+            clamp_snapshot_track(&mut new_before, media, fps);
+            clamp_snapshot_track(&mut new_after, media, fps);
             if new_before.segments.len() != old_before.segments.len()
                 || new_after.segments.len() != old_after.segments.len()
             {
+                *changed = true;
                 return false;
             }
-            c.before = snapshot_track(&new_before);
-            c.after = snapshot_track(&new_after);
+            let before = snapshot_track(&new_before);
+            let after = snapshot_track(&new_after);
+            *changed |= before != c.before || after != c.after;
+            c.before = before;
+            c.after = after;
             spans.extend(clip_spans(std::slice::from_ref(&new_before)));
             spans.extend(clip_spans(std::slice::from_ref(&new_after)));
             true
@@ -315,10 +360,10 @@ fn clamp_change(
             let mut new_before = old_before.clone();
             let mut new_after = old_after.clone();
             for track in &mut new_before {
-                clamp_to_media(track, media, fps);
+                clamp_snapshot_track(track, media, fps);
             }
             for track in &mut new_after {
-                clamp_to_media(track, media, fps);
+                clamp_snapshot_track(track, media, fps);
             }
             let same_lengths = new_before.len() == old_before.len()
                 && new_after.len() == old_after.len()
@@ -331,22 +376,26 @@ fn clamp_change(
                     .zip(&old_after)
                     .all(|(a, b)| a.segments.len() == b.segments.len());
             if !same_lengths {
+                *changed = true;
                 return false;
             }
+            *changed |= new_before != old_before || new_after != old_after;
             c.before = new_before.clone();
             c.after = new_after.clone();
             spans.extend(clip_spans(&new_before));
             spans.extend(clip_spans(&new_after));
             true
         }
-        Change::Group(c) => c.changes.iter_mut().all(|child| {
-            let mut local = Vec::new();
-            let ok = clamp_change(child, active, media, fps, old_fps, &mut local);
-            if ok {
+        Change::Group(c) => {
+            for child in &mut c.changes {
+                let mut local = Vec::new();
+                if !clamp_change(child, active, media, fps, old_fps, &mut local, changed) {
+                    return false;
+                }
                 spans.extend(local);
             }
-            ok
-        }),
+            true
+        }
         _ => true,
     }
 }

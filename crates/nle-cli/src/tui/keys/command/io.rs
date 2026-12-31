@@ -52,7 +52,9 @@ pub(crate) fn add_command(
         return Some("server owns this project — stop `nile serve` first".to_string());
     }
     if app.project_changed() {
-        let file = app.foreign_file().unwrap_or("a session file").to_string();
+        let file = app
+            .foreign_file()
+            .unwrap_or_else(|| "a session file".to_string());
         return Some(format!("not saved: {file} changed on disk"));
     }
     let playhead = frame_of(app.project.fps.as_ref(), app.playhead);
@@ -99,7 +101,9 @@ pub(crate) fn add_command(
             if let Some(snapshot) = snapshot.take() {
                 app.project.restore_document(snapshot);
             }
-            let file = app.foreign_file().unwrap_or("a session file").to_string();
+            let file = app
+                .foreign_file()
+                .unwrap_or_else(|| "a session file".to_string());
             return Some(format!("not saved: {file} changed on disk"));
         }
         // A recorded pool addition lands on disk before the edit does, so
@@ -237,7 +241,9 @@ pub(crate) fn seek_command(
         Ok(true) => {}
         Ok(false) => {
             app.reload_pending = true;
-            let file = app.foreign_file().unwrap_or("the project file").to_string();
+            let file = app
+                .foreign_file()
+                .unwrap_or_else(|| "the project file".to_string());
             return Some(format!("not saved: {file} changed on disk — reloading"));
         }
         Err(e) => return Some(format!("save failed: {e}")),

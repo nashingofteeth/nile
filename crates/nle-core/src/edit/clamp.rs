@@ -556,7 +556,7 @@ fn snap_named_duration(
 /// rate-less sequence has no frame duration to snap against, but a save must
 /// still not write a clip reading past EOF; this is the media half of
 /// [`clamp_to_media`]. Returns one note per adjusted or dropped segment.
-fn clamp_sources_to_media(
+pub(crate) fn clamp_sources_to_media(
     track: &mut Track,
     media: &dyn Fn(u32) -> Option<Seconds>,
 ) -> Vec<String> {
@@ -792,11 +792,13 @@ pub fn clamp_project(project: &mut Project) -> Vec<String> {
 /// Clamp every sequence, not only the active one, and restore the active
 /// sequence. `Document::save` uses this so a switch cannot leave another
 /// timeline with a clip reading past EOF (its stored state is still written to
-/// the file). Each sequence's stored playhead is clamped to
-/// `[0, last_frame]` too: a negative cursor serializes as `"-5/1"`, which
-/// `parse_rate` refuses, so the file would not load again. The cursor is
-/// session state, so that repair adds no note and never bumps the revision on
-/// its own.
+/// the file). Each clamped sequence's timeline annotations are reconciled
+/// against its before/after tracks (re-anchored or dropped, like an undoable
+/// edit), so a clamp cannot leave a dangling anchor that validation refuses.
+/// Each sequence's stored playhead is clamped to `[0, last_frame]` too: a
+/// negative cursor serializes as `"-5/1"`, which `parse_rate` refuses, so the
+/// file would not load again. The cursor is session state, so that repair
+/// adds no note and never bumps the revision on its own.
 pub fn clamp_project_all(project: &mut Project) -> Vec<String> {
     let active = project.active_id();
     let ids: Vec<u32> = project.sequences.iter().map(|s| s.id).collect();
@@ -810,7 +812,11 @@ pub fn clamp_project_all(project: &mut Project) -> Vec<String> {
         if project.select_sequence(id).is_err() {
             continue;
         }
+        let before_tracks = project.timeline.tracks.clone();
         notes.extend(clamp_project(project));
+        if project.timeline.tracks != before_tracks {
+            notes.extend(clamp_annotations(project, &before_tracks));
+        }
         let last = project.last_frame();
         // Both ends: a negative rational serializes but cannot be read back.
         let cursor = crate::project::SequenceCursor::clamped(project.playhead, last);

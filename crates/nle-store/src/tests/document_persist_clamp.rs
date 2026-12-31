@@ -267,6 +267,111 @@ fn save_survives_snapped_clip_across_gap_beside_transition() {
 }
 
 #[test]
+fn save_clamp_reanchors_or_drops_timeline_annotations() {
+    use nle_core::provenance::{Actor, Provenance};
+
+    let mut p = Project::new();
+    p.fps = Some(Seconds::new(30, 1));
+    let (asset, _) = p
+        .add_asset("/media/red.mp4".into(), probe("10"))
+        .expect("asset");
+    let off_grid = |id| {
+        Segment::Clip(Clip {
+            id,
+            asset,
+            asset_in: Seconds::from_integer(0),
+            asset_out: Seconds::new(301, 100),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+            link: None,
+        })
+    };
+    p.timeline.video_track_mut().unwrap().segments = vec![off_grid(1)];
+    let second = p
+        .add_sequence("Second", Some(Seconds::new(30, 1)), None)
+        .unwrap();
+    p.sequence_mut(second)
+        .unwrap()
+        .timeline
+        .video_track_mut()
+        .unwrap()
+        .segments = vec![off_grid(2)];
+    let anchor = |clip| Anchor::Timeline {
+        start: ClipPoint {
+            clip,
+            source: Seconds::new(601, 200),
+        },
+        end: ClipPoint {
+            clip,
+            source: Seconds::new(601, 200),
+        },
+    };
+    let kept_anchor = |clip| Anchor::Timeline {
+        start: ClipPoint {
+            clip,
+            source: Seconds::new(1, 2),
+        },
+        end: ClipPoint {
+            clip,
+            source: Seconds::new(1, 2),
+        },
+    };
+    let provenance = || Provenance {
+        actor: Actor::Human,
+        at: 0,
+    };
+    let dropped = p
+        .add_annotation(
+            1,
+            AnnotationKind::Marker { text: None },
+            anchor(1),
+            provenance(),
+        )
+        .unwrap();
+    let kept = p
+        .add_annotation(
+            1,
+            AnnotationKind::Marker { text: None },
+            kept_anchor(1),
+            provenance(),
+        )
+        .unwrap();
+    let inactive_dropped = p
+        .add_annotation(
+            second,
+            AnnotationKind::Marker { text: None },
+            anchor(2),
+            provenance(),
+        )
+        .unwrap();
+    p.validate().expect("the loaded shape is valid");
+    p.invariants()
+        .expect("the loaded shape satisfies invariants");
+
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("source.json");
+    p.save(&source).unwrap();
+    let loaded = Project::load(&source).unwrap();
+    assert!(loaded.annotation(dropped).is_some());
+    assert!(loaded.annotation(inactive_dropped).is_some());
+
+    let mut doc = Document::new(loaded);
+    let out = dir.path().join("nle.json");
+    doc.save(&out)
+        .expect("save reconciles clamped annotations across sequences");
+    let saved = Project::load(&out).unwrap();
+    assert!(saved.annotation(dropped).is_none(), "stale anchor dropped");
+    assert!(
+        saved.annotation(inactive_dropped).is_none(),
+        "the inactive sequence's stale anchor is dropped too"
+    );
+    assert!(
+        saved.annotation(kept).is_some(),
+        "a still-valid timeline anchor survives"
+    );
+}
+
+#[test]
 fn reset_history_propagates_a_sidecar_removal_failure() {
     let mut doc = document();
     let dir = tempfile::tempdir().unwrap();

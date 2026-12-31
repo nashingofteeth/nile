@@ -37,6 +37,7 @@ pub(crate) fn persist_playhead(app: &mut App) -> anyhow::Result<bool> {
     app.playhead = app.project.set_playhead(app.playhead);
     app.project.save_project()?;
     app.note_project();
+    app.note_history();
     Ok(true)
 }
 

@@ -109,6 +109,7 @@ mod annotation;
 mod asset;
 mod audio_source;
 mod diff;
+mod fit;
 mod group;
 mod id;
 mod last_frame;

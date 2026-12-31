@@ -179,7 +179,9 @@ fn step_marker(app: &mut App, player: &dyn Mpv, forward: bool) -> String {
         ),
         Ok(false) => {
             app.reload_pending = true;
-            let file = app.foreign_file().unwrap_or("the project file").to_string();
+            let file = app
+                .foreign_file()
+                .unwrap_or_else(|| "the project file".to_string());
             format!("not saved: {file} changed on disk — reloading")
         }
         Err(e) => format!("save failed: {e}"),

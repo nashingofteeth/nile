@@ -368,6 +368,37 @@ fn a_rebuild_bumps_the_revision_once() {
     assert_eq!(doc.revision(), 1);
 }
 
+#[test]
+fn undo_save_keeps_redo_after_restoring_a_loaded_off_grid_clip() {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::new(30, 1));
+    let (asset, _) = p
+        .add_asset("/media/red.mp4".into(), probe("10"))
+        .expect("asset");
+    p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(Clip {
+        id: 1,
+        asset,
+        asset_in: Seconds::from_integer(0),
+        asset_out: Seconds::new(301, 100),
+        speed: Seconds::from_integer(1),
+        effects: Vec::new(),
+        link: None,
+    })];
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("source.json");
+    p.save(&source).unwrap();
+    let loaded = Project::load(&source).unwrap();
+    let mut doc = Document::new(loaded);
+    let out = dir.path().join("nle.json");
+
+    doc.edit(&Action::Split { track: 0, at: 1.0 }, 0.0, &mut None)
+        .unwrap();
+    doc.undo().expect("undo the split");
+    doc.save(&out).expect("save the restored before state");
+    doc.redo()
+        .expect("redo still matches after save clamps the restored back");
+}
+
 /// A rate-less document with one pooled 30000/1001 video asset.
 fn rate_less_document() -> (Document, u32) {
     let mut p = Project::new();

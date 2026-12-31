@@ -14,6 +14,7 @@ use nle_core::time::Seconds;
 use nle_core::{Action, Target};
 
 mod annotation;
+mod audio;
 mod edit;
 mod filmstrip;
 mod grammar;

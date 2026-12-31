@@ -221,10 +221,21 @@ impl Session {
         }
     }
 
-    /// Save only the project (a playhead move, a TUI reload). A foreign save
-    /// that landed after this session loaded is refused, not overwritten; a
-    /// failed write restores the last-saved in-memory baseline.
+    /// Save the project (a playhead move, a TUI reload). When an undo sidecar
+    /// exists it is persisted too: `Document::save` clamps recorded snapshots
+    /// in memory, and a project-only save must not leave the old sidecar on
+    /// disk. With no sidecar this stays project-only and creates none. A
+    /// foreign save that landed after this session loaded is refused, not
+    /// overwritten; a failed write restores the last-saved in-memory baseline.
     pub fn save_project(&mut self) -> Result<(), SessionError> {
+        let has_sidecar = !self.is_remote()
+            && (self.history_stamp.is_some()
+                || self.legacy_history_stamp.is_some()
+                || file_stamp(&Histories::sidecar_path(&self.path)).is_some()
+                || nle_store::state::legacy_history_path(&self.path).exists());
+        if has_sidecar {
+            return self.save_project_and_history();
+        }
         match self.write_project() {
             Ok(()) => {
                 self.refresh_baseline();
@@ -258,6 +269,10 @@ impl Session {
     /// document/histories on any failure. A stale sidecar or history I/O error
     /// therefore leaves disk and memory agreeing on the old state.
     pub fn save_project_and_history(&mut self) -> Result<(), SessionError> {
+        #[cfg(test)]
+        {
+            self.save_pairs += 1;
+        }
         if let Backend::Remote(remote) = &mut self.backend {
             return match remote.take_save_error() {
                 Some(reason) => Err(SessionError::Remote(reason)),
@@ -275,7 +290,11 @@ impl Session {
                 return Err(error.into());
             }
         };
-        let stamps = (self.project_stamp, self.history_stamp);
+        let stamps = (
+            self.project_stamp,
+            self.history_stamp,
+            self.legacy_history_stamp,
+        );
         if let Err(error) = self.write_project() {
             self.restore_baseline_document();
             return Err(error);
@@ -289,6 +308,7 @@ impl Session {
                 let restored = restore_project(&self.path, &before);
                 self.restore_baseline_document();
                 self.history_stamp = stamps.1;
+                self.legacy_history_stamp = stamps.2;
                 match restored {
                     Ok(()) => {
                         // The in-place restore has the old bytes but a fresh
@@ -319,6 +339,7 @@ impl Session {
                 .reset_history(&self.path)
                 .expect("reset history in test helper");
             self.history_stamp = None;
+            self.legacy_history_stamp = None;
         }
         self.refresh_baseline();
     }

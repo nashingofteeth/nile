@@ -120,6 +120,7 @@ fn file_stamp(path: &Path) -> Option<FileStamp> {
 pub struct WriteGuard {
     project: Option<FileStamp>,
     history: Option<FileStamp>,
+    legacy_history: Option<FileStamp>,
 }
 
 impl WriteGuard {
@@ -127,13 +128,15 @@ impl WriteGuard {
         Self {
             project: file_stamp(path),
             history: file_stamp(&Histories::sidecar_path(path)),
+            legacy_history: file_stamp(&nle_store::state::legacy_history_path(path)),
         }
     }
 
-    /// Refuse when either shared file moved since [`Self::capture`]. A
-    /// missing project is a change too when one existed at capture, so a
-    /// mutation cannot silently recreate a deleted file; a project created
-    /// from nothing still captures and saves `None`.
+    /// Refuse when either shared file (including the legacy adjacent history
+    /// sidecar) moved since [`Self::capture`]. A missing project is a change
+    /// too when one existed at capture, so a mutation cannot silently recreate
+    /// a deleted file; a project created from nothing still captures and
+    /// saves `None`.
     pub fn check(&self, path: &Path) -> Result<(), SessionError> {
         let project = file_stamp(path);
         if project != self.project {
@@ -142,6 +145,10 @@ impl WriteGuard {
         let sidecar = Histories::sidecar_path(path);
         if file_stamp(&sidecar) != self.history {
             return Err(SessionError::Stale(sidecar.display().to_string()));
+        }
+        let legacy = nle_store::state::legacy_history_path(path);
+        if file_stamp(&legacy) != self.legacy_history {
+            return Err(SessionError::Stale(legacy.display().to_string()));
         }
         Ok(())
     }
@@ -155,13 +162,28 @@ pub(crate) fn action_touches_register(action: &Action) -> bool {
 }
 
 /// Check the guard, then save the project. The raw-path counterpart of
-/// `Session::save_project`.
+/// `Session::save_project`: when an undo sidecar exists, clamp and persist it
+/// alongside the project (loading it first if the caller started with an
+/// empty document history); without one, leave the save project-only.
 pub fn save_with_guard(
     doc: &mut Document,
     path: &Path,
     guard: &mut WriteGuard,
 ) -> Result<(), SessionError> {
     guard.check(path)?;
+    if guard.history.is_some() || guard.legacy_history.is_some() {
+        let empty = doc
+            .histories()
+            .state()
+            .stacks
+            .values()
+            .all(|stack| stack.done.is_empty() && stack.undone.is_empty());
+        if empty {
+            let histories = Histories::load_project_or_empty(path)?;
+            doc.set_histories(histories);
+        }
+        return save_project_and_history_with_guard(doc, path, guard);
+    }
     doc.save(path)?;
     // Our own project save must not read as foreign to a later sidecar save.
     guard.project = file_stamp(path);
@@ -189,12 +211,14 @@ pub fn save_project_and_history_with_guard(
     match history_result {
         Ok(()) => {
             guard.history = file_stamp(&Histories::sidecar_path(path));
+            guard.legacy_history = file_stamp(&nle_store::state::legacy_history_path(path));
             Ok(())
         }
         Err(error) => {
             let restored = restore_project_if_unchanged(path, saved_project, &before);
             guard.project = file_stamp(path);
             guard.history = file_stamp(&Histories::sidecar_path(path));
+            guard.legacy_history = file_stamp(&nle_store::state::legacy_history_path(path));
             match restored {
                 Ok(()) => Err(error),
                 Err(rollback) => Err(SessionError::Io(std::io::Error::other(format!(
@@ -228,6 +252,9 @@ pub struct Session {
     /// a call, so a stale apply conflicts instead of overwriting the edit.
     project_stamp: Option<FileStamp>,
     history_stamp: Option<FileStamp>,
+    /// The legacy adjacent history sidecar stamp too: a load may read it
+    /// without migrating, so a foreign edit or creation there is stale too.
+    legacy_history_stamp: Option<FileStamp>,
     /// The register sidecar as we last read/wrote it; a different stamp is a
     /// file writer's yank and must not be clobbered by our next save.
     register_stamp: Option<FileStamp>,
@@ -242,6 +269,9 @@ pub struct Session {
     /// Failed saves restore this pair so a rolled-back disk write never leaves
     /// a mutated in-memory project/history behind.
     baseline: Option<DocumentSnapshot>,
+    /// Test-only count of paired project/history save attempts.
+    #[cfg(test)]
+    pub(crate) save_pairs: usize,
 }
 
 impl Session {
@@ -271,10 +301,13 @@ impl Session {
                 path: path.to_path_buf(),
                 project_stamp: None,
                 history_stamp: None,
+                legacy_history_stamp: None,
                 register_stamp: None,
                 register_saved: None,
                 register_touched: false,
                 baseline: None,
+                #[cfg(test)]
+                save_pairs: 0,
             }),
             Ok(None) => match Self::load(path) {
                 Ok(session) => Ok(session),
@@ -302,10 +335,13 @@ impl Session {
                 path: path.to_path_buf(),
                 project_stamp: None,
                 history_stamp: None,
+                legacy_history_stamp: None,
                 register_stamp: None,
                 register_saved: None,
                 register_touched: false,
                 baseline: None,
+                #[cfg(test)]
+                save_pairs: 0,
             }),
             Ok(None) if readonly => Self::load_readonly_with_legacy(path),
             Ok(None) => Self::load(path),
@@ -324,6 +360,7 @@ impl Session {
         let register_stamp = file_stamp(&register_path(&path));
         let project_stamp = file_stamp(&path);
         let history_stamp = file_stamp(&Histories::sidecar_path(&path));
+        let legacy_history_stamp = file_stamp(&nle_store::state::legacy_history_path(&path));
         let mut session = Self {
             backend: Backend::Direct {
                 document: Document::with_histories(project, histories),
@@ -332,10 +369,13 @@ impl Session {
             path,
             project_stamp,
             history_stamp,
+            legacy_history_stamp,
             register_stamp,
             register_saved,
             register_touched: false,
             baseline: None,
+            #[cfg(test)]
+            save_pairs: 0,
         };
         session.refresh_baseline();
         session
@@ -372,10 +412,13 @@ impl Session {
             path: path.to_path_buf(),
             project_stamp: file_stamp(path),
             history_stamp: file_stamp(&Histories::sidecar_path(path)),
+            legacy_history_stamp: file_stamp(&nle_store::state::legacy_history_path(path)),
             register_stamp,
             register_saved,
             register_touched: false,
             baseline: None,
+            #[cfg(test)]
+            save_pairs: 0,
         };
         session.refresh_baseline();
         Ok(session)
@@ -391,6 +434,8 @@ impl Session {
         }
         file_stamp(&self.path) != self.project_stamp
             || file_stamp(&Histories::sidecar_path(&self.path)) != self.history_stamp
+            || file_stamp(&nle_store::state::legacy_history_path(&self.path))
+                != self.legacy_history_stamp
     }
 
     /// A save may only write a project it loaded (or a genuinely new project
@@ -417,10 +462,13 @@ impl Session {
         }
         let sidecar = Histories::sidecar_path(&self.path);
         if file_stamp(&sidecar) != self.history_stamp {
-            Err(SessionError::Stale(sidecar.display().to_string()))
-        } else {
-            Ok(())
+            return Err(SessionError::Stale(sidecar.display().to_string()));
         }
+        let legacy = nle_store::state::legacy_history_path(&self.path);
+        if file_stamp(&legacy) != self.legacy_history_stamp {
+            return Err(SessionError::Stale(legacy.display().to_string()));
+        }
+        Ok(())
     }
 
     /// Adopt the project, sidecars and register now on disk when a foreign
@@ -445,12 +493,14 @@ impl Session {
         let register_saved = register.clone();
         let project_stamp = file_stamp(&self.path);
         let history_stamp = file_stamp(&Histories::sidecar_path(&self.path));
+        let legacy_history_stamp = file_stamp(&nle_store::state::legacy_history_path(&self.path));
         let register_stamp = file_stamp(&register_path(&self.path));
         let mut document = Document::with_histories(project, histories);
         document.set_actor(actor);
         self.backend = Backend::Direct { document, register };
         self.project_stamp = project_stamp;
         self.history_stamp = history_stamp;
+        self.legacy_history_stamp = legacy_history_stamp;
         self.register_stamp = register_stamp;
         self.register_saved = register_saved;
         self.register_touched = false;
