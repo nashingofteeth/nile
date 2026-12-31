@@ -13,7 +13,7 @@ use super::super::util::{
     video_track_index,
 };
 use super::super::{Batch, EditError, EditOp};
-use super::blend::trim_beside_blend_on;
+use super::blend::{trim_beside_blend_on, trim_blend_on};
 use super::finish_trim;
 use super::gap::{ripple_gap_in_at, ripple_gap_out_at, shrink_gap_region};
 use super::target::{TrimRoute, consume_segment, consume_span, edge_span, route_at};
@@ -170,6 +170,11 @@ pub(crate) fn trim_in_at_on(
             t,
             ripple,
         );
+    }
+
+    if matches!(track.segments[si], Segment::Transition(_)) {
+        return trim_blend_on(project, ti, t, false)?
+            .ok_or_else(|| EditError::NothingToTrim(stamp(project, &t)));
     }
 
     if ripple {
@@ -351,6 +356,11 @@ pub(crate) fn trim_out_at_on(
 
     if let Segment::Adjustment(adjustment) = &track.segments[si] {
         return trim_adjustment_out(project, track, ti, si, adjustment, t, ripple);
+    }
+
+    if matches!(track.segments[si], Segment::Transition(_)) {
+        return trim_blend_on(project, ti, t, true)?
+            .ok_or_else(|| EditError::NothingToTrim(stamp(project, &t)));
     }
 
     if ripple {

@@ -850,6 +850,25 @@ fn a_trim_at_a_blends_outer_edge_never_deletes_the_neighbour_clip() {
 }
 
 #[test]
+fn model_trim_in_and_out_through_blend_move_it() {
+    for (out, ripple) in [(false, false), (true, false), (false, true), (true, true)] {
+        let mut p = clip_pair();
+        let add = add_transition(&p, 0, 3.0, TransitionKind::Dissolve, Seconds::new(1, 1));
+        History::default().apply(&mut p, add.unwrap(), 0).unwrap();
+        let batch = match (out, ripple) {
+            (false, false) => trim_in(&p, 2.5),
+            (true, false) => trim_out(&p, 2.5),
+            (false, true) => trim_in_ripple(&p, 2.5),
+            _ => trim_out_ripple(&p, 2.5),
+        };
+        History::default().apply(&mut p, batch.unwrap(), 0).unwrap();
+        let track = p.timeline.video_track().unwrap();
+        assert_eq!(track.segments[1].duration(), Seconds::new(1, 2));
+        assert_eq!(track.end(), Seconds::from_integer(5));
+    }
+}
+
+#[test]
 fn a_trim_at_a_blends_own_edge_still_removes_the_blend() {
     // `o` at the blend's start and `i` at its end are the blend's own edges:
     // the transition (not a clip) is removed.
