@@ -41,6 +41,7 @@ mod sequences_panel;
 mod settings_panel;
 mod status;
 mod sync;
+mod sync_legacy;
 mod sync_persistence;
 mod transcript_panel;
 mod transition_form;
