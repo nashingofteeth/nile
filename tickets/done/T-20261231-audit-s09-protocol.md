@@ -73,3 +73,4 @@ Verification (final tree): `serve_protocol` 15 passed, `serve_socket_backpressur
 `scripts/standards-boundaries.sh` (plus `--self-test`), `scripts/tickets.sh
 check` and `git diff --check` passed. Quick gate (`scripts/check.sh --quick`)
 was not run per slice instruction; primary session runs it before merge.
+- Quick gate (`scripts/check.sh --quick`): 5,097 passed, 0 failed, 0 ignored.
