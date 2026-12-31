@@ -47,4 +47,4 @@ and ATEM `clip_for` rational addition at extreme `--fps`.
   expectation_tolerance_overflow_refuses, huge_text_and_adjustment_durations_refuse,
   atem_extreme_fps_clip_span_refuses}`.
 - Focused tests: core lib 1,126 passed, 0 failed; hostile_audit_coverage 11 passed, 0 failed.
-- Quick gate: pending (`scripts/check.sh --quick`).
+- Quick gate (`scripts/check.sh --quick`): 5,069 passed, 0 failed, 0 ignored.
