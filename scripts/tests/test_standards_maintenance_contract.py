@@ -93,6 +93,32 @@ class StandardsMaintenanceContract(unittest.TestCase):
             rule["enforced_by"],
         )
 
+    def test_agents_13_and_14_cite_clamp_and_select_sequence_guards(self):
+        by_id = {r["id"]: r for r in rules()}
+        refs13 = by_id["AGENTS.13"]["enforced_by"]
+        for expected in (
+            "test:crates/nle-cli/tests/behaviour_project.rs::"
+            "a_sub_frame_video_clip_is_dropped_with_a_note",
+            "test:crates/nle-cli/tests/hostile_project.rs::hostile_frame_fields",
+            "test:crates/nle-store/src/tests/document_persist.rs::"
+            "save_clamps_a_clip_that_reads_past_its_media",
+            "test:crates/nle-core/src/edit/tests/history/edits.rs::"
+            "edit_tracks_clamps_clip_bounds_before_recording",
+        ):
+            self.assertIn(expected, refs13)
+        refs14 = by_id["AGENTS.14"]["enforced_by"]
+        for expected in (
+            "test:crates/nle-cli/tests/behaviour_sequence.rs::"
+            "cli_undo_follows_the_active_sequence",
+            "test:crates/nle-cli/tests/hostile_project.rs::"
+            "migrate_refuses_an_invalid_active_without_panicking",
+            "test:crates/nle-store/src/tests/document_persist.rs::"
+            "save_clamps_sequences_that_are_not_active",
+            "test:crates/nle-core/src/document/tests/sequence.rs::"
+            "undo_is_scoped_to_the_active_sequence",
+        ):
+            self.assertIn(expected, refs14)
+
     def test_agents_23_cites_pool_and_gap_guards(self):
         rule = next(r for r in rules() if r["id"] == "AGENTS.23")
         refs = rule["enforced_by"]
@@ -606,10 +632,12 @@ class StandardsMaintenanceContract(unittest.TestCase):
                     "fn bad(p: &std::path::Path) {"
                     f" let _ = {call}; }}\n"
                 )
-            (repo / "crates/nle-protocol/src/good_metadata.rs").write_text(
-                "struct Wire;\n"
-                "impl Wire { fn metadata(&self) {} }\n"
-                "fn ok(w: &Wire) { w.metadata(); }\n"
+            (repo / "crates/nle-protocol/src/bad_alias_ufcs.rs").write_text(
+                "use std::path::Path as P;\n"
+                "fn bad(p: &P) { let _ = P::exists(p); }\n"
+            )
+            (repo / "crates/nle-protocol/src/bad_metadata_x.rs").write_text(
+                "fn bad(x: &std::path::Path) { let _ = x.metadata(); }\n"
             )
             result = run_boundaries(repo)
             self.assertNotEqual(result.returncode, 0, result.stdout)
@@ -620,7 +648,8 @@ class StandardsMaintenanceContract(unittest.TestCase):
             self.assertIn("bad_probe.rs", result.stderr)
             for name in calls:
                 self.assertIn(f"bad_ufcs_{name}.rs", result.stderr)
-            self.assertNotIn("good_metadata.rs", result.stderr)
+            self.assertIn("bad_alias_ufcs.rs", result.stderr)
+            self.assertIn("bad_metadata_x.rs", result.stderr)
 
     def test_boundary_guard_scans_expert_build_scripts(self):
         with tempfile.TemporaryDirectory() as td:
@@ -678,6 +707,15 @@ class StandardsMaintenanceContract(unittest.TestCase):
             (repo / "crates/nle-core/src/bad_io_alias.rs").write_text(
                 "use std::io as i;\nfn bad() { let _ = i::stdin(); }\n"
             )
+            (repo / "crates/nle-core/src/bad_io_glob.rs").write_text(
+                "use std::io::*;\nfn bad() { let _ = stdin(); }\n"
+            )
+            (repo / "crates/nle-core/src/bad_io_group_glob.rs").write_text(
+                "use std::io::{self, *};\nfn bad() { let _ = stderr(); }\n"
+            )
+            (repo / "crates/nle-core/src/bad_io_bare.rs").write_text(
+                "fn bad() { let _ = stdout(); }\n"
+            )
             (repo / "crates/nle-core/src/good_macro.rs").write_text(
                 'const V: &str = env!("CARGO_PKG_VERSION");\n'
                 'const O: Option<&str> = option_env!("X");\n'
@@ -693,6 +731,9 @@ class StandardsMaintenanceContract(unittest.TestCase):
                 "bad_env_glob.rs",
                 "bad_stdio.rs",
                 "bad_io_alias.rs",
+                "bad_io_glob.rs",
+                "bad_io_group_glob.rs",
+                "bad_io_bare.rs",
             ):
                 self.assertIn(name, result.stderr)
             self.assertIn("nle-core must not exit the process", result.stderr)

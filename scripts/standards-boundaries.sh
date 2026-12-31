@@ -320,6 +320,21 @@ EOF
   expect_fail "nle-core glob-imported env reader"
   restore
 
+  printf 'use std::io::*;\nfn bad() { let _ = stdin(); }\n' \
+    > "$tmp/crates/nle-core/src/bad.rs"
+  expect_fail "nle-core direct io glob import"
+  restore
+
+  printf 'use std::io::{self, *};\nfn bad() { let _ = stderr(); }\n' \
+    > "$tmp/crates/nle-core/src/bad.rs"
+  expect_fail "nle-core group io glob import"
+  restore
+
+  printf 'fn bad() { let _ = stdout(); }\n' \
+    > "$tmp/crates/nle-core/src/bad.rs"
+  expect_fail "nle-core bare stdio call"
+  restore
+
   cat > "$tmp/crates/nle-core/src/bad.rs" <<'EOF'
 fn ok() {}
 #[cfg(test)]
@@ -474,9 +489,14 @@ EOF
   expect_fail "nle-protocol UFCS Path::try_exists probe"
   restore
 
-  printf 'struct Wire;\nimpl Wire { fn metadata(&self) {} }\nfn ok(w: &Wire) { w.metadata(); }\n' \
+  printf 'use std::path::Path as P;\nfn bad(p: &P) { let _ = P::exists(p); }\n' \
     > "$tmp/crates/nle-protocol/src/bad.rs"
-  expect_pass "non-Path metadata method"
+  expect_fail "nle-protocol aliased UFCS Path::exists probe"
+  restore
+
+  printf 'fn bad(x: &std::path::Path) { let _ = x.metadata(); }\n' \
+    > "$tmp/crates/nle-protocol/src/bad.rs"
+  expect_fail "nle-protocol arbitrary receiver metadata probe"
   restore
 
   printf 'fn bad() { let _ = Command::new("ffmpeg"); }\n' \
@@ -1629,20 +1649,14 @@ NILE_CRATES = (
     "nile-mcp",
 )
 PATH_METHOD_PROBE = (
-    r"\.(?:exists|try_exists|is_file|is_dir|canonicalize|symlink_metadata|read_link)\s*\("
+    r"\.(?:exists|try_exists|is_file|is_dir|metadata|canonicalize|"
+    r"symlink_metadata|read_link)\s*\("
 )
 PATH_UFCS_PROBE = (
-    r"\bPath\s*::\s*(?:exists|try_exists|is_file|is_dir|metadata|"
+    r"\b(?:[A-Za-z_]\w*\s*::\s*)+(?:exists|try_exists|is_file|is_dir|metadata|"
     r"canonicalize|symlink_metadata|read_link)\s*\("
 )
-PATH_METADATA_PROBE = (
-    r"(?:\bPath\s*::\s*new\s*\([^()]*\)|\bPathBuf\s*::\s*(?:from|new)\s*\([^()]*\)|"
-    r"\b(?:[A-Za-z_]\w*[Pp]ath\w*|[Pp]ath\w*|p|file|dir|target|root|entry))"
-    r"\s*\.\s*metadata\s*\("
-)
-PATH_PROBE_PATTERN = (
-    rf"(?:{PATH_METHOD_PROBE}|{PATH_UFCS_PROBE}|{PATH_METADATA_PROBE})"
-)
+PATH_PROBE_PATTERN = rf"(?:{PATH_METHOD_PROBE}|{PATH_UFCS_PROBE})"
 def crate_sources(crate: str) -> list[Path]:
     base = root / "crates" / crate
     paths = list(sorted((base / "src").rglob("*.rs"))) if (base / "src").is_dir() else []
@@ -1742,6 +1756,10 @@ for crate in NILE_CRATES:
                     "nle-core must not glob-import std::io",
                 ),
                 (
+                    r"\bstd\s*::\s*io\s*::\s*\*",
+                    "nle-core must not glob-import std::io",
+                ),
+                (
                     r"\bstd\s*::\s*\{[^}]*\bio\s+as\b",
                     "nle-core must not alias std::io",
                 ),
@@ -1756,6 +1774,10 @@ for crate in NILE_CRATES:
                 (
                     r"\bstd\s*::\s*io\s*::\s*\{[^}]*(?:stdin|stdout|stderr)\b",
                     "nle-core must not import process stdio handles",
+                ),
+                (
+                    r"\b(?:stdin|stdout|stderr)\s*\(",
+                    "nle-core must not use process stdio handles",
                 ),
             ]:
                 m = re.search(pattern, core_text)

@@ -89,14 +89,14 @@ id = "AGENTS.13"
 statement = "Every write path clamps clips to media: Document::save before writing and History::apply after every batch."
 kind = "enforced"
 doc = "AGENTS.md#model-invariants"
-enforced_by = ["test:crates/nle-cli/tests/hostile_project.rs::a_non_utf8_import_path_is_refused_before_any_write", "test:crates/nle-cli/tests/behaviour_project.rs::init_refuses_when_resetting_history_fails_and_leaves_project"]
+enforced_by = ["test:crates/nle-cli/tests/behaviour_project.rs::a_sub_frame_video_clip_is_dropped_with_a_note", "test:crates/nle-cli/tests/hostile_project.rs::hostile_frame_fields", "test:crates/nle-store/src/tests/document_persist.rs::save_clamps_a_clip_that_reads_past_its_media", "test:crates/nle-core/src/edit/tests/history/edits.rs::edit_tracks_clamps_clip_bounds_before_recording"]
 
 [[rule]]
 id = "AGENTS.14"
 statement = "Sequences switch via Document::select_sequence (undo too) and Document::save clamps every sequence."
 kind = "enforced"
 doc = "AGENTS.md#model-invariants"
-enforced_by = ["test:crates/nle-cli/tests/behaviour_sequence.rs::sequence_audio_settings_round_trip_and_undo", "test:crates/nle-cli/tests/hostile_project.rs::hostile_sequence_shapes"]
+enforced_by = ["test:crates/nle-cli/tests/behaviour_sequence.rs::cli_undo_follows_the_active_sequence", "test:crates/nle-cli/tests/hostile_project.rs::migrate_refuses_an_invalid_active_without_panicking", "test:crates/nle-store/src/tests/document_persist.rs::save_clamps_sequences_that_are_not_active", "test:crates/nle-core/src/document/tests/sequence.rs::undo_is_scoped_to_the_active_sequence"]
 
 [[rule]]
 id = "AGENTS.15"
@@ -1289,7 +1289,7 @@ id = "PITFALLS.annotations.028"
 statement = "The protocol expectation report path must be absolute and exist."
 kind = "enforced"
 doc = "docs/pitfalls/annotations.md#expectations"
-enforced_by = ["test:crates/nle-cli/tests/serve_analysis.rs::annotation_list_and_add_over_the_protocol", "test:crates/nle-protocol/tests/wire_call.rs::the_checks_helper_sends_and_decodes_the_report", "test:crates/nle-cli/src/cmd/import/tests.rs::resolve_group_part_tries_the_path_then_the_media_dir_then_the_pool"]
+enforced_by = ["test:crates/nle-cli/tests/serve_analysis.rs::annotation_list_and_add_over_the_protocol", "test:crates/nle-protocol/tests/wire_call.rs::the_checks_helper_sends_and_decodes_the_report", "test:crates/nle-cli/src/cmd/import/tests.rs::validate_import_paths_refuses_only_the_non_utf8_member"]
 
 [[rule]]
 id = "PITFALLS.annotations.029"
@@ -1492,7 +1492,7 @@ id = "PITFALLS.crop-keyframes.009"
 statement = "Rendering: one stack compiler, frame-aligned passes."
 kind = "enforced"
 doc = "docs/pitfalls/crop-keyframes.md#effect-keyframes"
-enforced_by = ["test:crates/nle-ffmpeg/src/graph/tests/effects.rs::an_offset_resolves_against_the_assets_frame", "test:crates/nle-cli/tests/behaviour_keyed.rs::a_keyed_zoom_exports_with_per_frame_sizes", "test:crates/nle-cli/tests/behaviour_effects.rs::a_keyed_crop_and_keyed_eq_and_scale_render_one_stack", "test:crates/nle-core/src/action/tests/parse.rs::a_quoted_path_is_one_argument"]
+enforced_by = ["test:crates/nle-ffmpeg/src/graph/tests/effects.rs::an_offset_resolves_against_the_assets_frame", "test:crates/nle-cli/tests/behaviour_keyed.rs::a_keyed_zoom_exports_with_per_frame_sizes", "test:crates/nle-cli/tests/behaviour_effects.rs::a_keyed_crop_and_keyed_eq_and_scale_render_one_stack", "test:crates/nle-core/src/action/tests/parse.rs::crop_after_scale_resolves_against_the_scaled_picture"]
 
 [[rule]]
 id = "PITFALLS.crop-keyframes.010"
@@ -2353,7 +2353,7 @@ id = "PITFALLS.protocol.003"
 statement = "segment is one of the Clip, Gap or Transition wire shapes."
 kind = "enforced"
 doc = "docs/pitfalls/protocol.md#action-vocabulary"
-enforced_by = ["test:crates/nle-core/src/action/tests/wire.rs::gap_and_transition_lengths_keep_their_units", "test:crates/nle-cli/tests/hostile_ids.rs::a_symlinked_project_directory_shares_one_state_dir", "test:crates/nle-cli/tests/behaviour_preview.rs::a_fade_at_a_clip_gap_seam_exports_through_black"]
+enforced_by = ["test:crates/nle-core/src/action/tests/wire.rs::gap_and_transition_lengths_keep_their_units", "test:crates/nle-cli/tests/hostile_ids.rs::duplicate_other_ids_refuse_load_before_any_edit", "test:crates/nle-cli/tests/behaviour_preview.rs::a_fade_at_a_clip_gap_seam_exports_through_black"]
 
 [[rule]]
 id = "PITFALLS.protocol.004"
@@ -2675,7 +2675,7 @@ id = "PITFALLS.sequences.020"
 statement = "sequence audio sets normalize/fades on the active sequence as undoable Change::Audio; negative fades refuse."
 kind = "enforced"
 doc = "docs/pitfalls/sequences.md#front-ends"
-enforced_by = ["test:crates/nle-cli/tests/behaviour_sequence.rs::sequence_audio_source_sets_and_validates", "test:crates/nle-cli/tests/serve_sequence.rs::a_failed_sequence_use_does_not_change_the_reported_active_sequence", "test:crates/nle-cli/tests/serve_sequence_preset.rs::sequence_preset_round_trips_through_the_server", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs::entering_on_the_active_row_just_closes", "test:crates/nle-cli/src/tui/tests/command/sequence.rs::sequence_audio_command_sets_prints_and_undoes", "test:crates/nle-cli/src/tui/tests/settings_panel.rs::s_opens_the_settings_panel_with_the_active_sequence_summary"]
+enforced_by = ["test:crates/nle-cli/tests/behaviour_sequence.rs::sequence_audio_source_sets_and_validates", "test:crates/nle-cli/tests/serve_sequence.rs::sequence_audio_round_trips_through_the_server", "test:crates/nle-cli/tests/serve_sequence_preset.rs::sequence_preset_round_trips_through_the_server", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs::entering_on_the_active_row_just_closes", "test:crates/nle-cli/src/tui/tests/command/sequence.rs::sequence_audio_command_sets_prints_and_undoes", "test:crates/nle-cli/src/tui/tests/settings_panel.rs::s_opens_the_settings_panel_with_the_active_sequence_summary"]
 
 [[rule]]
 id = "PITFALLS.sequences.021"
@@ -2724,7 +2724,7 @@ id = "PITFALLS.sequences.027"
 statement = "The source and copy share the media pool, but not their timelines or undo stacks."
 kind = "enforced"
 doc = "docs/pitfalls/sequences.md#derived-sequences"
-enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs::undo_is_scoped_to_the_active_sequence", "test:crates/nle-core/src/project/tests/sequence.rs::sequences_keep_their_own_settings_and_timelines", "test:crates/nle-core/src/document/tests/editing.rs::annotation_undo_is_scoped_to_its_sequence", "test:crates/nle-store/src/tests/history_sidecar.rs::sidecar_round_trips_both_stacks", "test:crates/nle-cli/tests/behaviour_sequence.rs::two_sequences_export_at_their_own_sizes", "test:crates/nle-cli/tests/serve_sequence.rs::protocol_undo_is_scoped_to_the_active_sequence", "test:crates/nle-cli/tests/serve_sequence_preset.rs::sequence_preset_round_trips_through_the_server", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs::the_panel_lists_rows_names_markers_and_the_selected_details", "test:crates/nle-cli/src/tui/tests/command/sequence.rs::sequence_command_switches_undo_and_adds", "test:crates/nle-cli/src/tui/tests/settings_panel.rs::s_opens_the_settings_panel_with_the_active_sequence_summary"]
+enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs::undo_is_scoped_to_the_active_sequence", "test:crates/nle-core/src/project/tests/sequence.rs::sequences_keep_their_own_settings_and_timelines", "test:crates/nle-core/src/document/tests/editing.rs::annotation_undo_is_scoped_to_its_sequence", "test:crates/nle-store/src/tests/history_sidecar.rs::sidecar_round_trips_both_stacks", "test:crates/nle-cli/tests/behaviour_sequence.rs::two_sequences_export_at_their_own_sizes", "test:crates/nle-cli/tests/serve_sequence.rs::sequence_derive_round_trips_through_the_server", "test:crates/nle-cli/tests/serve_sequence_preset.rs::sequence_preset_round_trips_through_the_server", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs::the_panel_lists_rows_names_markers_and_the_selected_details", "test:crates/nle-cli/src/tui/tests/command/sequence.rs::sequence_command_switches_undo_and_adds", "test:crates/nle-cli/src/tui/tests/settings_panel.rs::s_opens_the_settings_panel_with_the_active_sequence_summary"]
 
 [[rule]]
 id = "PITFALLS.sequences.028"
@@ -2745,7 +2745,7 @@ id = "PITFALLS.sequences.030"
 statement = "Expectations are copied, with fresh annotation ids and the copy's sequence id."
 kind = "enforced"
 doc = "docs/pitfalls/sequences.md#derived-sequences"
-enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs::deriving_a_sequence_starts_a_fresh_history_and_bumps_revision", "test:crates/nle-core/src/project/tests/sequence.rs::a_derived_sequence_copies_the_timeline_but_starts_its_own_session", "test:crates/nle-core/src/document/tests/editing.rs::annotation_undo_is_scoped_to_its_sequence", "test:crates/nle-store/src/tests/history_sidecar.rs::an_old_adjacent_history_is_copied_into_the_state_directory", "test:crates/nle-cli/tests/behaviour_sequence.rs::sequence_preset_pins_inherits_and_repairs_a_legacy_derived_copy", "test:crates/nle-cli/tests/serve_sequence.rs::sequence_list_use_and_add_round_trip", "test:crates/nle-cli/tests/serve_sequence_preset.rs::sequence_preset_round_trips_through_the_server", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs::enter_switches_to_the_selected_sequence_and_closes", "test:crates/nle-cli/src/tui/tests/command/sequence.rs::sequence_derive_copies_without_switching", "test:crates/nle-cli/src/tui/tests/settings_panel.rs::s_opens_the_settings_panel_with_the_active_sequence_summary"]
+enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs::deriving_a_sequence_starts_a_fresh_history_and_bumps_revision", "test:crates/nle-core/src/project/tests/sequence.rs::a_derived_sequence_copies_the_timeline_but_starts_its_own_session", "test:crates/nle-core/src/document/tests/editing.rs::annotation_undo_is_scoped_to_its_sequence", "test:crates/nle-store/src/tests/history_sidecar.rs::an_old_adjacent_history_is_copied_into_the_state_directory", "test:crates/nle-cli/tests/behaviour_sequence.rs::sequence_preset_pins_inherits_and_repairs_a_legacy_derived_copy", "test:crates/nle-cli/tests/serve_sequence.rs::sequence_derive_round_trips_through_the_server", "test:crates/nle-cli/tests/serve_sequence_preset.rs::sequence_preset_round_trips_through_the_server", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs::enter_switches_to_the_selected_sequence_and_closes", "test:crates/nle-cli/src/tui/tests/command/sequence.rs::sequence_derive_copies_without_switching", "test:crates/nle-cli/src/tui/tests/settings_panel.rs::s_opens_the_settings_panel_with_the_active_sequence_summary"]
 
 [[rule]]
 id = "PITFALLS.sequences.031"
@@ -2801,7 +2801,7 @@ id = "PITFALLS.sequences.038"
 statement = "Regeneration replaces the target history with an empty stack because old entries name a dead timeline."
 kind = "enforced"
 doc = "docs/pitfalls/sequences.md#regenerating-a-derived-sequence"
-enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs::regenerating_resets_the_target_history_and_is_not_undoable", "test:crates/nle-core/src/project/tests/sequence.rs::forced_regeneration_discards_manual_edits_and_target_annotations", "test:crates/nle-core/src/document/tests/editing.rs::timeline_ranges_resolve_both_ends_and_refuse_a_reverse", "test:crates/nle-store/src/tests/history_sidecar.rs::an_old_adjacent_history_is_copied_into_the_state_directory", "test:crates/nle-cli/tests/behaviour_sequence.rs::sequence_derive_copies_the_timeline_and_keeps_edits_separate", "test:crates/nle-cli/tests/serve_sequence.rs::sequence_list_use_and_add_round_trip", "test:crates/nle-cli/tests/serve_sequence_preset.rs::sequence_preset_round_trips_through_the_server", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs::an_empty_snapshot_shows_the_empty_state", "test:crates/nle-cli/src/tui/tests/command/sequence.rs::sequence_regenerate_gates_manual_edits_and_force_resets_the_stack", "test:crates/nle-cli/src/tui/tests/settings_panel.rs::s_opens_the_settings_panel_with_the_active_sequence_summary"]
+enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs::regenerating_resets_the_target_history_and_is_not_undoable", "test:crates/nle-core/src/project/tests/sequence.rs::forced_regeneration_discards_manual_edits_and_target_annotations", "test:crates/nle-core/src/document/tests/editing.rs::timeline_ranges_resolve_both_ends_and_refuse_a_reverse", "test:crates/nle-store/src/tests/history_sidecar.rs::an_old_adjacent_history_is_copied_into_the_state_directory", "test:crates/nle-cli/tests/behaviour_sequence.rs::sequence_derive_copies_the_timeline_and_keeps_edits_separate", "test:crates/nle-cli/tests/serve_sequence.rs::sequence_regenerate_round_trips_and_gates_manual_edits", "test:crates/nle-cli/tests/serve_sequence_preset.rs::sequence_preset_round_trips_through_the_server", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs::an_empty_snapshot_shows_the_empty_state", "test:crates/nle-cli/src/tui/tests/command/sequence.rs::sequence_regenerate_gates_manual_edits_and_force_resets_the_stack", "test:crates/nle-cli/src/tui/tests/settings_panel.rs::s_opens_the_settings_panel_with_the_active_sequence_summary"]
 
 [[rule]]
 id = "PITFALLS.sequences.039"
