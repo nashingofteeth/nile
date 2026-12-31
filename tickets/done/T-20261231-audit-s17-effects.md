@@ -120,8 +120,7 @@ each sampled frame even though it reads the legacy authored pass planner
     adjustment geometry even under `stretch`.
   - F01.4: removed the stale pending-gate lines; quick gate below is the
     pre-review run.
-- Quick gate (`scripts/check.sh --quick`): 5,075 passed, 0 failed, 0 ignored
-  before the review fixes; rerun pending the primary session after these
+- Quick gate (`scripts/check.sh --quick`): 5,078 passed, 0 failed, 0 ignored
   review fixes (not run in this slice).
 - Review-fix verification observed: `cargo test -p nle-core --lib` 1,134
   passed, 0 failed; `cargo test -p nle-ffmpeg --lib` 157 passed, 0 failed;
