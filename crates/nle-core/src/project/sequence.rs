@@ -617,12 +617,23 @@ impl Project {
     }
 
     /// Set a sequence's fit. Returns `false` when it already had it, so a
-    /// no-op cannot bump the revision or manual-edit count.
+    /// no-op cannot bump the revision or manual-edit count. On a derived
+    /// sequence the fit is pinned in the origin spec, so regeneration keeps
+    /// it instead of following the source; a same-value set still pins it.
     pub fn set_fit(&mut self, id: u32, fit: Fit) -> Result<bool, ProjectError> {
         let sequence = self
             .sequence_mut(id)
             .ok_or(ProjectError::SequenceNotFound(id))?;
         let changed = sequence.fit != fit;
+        if let SequenceOrigin::Derived { spec, .. } = &mut sequence.origin {
+            let object = spec.as_object_mut().ok_or_else(|| {
+                ProjectError::SequenceSpec(id, "the spec is not a JSON object".to_string())
+            })?;
+            object.insert(
+                "fit".to_string(),
+                serde_json::to_value(fit).expect("a Fit serialises"),
+            );
+        }
         sequence.fit = fit;
         Ok(changed)
     }
