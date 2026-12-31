@@ -151,6 +151,7 @@ fn spawn_args(
     let mut args = vec![
         "--no-config".to_string(),
         "--hwdec=auto-safe".to_string(),
+        // Stdio stays inherited; --no-terminal is what keeps mpv off the TUI.
         "--no-terminal".to_string(),
         "--idle=yes".to_string(),         // stay alive before/after files
         "--keep-open=always".to_string(), // at EOF: pause at the end, don't quit
@@ -755,8 +756,11 @@ mod tests {
                 "the window must fit and stay centred ({framed}): {args:?}"
             );
         }
+        assert!(
+            args.iter().any(|arg| arg == "--no-terminal"),
+            "stdio is inherited, not captured; --no-terminal keeps mpv off the TUI: {args:?}"
+        );
         for shared in [
-            "--no-terminal",
             "--idle=yes",
             "--keep-open=always",
             "--pause",
