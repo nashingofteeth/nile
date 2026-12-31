@@ -400,6 +400,9 @@ impl MpvPlayer {
     }
 
     fn load_audio(&self, url: &str, start: Option<f64>, audio: Option<&Path>) {
+        if let Ok(mut st) = self.state.lock() {
+            begin_load(&mut st);
+        }
         if let Ok(mut pending) = self.pending_audio.lock() {
             *pending = audio.map(Path::to_path_buf);
         }
@@ -621,7 +624,7 @@ fn read_loop(
                             }
                         }
                         "end-file" => {
-                            st.file_loaded = false;
+                            begin_load(&mut st);
                             if let Some(r) = reason
                                 && r != "eof"
                                 && r != "stop"
@@ -636,6 +639,16 @@ fn read_loop(
             }
         }
     }
+}
+
+/// A load request or end-file invalidates the previous file's clock: clear
+/// the per-file fields so a failed load after EOF cannot leave stale eof or
+/// position for the TUI to sync.
+fn begin_load(st: &mut PlaybackState) {
+    st.time_pos = None;
+    st.duration = None;
+    st.eof = false;
+    st.file_loaded = false;
 }
 
 fn apply_property(st: &mut PlaybackState, name: Option<&str>, data: Option<serde_json::Value>) {
@@ -751,6 +764,42 @@ mod tests {
 
         drop(mpv_write);
         let _ = handle.join();
+    }
+
+    #[test]
+    fn end_file_clears_stale_position_and_eof() {
+        use std::io::Write;
+        use std::os::unix::net::UnixStream;
+
+        let (nile_read, mut mpv_write) = UnixStream::pair().unwrap();
+        let (nile_write, _mpv_read) = UnixStream::pair().unwrap();
+        let state = Arc::new(Mutex::new(PlaybackState::default()));
+        let pending = Arc::new(Mutex::new(None));
+        let loop_state = Arc::clone(&state);
+        let loop_pending = Arc::clone(&pending);
+        let handle =
+            std::thread::spawn(move || read_loop(nile_read, nile_write, loop_state, loop_pending));
+        mpv_write
+            .write_all(
+                b"{\"event\":\"property-change\",\"name\":\"time-pos\",\"data\":12.5}\n\
+                  {\"event\":\"property-change\",\"name\":\"duration\",\"data\":20.0}\n\
+                  {\"event\":\"property-change\",\"name\":\"eof-reached\",\"data\":true}\n\
+                  {\"event\":\"file-loaded\"}\n\
+                  {\"event\":\"end-file\",\"reason\":\"error\"}\n",
+            )
+            .unwrap();
+        drop(mpv_write);
+        handle.join().unwrap();
+        let st = state.lock().unwrap();
+        assert_eq!(st.time_pos, None, "end-file clears the stale position");
+        assert_eq!(st.duration, None, "end-file clears the stale duration");
+        assert!(!st.eof, "end-file clears the stale EOF flag");
+        assert!(!st.file_loaded);
+        assert_eq!(
+            st.last_error.as_deref(),
+            Some("playback ended: error"),
+            "an error end keeps its notice"
+        );
     }
 
     #[test]
