@@ -369,6 +369,49 @@ fn direct_run_action(code: &str) -> bool {
     false
 }
 
+/// Aliased imports of the core edit/action modules or `Document`/`EditOp`
+/// bind a new name that hides the boundary call from literal scans.
+fn aliased_core_imports(code: &str) -> Vec<String> {
+    let mut aliases = Vec::new();
+    for (token, label) in [
+        ("edit", "edit"),
+        ("action", "action"),
+        ("Document", "Document"),
+        ("EditOp", "EditOp"),
+    ] {
+        let direct = format!("use nle_core::{token} as");
+        if code.contains(&direct) {
+            aliases.push(label.to_string());
+        }
+    }
+    let mut rest = code;
+    while let Some(at) = rest.find("use nle_core::{") {
+        let start = at + "use nle_core::{".len();
+        let end = rest[start..]
+            .find('}')
+            .map(|off| start + off)
+            .unwrap_or(rest.len());
+        for item in rest[start..end].split(',') {
+            let mut words = item.split_whitespace();
+            let head = words.next().unwrap_or("");
+            if words.next() == Some("as") {
+                for (token, label) in [
+                    ("edit", "edit"),
+                    ("action", "action"),
+                    ("Document", "Document"),
+                    ("EditOp", "EditOp"),
+                ] {
+                    if head == token {
+                        aliases.push(label.to_string());
+                    }
+                }
+            }
+        }
+        rest = &rest[end..];
+    }
+    aliases
+}
+
 fn production_sources(dir: &Path, root: &Path, out: &mut Vec<(String, String)>) {
     for entry in std::fs::read_dir(dir).expect("read src") {
         let path = entry.expect("entry").path();
@@ -410,7 +453,7 @@ fn scan_sources(sources: &[(String, String)]) -> Vec<String> {
                 violations.push(format!("{rel}: raw .apply on `{receiver}`"));
             }
         }
-        for item in referenced_edit_items(&code)
+        for item in referenced_edit_items(&compact)
             .into_iter()
             .chain(referenced_edit_module_items(&compact))
         {
@@ -420,17 +463,22 @@ fn scan_sources(sources: &[(String, String)]) -> Vec<String> {
                 violations.push(format!("{rel}: direct edit::{item}"));
             }
         }
-        if (direct_run_action(&code) || compact.contains("action.run_action"))
+        if (direct_run_action(&compact) || compact.contains("action.run_action"))
             && !allowed_forbidden.contains(&"action::run_action")
         {
             violations.push(format!("{rel}: direct action::run_action"));
         }
-        for (alias, compact_alias) in [
-            ("use nle_core::edit as", "usenle_core::editas"),
-            ("use nle_core::action as", "usenle_core::actionas"),
+        for alias in aliased_core_imports(&code) {
+            violations.push(format!("{rel}: aliased core import ({alias})"));
+        }
+        for (token, label) in [
+            ("edit", "edit"),
+            ("action", "action"),
+            ("Document", "Document"),
+            ("EditOp", "EditOp"),
         ] {
-            if code.contains(alias) || compact.contains(compact_alias) {
-                violations.push(format!("{rel}: aliased core import ({alias})"));
+            if compact.contains(&format!("usenle_core::{token}as")) {
+                violations.push(format!("{rel}: aliased core import ({label})"));
             }
         }
     }
@@ -538,6 +586,43 @@ fn the_session_boundary_guard_catches_direct_core_mutations_and_queries() {
         (
             "spaced alias import",
             "use nle_core::edit  as  e; fn f() { e.delete_under(&p, 0.0); }",
+        ),
+        ("spaced wildcard edit import", "use nle_core::edit :: *;"),
+        (
+            "spaced brace edit import",
+            "use nle_core::edit :: { delete_under };",
+        ),
+        (
+            "spaced module edit call",
+            "use nle_core::edit; fn f() { edit :: delete_under(&p, 0.0); }",
+        ),
+        (
+            "spaced brace action import",
+            "use nle_core::action :: { run_action, Action };",
+        ),
+        (
+            "spaced wildcard action import",
+            "use nle_core::action :: *;",
+        ),
+        (
+            "module action run_action",
+            "use nle_core::action; fn f() { action.run_action(&mut p, &mut h, &mut None, a, 0.0); }",
+        ),
+        (
+            "brace group edit alias",
+            "use nle_core::{edit as e}; fn f() { e.delete_under(&p, 0.0); }",
+        ),
+        (
+            "brace group action alias",
+            "use nle_core::{action as a}; fn f() { a::run_action(&mut p, &mut h, &mut None, a, 0.0); }",
+        ),
+        (
+            "aliased Document apply",
+            "use nle_core::Document as D; fn f() { D::apply(batch, 0); }",
+        ),
+        (
+            "aliased EditOp",
+            "use nle_core::EditOp as E; fn f() { E::Replace; }",
         ),
     ] {
         let violations = scan_sources(&[("cmd/fake.rs".to_string(), source.to_string())]);
