@@ -9,7 +9,9 @@
 //!
 //! Renders go to a temporary directory and only publish after a strict
 //! preflight and a successful core export; stale span files from a previous
-//! bake disappear with the replaced directory.
+//! bake disappear with the replaced directory. Publishing is transactional
+//! across the media directory and the OTIO output: the previous media is
+//! moved aside and restored if the OTIO write fails.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -27,41 +29,95 @@ use nle_ffmpeg::{AudioCodec, Encoder, ExportSpec, export_quiet, probe};
 pub(super) struct Baked {
     /// The project to serialize; the active sequence is the requested one.
     pub(super) project: Project,
-    /// Assets whose final media path is published only by [`Baked::publish`].
+    /// Assets whose final media path is published only by
+    /// [`Baked::publish_and_write`].
     pub(super) baked_assets: BTreeSet<u32>,
     temp_dir: Option<PathBuf>,
     final_dir: PathBuf,
+    /// Previous final media directory moved aside until the output commits.
+    backup_dir: Option<PathBuf>,
+    /// Whether `final_dir` currently holds newly published media.
+    published_dir: bool,
+    /// True once output and media are committed; Drop then only sweeps temp.
+    committed: bool,
 }
 
 impl Baked {
-    /// Publish the rendered media directory and sweep any stale previous one.
-    pub(super) fn publish(&mut self) -> Result<()> {
-        if let Some(temp) = self.temp_dir.as_ref() {
-            if self.final_dir.exists() {
-                std::fs::remove_dir_all(&self.final_dir).with_context(|| {
-                    format!("removing stale baked media {}", self.final_dir.display())
-                })?;
-            }
-            std::fs::rename(temp, &self.final_dir)
-                .with_context(|| format!("publishing baked media {}", self.final_dir.display()))?;
-            self.temp_dir = None;
-        } else if self.final_dir.exists() {
-            std::fs::remove_dir_all(&self.final_dir).with_context(|| {
-                format!("removing stale baked media {}", self.final_dir.display())
-            })?;
+    fn new(
+        project: Project,
+        baked_assets: BTreeSet<u32>,
+        temp_dir: Option<PathBuf>,
+        final_dir: PathBuf,
+    ) -> Self {
+        Self {
+            project,
+            baked_assets,
+            temp_dir,
+            final_dir,
+            backup_dir: None,
+            published_dir: false,
+            committed: false,
         }
+    }
+
+    /// Atomically publish the rendered media directory and the OTIO output.
+    /// The previous media directory is moved aside first, the new media is
+    /// published, the output is written atomically, and only then is the
+    /// backup removed. Any failure restores the previous media directory.
+    pub(super) fn publish_and_write(&mut self, output: &Path, bytes: &[u8]) -> Result<()> {
+        self.backup_dir = move_media_to_backup(&self.final_dir)?;
+        if let Some(temp) = self.temp_dir.as_ref() {
+            if let Err(error) = std::fs::rename(temp, &self.final_dir) {
+                self.rollback_publish();
+                return Err(error).with_context(|| {
+                    format!("publishing baked media {}", self.final_dir.display())
+                });
+            }
+            self.temp_dir = None;
+            self.published_dir = true;
+        }
+        if let Err(error) = super::write_atomic(output, bytes) {
+            self.rollback_publish();
+            return Err(error);
+        }
+        self.commit_publish();
         Ok(())
     }
 
-    /// Remove published media when the subsequent OTIO write fails.
-    pub(super) fn cleanup_published(&mut self) {
-        if self.temp_dir.is_none()
-            && let Err(error) = std::fs::remove_dir_all(&self.final_dir)
+    /// Remove newly published media and restore the previous directory.
+    fn rollback_publish(&mut self) {
+        if self.published_dir {
+            if let Err(error) = std::fs::remove_dir_all(&self.final_dir)
+                && error.kind() != std::io::ErrorKind::NotFound
+            {
+                crate::say_err!(
+                    "warning: could not remove baked media {}: {error}",
+                    self.final_dir.display()
+                );
+            }
+            self.published_dir = false;
+        }
+        if let Some(backup) = self.backup_dir.take()
+            && let Err(error) = std::fs::rename(&backup, &self.final_dir)
+        {
+            crate::say_err!(
+                "warning: could not restore previous baked media {} from {}: {error}",
+                self.final_dir.display(),
+                backup.display()
+            );
+        }
+    }
+
+    /// Keep the committed media/output and discard the previous backup.
+    fn commit_publish(&mut self) {
+        self.committed = true;
+        if let Some(backup) = self.backup_dir.take()
+            && let Err(error) = std::fs::remove_dir_all(&backup)
             && error.kind() != std::io::ErrorKind::NotFound
         {
             crate::say_err!(
-                "warning: could not remove baked media {}: {error}",
-                self.final_dir.display()
+                "warning: could not remove previous baked media {}: {error}",
+                backup.display()
             );
         }
     }
@@ -69,10 +125,47 @@ impl Baked {
 
 impl Drop for Baked {
     fn drop(&mut self) {
+        if !self.committed {
+            self.rollback_publish();
+        }
         if let Some(temp) = self.temp_dir.take() {
             let _ = std::fs::remove_dir_all(temp);
         }
     }
+}
+
+/// Move an existing final media directory to a unique sibling backup.
+fn move_media_to_backup(final_dir: &Path) -> Result<Option<PathBuf>> {
+    if !final_dir.exists() {
+        return Ok(None);
+    }
+    let parent = final_dir.parent().unwrap_or_else(|| Path::new("."));
+    let name = final_dir
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "otio-media".into());
+    let seed = media_seed();
+    for attempt in 0..100u32 {
+        let backup = parent.join(format!(
+            "{name}.bak-{}-{seed}-{attempt}",
+            std::process::id()
+        ));
+        if backup.exists() {
+            continue;
+        }
+        match std::fs::rename(final_dir, &backup) {
+            Ok(()) => return Ok(Some(backup)),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => {
+                return Err(error)
+                    .with_context(|| format!("backing up baked media {}", final_dir.display()));
+            }
+        }
+    }
+    bail!(
+        "could not back up baked media directory {}",
+        final_dir.display()
+    )
 }
 
 /// Build a temporary clone of `project` with every effect-bearing video span
@@ -104,12 +197,7 @@ pub(super) fn bake_effect_spans(
     let final_dir = parent.join(format!(".{stem}.otio-media"));
     let spans = effect_spans(&selected.timeline);
     if spans.is_empty() {
-        return Ok(Baked {
-            project: selected,
-            baked_assets: BTreeSet::new(),
-            temp_dir: None,
-            final_dir,
-        });
+        return Ok(Baked::new(selected, BTreeSet::new(), None, final_dir));
     }
 
     // Refuse non-bakeable lossy features before rendering anything. Effects
@@ -203,12 +291,12 @@ pub(super) fn bake_effect_spans(
         baked_assets.insert(asset);
         cursor = end;
     }
-    Ok(Baked {
-        project: selected,
+    Ok(Baked::new(
+        selected,
         baked_assets,
-        temp_dir: Some(temp_dir.into_path()),
+        Some(temp_dir.into_path()),
         final_dir,
-    })
+    ))
 }
 
 /// Owns the in-progress render directory so early `?` errors remove it too.
@@ -251,11 +339,15 @@ fn clear_effects(project: &mut Project) {
     }
 }
 
-fn make_temp_media_dir(parent: &Path, stem: &str) -> Result<PathBuf> {
-    let seed = SystemTime::now()
+fn media_seed() -> u128 {
+    SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_nanos())
-        .unwrap_or(0);
+        .unwrap_or(0)
+}
+
+fn make_temp_media_dir(parent: &Path, stem: &str) -> Result<PathBuf> {
+    let seed = media_seed();
     for attempt in 0..100u32 {
         let path = parent.join(format!(
             ".{stem}.otio-media.tmp-{}-{seed}-{attempt}",

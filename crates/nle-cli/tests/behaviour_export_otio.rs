@@ -417,6 +417,47 @@ fn export_otio_bake_uses_deliverable_keyed_quality() {
 }
 
 #[test]
+fn export_otio_bake_write_failure_preserves_previous_media() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&["effect", "scale", "--clip", "1", "--w", "80", "--h", "80"]);
+    s.ok(&["effect", "scale", "--clip", "3", "--w", "80", "--h", "80"]);
+    s.ok(&["export-otio", "out.otio", "--bake-effects"]);
+    let old_span = s.file(".out.otio-media/span-000.mp4");
+    let old_bytes = std::fs::read(&old_span).expect("previous span media");
+    assert!(s.file(".out.otio-media/span-001.mp4").exists());
+
+    // The next bake would publish only span-000; make the OTIO write fail by
+    // replacing the output file with a directory.
+    s.ok(&["effect", "rm", "--clip", "3", "--index", "0"]);
+    std::fs::remove_file(s.file("out.otio")).unwrap();
+    std::fs::create_dir(s.file("out.otio")).unwrap();
+    let out = s.run(&["export-otio", "out.otio", "--bake-effects"]);
+    assert!(!out.status.success(), "the OTIO write must fail");
+
+    assert_eq!(
+        std::fs::read(&old_span).expect("restored span media"),
+        old_bytes,
+        "the previous span-000 media is restored byte-for-byte"
+    );
+    assert!(
+        s.file(".out.otio-media/span-001.mp4").exists(),
+        "the previous media directory is restored whole"
+    );
+    let leftovers: Vec<String> = std::fs::read_dir(s.path())
+        .unwrap()
+        .filter_map(|entry| entry.ok())
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.starts_with(".out.otio-media"))
+        .collect();
+    assert_eq!(
+        leftovers,
+        vec![".out.otio-media".to_string()],
+        "no temp or backup media directories remain: {leftovers:?}"
+    );
+}
+
+#[test]
 fn export_otio_round_trips_a_literal_percent_hex_filename() {
     let s = Sandbox::new();
     std::fs::copy(s.file("red.mp4"), s.file("clip%20name.mp4")).expect("copy media");

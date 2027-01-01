@@ -67,14 +67,9 @@ pub(crate) fn cmd_export_otio(
     if output == Path::new("-") {
         say!("{}", export.json.trim_end_matches('\n'));
     } else {
-        if let Some(baked) = baked.as_mut() {
-            baked.publish()?;
-        }
-        if let Err(error) = write_atomic(output, export.json.as_bytes()) {
-            if let Some(baked) = baked.as_mut() {
-                baked.cleanup_published();
-            }
-            return Err(error);
+        match baked.as_mut() {
+            Some(baked) => baked.publish_and_write(output, export.json.as_bytes())?,
+            None => write_atomic(output, export.json.as_bytes())?,
         }
         say!(
             "✓ exported {} — {} track(s), {} clip(s), {} warning(s)",
