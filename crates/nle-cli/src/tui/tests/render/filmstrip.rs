@@ -84,3 +84,67 @@ fn filmstrip_rows_need_the_live_preview() {
         }
     }
 }
+
+// A wide-character title in a filmstrip text band must occupy its exact
+// cells: continuation cells are skipped when spans are built, so the hard
+// cut dividers drawn underneath stay on the quantizer's columns.
+#[test]
+fn wide_text_band_keeps_filmstrip_dividers_on_marker_col() {
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+    use ratatui::widgets::Block;
+    let mut p = asset_project();
+    let a = p.media[0].id;
+    let clip = |id| {
+        TimelineSegment::Clip(Clip {
+            id,
+            asset: a,
+            asset_in: Seconds::from_integer(0),
+            asset_out: Seconds::from_integer(2),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+            link: None,
+        })
+    };
+    p.timeline.tracks[0].segments = vec![
+        clip(1),
+        TimelineSegment::Text(nle_core::timeline::TextSegment {
+            id: 2,
+            duration: Seconds::from_integer(2),
+            text: "日本語テスト".into(),
+            style: nle_core::timeline::TextStyle::default(),
+        }),
+        clip(3),
+    ];
+    let mut app = App::new(p, temp_project_path("wide-filmstrip"));
+    app.loaded = true;
+    app.filmstrip_enabled = true;
+    app.preview_enabled = true;
+    app.playhead = 4.0;
+    let width = 60u16;
+    let rect = Rect {
+        x: 0,
+        y: 0,
+        width,
+        height: 8,
+    };
+    let mut term = Terminal::new(TestBackend::new(width, 8)).unwrap();
+    term.draw(|f| render_timeline(f, rect, &app)).unwrap();
+    let buf = term.backend().buffer().clone();
+    let inner = Block::bordered().inner(rect);
+    let total = app.total();
+    let cut_col = |cut: f64| inner.x + marker_col(cut, total, inner.width);
+    let mut want = vec![cut_col(2.0), cut_col(4.0)];
+    want.sort_unstable();
+    for y in 2..6u16 {
+        let divider_cols: Vec<u16> = (0..width)
+            .filter(|&x| buf[(x, y)].symbol() == "▏")
+            .collect();
+        assert_eq!(
+            divider_cols,
+            want,
+            "filmstrip row {y} dividers stay on their cut columns:\n{}",
+            grid(&buf)
+        );
+    }
+}

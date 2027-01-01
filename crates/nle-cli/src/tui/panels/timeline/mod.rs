@@ -2,6 +2,7 @@
 //! same quantizer as the playhead (`marker_col`).
 
 use ratatui::Frame;
+use ratatui::buffer::CellWidth;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -339,12 +340,12 @@ fn draw_filmstrip_rows(
     let text_style = Style::default().fg(Color::Black).bg(Color::Green);
     let adj_style = Style::default().fg(Color::Black).bg(Color::Yellow);
     let placeholder = Style::default().bg(Color::Rgb(0, 64, 64));
-    let mut lines: Vec<Vec<(char, Style)>> = (0..rows)
-        .map(|_| vec![(' ', gap_style); bar.width as usize])
+    let mut lines: Vec<Vec<FilmCell>> = (0..rows)
+        .map(|_| vec![Some((" ".into(), gap_style)); bar.width as usize])
         .collect();
 
     let mut cum = 0.0;
-    for seg in &track.segments {
+    for (i, seg) in track.segments.iter().enumerate() {
         let start = cum;
         cum += secs(&seg.duration());
         if start >= view_end - 1e-9 {
@@ -356,26 +357,38 @@ fn draw_filmstrip_rows(
         } else {
             view.col(cum, bar.width)
         };
+        // A hard divider overwrites the segment's first cell; leave it free
+        // so a wide band glyph cannot start there and lose its continuation.
+        let reserve = i > 0
+            && !matches!(
+                track.segments.get(i - 1),
+                Some(TimelineSegment::Transition(_))
+            );
+        let band = if reserve {
+            x0.saturating_add(1).min(x1)..x1
+        } else {
+            x0..x1
+        };
         match seg {
             TimelineSegment::Gap(_) => {
                 for x in x0..x1 {
                     for line in &mut lines {
-                        line[x as usize] = (' ', gap_style);
+                        line[x as usize] = Some((" ".into(), gap_style));
                     }
                 }
             }
             TimelineSegment::Transition(_) => {
                 for x in x0..x1 {
                     for line in &mut lines {
-                        line[x as usize] = (' ', trans_style);
+                        line[x as usize] = Some((" ".into(), trans_style));
                     }
                 }
             }
             TimelineSegment::Text(t) => {
-                draw_text_band(&mut lines, x0..x1, &t.text, text_style);
+                draw_text_band(&mut lines, band, &t.text, text_style);
             }
             TimelineSegment::Adjustment(a) => {
-                draw_text_band(&mut lines, x0..x1, &format!("adj #{}", a.id), adj_style);
+                draw_text_band(&mut lines, band, &format!("adj #{}", a.id), adj_style);
             }
             TimelineSegment::Clip(c) => {
                 let key = FilmstripKey::new(c.asset, &c.asset_in, &c.asset_out);
@@ -384,13 +397,13 @@ fn draw_filmstrip_rows(
                 for x in x0..x1 {
                     let Some(strip) = app.filmstrips.get(&key) else {
                         for line in &mut lines {
-                            line[x as usize] = (' ', placeholder);
+                            line[x as usize] = Some((" ".into(), placeholder));
                         }
                         continue;
                     };
                     if span <= 0.0 {
                         for line in &mut lines {
-                            line[x as usize] = (' ', placeholder);
+                            line[x as usize] = Some((" ".into(), placeholder));
                         }
                         continue;
                     }
@@ -408,7 +421,7 @@ fn draw_filmstrip_rows(
                         } else {
                             (dim_color(top), dim_color(bottom))
                         };
-                        line[x as usize] = ('▀', Style::default().fg(fg).bg(bg));
+                        line[x as usize] = Some(("▀".into(), Style::default().fg(fg).bg(bg)));
                     }
                 }
             }
@@ -423,7 +436,8 @@ fn draw_filmstrip_rows(
             Line::from(
                 cells
                     .into_iter()
-                    .map(|(ch, style)| Span::styled(ch.to_string(), style))
+                    .flatten()
+                    .map(|(symbol, style)| Span::styled(symbol, style))
                     .collect::<Vec<_>>(),
             )
         })
@@ -433,12 +447,12 @@ fn draw_filmstrip_rows(
 
 /// Mirror the label row's hard cut dividers on the filmstrip rows; a
 /// transition boundary stays soft because the blend band carries its colour.
-fn draw_filmstrip_dividers(
-    lines: &mut [Vec<(char, Style)>],
-    track: &Track,
-    view: Viewport,
-    bar: Rect,
-) {
+/// One filmstrip cell. `None` is the continuation cell of the preceding
+/// wide glyph; building spans skips it so the glyph keeps its cells without
+/// shifting later dividers.
+type FilmCell = Option<(String, Style)>;
+
+fn draw_filmstrip_dividers(lines: &mut [Vec<FilmCell>], track: &Track, view: Viewport, bar: Rect) {
     let view_end = view.start + view.span;
     let mut cum = 0.0;
     for (i, seg) in track.segments.iter().enumerate() {
@@ -453,7 +467,10 @@ fn draw_filmstrip_dividers(
             if !soft {
                 let x = view.col(start, bar.width) as usize;
                 for line in lines.iter_mut() {
-                    line[x] = ('▏', Style::default().fg(Color::DarkGray).bg(Color::Black));
+                    line[x] = Some((
+                        "▏".into(),
+                        Style::default().fg(Color::DarkGray).bg(Color::Black),
+                    ));
                 }
             }
         }
@@ -461,21 +478,39 @@ fn draw_filmstrip_dividers(
 }
 
 /// A text segment draws its first line as a label band on the filmstrip row;
-/// the monitor shows the rendered title.
+/// the monitor shows the rendered title. Graphemes are placed by display
+/// width, with continuation cells skipped so wide glyphs never shift the
+/// row's cut dividers.
 fn draw_text_band(
-    lines: &mut [Vec<(char, Style)>],
+    lines: &mut [Vec<FilmCell>],
     columns: std::ops::Range<u16>,
     text: &str,
     style: Style,
 ) {
-    let label: Vec<char> = text.lines().next().unwrap_or("").chars().collect();
-    let start = columns.start;
-    for x in columns {
-        let ch = label.get((x - start) as usize).copied().unwrap_or(' ');
-        for (r, line) in lines.iter_mut().enumerate() {
-            let at = if r == 0 { ch } else { ' ' };
-            line[x as usize] = (at, style);
+    let start = columns.start as usize;
+    let end = columns.end as usize;
+    for x in start..end {
+        for line in lines.iter_mut() {
+            line[x] = Some((" ".into(), style));
         }
+    }
+    let Some(line) = lines.first_mut() else {
+        return;
+    };
+    let mut col = start;
+    for g in Span::raw(text.lines().next().unwrap_or("")).styled_graphemes(Style::default()) {
+        let gw = g.symbol.cell_width() as usize;
+        if gw == 0 {
+            continue;
+        }
+        if col + gw > end {
+            break;
+        }
+        line[col] = Some((g.symbol.to_string(), style));
+        for offset in 1..gw {
+            line[col + offset] = None;
+        }
+        col += gw;
     }
 }
 
