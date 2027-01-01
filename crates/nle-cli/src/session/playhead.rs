@@ -33,6 +33,7 @@ pub struct MediaAnchor {
 pub enum AnchoredSegment {
     Text(u32),
     Adjustment(u32),
+    Sequence(u32),
     Transition(u32),
 }
 
@@ -94,7 +95,8 @@ fn segment_ending_at(track: &Track, t: Seconds) -> Option<usize> {
                 Segment::Gap(_)
                 | Segment::Transition(_)
                 | Segment::Text(_)
-                | Segment::Adjustment(_) => return Some(i),
+                | Segment::Adjustment(_)
+                | Segment::Sequence(_) => return Some(i),
             }
         }
     }
@@ -148,6 +150,14 @@ pub fn edit_anchor(project: &Project, playhead: f64, ti: usize) -> Option<Anchor
             left: clip_before(track, idx),
             right: clip_after(track, idx),
             dur: a.duration,
+        })),
+        Segment::Sequence(n) => Some(Anchor::Gap(GapAnchor {
+            start: secs_f64(&track.start_of(idx)),
+            at,
+            anchored: Some(AnchoredSegment::Sequence(n.id)),
+            left: clip_before(track, idx),
+            right: clip_after(track, idx),
+            dur: n.duration(),
         })),
         Segment::Gap(g) => Some(Anchor::Gap(GapAnchor {
             start: secs_f64(&track.start_of(idx)),
@@ -228,6 +238,7 @@ fn anchor_survives(track: &Track, g: &GapAnchor) -> bool {
         return track.segments.iter().any(|s| match (anchored, s) {
             (AnchoredSegment::Text(id), Segment::Text(t)) => t.id == id,
             (AnchoredSegment::Adjustment(id), Segment::Adjustment(a)) => a.id == id,
+            (AnchoredSegment::Sequence(id), Segment::Sequence(n)) => n.id == id,
             (AnchoredSegment::Transition(id), Segment::Transition(t)) => t.id == id,
             _ => false,
         });

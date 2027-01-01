@@ -280,7 +280,8 @@ impl Project {
                 Segment::Gap(_)
                 | Segment::Transition(_)
                 | Segment::Text(_)
-                | Segment::Adjustment(_) => None,
+                | Segment::Adjustment(_)
+                | Segment::Sequence(_) => None,
             });
             if let Some(fps) = fps {
                 check_sequence_fps(self.active_id(), fps)?;
@@ -294,7 +295,8 @@ impl Project {
                 Segment::Gap(_)
                 | Segment::Transition(_)
                 | Segment::Text(_)
-                | Segment::Adjustment(_) => None,
+                | Segment::Adjustment(_)
+                | Segment::Sequence(_) => None,
             });
             if let Some((width, height)) = size {
                 self.video = Some(VideoSettings { width, height });

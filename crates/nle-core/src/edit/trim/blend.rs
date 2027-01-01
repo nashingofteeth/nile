@@ -71,7 +71,7 @@ pub(super) fn dispatch_edge(
         }
         // Text and adjustment trims clamp to one visible frame and ripple
         // like a clip.
-        Segment::Text(_) | Segment::Adjustment(_) => {
+        Segment::Text(_) | Segment::Adjustment(_) | Segment::Sequence(_) => {
             if out {
                 if ripple {
                     trim_out_ripple_at_on(project, track, index, edge)

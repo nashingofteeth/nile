@@ -185,6 +185,93 @@ fn transition_other_neighbour(
 /// Trim a straddled follower's head to `t`, or absorb it whole when under
 /// a frame would remain. A straddled gap simply shrinks to its uncovered
 /// remainder. Appends to `ops`/`absorbed`.
+#[allow(clippy::too_many_arguments)]
+fn absorb_text_edge(
+    project: &Project,
+    ti: usize,
+    index: usize,
+    start: Seconds,
+    t: Seconds,
+    text: crate::timeline::TextSegment,
+    head: bool,
+    ops: &mut Vec<EditOp>,
+    absorbed: &mut Vec<String>,
+) -> Result<(), EditError> {
+    let end = checked_time_add(&start, &text.duration)?;
+    let remainder = if head {
+        checked_time_sub(&end, &t)?
+    } else {
+        checked_time_sub(&t, &start)?
+    };
+    if at_least_a_frame(project, &remainder).is_err() {
+        absorbed.push(format!("text #{}", text.id));
+        ops.push(EditOp::Remove {
+            track: ti,
+            index,
+            segment: Segment::Text(text),
+        });
+        return Ok(());
+    }
+    let mut after = text.clone();
+    after.duration = remainder;
+    absorbed.push(format!("trimmed text #{}", text.id));
+    ops.push(EditOp::Replace {
+        track: ti,
+        index,
+        before: Segment::Text(text),
+        after: Segment::Text(after),
+    });
+    Ok(())
+}
+
+/// Trim a straddled nested window from its head or tail, or absorb it whole
+/// when under one frame would remain.
+#[allow(clippy::too_many_arguments)]
+fn absorb_nested_edge(
+    project: &Project,
+    ti: usize,
+    index: usize,
+    start: Seconds,
+    t: Seconds,
+    nested: crate::timeline::NestedSequence,
+    head: bool,
+    ops: &mut Vec<EditOp>,
+    absorbed: &mut Vec<String>,
+) -> Result<(), EditError> {
+    let dur = nested
+        .checked_duration()
+        .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+    let end = checked_time_add(&start, &dur)?;
+    let remainder = if head {
+        checked_time_sub(&end, &t)?
+    } else {
+        checked_time_sub(&t, &start)?
+    };
+    if at_least_a_frame(project, &remainder).is_err() {
+        absorbed.push(format!("nested sequence #{}", nested.id));
+        ops.push(EditOp::Remove {
+            track: ti,
+            index,
+            segment: Segment::Sequence(nested),
+        });
+        return Ok(());
+    }
+    let removed = if head {
+        checked_time_sub(&t, &start)?
+    } else {
+        Seconds::from_integer(0)
+    };
+    let after = nested.trimmed(removed, remainder)?;
+    absorbed.push(format!("trimmed nested sequence #{}", nested.id));
+    ops.push(EditOp::Replace {
+        track: ti,
+        index,
+        before: Segment::Sequence(nested),
+        after: Segment::Sequence(after),
+    });
+    Ok(())
+}
+
 pub(in crate::edit) fn trim_or_absorb_head(
     project: &Project,
     ti: usize,
@@ -245,26 +332,10 @@ pub(in crate::edit) fn trim_or_absorb_head(
         }
         Segment::Clip(c) => straddled_clip_head(project, ti, index, start, t, c, ops, absorbed),
         Segment::Text(text) => {
-            let remainder = checked_time_sub(&checked_time_add(&start, &text.duration)?, &t)?;
-            if at_least_a_frame(project, &remainder).is_err() {
-                absorbed.push(format!("text #{}", text.id));
-                ops.push(EditOp::Remove {
-                    track: ti,
-                    index,
-                    segment: Segment::Text(text),
-                });
-                return Ok(());
-            }
-            let mut after = text.clone();
-            after.duration = remainder;
-            absorbed.push(format!("trimmed text #{}", text.id));
-            ops.push(EditOp::Replace {
-                track: ti,
-                index,
-                before: Segment::Text(text),
-                after: Segment::Text(after),
-            });
-            Ok(())
+            absorb_text_edge(project, ti, index, start, t, text, true, ops, absorbed)
+        }
+        Segment::Sequence(nested) => {
+            absorb_nested_edge(project, ti, index, start, t, nested, true, ops, absorbed)
         }
         Segment::Adjustment(adjustment) => {
             let remainder = checked_time_sub(&checked_time_add(&start, &adjustment.duration)?, &t)?;
@@ -376,26 +447,10 @@ pub(in crate::edit) fn trim_or_absorb_tail(
             Ok(())
         }
         Segment::Text(text) => {
-            let remainder = checked_time_sub(&t, &start)?;
-            if at_least_a_frame(project, &remainder).is_err() {
-                absorbed.push(format!("text #{}", text.id));
-                ops.push(EditOp::Remove {
-                    track: ti,
-                    index,
-                    segment: Segment::Text(text),
-                });
-                return Ok(());
-            }
-            let mut after = text.clone();
-            after.duration = remainder;
-            absorbed.push(format!("trimmed text #{}", text.id));
-            ops.push(EditOp::Replace {
-                track: ti,
-                index,
-                before: Segment::Text(text),
-                after: Segment::Text(after),
-            });
-            Ok(())
+            absorb_text_edge(project, ti, index, start, t, text, false, ops, absorbed)
+        }
+        Segment::Sequence(nested) => {
+            absorb_nested_edge(project, ti, index, start, t, nested, false, ops, absorbed)
         }
         Segment::Adjustment(adjustment) => {
             let remainder = checked_time_sub(&t, &start)?;

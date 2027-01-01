@@ -471,6 +471,7 @@ fn clip_ids(p: &Project) -> Vec<(usize, u32)> {
                 Segment::Transition(t) => Some((ti, t.id)),
                 Segment::Text(t) => Some((ti, t.id)),
                 Segment::Adjustment(a) => Some((ti, a.id)),
+                Segment::Sequence(n) => Some((ti, n.id)),
                 Segment::Gap(_) => None,
             })
         })

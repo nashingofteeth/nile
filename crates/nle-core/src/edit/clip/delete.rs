@@ -482,6 +482,7 @@ pub(super) fn delete_segment_ripple(
         Segment::Clip(_) => "ripple delete".to_string(),
         Segment::Text(_) => "delete text (ripple)".to_string(),
         Segment::Adjustment(_) => "delete adjustment (ripple)".to_string(),
+        Segment::Sequence(_) => "delete nested sequence (ripple)".to_string(),
         Segment::Gap(_) => "delete gap (ripple)".to_string(),
         Segment::Transition(_) => unreachable!("handled above"),
     };
@@ -525,16 +526,18 @@ pub fn delete_segment_on(
         | Some(Segment::Clip(_))
         | Some(Segment::Text(_))
         | Some(Segment::Adjustment(_))
+        | Some(Segment::Sequence(_))
             if ripple =>
         {
             delete_segment_ripple(project, ti, index)
         }
         Some(Segment::Clip(c)) => delete_clip_by_id_on(project, ti, c.id),
-        Some(Segment::Text(_)) | Some(Segment::Adjustment(_)) => {
+        Some(Segment::Text(_)) | Some(Segment::Adjustment(_)) | Some(Segment::Sequence(_)) => {
             let seg = track_at(project, ti)?.segments[index].clone();
             let (kind, id) = match &seg {
                 Segment::Text(t) => ("text", t.id),
                 Segment::Adjustment(a) => ("adjustment", a.id),
+                Segment::Sequence(n) => ("nested sequence", n.id),
                 _ => unreachable!(),
             };
             delete_segment_leaving_gap(
@@ -575,11 +578,12 @@ pub fn delete_clip_by_id_on(
             Segment::Clip(c),
             format!("delete clip #{clip_id} (gap left behind)"),
         ),
-        Segment::Text(_) | Segment::Adjustment(_) => {
-            let kind = if matches!(seg, Segment::Text(_)) {
-                "text"
-            } else {
-                "adjustment"
+        Segment::Text(_) | Segment::Adjustment(_) | Segment::Sequence(_) => {
+            let kind = match &seg {
+                Segment::Text(_) => "text",
+                Segment::Adjustment(_) => "adjustment",
+                Segment::Sequence(_) => "nested sequence",
+                _ => unreachable!(),
             };
             delete_segment_leaving_gap(
                 project,

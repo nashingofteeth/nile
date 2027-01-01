@@ -130,27 +130,15 @@ fn insert_gap_at_end(
     planned(project, ti, batch)
 }
 
-/// `_` — insert `frames` of gap at the playhead. Over a clip it splits
-/// the clip and inserts the gap between the halves (the tail slides
-/// right); over a gap it lengthens that gap; past the end the void plus
-/// the new gap. Everything grows by `frames`.
-pub fn insert_gap_on(
-    project: &Project,
-    ti: usize,
-    playhead: f64,
-    frames: i64,
-) -> Result<Batch, EditError> {
+/// Resolve a frame-count gap insertion into the snapped playhead and gap
+/// segment, bounded before conversion so hostile frame counts refuse cleanly.
+fn gap_at(project: &Project, playhead: f64, frames: i64) -> Result<(Seconds, Segment), EditError> {
     if frames < 1 {
         return Err(EditError::TooShort);
     }
     let t = snap(project, playhead)?;
     let fps = project.fps.ok_or(EditError::NoFps)?;
-    // Bound the length *before* converting frames to a duration: `frames`
-    // near i64::MAX would overflow the conversion itself.
     let limit = Seconds::from_integer(MAX_TIMELINE_SECONDS);
-    // `limit * fps` overflows an absurd (but positive) rate; refuse it rather
-    // than panicking inside `Ratio`. A tiny rate yields zero representable
-    // frames, so every positive `frames` is correctly too long.
     let max_frames = checked_mul(&limit, &fps)
         .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?
         .to_integer();
@@ -166,6 +154,20 @@ pub fn insert_gap_on(
     if gap_end > limit {
         return Err(EditError::TooLong(MAX_TIMELINE_SECONDS));
     }
+    Ok((t, gap))
+}
+
+/// `_` — insert `frames` of gap at the playhead. Over a clip it splits
+/// the clip and inserts the gap between the halves (the tail slides
+/// right); over a gap it lengthens that gap; past the end the void plus
+/// the new gap. Everything grows by `frames`.
+pub fn insert_gap_on(
+    project: &Project,
+    ti: usize,
+    playhead: f64,
+    frames: i64,
+) -> Result<Batch, EditError> {
+    let (t, gap) = gap_at(project, playhead, frames)?;
     let track = track_at(project, ti)?;
     if track.segments.is_empty() && t < Seconds::from_integer(0) {
         return Err(EditError::NoSegment);
@@ -220,13 +222,14 @@ pub fn insert_gap_on(
     match &seg {
         // `_` on a transition would split it; refuse (phase 1).
         Segment::Transition(_) => Err(EditError::Transition),
-        // At the exact text start nothing splits: insert before it.
-        Segment::Text(_) if off == Seconds::from_integer(0) => {
+        // At the exact text/nested start nothing splits: insert before it.
+        Segment::Text(_) | Segment::Sequence(_) if off == Seconds::from_integer(0) => {
             insert_gap_before_text(project, ti, si, &seg, gap, &t)
         }
         // A gap inside a text would need to split the text (v1 refuses).
         Segment::Text(_) => Err(EditError::TextSplit),
         Segment::Adjustment(a) => split_adjustment_for_gap(project, ti, si, &seg, gap, a, off, t),
+        Segment::Sequence(n) => split_nested_for_gap(project, ti, si, &seg, gap, n, off, t),
         // Over a gap: add to it.
         Segment::Gap(g) => {
             let grown = checked_add(&g.duration, &gap.duration())
@@ -302,6 +305,47 @@ fn insert_gap_before_text(
             ..Batch::default()
         },
     )
+}
+
+/// Insert `gap` inside a nested-sequence segment: split its window around the
+/// cut, giving the right half a fresh id unless the insert lands at the head.
+#[allow(clippy::too_many_arguments)]
+fn split_nested_for_gap(
+    project: &Project,
+    ti: usize,
+    si: usize,
+    seg: &Segment,
+    gap: Segment,
+    n: &crate::timeline::NestedSequence,
+    off: Seconds,
+    t: Seconds,
+) -> Result<Batch, EditError> {
+    let dur = n
+        .checked_duration()
+        .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+    let (head_ok, tail_ok) = split_sides(project, dur, off);
+    let mut next = project.next_clip_id().ok();
+    let mut pieces: Vec<Segment> = Vec::new();
+    if head_ok {
+        pieces.push(Segment::Sequence(n.split_left_at(off)?));
+    }
+    pieces.push(gap);
+    if tail_ok {
+        let id = if head_ok {
+            Project::take_clip_id(&mut next)?
+        } else {
+            n.id
+        };
+        let mut tail = n.split_right_at(off)?;
+        tail.id = id;
+        pieces.push(Segment::Sequence(tail));
+    }
+    let batch = Batch {
+        ops: replace_with_many(ti, si, seg, pieces),
+        desc: format!("insert gap at {}", stamp(project, &t)),
+        ..Batch::default()
+    };
+    planned(project, ti, batch)
 }
 
 /// Insert `gap` inside an adjustment layer: split around the cut, giving the

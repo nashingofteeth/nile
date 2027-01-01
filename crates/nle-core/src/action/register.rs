@@ -32,7 +32,9 @@ impl RegisterEntry {
     pub fn of(project: &Project, segment: Segment) -> Self {
         let path = match &segment {
             Segment::Clip(c) => project.asset(c.asset).map(|a| a.path.clone()),
-            Segment::Gap(_) | Segment::Text(_) | Segment::Adjustment(_) => None,
+            Segment::Gap(_) | Segment::Text(_) | Segment::Adjustment(_) | Segment::Sequence(_) => {
+                None
+            }
             // A transition carries its own asset ids; resolving those across
             // projects is out of scope (register paste of a transition).
             Segment::Transition(_) => None,

@@ -116,7 +116,8 @@ impl Track {
             Segment::Gap(_)
             | Segment::Transition(_)
             | Segment::Text(_)
-            | Segment::Adjustment(_) => None,
+            | Segment::Adjustment(_)
+            | Segment::Sequence(_) => None,
         }
     }
 
@@ -135,6 +136,7 @@ impl Track {
             Segment::Clip(c) => c.id == id,
             Segment::Text(t) => t.id == id,
             Segment::Adjustment(a) => a.id == id,
+            Segment::Sequence(n) => n.id == id,
             Segment::Gap(_) | Segment::Transition(_) => false,
         })
     }
@@ -163,6 +165,7 @@ impl Track {
             Segment::Transition(t) => t.id == id,
             Segment::Text(t) => t.id == id,
             Segment::Adjustment(a) => a.id == id,
+            Segment::Sequence(n) => n.id == id,
             Segment::Gap(_) => false,
         })
     }
@@ -252,6 +255,14 @@ impl Timeline {
                             a.shift_key_origins(offset)
                                 .map_err(|e| TimelineError::Corrupt(e.to_string()))?;
                             segments.push(Segment::Adjustment(a));
+                        }
+                        Segment::Sequence(n) => {
+                            let offset = checked_sub(&take_start, &acc)
+                                .ok_or_else(|| corrupt("slice nested offset overflows"))?;
+                            let piece = n
+                                .trimmed(offset, take)
+                                .map_err(|e| TimelineError::Corrupt(e.to_string()))?;
+                            segments.push(Segment::Sequence(piece));
                         }
                     }
                 }
@@ -387,6 +398,11 @@ impl Timeline {
                             return Err(bad(&format!("duplicate {kind} effect")));
                         }
                         if let Some(why) = a.validation_error() {
+                            return Err(bad(&why));
+                        }
+                    }
+                    Segment::Sequence(n) => {
+                        if let Some(why) = n.validation_error() {
                             return Err(bad(&why));
                         }
                     }

@@ -109,6 +109,9 @@ pub(crate) fn timeline_stamp(project: &Project) -> TimelineStamp {
                 TimelineSegment::Adjustment(a) => {
                     stamp.ids.insert(a.id);
                 }
+                TimelineSegment::Sequence(n) => {
+                    stamp.ids.insert(n.id);
+                }
                 TimelineSegment::Gap(_) => {}
             }
         }

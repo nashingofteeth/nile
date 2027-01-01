@@ -55,3 +55,31 @@ fn slice_tracks_refuses_extreme_speed_source_overflow() {
         ))
     ));
 }
+
+#[test]
+fn nested_segment_needs_proxy_and_slicing_refuses_typed() {
+    let secs = Seconds::from_integer;
+    let mut p = Project::new();
+    p.fps = Some(secs(30));
+    p.video = Some(nle_core::VideoSettings {
+        width: 320,
+        height: 240,
+    });
+    let child = p.add_sequence("Child", p.fps, p.video.clone()).unwrap();
+    let nested = Segment::Sequence(nle_core::timeline::NestedSequence::new(
+        1,
+        child,
+        secs(0),
+        secs(2),
+    ));
+    assert!(needs_proxy(&p, &nested));
+    assert!(matches!(
+        trim_segment(&nested, secs(0), secs(1)),
+        Err(crate::proxy::ProxyError::NestedSequence(1))
+    ));
+    p.timeline.tracks[0].segments = vec![Segment::Gap(Gap { duration: secs(1) }), nested];
+    assert!(matches!(
+        slice_tracks(&p, secs(1), secs(2)),
+        Err(crate::proxy::ProxyError::NestedSequence(1))
+    ));
+}

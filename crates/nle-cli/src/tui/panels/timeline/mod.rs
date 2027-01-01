@@ -284,9 +284,10 @@ pub(crate) fn track_has_audio(project: &Project, track: &Track) -> bool {
                     .and_then(|id| project.asset(id))
                     .is_some_and(|a| a.probe.has_audio())
             }),
-            TimelineSegment::Gap(_) | TimelineSegment::Text(_) | TimelineSegment::Adjustment(_) => {
-                false
-            }
+            TimelineSegment::Gap(_)
+            | TimelineSegment::Text(_)
+            | TimelineSegment::Adjustment(_)
+            | TimelineSegment::Sequence(_) => false,
         })
 }
 
@@ -302,7 +303,7 @@ pub(crate) fn track_has_video(project: &Project, track: &Track) -> bool {
                     .is_some_and(|a| a.probe.has_video())
             }),
             TimelineSegment::Gap(_) | TimelineSegment::Adjustment(_) => false,
-            TimelineSegment::Text(_) => true,
+            TimelineSegment::Text(_) | TimelineSegment::Sequence(_) => true,
         })
 }
 
@@ -339,6 +340,7 @@ fn draw_filmstrip_rows(
     let trans_style = Style::default().fg(Color::Black).bg(Color::Magenta);
     let text_style = Style::default().fg(Color::Black).bg(Color::Green);
     let adj_style = Style::default().fg(Color::Black).bg(Color::Yellow);
+    let nested_style = Style::default().fg(Color::Black).bg(Color::Blue);
     let placeholder = Style::default().bg(Color::Rgb(0, 64, 64));
     let mut lines: Vec<Vec<FilmCell>> = (0..rows)
         .map(|_| vec![Some((" ".into(), gap_style)); bar.width as usize])
@@ -387,6 +389,9 @@ fn draw_filmstrip_rows(
             }
             TimelineSegment::Adjustment(a) => {
                 draw_text_band(&mut lines, band, &format!("adj #{}", a.id), adj_style);
+            }
+            TimelineSegment::Sequence(n) => {
+                draw_text_band(&mut lines, band, &format!("nested #{}", n.id), nested_style);
             }
             TimelineSegment::Clip(c) => {
                 let key = FilmstripKey::new(c.asset, &c.asset_in, &c.asset_out);
@@ -634,6 +639,12 @@ pub(crate) fn track_parts(
                         a.id
                     ),
                     Style::default().bg(Color::Yellow).fg(Color::Black),
+                    soft,
+                ),
+                TimelineSegment::Sequence(n) => (
+                    secs(&n.duration()),
+                    format!("nested #{}", n.id),
+                    Style::default().bg(Color::Blue).fg(Color::Black),
                     soft,
                 ),
                 TimelineSegment::Gap(g) => (secs(&g.duration), "gap".to_string(), gap_style, soft),

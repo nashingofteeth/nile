@@ -212,6 +212,7 @@ fn plan_transition_side(
         Segment::Transition(_) => return Err(EditError::Transition),
         Segment::Text(_) => return Err(EditError::TextTransition),
         Segment::Adjustment(_) => return Err(EditError::AdjustmentTransition),
+        Segment::Sequence(_) => return Err(EditError::NestedTransition),
         Segment::Gap(_) => return Ok(plan),
         Segment::Clip(c) => c,
     };

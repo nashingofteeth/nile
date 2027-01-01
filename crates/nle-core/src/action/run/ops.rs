@@ -120,6 +120,7 @@ pub(super) fn arm(
             match t.segments[i] {
                 Segment::Text(_) => return Err(EditError::TextExtend),
                 Segment::Adjustment(_) => return Err(EditError::AdjustmentExtend),
+                Segment::Sequence(_) => return Err(EditError::NestedExtend),
                 _ => {}
             }
         }
@@ -138,6 +139,7 @@ pub(super) fn arm(
         // Text has no source material to pull from (v1).
         Segment::Text(_) => Err(EditError::TextExtend),
         Segment::Adjustment(_) => Err(EditError::AdjustmentExtend),
+        Segment::Sequence(_) => Err(EditError::NestedExtend),
     }
 }
 
@@ -155,5 +157,6 @@ pub(super) fn yank_desc(project: &Project, seg: &Segment) -> String {
         Segment::Transition(t) => format!("yanked transition #{}", t.id),
         Segment::Text(t) => format!("yanked text #{}", t.id),
         Segment::Adjustment(a) => format!("yanked adjustment #{}", a.id),
+        Segment::Sequence(n) => format!("yanked nested sequence #{}", n.id),
     }
 }

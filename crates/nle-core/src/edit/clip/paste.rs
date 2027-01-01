@@ -80,6 +80,10 @@ pub(super) fn pasted_piece(snapshot: &Segment, new_id: u32, owner_id: Option<u32
             id: new_id,
             ..a.clone()
         }),
+        Segment::Sequence(n) => Segment::Sequence(crate::timeline::NestedSequence {
+            id: new_id,
+            ..n.clone()
+        }),
     }
 }
 
@@ -112,6 +116,10 @@ fn pasted_with_id(
             let id = ids.take_or_explicit(a.id)?;
             Ok((pasted_piece(snapshot, id, None), Some(id)))
         }
+        Segment::Sequence(n) => {
+            let id = ids.take_or_explicit(n.id)?;
+            Ok((pasted_piece(snapshot, id, None), Some(id)))
+        }
     }
 }
 
@@ -126,6 +134,7 @@ fn inserted_label(snapshot: &Segment, payload_id: Option<u32>) -> String {
         Segment::Transition(_) => "transition inserted".to_string(),
         Segment::Text(_) => "text inserted".to_string(),
         Segment::Adjustment(_) => "adjustment inserted".to_string(),
+        Segment::Sequence(_) => "nested sequence inserted".to_string(),
     }
 }
 
@@ -416,6 +425,86 @@ fn adjustment_tail(
     Ok(Segment::Adjustment(tail))
 }
 
+/// What survives past a replace-paste: the straddled segment's tail, or a
+/// blend-handle restore when the paste ends inside a transition.
+#[allow(clippy::too_many_arguments)]
+fn surviving_tail(
+    project: &Project,
+    track: &crate::timeline::Track,
+    ti: usize,
+    si: usize,
+    left_ok: bool,
+    straddle: Option<(usize, Seconds)>,
+    target: Seconds,
+    ids: &mut IdCursor<'_>,
+    notes: &mut Vec<String>,
+    blend_ops: &mut Vec<EditOp>,
+) -> Result<Option<Segment>, EditError> {
+    let Some((ei, off)) = straddle else {
+        return Ok(None);
+    };
+    let rem = checked_sub(&track.segments[ei].duration(), &off)
+        .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+    if rem <= Seconds::from_integer(0) || at_least_a_frame(project, &rem).is_err() {
+        return Ok(None);
+    }
+    Ok(match &track.segments[ei] {
+        Segment::Transition(_) => {
+            blend_ops.push(extend_right_through_blend(track, ti, ei, target)?);
+            None
+        }
+        Segment::Gap(_) => Some(Segment::Gap(Gap { duration: rem })),
+        Segment::Text(_) => return Err(EditError::TextSplit),
+        Segment::Clip(c) => {
+            let id = if ei == si && left_ok {
+                ids.take()?
+            } else {
+                c.id
+            };
+            if off > Seconds::from_integer(0) {
+                notes.push(format!("trimmed clip #{}", c.id));
+            }
+            let mut tail = c.split_right_at(off)?;
+            tail.id = id;
+            if ei == si && left_ok {
+                tail.link = None;
+            }
+            Some(Segment::Clip(tail))
+        }
+        Segment::Adjustment(a) => {
+            let id = if ei == si && left_ok {
+                ids.take()?
+            } else {
+                a.id
+            };
+            Some(adjustment_tail(a, off, id, notes)?)
+        }
+        Segment::Sequence(n) => {
+            let id = if ei == si && left_ok {
+                ids.take()?
+            } else {
+                n.id
+            };
+            Some(nested_tail(n, off, id, notes)?)
+        }
+    })
+}
+
+/// The surviving right tail of a split nested segment; records the trim note.
+fn nested_tail(
+    n: &crate::timeline::NestedSequence,
+    off: Seconds,
+    id: u32,
+    notes: &mut Vec<String>,
+) -> Result<Segment, EditError> {
+    if off > Seconds::from_integer(0) {
+        notes.push(format!("trimmed nested sequence #{}", n.id));
+    }
+    let mut tail = n.split_right_at(off)?;
+    tail.id = id;
+    Ok(Segment::Sequence(tail))
+}
+
 /// Compose the left remainder, pasted piece and right remainder of a
 /// replace-paste, folding adjacent gaps at the seams.
 fn compose_pasted_pieces(
@@ -435,6 +524,7 @@ fn compose_pasted_pieces(
             Segment::Text(_) => return Err(EditError::TextSplit),
             Segment::Clip(c) => pieces.push(Segment::Clip(c.split_left_at(left_len)?)),
             Segment::Adjustment(a) => pieces.push(Segment::Adjustment(a.split_left_at(left_len))),
+            Segment::Sequence(n) => pieces.push(Segment::Sequence(n.split_left_at(left_len)?)),
         }
     }
     pieces.push(pasted.clone());
@@ -558,56 +648,18 @@ fn paste_on_mode(
         blend_ops.push(extend_left_through_blend(track, ti, si, t)?);
     }
 
-    // What survives past the paste: the straddled segment's tail (none
-    // when the paste ends exactly on a boundary).
-    let right = match straddle {
-        Some((ei, off)) => {
-            let rem = checked_sub(&track.segments[ei].duration(), &off)
-                .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
-            if rem > Seconds::from_integer(0) && at_least_a_frame(project, &rem).is_ok() {
-                match &track.segments[ei] {
-                    // A paste ending inside a blend: the right neighbour
-                    // reclaims the other handle, so no gap is injected.
-                    Segment::Transition(_) => {
-                        blend_ops.push(extend_right_through_blend(track, ti, ei, target)?);
-                        None
-                    }
-                    Segment::Gap(_) => Some(Segment::Gap(Gap { duration: rem })),
-                    Segment::Text(_) => return Err(EditError::TextSplit),
-                    Segment::Clip(c) => {
-                        // A split keeps the head's id on the left, so the
-                        // tail needs a fresh id only when the same clip
-                        // supplied both pieces.
-                        let id = if ei == si && left_ok {
-                            ids.take()?
-                        } else {
-                            c.id
-                        };
-                        if off > Seconds::from_integer(0) {
-                            notes.push(format!("trimmed clip #{}", c.id));
-                        }
-                        let mut tail = c.split_right_at(off)?;
-                        tail.id = id;
-                        if ei == si && left_ok {
-                            tail.link = None;
-                        }
-                        Some(Segment::Clip(tail))
-                    }
-                    Segment::Adjustment(a) => {
-                        let id = if ei == si && left_ok {
-                            ids.take()?
-                        } else {
-                            a.id
-                        };
-                        Some(adjustment_tail(a, off, id, &mut notes)?)
-                    }
-                }
-            } else {
-                None
-            }
-        }
-        None => None,
-    };
+    let right = surviving_tail(
+        project,
+        track,
+        ti,
+        si,
+        left_ok,
+        straddle,
+        target,
+        &mut ids,
+        &mut notes,
+        &mut blend_ops,
+    )?;
 
     // Compose the replacement for [t, t+dur): left remainder, paste,
     // right remainder, coalescing gaps at the seams.
@@ -681,6 +733,59 @@ fn split_adjustment_for_paste(
     Ok((pieces, payload_id))
 }
 
+fn append_ripple_at_end(
+    project: &Project,
+    track: &crate::timeline::Track,
+    ti: usize,
+    snapshot: &Segment,
+    t: Seconds,
+    explicit_ids: bool,
+) -> Result<Batch, EditError> {
+    let mut ids = id_cursor(project, explicit_ids);
+    let (pasted, payload_id) = pasted_with_id(&mut ids, snapshot)?;
+    let batch = Batch {
+        ops: append_at_end_with_blend(project, track, ti, t, pasted)?,
+        desc: format!(
+            "ripple paste at {} — {}",
+            stamp(project, &t),
+            inserted_label(snapshot, payload_id)
+        ),
+        ..Batch::default()
+    };
+    planned(project, ti, batch)
+}
+
+/// Split a nested-sequence segment around a ripple paste at `head_len`,
+/// returning the pieces and the pasted id; the right half keeps the original
+/// id only when no left piece was kept.
+fn split_nested_for_paste(
+    project: &Project,
+    n: &crate::timeline::NestedSequence,
+    t: Seconds,
+    seg_start: Seconds,
+    snapshot: &Segment,
+    ids: &mut IdCursor<'_>,
+) -> Result<(Vec<Segment>, Option<u32>), EditError> {
+    let head_len = checked_sub(&t, &seg_start).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+    let dur = n
+        .checked_duration()
+        .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+    let (head_ok, tail_ok) = split_sides(project, dur, head_len);
+    let mut pieces = Vec::new();
+    if head_ok {
+        pieces.push(Segment::Sequence(n.split_left_at(head_len)?));
+    }
+    let (pasted, payload_id) = pasted_with_id(ids, snapshot)?;
+    pieces.push(pasted);
+    if tail_ok {
+        let id = if head_ok { ids.take()? } else { n.id };
+        let mut tail = n.split_right_at(head_len)?;
+        tail.id = id;
+        pieces.push(Segment::Sequence(tail));
+    }
+    Ok((pieces, payload_id))
+}
+
 /// `P` — ripple paste: insert the clipboard at the playhead, splitting
 /// whatever is there (clip or gap) and growing the timeline by the
 /// payload's duration. A clipboard gap inserts empty space; a clipboard
@@ -731,18 +836,7 @@ fn paste_ripple_on_mode(
     // At or past the track end: the void becomes a gap (coalesced with the
     // payload when it is itself a gap), then the payload lands on the playhead.
     if t >= track.end() {
-        let mut ids = id_cursor(project, explicit_ids);
-        let (pasted, payload_id) = pasted_with_id(&mut ids, snapshot)?;
-        let batch = Batch {
-            ops: append_at_end_with_blend(project, track, ti, t, pasted)?,
-            desc: format!(
-                "ripple paste at {} — {}",
-                stamp(project, &t),
-                inserted_label(snapshot, payload_id)
-            ),
-            ..Batch::default()
-        };
-        return planned(project, ti, batch);
+        return append_ripple_at_end(project, track, ti, snapshot, t, explicit_ids);
     }
     let si = track.index_at(t).ok_or(EditError::NoSegment)?;
     let seg = track.segments[si].clone();
@@ -768,7 +862,9 @@ fn paste_ripple_on_mode(
         // so an insert at/over one is refused (as `_` does) rather than
         // consuming it — a ripple paste would have to cut it in two.
         Segment::Transition(_) => return Err(EditError::Transition),
-        Segment::Text(_) if t == seg_start => paste_before_text(&mut ids, snapshot, &seg)?,
+        Segment::Text(_) | Segment::Sequence(_) if t == seg_start => {
+            paste_before_text(&mut ids, snapshot, &seg)?
+        }
         Segment::Text(_) => return Err(EditError::TextSplit),
         Segment::Clip(c) => {
             let head_len =
@@ -793,6 +889,9 @@ fn paste_ripple_on_mode(
         }
         Segment::Adjustment(a) => {
             split_adjustment_for_paste(project, a, t, seg_start, snapshot, &mut ids)?
+        }
+        Segment::Sequence(n) => {
+            split_nested_for_paste(project, n, t, seg_start, snapshot, &mut ids)?
         }
         Segment::Gap(g) => {
             // Guard the remainders like `paste_on` does: an off-grid gap start

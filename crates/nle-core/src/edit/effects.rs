@@ -283,6 +283,7 @@ pub fn add_effect_on(
                 add_adjustment_effect(track, si, clip_id, before.clone(), a, effect)
             }
             Segment::Text(_) => Err(EditError::TextEffects),
+            Segment::Sequence(_) => Err(EditError::NestedEffects),
             _ => Err(EditError::ClipNotFound(clip_id)),
         };
     };
@@ -456,6 +457,7 @@ pub fn replace_effect_on(
                 })
             }
             Segment::Text(_) => Err(EditError::TextEffects),
+            Segment::Sequence(_) => Err(EditError::NestedEffects),
             _ => Err(EditError::ClipNotFound(clip_id)),
         };
     };
@@ -561,6 +563,7 @@ pub fn remove_effect_on(
                 })
             }
             Segment::Text(_) => Err(EditError::TextEffects),
+            Segment::Sequence(_) => Err(EditError::NestedEffects),
             _ => Err(EditError::ClipNotFound(clip_id)),
         };
     };
@@ -640,6 +643,7 @@ pub fn clear_effects_on(project: &Project, track: usize, clip_id: u32) -> Result
                 })
             }
             Segment::Text(_) => Err(EditError::TextEffects),
+            Segment::Sequence(_) => Err(EditError::NestedEffects),
             _ => Err(EditError::ClipNotFound(clip_id)),
         };
     };

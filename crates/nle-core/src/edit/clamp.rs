@@ -2,6 +2,8 @@
 //! source in/out calls `clamp_to_media`, and `purge_stumps` drops the
 //! sub-frame leftovers a grid-snapped edit can strand.
 
+use std::collections::BTreeMap;
+
 use crate::project::Project;
 use crate::time::{
     Seconds, checked_add, checked_frames_to_seconds, checked_sub, format_seconds, whole_frames,
@@ -9,6 +11,11 @@ use crate::time::{
 use crate::timeline::{
     Clip, Gap, Segment, Track, Transition, TransitionSource, checked_offset_of_source,
     checked_source_span, checked_source_time, source_time,
+};
+
+use super::clamp_nested::{
+    checked_sequence_end, clamp_active_nested, clamp_nested_duration, clamp_nested_sources,
+    nested_postorder, sequence_ends,
 };
 
 /// Snap one clip's media-clamped out-point onto the frame grid, keeping the
@@ -133,7 +140,7 @@ fn clamp_transition_side(
 
 /// Coalesce adjacent gaps left behind when a clamp dropped a segment between
 /// them.
-fn fold_adjacent_gaps(track: &mut Track) {
+pub(super) fn fold_adjacent_gaps(track: &mut Track) {
     let mut out: Vec<Segment> = Vec::with_capacity(track.segments.len());
     for segment in track.segments.drain(..) {
         if let (Segment::Gap(gap), Some(Segment::Gap(prev))) = (&segment, out.last_mut()) {
@@ -504,6 +511,7 @@ pub fn clamp_to_media(
                 &frame_secs,
                 &mut notes,
             ),
+            Segment::Sequence(n) => clamp_nested_duration(n, fps, &frame_secs, &mut notes),
             Segment::Gap(_) => true,
         };
         if !keep {
@@ -647,6 +655,7 @@ pub(crate) fn clamp_sources_to_media(
         }
         Segment::Text(_) => true,
         Segment::Adjustment(_) => true,
+        Segment::Sequence(_) => true,
         Segment::Gap(_) => true,
     });
     if track.segments.len() != before_len {
@@ -712,6 +721,13 @@ pub fn purge_stumps(track: &Track, fps: Seconds) -> (Vec<Segment>, usize) {
                 a.duration = dur;
                 Segment::Adjustment(a)
             }
+            Segment::Sequence(n) => {
+                let mut n = n.clone();
+                if let Some(out) = checked_add(&n.sequence_in, &dur) {
+                    n.sequence_out = out;
+                }
+                Segment::Sequence(n)
+            }
         };
         // Dropping a stump can leave two gaps adjacent; fold them.
         if let (Segment::Gap(g), Some(Segment::Gap(prev))) = (&cleaned, out.last_mut()) {
@@ -739,11 +755,9 @@ pub(crate) fn clamp_annotations(
     warnings
 }
 
-/// Clamp every track of `project` to its media and frame grid. The one entry
-/// point the write paths share: imports and `purge-stumps` call it before
-/// saving, and `History::apply` calls it after every batch, so a recorded
-/// change can never leave a clip reading past EOF.
-pub fn clamp_project(project: &mut Project) -> Vec<String> {
+/// Clamp the active sequence's tracks to its media and frame grid, without
+/// the cross-sequence nested-window pass. Returns one note per repair.
+fn clamp_active_tracks(project: &mut Project) -> Vec<String> {
     // The first video track is the master sequence: a hand-edited flag cannot
     // opt it out of its own ripple. A repair is a model write, so it must be
     // reported for the save-time revision bump.
@@ -794,16 +808,28 @@ pub fn clamp_project(project: &mut Project) -> Vec<String> {
     notes
 }
 
+/// Clamp every track of `project` to its media and frame grid. The one entry
+/// point the write paths share: imports and `purge-stumps` call it before
+/// saving, and `History::apply` calls it after every batch, so a recorded
+/// change can never leave a clip reading past EOF.
+pub fn clamp_project(project: &mut Project) -> Vec<String> {
+    let mut notes = clamp_active_tracks(project);
+    clamp_active_nested(project, &mut notes);
+    notes
+}
+
 /// Clamp every sequence, not only the active one, and restore the active
 /// sequence. `Document::save` uses this so a switch cannot leave another
 /// timeline with a clip reading past EOF (its stored state is still written to
 /// the file). Each clamped sequence's timeline annotations are reconciled
 /// against its before/after tracks (re-anchored or dropped, like an undoable
 /// edit), so a clamp cannot leave a dangling anchor that validation refuses.
-/// Each sequence's stored playhead is clamped to `[0, last_frame]` too: a
-/// negative cursor serializes as `"-5/1"`, which `parse_rate` refuses, so the
-/// file would not load again. The cursor is session state, so that repair
-/// adds no note and never bumps the revision on its own.
+/// Nested-sequence windows run after every track pass, children first, so a
+/// child timeline shortened by its own clamp bounds its parents. Each
+/// sequence's stored playhead is clamped to `[0, last_frame]` too: a negative
+/// cursor serializes as `"-5/1"`, which `parse_rate` refuses, so the file
+/// would not load again. The cursor is session state, so that repair adds no
+/// note and never bumps the revision on its own.
 pub fn clamp_project_all(project: &mut Project) -> Vec<String> {
     let active = project.active_id();
     let ids: Vec<u32> = project.sequences.iter().map(|s| s.id).collect();
@@ -813,14 +839,48 @@ pub fn clamp_project_all(project: &mut Project) -> Vec<String> {
     if !ids.contains(&active) {
         return notes;
     }
+    // First pass: every sequence's media/source clamp.
+    let mut after_tracks: BTreeMap<u32, Vec<crate::timeline::Track>> = BTreeMap::new();
+    for id in &ids {
+        if project.select_sequence(*id).is_err() {
+            continue;
+        }
+        let before_tracks = project.timeline.tracks.clone();
+        notes.extend(clamp_active_tracks(project));
+        if project.timeline.tracks != before_tracks {
+            notes.extend(clamp_annotations(project, &before_tracks));
+        }
+        after_tracks.insert(*id, project.timeline.tracks.clone());
+    }
+    // Second pass: nested windows, children before parents, updating each
+    // sequence's end so a parent sees the child's post-clamp length.
+    let mut ends = sequence_ends(project);
+    for id in nested_postorder(project) {
+        let changed = {
+            let Some(sequence) = project.sequence_mut(id) else {
+                continue;
+            };
+            let target_end = |target: u32| ends.get(&target).copied();
+            let mut changed = false;
+            for track in &mut sequence.timeline.tracks {
+                changed |= clamp_nested_sources(track, &target_end, &mut notes);
+            }
+            changed
+        };
+        if changed && let Some(end) = project.sequence(id).and_then(checked_sequence_end) {
+            ends.insert(id, end);
+        }
+    }
+    // Third pass: re-anchor annotations for nested-window edits and clamp
+    // cursors against the final timeline lengths.
     for id in ids {
         if project.select_sequence(id).is_err() {
             continue;
         }
-        let before_tracks = project.timeline.tracks.clone();
-        notes.extend(clamp_project(project));
-        if project.timeline.tracks != before_tracks {
-            notes.extend(clamp_annotations(project, &before_tracks));
+        if let Some(before) = after_tracks.get(&id)
+            && project.timeline.tracks != *before
+        {
+            notes.extend(clamp_annotations(project, before));
         }
         let last = project.last_frame();
         // Both ends: a negative rational serializes but cannot be read back.

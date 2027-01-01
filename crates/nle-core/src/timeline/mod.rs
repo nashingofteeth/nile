@@ -36,6 +36,7 @@ mod effects;
 mod geometry;
 mod keyframe;
 mod model;
+mod nested;
 mod text;
 mod track;
 
@@ -59,6 +60,7 @@ pub use model::{
     checked_source_span, checked_source_time, clip_position, clip_source_span, offset_of_source,
     source_time,
 };
+pub use nested::NestedSequence;
 pub use text::{MAX_TEXT_BYTES, Rgb, TextAlign, TextPosition, TextSegment, TextStyle};
 pub use track::{Timeline, Track, TrackKind};
 

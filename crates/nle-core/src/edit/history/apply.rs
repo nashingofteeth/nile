@@ -11,6 +11,7 @@ use crate::time::{Seconds, checked_frames_to_seconds, checked_mul};
 use crate::timeline::{Track, TrackKind};
 
 use super::super::clamp::{clamp_project, clamp_sources_to_media, clamp_to_media};
+use super::super::clamp_nested::{checked_sequence_end, clamp_nested_sources};
 use super::super::util::video_track_index;
 use super::super::{Batch, EditError, EditOp, TimelineShift};
 use super::History;
@@ -44,6 +45,11 @@ impl History {
                 .find_map(|(asset, duration)| (*asset == id).then_some(*duration))
         };
         let active = project.active_id();
+        let ends: std::collections::BTreeMap<u32, Seconds> = project
+            .sequences
+            .iter()
+            .filter_map(|sequence| Some((sequence.id, checked_sequence_end(sequence)?)))
+            .collect();
         let current_tracks = project.timeline.tracks.as_slice();
         let mut spans: Vec<(u32, Seconds, Seconds)> = clip_spans(current_tracks);
         let batch_len = if self.defer_cap {
@@ -61,6 +67,7 @@ impl History {
                 change,
                 active,
                 &media,
+                &ends,
                 fps,
                 old_fps,
                 &mut local,
@@ -77,6 +84,7 @@ impl History {
                 change,
                 active,
                 &media,
+                &ends,
                 fps,
                 old_fps,
                 &mut local,
@@ -104,6 +112,7 @@ impl History {
                 change,
                 active,
                 &media,
+                &ends,
                 fps,
                 old_fps,
                 &mut local,
@@ -306,19 +315,25 @@ fn rescale_change(change: &mut Change, old_fps: Option<Seconds>, new_fps: Option
 fn clamp_snapshot_track(
     track: &mut Track,
     media: &dyn Fn(u32) -> Option<Seconds>,
+    ends: &std::collections::BTreeMap<u32, Seconds>,
     fps: Option<Seconds>,
-) {
+) -> bool {
     if let Some(fps) = fps {
         clamp_to_media(track, media, fps);
     } else {
         clamp_sources_to_media(track, media);
     }
+    let mut notes = Vec::new();
+    let target_end = |id: u32| ends.get(&id).copied();
+    clamp_nested_sources(track, &target_end, &mut notes)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn clamp_change(
     change: &mut Change,
     active: u32,
     media: &dyn Fn(u32) -> Option<Seconds>,
+    ends: &std::collections::BTreeMap<u32, Seconds>,
     fps: Option<Seconds>,
     old_fps: Option<Seconds>,
     spans: &mut Vec<(u32, Seconds, Seconds)>,
@@ -337,8 +352,8 @@ fn clamp_change(
             );
             let mut new_before = old_before.clone();
             let mut new_after = old_after.clone();
-            clamp_snapshot_track(&mut new_before, media, fps);
-            clamp_snapshot_track(&mut new_after, media, fps);
+            clamp_snapshot_track(&mut new_before, media, ends, fps);
+            clamp_snapshot_track(&mut new_after, media, ends, fps);
             if new_before.segments.len() != old_before.segments.len()
                 || new_after.segments.len() != old_after.segments.len()
             {
@@ -360,10 +375,10 @@ fn clamp_change(
             let mut new_before = old_before.clone();
             let mut new_after = old_after.clone();
             for track in &mut new_before {
-                clamp_snapshot_track(track, media, fps);
+                clamp_snapshot_track(track, media, ends, fps);
             }
             for track in &mut new_after {
-                clamp_snapshot_track(track, media, fps);
+                clamp_snapshot_track(track, media, ends, fps);
             }
             let same_lengths = new_before.len() == old_before.len()
                 && new_after.len() == old_after.len()
@@ -389,7 +404,9 @@ fn clamp_change(
         Change::Group(c) => {
             for child in &mut c.changes {
                 let mut local = Vec::new();
-                if !clamp_change(child, active, media, fps, old_fps, &mut local, changed) {
+                if !clamp_change(
+                    child, active, media, ends, fps, old_fps, &mut local, changed,
+                ) {
                     return false;
                 }
                 spans.extend(local);

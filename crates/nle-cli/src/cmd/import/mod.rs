@@ -351,6 +351,7 @@ pub(super) fn append_timeline(
                 Segment::Adjustment(adjustment) => {
                     adjustment.id = Project::take_clip_id(&mut next_id)?
                 }
+                Segment::Sequence(nested) => nested.id = Project::take_clip_id(&mut next_id)?,
                 Segment::Gap(_) => {}
             }
         }

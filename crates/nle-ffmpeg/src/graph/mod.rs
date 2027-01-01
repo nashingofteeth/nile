@@ -124,6 +124,10 @@ pub enum CompileError {
     /// to the composite.
     #[error("an adjustment layer must render through the multi-track graph")]
     AdjustmentNeedsMultiTrack,
+    /// Nested-sequence flattening is not implemented; render it by unnesting
+    /// instead of silently painting black.
+    #[error("nested sequence #{0} can't be rendered yet — unnest or remove it")]
+    NestedSequence(u32),
 }
 
 /// Does any segment carry an alpha matte effect? A matte must composite over
@@ -139,7 +143,7 @@ pub(crate) fn has_matte(project: &Project) -> bool {
                 }
                 nle_core::timeline::TransitionSource::Black => false,
             }),
-            Segment::Gap(_) | Segment::Text(_) => false,
+            Segment::Gap(_) | Segment::Text(_) | Segment::Sequence(_) => false,
         })
     })
 }
@@ -263,7 +267,10 @@ pub fn compile_export_with_quality(
             t.segments.iter().any(|s| {
                 matches!(
                     s,
-                    Segment::Transition(_) | Segment::Text(_) | Segment::Adjustment(_)
+                    Segment::Transition(_)
+                        | Segment::Text(_)
+                        | Segment::Adjustment(_)
+                        | Segment::Sequence(_)
                 )
             })
         });
@@ -298,7 +305,10 @@ pub fn compile_audio_only(
             t.segments.iter().any(|s| {
                 matches!(
                     s,
-                    Segment::Transition(_) | Segment::Text(_) | Segment::Adjustment(_)
+                    Segment::Transition(_)
+                        | Segment::Text(_)
+                        | Segment::Adjustment(_)
+                        | Segment::Sequence(_)
                 )
             })
         });

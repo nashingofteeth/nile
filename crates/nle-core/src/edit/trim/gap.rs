@@ -42,7 +42,8 @@ pub(super) fn shrink_gap_region(
             Segment::Clip(_)
             | Segment::Transition(_)
             | Segment::Text(_)
-            | Segment::Adjustment(_) => {
+            | Segment::Adjustment(_)
+            | Segment::Sequence(_) => {
                 unreachable!("region is gaps")
             }
         };

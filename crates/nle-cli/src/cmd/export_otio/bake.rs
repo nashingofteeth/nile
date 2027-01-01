@@ -333,7 +333,7 @@ fn clear_effects(project: &mut Project) {
                     }
                 }
                 Segment::Adjustment(adjustment) => adjustment.effects.clear(),
-                Segment::Gap(_) | Segment::Text(_) => {}
+                Segment::Gap(_) | Segment::Text(_) | Segment::Sequence(_) => {}
             }
         }
     }
@@ -388,7 +388,7 @@ fn effect_spans(timeline: &Timeline) -> Vec<(Seconds, Seconds)> {
                         })
                 }
                 Segment::Adjustment(adjustment) => !adjustment.effects.is_empty(),
-                Segment::Gap(_) | Segment::Text(_) => false,
+                Segment::Gap(_) | Segment::Text(_) | Segment::Sequence(_) => false,
             };
             if has_effect && end > cursor {
                 spans.push((cursor, end));

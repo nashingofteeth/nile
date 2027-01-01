@@ -663,6 +663,9 @@ pub(super) fn validate_paste_segment(
             }
         }
         Segment::Text(text) => validate_paste_text(project, kind, text)?,
+        Segment::Sequence(nested) => {
+            edit::validate_nested_payload(project, nested)?;
+        }
         Segment::Adjustment(adjustment) => {
             if kind != TrackKind::Video {
                 return Err(EditError::AdjustmentNeedsVideo);

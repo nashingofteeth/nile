@@ -715,7 +715,8 @@ fn commit_at_opposite_end_deletes_armed_clip() {
             TimelineSegment::Gap(_)
             | TimelineSegment::Transition(_)
             | TimelineSegment::Text(_)
-            | TimelineSegment::Adjustment(_) => None,
+            | TimelineSegment::Adjustment(_)
+            | TimelineSegment::Sequence(_) => None,
         })
         .collect();
     assert_eq!(ids, vec![1, 3], "armed #2 removed, follower #3 kept");

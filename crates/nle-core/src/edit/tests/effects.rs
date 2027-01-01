@@ -521,7 +521,8 @@ fn edits_preserve_per_clip_effects() {
                 Segment::Gap(_)
                 | Segment::Transition(_)
                 | Segment::Text(_)
-                | Segment::Adjustment(_) => None,
+                | Segment::Adjustment(_)
+                | Segment::Sequence(_) => None,
             })
             .collect::<Vec<Vec<Effect>>>()
     };

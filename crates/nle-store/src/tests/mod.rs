@@ -136,7 +136,8 @@ fn clip_ids(p: &Project) -> Vec<u32> {
             Segment::Gap(_)
             | Segment::Transition(_)
             | Segment::Text(_)
-            | Segment::Adjustment(_) => None,
+            | Segment::Adjustment(_)
+            | Segment::Sequence(_) => None,
         })
         .collect()
 }

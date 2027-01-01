@@ -83,7 +83,8 @@ pub fn program_angles(project: &Project, candidate: &Candidate) -> Vec<AngleSpan
                 Segment::Gap(_)
                 | Segment::Transition(_)
                 | Segment::Text(_)
-                | Segment::Adjustment(_) => {
+                | Segment::Adjustment(_)
+                | Segment::Sequence(_) => {
                     push_angle(
                         project,
                         &mut spans,

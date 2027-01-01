@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{AdjustmentSegment, Effect, Rgb, TextSegment, Track};
+use super::{AdjustmentSegment, Effect, NestedSequence, Rgb, TextSegment, Track};
 use crate::project::LinkId;
 use crate::time::{Seconds, checked_add, checked_div, checked_mul, checked_sub, rational_ser};
 
@@ -334,8 +334,8 @@ impl Transition {
     }
 }
 
-/// One entry in a track's sequence: a clip, a gap, a blend, a text title, or
-/// an adjustment layer.
+/// One entry in a track's sequence: a clip, a gap, a blend, a text title, an
+/// adjustment layer, or a nested sequence window.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Segment {
     /// Playable media.
@@ -349,6 +349,9 @@ pub enum Segment {
     /// A transparent effect layer over the lower-track composite (video
     /// tracks only).
     Adjustment(AdjustmentSegment),
+    /// A trim window into another sequence in the same project. Rendering and
+    /// export refuse it with a typed error until flattening lands.
+    Sequence(NestedSequence),
 }
 
 impl Segment {
@@ -360,6 +363,7 @@ impl Segment {
             Segment::Transition(t) => t.dur,
             Segment::Text(t) => t.duration,
             Segment::Adjustment(a) => a.duration,
+            Segment::Sequence(n) => n.duration(),
         }
     }
 
@@ -373,6 +377,7 @@ impl Segment {
             Segment::Transition(t) => Some(t.dur),
             Segment::Text(t) => Some(t.duration),
             Segment::Adjustment(a) => Some(a.duration),
+            Segment::Sequence(n) => n.checked_duration(),
         }
     }
 }

@@ -140,6 +140,7 @@ pub(crate) fn trim_segment(
             Segment::Text(piece)
         }
         Segment::Adjustment(a) => Segment::Adjustment(a.trimmed(offset, len)?),
+        Segment::Sequence(nested) => return Err(ProxyError::NestedSequence(nested.id)),
         Segment::Transition(t) => {
             // `composite_spans` widens a span to contain any transition whole,
             // so it arrives uncut (`offset == 0`, `len == dur`); keep it as-is

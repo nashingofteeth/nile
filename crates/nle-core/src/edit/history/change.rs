@@ -13,8 +13,8 @@ use crate::project::{Asset, AudioSettings, LinkId, Project};
 use crate::provenance::Provenance;
 use crate::time::Seconds;
 use crate::timeline::{
-    AdjustmentSegment, Clip, Effect, Gap, Segment, TextSegment, TextStyle, Track, Transition,
-    TransitionKind, TransitionSource,
+    AdjustmentSegment, Clip, Effect, Gap, NestedSequence, Segment, TextSegment, TextStyle, Track,
+    Transition, TransitionKind, TransitionSource,
 };
 
 use super::super::EditError;
@@ -78,6 +78,19 @@ pub enum Atom {
         duration: Seconds,
         /// The effect stack applied to the lower composite.
         effects: Vec<Effect>,
+    },
+    /// A nested-sequence window, restored bit-for-bit.
+    Sequence {
+        /// Segment id, stable across index shifts.
+        id: u32,
+        /// Id of the referenced sequence.
+        sequence: u32,
+        /// Start of the played window in the referenced timeline.
+        #[serde(with = "crate::time::rational_ser")]
+        sequence_in: Seconds,
+        /// End of the played window in the referenced timeline.
+        #[serde(with = "crate::time::rational_ser")]
+        sequence_out: Seconds,
     },
     /// A transition, with both of its source sides (as stored on the model
     /// segment), so undo/redo restores it bit-for-bit.
@@ -375,6 +388,12 @@ pub(super) fn atom_from_segment(seg: &Segment) -> Atom {
             duration: a.duration,
             effects: a.effects.clone(),
         },
+        Segment::Sequence(n) => Atom::Sequence {
+            id: n.id,
+            sequence: n.sequence,
+            sequence_in: n.sequence_in,
+            sequence_out: n.sequence_out,
+        },
     }
 }
 
@@ -432,6 +451,17 @@ pub(super) fn segment_from_atom(atom: &Atom) -> Segment {
             id: *id,
             duration: *duration,
             effects: effects.clone(),
+        }),
+        Atom::Sequence {
+            id,
+            sequence,
+            sequence_in,
+            sequence_out,
+        } => Segment::Sequence(NestedSequence {
+            id: *id,
+            sequence: *sequence,
+            sequence_in: *sequence_in,
+            sequence_out: *sequence_out,
         }),
     }
 }
