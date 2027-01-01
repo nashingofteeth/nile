@@ -1,9 +1,9 @@
 //! Guard the README's TUI key tables and key claims against the key handlers.
 //!
-//! A stale README is how `split`'s help drifted to "TUI `s`": the prose looked
-//! plausible while the handler said otherwise. The table scan proves every key
-//! the README names still reaches a `KeyCode::Char` arm, and the live checks
-//! pin the claims most likely to be swapped.
+//! `split`'s clap help drifted to "TUI `s`" while README named `c`; the help
+//! test lives in `docs_grammar`. Here the README's TUI key tables are checked
+//! against the Normal-mode key dispatch, colon rows against `COMMAND_HELP`, and
+//! the live checks pin the claims most likely to be swapped.
 
 use super::super::keys::handle_key;
 use super::*;
@@ -46,6 +46,9 @@ fn key_tokens(cell: &str) -> Vec<char> {
             continue;
         }
         let token = part.trim();
+        if token.starts_with(':') {
+            continue;
+        }
         if token == "space" {
             out.push(' ');
         } else if let Some(rest) = token.strip_prefix("Ctrl-") {
@@ -72,22 +75,48 @@ fn key_tokens(cell: &str) -> Vec<char> {
     out
 }
 
-fn key_source_has(ch: char) -> bool {
+fn key_source_has(ch: char, normal_src: &str) -> bool {
     if ch == '0' {
         return KEYS_SRC.contains("KeyCode::Char('0'..='9')");
     }
-    KEYS_SRC.contains(&format!("KeyCode::Char('{ch}')"))
+    normal_src.contains(&format!("KeyCode::Char('{ch}')"))
+}
+
+fn normal_mode_src() -> &'static str {
+    let start = KEYS_SRC
+        .find("fn normal_motion_key")
+        .expect("keys/mod.rs has normal_motion_key");
+    let end = KEYS_SRC
+        .find("fn play_pause_key")
+        .expect("keys/mod.rs has play_pause_key");
+    &KEYS_SRC[start..end]
 }
 
 #[test]
 fn readme_tui_key_tables_match_key_dispatch() {
+    let normal_src = normal_mode_src();
     for (cell, action) in tui_key_rows() {
         let tokens = key_tokens(&cell);
-        assert!(!tokens.is_empty(), "no key parsed from `{cell}` ({action})");
+        for (index, part) in cell.split('`').enumerate() {
+            if index % 2 == 1 {
+                let token = part.trim();
+                if let Some(command) = token.strip_prefix(':') {
+                    let verb = command.split_whitespace().next().unwrap_or(command);
+                    assert!(
+                        crate::tui::COMMAND_HELP.contains(verb),
+                        "README row `{cell}` names `:{command}`, but COMMAND_HELP has no `{verb}`"
+                    );
+                }
+            }
+        }
+        if tokens.is_empty() {
+            assert!(cell.contains(':'), "no key parsed from `{cell}` ({action})");
+            continue;
+        }
         for ch in tokens {
             assert!(
-                key_source_has(ch),
-                "README row `{cell}` ({action}) names key {ch:?}, but the key handler has no arm for it"
+                key_source_has(ch, normal_src),
+                "README row `{cell}` ({action}) names key {ch:?}, but the Normal-mode handler has no arm for it"
             );
         }
         if cell.contains("Ctrl-") {

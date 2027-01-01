@@ -25,6 +25,9 @@ claims in the TUI tests, plus a docs_grammar guard for `split` help.
 
 ## Outcome
 
+Commit range: `b39fcc8e`..HEAD (review-fix commit updates the key guard to
+scope Normal-mode dispatch, handle `:transcript` as a command row, and scan
+colon rows against `COMMAND_HELP`).
 - `crates/nle-cli/src/cli/mod.rs`: `split` help now names TUI `c`; guarded by
   `docs_grammar::split_help_names_the_tui_cut_key`.
 - `crates/nle-cli/src/tui/tests/docs_keys.rs` (new, wired in
@@ -38,3 +41,7 @@ claims in the TUI tests, plus a docs_grammar guard for `split` help.
 - Updated `scripts/parity/cli-help*.txt` snapshots for both the full and
   headless help trees; `tests/help.rs` passes on both feature sets.
 - Quick gate (`scripts/check.sh --quick`): 5,147 passed, 0 failed, 0 ignored.
+
+Residual risk: the guard covers README key tables and selected live mode/action
+claims; prose key claims outside the tables (effects panel, visual/extend
+paragraphs) remain reviewed by hand.
