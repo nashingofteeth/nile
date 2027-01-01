@@ -75,7 +75,9 @@ The 2026-12-31 S12 audit of playhead anchoring found two drift issues:
 - Residual for user/primary approval (not edited): `AGENTS.md:119` still says
   "extend lands on the edge" unqualified; `docs/standards.toml` `AGENTS.44`
   mirrors that line and was also left unchanged pending approval. Align both
-  with `PITFALLS.playhead.003` in the approved slice.
+  with `PITFALLS.playhead.003` in the approved slice; tracked by open follow-up
+  `T-20261231-agents-playhead-extend-wording` and a `PLAN.md` Open/deferred
+  bullet.
 - Verification observed: `cargo test --locked -p nile --bin nile --` focused
   pool/playhead/session/serve filters 40 passed; integration
   `behaviour_history` 15 passed and `behaviour_playhead_cli` 2 passed;
