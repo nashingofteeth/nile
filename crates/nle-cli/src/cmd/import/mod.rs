@@ -45,7 +45,9 @@ pub(super) fn prepare_import(
             )
         })?
     } else {
-        if project_path.exists() && !force {
+        // `symlink_metadata` sees a dangling or looping symlink that
+        // `Path::exists()` follows and reports absent.
+        if std::fs::symlink_metadata(project_path).is_ok() && !force {
             bail!(
                 "{} already exists (use --force to overwrite, or --append)",
                 project_path.display()

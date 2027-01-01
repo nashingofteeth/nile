@@ -193,3 +193,26 @@ fn parse_group_specs_rejects_a_bad_tui_flag() {
     let err = parse_group_specs(&["CAM 3".to_string()]).unwrap_err();
     assert!(err.to_string().contains("NAME=FILE"), "{err}");
 }
+
+#[cfg(unix)]
+#[test]
+fn prepare_import_refuses_a_dangling_project_symlink() {
+    use std::os::unix::fs::symlink;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("dangling.json");
+    symlink("missing.json", &path).unwrap();
+    let error = match prepare_import(&path, false, false) {
+        Ok(_) => panic!("a dangling project symlink owns its name"),
+        Err(error) => error,
+    };
+    assert!(format!("{error:#}").contains("already exists"), "{error:#}");
+    assert!(
+        std::fs::symlink_metadata(&path)
+            .unwrap()
+            .file_type()
+            .is_symlink(),
+        "the dangling symlink must not be replaced"
+    );
+    assert!(!dir.path().join("missing.json").exists());
+}

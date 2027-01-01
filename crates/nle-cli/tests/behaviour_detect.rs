@@ -193,3 +193,23 @@ fn detect_track_requires_append_and_force_conflicts_with_append() {
     assert!(!out.status.success(), "{text}");
     assert!(text.contains("cannot be used with"), "{text}");
 }
+
+#[cfg(unix)]
+#[test]
+fn detect_edits_refuses_a_dangling_project_symlink() {
+    let s = Sandbox::new();
+    std::os::unix::fs::symlink("missing.json", s.file("dangling.json")).unwrap();
+    let out = s.run_on("dangling.json", &["detect-edits", "red.mp4", "--fps", "30"]);
+    let text = merged(&out);
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    assert!(!text.contains("panicked"), "{text}");
+    assert!(text.contains("already exists"), "{text}");
+    assert!(
+        std::fs::symlink_metadata(s.file("dangling.json"))
+            .unwrap()
+            .file_type()
+            .is_symlink(),
+        "the dangling symlink must not be replaced"
+    );
+    assert!(!s.file("missing.json").exists());
+}
