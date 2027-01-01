@@ -357,13 +357,11 @@ fn draw_filmstrip_rows(
         } else {
             view.col(cum, bar.width)
         };
-        // A hard divider overwrites the segment's first cell; leave it free
-        // so a wide band glyph cannot start there and lose its continuation.
-        let reserve = i > 0
-            && !matches!(
-                track.segments.get(i - 1),
-                Some(TimelineSegment::Transition(_))
-            );
+        // A visible hard divider overwrites the segment's first cell; leave
+        // it free so a wide band glyph cannot start there and lose its
+        // continuation. A segment already under way at the left edge has no
+        // divider, so its band keeps column zero.
+        let reserve = has_hard_left_divider(track, i, start, view, view_end);
         let band = if reserve {
             x0.saturating_add(1).min(x1)..x1
         } else {
@@ -452,26 +450,40 @@ fn draw_filmstrip_rows(
 /// shifting later dividers.
 type FilmCell = Option<(String, Style)>;
 
+/// Whether the segment at `i` starts inside the viewport with a hard left
+/// boundary — the one place the filmstrip draws a divider (and the band must
+/// keep that first cell free for it).
+fn has_hard_left_divider(
+    track: &Track,
+    i: usize,
+    start: f64,
+    view: Viewport,
+    view_end: f64,
+) -> bool {
+    if i == 0 || start < view.start - 1e-9 || start >= view_end - 1e-9 {
+        return false;
+    }
+    let soft = matches!(track.segments[i], TimelineSegment::Transition(_))
+        || track
+            .segments
+            .get(i - 1)
+            .is_some_and(|s| matches!(s, TimelineSegment::Transition(_)));
+    !soft
+}
+
 fn draw_filmstrip_dividers(lines: &mut [Vec<FilmCell>], track: &Track, view: Viewport, bar: Rect) {
     let view_end = view.start + view.span;
     let mut cum = 0.0;
     for (i, seg) in track.segments.iter().enumerate() {
         let start = cum;
         cum += secs(&seg.duration());
-        if i > 0 && start >= view.start - 1e-9 && start < view_end - 1e-9 {
-            let soft = matches!(seg, TimelineSegment::Transition(_))
-                || track
-                    .segments
-                    .get(i - 1)
-                    .is_some_and(|s| matches!(s, TimelineSegment::Transition(_)));
-            if !soft {
-                let x = view.col(start, bar.width) as usize;
-                for line in lines.iter_mut() {
-                    line[x] = Some((
-                        "▏".into(),
-                        Style::default().fg(Color::DarkGray).bg(Color::Black),
-                    ));
-                }
+        if has_hard_left_divider(track, i, start, view, view_end) {
+            let x = view.col(start, bar.width) as usize;
+            for line in lines.iter_mut() {
+                line[x] = Some((
+                    "▏".into(),
+                    Style::default().fg(Color::DarkGray).bg(Color::Black),
+                ));
             }
         }
     }
