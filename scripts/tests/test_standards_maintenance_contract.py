@@ -220,6 +220,29 @@ class StandardsMaintenanceContract(unittest.TestCase):
         jobs = read("crates/nle-cli/src/jobs/render.rs")
         self.assertIn('"job #{} report not written: {e}"', jobs)
 
+    def test_protocol_jobs_docs_publish_and_cancel_race_residuals(self):
+        cli = read("docs/cli.md")
+        self.assertIn(
+            "Publish, CAS, cancel-race and retention edge cases are specified in\n"
+            "`docs/pitfalls/protocol.md`.",
+            cli,
+        )
+        doc = read("docs/pitfalls/protocol.md")
+        jobs = doc.split("## Jobs", 1)[1].split("## Time", 1)[0]
+        self.assertIn("publishes by atomic hard link", jobs)
+        self.assertIn("concurrent creator between the check and rename", jobs)
+        self.assertIn("no no-replace rename", jobs)
+        self.assertIn("cancel racing that final commit/rename", jobs)
+        self.assertIn("may land `done`", jobs)
+
+    def test_core_jobs_module_doc_claims_no_io(self):
+        source = read("crates/nle-core/src/jobs/mod.rs")
+        doc = source.split("\nuse ", 1)[0]
+        self.assertNotIn("pure data and file I/O", doc)
+        self.assertIn("pure data and model", doc)
+        self.assertIn("no filesystem I/O", doc)
+        self.assertIn("nle_store::jobs", doc)
+
     def test_atem_doc_guards_resolve_to_atem_tests(self):
         doc = read("docs/pitfalls/atem.md")
         self.assertIn("Guards:", doc)
