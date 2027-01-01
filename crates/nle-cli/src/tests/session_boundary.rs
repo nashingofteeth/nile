@@ -2,40 +2,108 @@
 
 use std::path::Path;
 
-/// Production files allowed to use direct Document/save/edit APIs: whole-project
-/// rebuilds/imports and scratch dumps use the shared `session::WriteGuard`
-/// helpers; reloads rebuild a `Session` from the files it just read; the
-/// session itself is the one allowed edit/save frontend.
-const ALLOWED: &[(&str, &str)] = &[
-    ("cmd/project/init.rs", "whole-project rebuild"),
+/// Production files with item-scoped exemptions from the boundary scan. Every
+/// allowed file is still scanned for raw applies, `EditOp::`, `action::run_action`
+/// and non-allowlisted `edit::` items; only the listed needles/items are
+/// permitted (whole-project rebuilds, scratch dumps and the session frontend).
+type Allowed = (
+    &'static str,
+    &'static str,
+    &'static [&'static str],
+    &'static [&'static str],
+    &'static [&'static str],
+);
+
+const ALLOWED: &[Allowed] = &[
+    (
+        "cmd/project/init.rs",
+        "whole-project rebuild",
+        &["Document::rebuild(", "doc.save("],
+        &[],
+        &[],
+    ),
     (
         "cmd/import/mod.rs",
         "import rebuild via session write guards",
+        &["Document::with_histories("],
+        &[],
+        &[],
     ),
-    ("cmd/project/add.rs", "legacy add via session write guards"),
+    (
+        "cmd/project/add.rs",
+        "legacy add via session write guards",
+        &["Document::with_histories("],
+        &[],
+        &[],
+    ),
     (
         "cmd/project/sequence.rs",
         "sequence settings via session write guards",
+        &["Document::new(", "Document::with_histories(", "doc.save("],
+        &[],
+        &[],
     ),
     (
         "cmd/project/show.rs",
         "project settings via session write guards",
+        &["Document::new("],
+        &[],
+        &[],
     ),
-    ("tui/run.rs", "scratch dump copy"),
-    ("tui/persist.rs", "reload into Session::from_histories"),
+    (
+        "tui/run.rs",
+        "scratch dump copy",
+        &["copy_project.save("],
+        &[],
+        &[],
+    ),
+    (
+        "tui/persist.rs",
+        "reload into Session::from_histories",
+        &[],
+        &[],
+        &[],
+    ),
     (
         "cmd/project/migrate.rs",
         "whole-project migration with backup/rollback",
+        &[".save(project_path"],
+        &[],
+        &[],
+    ),
+    (
+        "serve/mod.rs",
+        "serve action handler owns the direct-session apply path",
+        &[],
+        &[],
+        &["self"],
     ),
     (
         "session/edit.rs",
         "session action/batch/preflight and transition query frontend",
+        &[
+            ".edit(",
+            ".edit_actions(",
+            "action::run_action",
+            "Document::with_histories(",
+        ],
+        &["transition_at_on"],
+        &["document", "op", "client"],
     ),
     (
         "session/mod.rs",
         "session load/save and history lifecycle frontend",
+        &["doc.save(", "Document::with_histories("],
+        &["action_would_apply", "project_after_batch"],
+        &[],
     ),
-    ("session/state.rs", "session snapshot save/rollback"),
+    (
+        "session/state.rs",
+        "session snapshot save/rollback",
+        &["Document::with_histories("],
+        &[],
+        &[],
+    ),
 ];
 
 /// `edit` module items that are data types, sidecar plumbing or shared
@@ -168,31 +236,27 @@ fn strip_code(source: &str) -> String {
     out
 }
 
-/// `.apply(` receivers that are not the serve handler or protocol client are
-/// raw model applies; `Document::apply` is caught by [`FORBIDDEN`].
-fn disallowed_apply(code: &str) -> Option<String> {
+/// Receivers of `.apply(` calls; each file must allowlist its own legitimate
+/// receivers (the serve handler's `self`, the protocol client and the session's
+/// `document`/preflight `op`). `Document::apply` is caught by [`FORBIDDEN`].
+fn apply_receivers(code: &str) -> Vec<String> {
     let bytes = code.as_bytes();
+    let mut receivers = Vec::new();
     let mut i = 0;
     while let Some(pos) = code[i..].find(".apply(") {
         let at = i + pos;
         let mut j = at;
-        while j > 0 && bytes[j - 1].is_ascii_whitespace() {
-            j -= 1;
-        }
         let end = j;
         while j > 0 && is_ident(bytes[j - 1]) {
             j -= 1;
         }
-        let receiver = &code[j..end];
-        if !matches!(receiver, "self" | "client") {
-            return Some(receiver.to_string());
-        }
+        receivers.push(code[j..end].to_string());
         i = at + ".apply(".len();
     }
-    None
+    receivers
 }
 
-/// Every item named after `edit::`, including brace imports.
+/// Every item named after `edit::`, including brace imports and wildcards.
 fn referenced_edit_items(code: &str) -> Vec<String> {
     let bytes = code.as_bytes();
     let mut items = Vec::new();
@@ -218,6 +282,9 @@ fn referenced_edit_items(code: &str) -> Vec<String> {
                 }
             }
             i = end.saturating_add(1);
+        } else if bytes.get(j) == Some(&b'*') {
+            items.push("*".to_string());
+            i = j + 1;
         } else {
             let start = j;
             while j < bytes.len() && is_ident(bytes[j]) {
@@ -230,6 +297,76 @@ fn referenced_edit_items(code: &str) -> Vec<String> {
         }
     }
     items
+}
+
+/// Whitespace-free view of stripped code so `document . apply(` and
+/// `action :: run_action` match the same needles as the canonical spelling.
+fn squash(code: &str) -> String {
+    code.chars().filter(|c| !c.is_ascii_whitespace()).collect()
+}
+
+/// Module-qualified calls after `use nle_core::edit;`: `edit.delete_under`.
+fn referenced_edit_module_items(code: &str) -> Vec<String> {
+    let bytes = code.as_bytes();
+    let mut items = Vec::new();
+    let mut i = 0;
+    while let Some(pos) = code[i..].find("edit.") {
+        let at = i + pos;
+        if at > 0 && is_ident(bytes[at - 1]) {
+            i = at + "edit.".len();
+            continue;
+        }
+        let mut j = at + "edit.".len();
+        let start = j;
+        while j < bytes.len() && is_ident(bytes[j]) {
+            j += 1;
+        }
+        if j > start {
+            items.push(code[start..j].to_string());
+        }
+        i = j.max(at + "edit.".len());
+    }
+    items
+}
+
+/// Any direct import or call of `action::run_action`, including brace imports
+/// and wildcards; returns a label when found.
+fn direct_run_action(code: &str) -> bool {
+    let bytes = code.as_bytes();
+    let mut i = 0;
+    while let Some(pos) = code[i..].find("action::") {
+        let at = i + pos;
+        if at > 0 && is_ident(bytes[at - 1]) {
+            i = at + "action::".len();
+            continue;
+        }
+        let mut j = at + "action::".len();
+        while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+            j += 1;
+        }
+        if bytes.get(j) == Some(&b'{') {
+            let end = code[j..].find('}').map(|off| j + off).unwrap_or(code.len());
+            for item in code[j + 1..end].split(',') {
+                let name = item.split_whitespace().next().unwrap_or("");
+                if name == "run_action" || name.starts_with("run_action") {
+                    return true;
+                }
+            }
+            i = end.saturating_add(1);
+        } else if bytes.get(j) == Some(&b'*') {
+            return true;
+        } else {
+            let start = j;
+            while j < bytes.len() && is_ident(bytes[j]) {
+                j += 1;
+            }
+            if &code[start..j] == "run_action" {
+                return true;
+            }
+            i = j.max(at + "action::".len());
+        }
+    }
+    false
 }
 
 fn production_sources(dir: &Path, root: &Path, out: &mut Vec<(String, String)>) {
@@ -255,26 +392,44 @@ fn production_sources(dir: &Path, root: &Path, out: &mut Vec<(String, String)>) 
 fn scan_sources(sources: &[(String, String)]) -> Vec<String> {
     let mut violations = Vec::new();
     for (rel, raw) in sources {
-        if let Some((_, reason)) = ALLOWED.iter().find(|(path, _)| path == rel) {
+        let allowed = ALLOWED.iter().find(|(path, ..)| path == rel);
+        if let Some((_, reason, ..)) = allowed {
             assert!(!reason.is_empty(), "allowed entry {rel} needs a rationale");
-            continue;
         }
+        let (allowed_forbidden, allowed_edit, allowed_apply): (&[&str], &[&str], &[&str]) =
+            allowed.map_or((&[], &[], &[]), |(_, _, f, e, a)| (*f, *e, *a));
         let code = strip_code(raw);
+        let compact = squash(&code);
         for (needle, why) in FORBIDDEN {
-            if code.contains(needle) {
+            if compact.contains(needle) && !allowed_forbidden.contains(needle) {
                 violations.push(format!("{rel}: {why} ({needle})"));
             }
         }
-        if let Some(receiver) = disallowed_apply(&code) {
-            violations.push(format!("{rel}: raw .apply on `{receiver}`"));
+        for receiver in apply_receivers(&compact) {
+            if !allowed_apply.contains(&receiver.as_str()) {
+                violations.push(format!("{rel}: raw .apply on `{receiver}`"));
+            }
         }
-        for item in referenced_edit_items(&code) {
-            if !ALLOWED_EDIT_ITEMS.iter().any(|(name, _)| *name == item) {
+        for item in referenced_edit_items(&code)
+            .into_iter()
+            .chain(referenced_edit_module_items(&compact))
+        {
+            if !ALLOWED_EDIT_ITEMS.iter().any(|(name, _)| *name == item)
+                && !allowed_edit.contains(&item.as_str())
+            {
                 violations.push(format!("{rel}: direct edit::{item}"));
             }
         }
-        for alias in ["use nle_core::edit as", "use nle_core::action as"] {
-            if code.contains(alias) {
+        if (direct_run_action(&code) || compact.contains("action.run_action"))
+            && !allowed_forbidden.contains(&"action::run_action")
+        {
+            violations.push(format!("{rel}: direct action::run_action"));
+        }
+        for (alias, compact_alias) in [
+            ("use nle_core::edit as", "usenle_core::editas"),
+            ("use nle_core::action as", "usenle_core::actionas"),
+        ] {
+            if code.contains(alias) || compact.contains(compact_alias) {
                 violations.push(format!("{rel}: aliased core import ({alias})"));
             }
         }
@@ -344,5 +499,51 @@ fn the_session_boundary_guard_catches_direct_core_mutations_and_queries() {
         "session/edit.rs".to_string(),
         "fn f() { edit::delete_under(&p, 0.0); }".to_string(),
     )]);
-    assert!(allowed.is_empty(), "session frontend: {allowed:?}");
+    assert!(
+        !allowed.is_empty(),
+        "session frontend must still refuse raw edit::delete_under: {allowed:?}"
+    );
+    for (rel, source) in [
+        (
+            "cmd/project/add.rs",
+            "fn f() { nle_core::action::run_action(&mut p, &mut h, &mut None, a, 0.0); }",
+        ),
+        ("session/edit.rs", "fn f() { edit::delete_under(&p, 0.0); }"),
+    ] {
+        let violations = scan_sources(&[(rel.to_string(), source.to_string())]);
+        assert!(
+            !violations.is_empty(),
+            "allowed file {rel} must still be scanned: {violations:?}"
+        );
+    }
+    for (label, source) in [
+        ("wildcard edit import", "use nle_core::edit::*;"),
+        (
+            "brace action import",
+            "use nle_core::action::{run_action, Action};",
+        ),
+        (
+            "module edit import + method",
+            "use nle_core::edit; fn f() { edit.delete_under(&p, 0.0); }",
+        ),
+        ("spaced raw apply", "fn f() { document . apply(batch, 0); }"),
+        (
+            "spaced run_action",
+            "fn f() { nle_core::action :: run_action(&mut p, &mut h, &mut None, a, 0.0); }",
+        ),
+        (
+            "self.apply outside serve",
+            "fn f() { self.apply(base, actions, from); }",
+        ),
+        (
+            "spaced alias import",
+            "use nle_core::edit  as  e; fn f() { e.delete_under(&p, 0.0); }",
+        ),
+    ] {
+        let violations = scan_sources(&[("cmd/fake.rs".to_string(), source.to_string())]);
+        assert!(
+            !violations.is_empty(),
+            "{label} must be caught by the boundary guard: {violations:?}"
+        );
+    }
 }

@@ -108,5 +108,12 @@ The 2026-12-31 S01 audit found five session/model coupling and safety issues:
   self-test/live, docs-paths self-test/live, version-check self-test/live,
   tickets self-test/check (9 open, 1 active, 159 done, 2 dropped before this
   close), `git diff --check`, and Python scripts/tests 99 / python/ml 17 pass.
-- Quick gate (`scripts/check.sh --quick`) intentionally not run: left to the
-  primary session after merge.
+- Review follow-up: `session_boundary.rs` now squashes whitespace around
+  punctuation before matching, catches wildcard/brace/module imports and
+  `action::run_action` brace imports, scopes `.apply` receivers per file
+  (`self` only in serve, `document`/`op`/`client` only in session), and scans
+  allowlisted files for forbidden needles/non-allowlisted `edit::` items
+  instead of skipping them; mutated fixtures pin wildcard/brace/module/spaced
+  and allowlisted-file bypasses.
+- Quick gate (`scripts/check.sh --quick`): 5,xxx pending primary rerun after
+  review fix.
