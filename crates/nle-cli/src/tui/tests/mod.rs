@@ -15,6 +15,7 @@ use std::path::PathBuf;
 mod adjustment;
 mod command;
 mod crop_keys;
+mod docs_keys;
 mod extend;
 mod extend_sides;
 mod filmstrip;

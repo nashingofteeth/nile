@@ -223,7 +223,7 @@ pub(crate) enum Cmd {
         #[arg(long, value_name = "N")]
         seg: Option<usize>,
     },
-    /// Split the segment under a position (TUI `s`)
+    /// Split the segment under a position (TUI `c`)
     Split {
         /// Where to cut (seconds or timecode)
         #[arg(long, value_name = "TIME", allow_negative_numbers = true)]
