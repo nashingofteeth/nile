@@ -145,3 +145,18 @@ The S18 interchange audit (ATEM, OTIO, EDL and detection) found four issues:
     lines), `scripts/standards.sh` (434 rules), `scripts/tickets.sh check` and
     `git diff --check` pass; quick gate (`scripts/check.sh --quick`): 5,123
     passed, 0 failed, 0 ignored.
+- Doc review follow-up (commit `1a11b9d6`, plus this ticket follow-up):
+  - F01.1: `ExportSpec::preview` now documents that it covers both 1x keyed
+    quality and skipping the programme-wide normalize measurement
+    (`should_measure_normalize`), while input seeking stays orthogonal via
+    `ExportSpec::seek`.
+  - F02.1: `docs/pitfalls/otio.md`'s export guard pointer now names
+    `crates/nle-cli/tests/behaviour_export_otio_paths.rs` beside
+    `behaviour_export_otio.rs`, covering the moved timecode/symlink/path
+    guards while keeping the file at 13 lines.
+  - Doc-review verification observed: `cargo fmt --all -- --check`,
+    `RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps`,
+    `scripts/doc-budget.sh` (31 docs, 4,682 lines), `scripts/standards.sh`
+    (434 rules: 408 enforced, 0 enforceable, 0 code-shape, 26 rationale),
+    `scripts/tickets.sh check` and `git diff --check` pass. Quick gate was
+    not rerun per review instruction.
