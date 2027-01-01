@@ -230,7 +230,11 @@ fn fake_preview_refuses_a_stale_baseline() {
     );
 
     fake.bump();
-    let stale = conflict(&context.preview_intent(intent.id).expect_err("stale preview"));
+    let stale = conflict(
+        &context
+            .preview_intent(intent.id)
+            .expect_err("stale preview"),
+    );
     assert_eq!(stale.expected, 7);
     assert_eq!(stale.actual, 8);
     assert_eq!(stale.intent, Some(intent.id));
