@@ -132,7 +132,7 @@ job/render or annotation-check wrappers: rendering belongs to nile. `spawn_stdio
 
 `draft(sequence, title)` starts an `IntentDraft` at the current revision;
 `brief`, `scope`, `sequence_plan`, `payload`, `actions`/`action`,
-`expectations`/`expectation`, `artifacts`/`artifact`, and `base_revision` fill
+`expectations`/`expectation`, `alternate`, `artifacts`/`artifact`, and `base_revision` fill
 it in. `propose` adds the manifest identity and calls `intent.propose`.
 `intents`, `intent`, `preview_intent`, and `apply_intent` are the rest of the
 expert-facing surface. A proposed intent applies directly; `--propose-only` is
@@ -167,7 +167,7 @@ contain `..`, and may not escape through a symlinked directory or final file.
 ```
 
 `state` is `open`, `addressed`, `unresolved` or `dismissed`; `data` is opaque
-expert JSON. `list` is sorted by id; `add` refuses an existing id and assigns
+expert JSON. `list` is sorted by id and refuses non-regular entries; `add` refuses an existing id and assigns
 timestamps; `update` preserves the creation time. Case ids are letters,
 digits, `-` and `_`, so the registry uses the same path and atomic-write
 rules as artifacts.
@@ -175,7 +175,7 @@ rules as artifacts.
 ### FakeNile
 
 `FakeNile` is an in-process `Handler` with a small intent store and a
-revision. It enforces the same two-token CAS, and applying a proposed intent
+revision. It enforces the same two-token CAS and stale-preview check, and applying a proposed intent
 works directly. Clones share state, so a test can keep a handle to bump the
 revision while the context owns another.
 

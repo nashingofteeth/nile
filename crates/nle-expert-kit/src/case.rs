@@ -92,7 +92,8 @@ impl CaseStore {
         &self.root
     }
 
-    /// Every case, sorted by id. A malformed file is an error, not a skip.
+    /// Every case, sorted by id. A malformed or non-regular entry is an
+    /// error, not a skip.
     pub fn list(&self) -> Result<Vec<Case>, StoreError> {
         let mut cases = Vec::new();
         let entries = std::fs::read_dir(&self.root).map_err(|error| StoreError::Io {
@@ -110,7 +111,10 @@ impl CaseStore {
                 detail: error.to_string(),
             })?;
             if !metadata.is_file() {
-                continue;
+                return Err(StoreError::Invalid(format!(
+                    "case entry {} is not a regular file",
+                    path.display()
+                )));
             }
             let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
                 continue;

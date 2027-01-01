@@ -212,6 +212,47 @@ fn a_stale_revision_refuses_apply_until_a_fresh_proposal() {
 }
 
 #[test]
+fn fake_preview_refuses_a_stale_baseline() {
+    let dir = TempDir::new();
+    let fake = FakeNile::new(7);
+    let mut context =
+        ExpertContext::from_handler(manifest(&["intent.*"]), dir.path(), fake.clone())
+            .expect("context");
+    let intent = context
+        .propose(context.draft(1, "stale preview"))
+        .expect("propose");
+    assert!(
+        context
+            .preview_intent(intent.id)
+            .expect("fresh preview")
+            .outcome
+            .changed
+    );
+
+    fake.bump();
+    let stale = conflict(
+        &context
+            .preview_intent(intent.id)
+            .expect_err("stale preview"),
+    );
+    assert_eq!(stale.expected, 7);
+    assert_eq!(stale.actual, 8);
+    assert_eq!(stale.intent, Some(intent.id));
+
+    assert_eq!(context.refresh().expect("refresh").revision, 8);
+    let fresh = context
+        .propose(context.draft(1, "fresh preview"))
+        .expect("fresh proposal");
+    assert!(
+        context
+            .preview_intent(fresh.id)
+            .expect("fresh preview")
+            .outcome
+            .changed
+    );
+}
+
+#[test]
 fn artifacts_are_written_atomically_and_fingerprinted() {
     let dir = TempDir::new();
     let store = ArtifactStore::open(dir.path()).expect("artifact store");
@@ -320,6 +361,26 @@ fn the_case_registry_round_trips() {
     )
     .expect("write alias");
     assert!(store.list().is_err(), "a file must not lie about its id");
+}
+
+#[cfg(unix)]
+#[test]
+fn case_list_refuses_a_symlinked_case_file() {
+    let dir = TempDir::new();
+    let outside = TempDir::new();
+    let store = CaseStore::open(dir.path()).expect("case store");
+    let target = outside.path().join("evil.json");
+    fs::write(
+        &target,
+        serde_json::to_vec(&json!({"id": "evil", "title": "linked"})).expect("json"),
+    )
+    .expect("write target");
+    std::os::unix::fs::symlink(&target, dir.path().join("cases/evil.json")).expect("symlink");
+    let error = store
+        .list()
+        .expect_err("a symlinked case must refuse instead of disappearing");
+    assert!(matches!(error, StoreError::Invalid(_)), "{error:?}");
+    assert!(error.to_string().contains("evil.json"), "{error}");
 }
 
 #[test]
@@ -704,6 +765,50 @@ fn run_record_mut_cannot_change_identity() {
     let stored: RunRecord = serde_json::from_slice(&bytes).expect("parse");
     assert_eq!(stored.id, run.id());
     assert_eq!(stored.schema, nle_expert_kit::RUN_SCHEMA);
+}
+
+#[test]
+fn kit_docs_list_every_intent_draft_builder() {
+    let source = include_str!("../src/intent.rs");
+    let docs = include_str!("../../../docs/experts.md");
+    let start = source.find("impl IntentDraft {").expect("IntentDraft impl");
+    let end = start + source[start..].find("\n}").expect("impl end");
+    let mut builders = Vec::new();
+    let mut rest = &source[start..end];
+    while let Some(at) = rest.find("pub fn ") {
+        rest = &rest[at + "pub fn ".len()..];
+        let name_end = rest.find('(').expect("builder name");
+        let sig_end = rest.find('{').expect("builder body");
+        if rest[..sig_end].contains("mut self") {
+            builders.push(&rest[..name_end]);
+        }
+        rest = &rest[sig_end..];
+    }
+    for required in [
+        "alternate",
+        "brief",
+        "scope",
+        "sequence_plan",
+        "payload",
+        "action",
+        "actions",
+        "expectation",
+        "expectations",
+        "artifact",
+        "artifacts",
+        "base_revision",
+    ] {
+        assert!(
+            builders.contains(&required),
+            "builder scan missed {required}: {builders:?}"
+        );
+    }
+    for builder in builders {
+        assert!(
+            docs.contains(&format!("`{builder}`")),
+            "docs/experts.md omits IntentDraft::{builder}"
+        );
+    }
 }
 
 #[test]
