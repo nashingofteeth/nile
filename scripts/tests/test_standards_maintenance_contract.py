@@ -272,6 +272,30 @@ class StandardsMaintenanceContract(unittest.TestCase):
             atempo.write_text("#[test]\nfn unrelated() {}\n")
             self.assertFalse(is_atem_guard(fixture, "crates/nle-ffmpeg/src/atempo.rs"))
 
+    def test_transitions_doc_guards_include_delete_matrix(self):
+        doc = read("docs/pitfalls/transitions.md")
+        guards = doc.split("Guards:", 1)[1]
+        for rel, symbol in [
+            (
+                "crates/nle-core/src/edit/tests/matrix.rs",
+                "fn deleting_a_gap_left_of_a_blend_restores_the_clip_side",
+            ),
+            (
+                "crates/nle-core/src/edit/tests/clip/delete.rs",
+                "fn range_delete_restores_boundary_transition_handles",
+            ),
+        ]:
+            self.assertIn(
+                f"`{rel}`",
+                guards,
+                f"transitions.md guard citation missing {rel}",
+            )
+            self.assertIn(
+                symbol,
+                read(rel),
+                f"transitions delete matrix guard {rel} lost {symbol}",
+            )
+
     def test_text_doc_matches_trim_and_validation_rules(self):
         doc = read("docs/pitfalls/text.md")
         self.assertNotIn("trim clamps to one frame and ripples", doc)
