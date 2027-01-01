@@ -19,7 +19,7 @@ fn set_transition_kind_on_preserves_sides_rates_effects_and_owner() {
         link: None,
     })];
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         2.0,

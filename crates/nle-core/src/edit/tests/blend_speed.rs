@@ -25,7 +25,7 @@ fn speed_shrinks_a_blend_to_keep_the_clip_visible() {
     };
     p.timeline.video_track_mut().unwrap().segments = vec![clip(1, 0, 2), clip(2, 0, 2)];
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         2.0,
@@ -82,7 +82,8 @@ fn speed_keeps_a_one_frame_blend_at_one_frame() {
         link: None,
     })];
     let mut h = History::default();
-    let batch = add_transition(&p, 0, 2.0, TransitionKind::FadeBlack, Seconds::new(1, 30)).unwrap();
+    let batch =
+        add_transition_on(&p, 0, 2.0, TransitionKind::FadeBlack, Seconds::new(1, 30)).unwrap();
     h.apply(&mut p, batch, 0).unwrap();
 
     let batch = set_speed(&p, 1, Seconds::from_integer(2)).unwrap();
@@ -118,7 +119,7 @@ fn speed_refuses_when_even_a_one_frame_blend_cannot_fit() {
         link: None,
     })];
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         2.0 / 30.0,

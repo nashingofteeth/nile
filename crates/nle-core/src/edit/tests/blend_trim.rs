@@ -27,7 +27,7 @@ fn trimming_through_a_blend_shrinks_it() {
     // C1' [0,2) src 0..2 · T [2,3) {a 2..3, b 0..1} · C2' [3,5) src 1..3.
     let mut p = clip_pair();
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         3.0,
@@ -75,7 +75,7 @@ fn trimming_through_a_blend_shrinks_it() {
     // skips (and a retime on this blend would refuse with NoClipSide).
     let mut p = clip_pair();
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         3.0,
@@ -117,7 +117,7 @@ fn trimming_through_a_blend_shrinks_it() {
     // `i` at 2.5 on a fresh blend → the blend [2.5, 3); C1's tail moves out.
     let mut p = clip_pair();
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         3.0,
@@ -175,7 +175,7 @@ fn a_trim_beside_a_blend_grows_it() {
         let clip = |id, in_, out| crate::testing::clip(id, a, in_, out);
         p.timeline.video_track_mut().unwrap().segments = vec![clip(1, 0, 3), clip(2, 1, 4)];
         let mut h = History::default();
-        let batch = add_transition(
+        let batch = add_transition_on(
             &p,
             0,
             3.0,
@@ -330,7 +330,7 @@ fn a_trim_beside_a_blend_grows_it() {
     // (a negative source used to round-trip into `-1/1` in the project).
     let mut p = clip_pair();
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         3.0,
@@ -354,7 +354,7 @@ fn a_trim_beside_a_blend_grows_it() {
 fn extending_into_a_blend_keeps_the_rate() {
     let mut p = clip_pair();
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         3.0,
@@ -387,7 +387,7 @@ fn extending_into_a_blend_keeps_the_rate() {
 fn a_ripple_extend_shifts_the_blend_side() {
     let mut p = clip_pair();
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         3.0,
@@ -427,7 +427,7 @@ fn ripple_extend_tail_beside_a_blend_respects_media_bounds() {
     // C1' src 0..2 · T{a 2..3, b 0..1} · C2' src 1..3.
     let mut p = clip_pair();
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         3.0,
@@ -479,7 +479,7 @@ fn ripple_extend_head_beside_a_blend_respects_media_bounds() {
         }
     }
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         3.0,
@@ -526,7 +526,7 @@ fn speed_retimes_the_transition_sides_it_owns() {
     // C1' src 0..2 [0,2) · T{a 2..3, b 0..1} [2,3) · C2' src 1..3 [3,5)
     let mut p = clip_pair();
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         3.0,
@@ -621,7 +621,7 @@ fn speed_retimes_the_transition_sides_it_owns() {
 fn speed_keeps_crop_keys_on_their_source_frame_across_a_blend() {
     let mut p = clip_pair();
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         3.0,
@@ -677,7 +677,7 @@ fn speed_retimes_a_clip_between_two_transitions() {
         vec![clip(1, 0, 4), clip(2, 0, 4), clip(3, 0, 4)];
     let mut h = History::default();
     for at in [4.0, 7.0] {
-        let batch = add_transition(
+        let batch = add_transition_on(
             &p,
             0,
             at,
@@ -756,7 +756,7 @@ fn a_trim_at_a_blends_outer_edge_never_deletes_the_neighbour_clip() {
     let blend = || {
         let mut p = clip_pair();
         let mut h = History::default();
-        let batch = add_transition(
+        let batch = add_transition_on(
             &p,
             0,
             3.0,
@@ -784,7 +784,7 @@ fn a_trim_at_a_blends_outer_edge_never_deletes_the_neighbour_clip() {
 fn model_trim_in_and_out_through_blend_move_it() {
     for (out, ripple) in [(false, false), (true, false), (false, true), (true, true)] {
         let mut p = clip_pair();
-        let add = add_transition(&p, 0, 3.0, TransitionKind::Dissolve, Seconds::new(1, 1));
+        let add = add_transition_on(&p, 0, 3.0, TransitionKind::Dissolve, Seconds::new(1, 1));
         History::default().apply(&mut p, add.unwrap(), 0).unwrap();
         let batch = match (out, ripple) {
             (false, false) => trim_in(&p, 2.5),
@@ -843,7 +843,7 @@ fn a_trim_at_a_blends_own_edge_still_removes_the_blend() {
     let blend = || {
         let mut p = clip_pair();
         let mut h = History::default();
-        let batch = add_transition(
+        let batch = add_transition_on(
             &p,
             0,
             3.0,

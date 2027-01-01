@@ -31,8 +31,9 @@ fn a_stale_handle_leave_gap_delete_ripples_the_follower() {
     };
     p.timeline.video_track_mut().unwrap().segments =
         vec![clip(1, a, 0, 6), clip(2, b, 0, 6), clip(3, c, 0, 5)];
-    let blend = edit::add_transition(&p, 0, 12.0, TransitionKind::Dissolve, Seconds::new(12, 30))
-        .expect("B/C dissolve");
+    let blend =
+        edit::add_transition_on(&p, 0, 12.0, TransitionKind::Dissolve, Seconds::new(12, 30))
+            .expect("B/C dissolve");
     History::default().apply(&mut p, blend, 0).unwrap();
     // Make C's head stale relative to the blend's borrowed handle while keeping
     // its visible duration, so deleting B must drop the transition span.
@@ -113,7 +114,7 @@ fn a_stale_left_restored_right_leave_gap_delete_removes_the_stale_transition_spa
     };
     p.timeline.video_track_mut().unwrap().segments =
         vec![clip(1, a, 0, 6), clip(2, b, 0, 6), clip(3, c, 0, 5)];
-    let t1 = edit::add_transition(&p, 0, 6.0, TransitionKind::Dissolve, Seconds::new(12, 30))
+    let t1 = edit::add_transition_on(&p, 0, 6.0, TransitionKind::Dissolve, Seconds::new(12, 30))
         .expect("A/B dissolve");
     History::default().apply(&mut p, t1, 0).unwrap();
     let cut = {
@@ -125,7 +126,7 @@ fn a_stale_left_restored_right_leave_gap_delete_removes_the_stale_transition_spa
             .unwrap();
         tr.start_of(ci)
     };
-    let t2 = edit::add_transition(
+    let t2 = edit::add_transition_on(
         &p,
         0,
         crate::time::secs_f64(&cut),

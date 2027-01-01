@@ -747,7 +747,7 @@ fn a_transition_boundary_skips_sync_with_a_notice() {
     p.timeline.video_track_mut().unwrap().segments = vec![clip(1, 0, 2)];
     let vi = p.timeline.add_track(TrackKind::Video);
     p.timeline.track_mut(vi).unwrap().segments = vec![clip(200, 0, 2), clip(201, 2, 4)];
-    let batch = edit::add_transition(
+    let batch = edit::add_transition_on(
         &p,
         vi,
         2.0,

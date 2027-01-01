@@ -6,7 +6,7 @@ use super::*;
 fn a_split_inside_a_blend_says_it_is_inside_a_transition() {
     let mut p = clip_pair();
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         3.0,

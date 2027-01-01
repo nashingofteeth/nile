@@ -282,7 +282,7 @@ fn a_crop_key_beside_a_blend_names_the_blend_before_asking_for_a_crop() {
         })
     };
     p.timeline.video_track_mut().unwrap().segments = vec![clip(1), clip(2)];
-    let batch = edit::add_transition(
+    let batch = edit::add_transition_on(
         &p,
         0,
         2.0,

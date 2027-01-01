@@ -15,17 +15,30 @@ use crate::timeline::{
     TransitionSource, checked_offset_of_source, checked_source_span as checked_timeline_span,
 };
 
-use super::util::{at_least_a_frame, checked_source_span, snap, stamp, track_at};
+use super::util::{
+    at_least_a_frame, checked_source_span, snap, stamp, track_at, video_track_index,
+};
 use super::{Batch, EditError, EditOp, planned};
 
-/// Add a transition at a boundary (the playhead, snapped to the frame
-/// grid). Each **clip** side gives up `dur` of timeline span — the left's
-/// tail, the right's head — and the transition occupies `dur`, so a
+/// Add a transition at a boundary on the first video track. Wrapper over
+/// [`add_transition_on`] for single-track callers.
+pub fn add_transition(
+    project: &Project,
+    playhead: f64,
+    kind: TransitionKind,
+    dur: Seconds,
+) -> Result<Batch, EditError> {
+    add_transition_on(project, video_track_index(project)?, playhead, kind, dur)
+}
+
+/// Add a transition at a boundary on video `track` (the playhead, snapped to
+/// the frame grid). Each **clip** side gives up `dur` of timeline span — the
+/// left's tail, the right's head — and the transition occupies `dur`, so a
 /// clip↔clip seam shortens the timeline by `dur` while a clip↔black seam
 /// leaves it unchanged (the fade sits inside the clip). A side that is a
 /// gap or the timeline edge contributes black; at least one side must be a
 /// clip. The transition owns the two trimmed-away source spans.
-pub fn add_transition(
+pub fn add_transition_on(
     project: &Project,
     track: usize,
     playhead: f64,
@@ -311,9 +324,18 @@ pub(super) fn transition_only_span(tr: &Track, si: usize) -> bool {
     )
 }
 
+/// The transition containing `at` on the first video track. Wrapper over
+/// [`transition_at_on`] for single-track callers.
+pub fn transition_at(
+    project: &Project,
+    at: f64,
+) -> Result<Option<(usize, Transition, Seconds)>, EditError> {
+    transition_at_on(project, video_track_index(project)?, at)
+}
+
 /// The transition containing `at` on `track`: its segment index, a clone,
 /// and its start. `None` when the position is not inside a blend.
-pub fn transition_at(
+pub fn transition_at_on(
     project: &Project,
     track: usize,
     at: f64,
@@ -513,7 +535,7 @@ pub fn edit_transition_on(
     if tr.kind != TrackKind::Video {
         return Err(EditError::TransitionsNeedVideo);
     }
-    let Some((si, trans, _start)) = transition_at(project, track, at)? else {
+    let Some((si, trans, _start)) = transition_at_on(project, track, at)? else {
         return Err(EditError::NoTransition(stamp(project, &t)));
     };
     let new_kind = kind.unwrap_or(trans.kind);

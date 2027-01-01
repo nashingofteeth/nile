@@ -1,6 +1,6 @@
 use super::*;
 use crate::time::Seconds;
-use crate::timeline::{Gap, MAX_TIMELINE_SECONDS, Segment};
+use crate::timeline::{Gap, MAX_TIMELINE_SECONDS, Segment, Track, TrackKind, TransitionKind};
 
 #[test]
 fn track_ops_target_the_chosen_track_only() {
@@ -130,6 +130,73 @@ fn ops_reject_a_missing_track() {
         delete_under_on(&p, 9, 0.0),
         Err(EditError::TrackNotFound(9))
     ));
+    assert!(matches!(
+        add_transition_on(
+            &p,
+            9,
+            1.0,
+            TransitionKind::Dissolve,
+            Seconds::from_integer(1)
+        ),
+        Err(EditError::TrackNotFound(9))
+    ));
+    assert!(matches!(
+        transition_at_on(&p, 9, 1.0),
+        Err(EditError::TrackNotFound(9))
+    ));
+}
+
+#[test]
+fn transition_ops_take_explicit_tracks_and_plain_names_wrap_the_first_video_track() {
+    let mut p = clip_pair(); // two-clip video track at index 0
+    let mut tracks = p.timeline.tracks.clone();
+    tracks.insert(0, Track::new(TrackKind::Audio));
+    p.timeline.tracks = tracks; // audio at 0, first video at 1
+    p.validate().expect("the reordered fixture is valid");
+
+    // An explicit track addresses that track and still refuses audio.
+    assert!(matches!(
+        add_transition_on(
+            &p,
+            0,
+            3.0,
+            TransitionKind::Dissolve,
+            Seconds::from_integer(1)
+        ),
+        Err(EditError::TransitionsNeedVideo)
+    ));
+    let explicit = add_transition_on(
+        &p,
+        1,
+        3.0,
+        TransitionKind::Dissolve,
+        Seconds::from_integer(1),
+    )
+    .unwrap();
+    assert!(explicit.ops.iter().all(|op| matches!(
+        op,
+        EditOp::Insert { track: 1, .. }
+            | EditOp::Remove { track: 1, .. }
+            | EditOp::Replace { track: 1, .. }
+    )));
+
+    // Plain names wrap the first video track (index 1), not index 0.
+    let plain =
+        add_transition(&p, 3.0, TransitionKind::Dissolve, Seconds::from_integer(1)).unwrap();
+    assert!(plain.ops.iter().all(|op| matches!(
+        op,
+        EditOp::Insert { track: 1, .. }
+            | EditOp::Remove { track: 1, .. }
+            | EditOp::Replace { track: 1, .. }
+    )));
+    let mut q = p.clone();
+    History::default().apply(&mut q, plain, 0).unwrap();
+    let (_, tr, start) = transition_at(&q, 3.0)
+        .unwrap()
+        .expect("the plain query finds the first video track's blend");
+    assert_eq!(start, Seconds::from_integer(2));
+    assert_eq!(tr.dur, Seconds::from_integer(1));
+    assert!(transition_at_on(&q, 1, 3.0).unwrap().is_some());
 }
 
 #[test]
@@ -205,7 +272,7 @@ fn split_all_skips_transitions_text_empty_and_sub_frame_tracks() {
         crate::testing::clip(1, a, 0, 2),
         crate::testing::clip(2, a, 0, 2),
     ];
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         2.0,

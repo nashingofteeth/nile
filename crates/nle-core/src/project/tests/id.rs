@@ -107,7 +107,7 @@ fn validate_refuses_every_id_at_the_u32_ceiling() {
 
     let mut p = sample_project();
     p.fps = Some(Seconds::from_integer(30));
-    let batch = edit::add_transition(
+    let batch = edit::add_transition_on(
         &p,
         0,
         2.0,
@@ -245,7 +245,7 @@ fn the_last_ordinary_id_validates_and_allocation_stops_before_the_reserved_max()
     // ordinary id must still be seen by the allocator.
     let mut p = sample_project();
     p.fps = Some(Seconds::from_integer(30));
-    let batch = edit::add_transition(
+    let batch = edit::add_transition_on(
         &p,
         0,
         2.0,
@@ -517,7 +517,7 @@ fn validate_rejects_zero_ids_for_stored_segments() {
 
     let mut p = sample_project();
     p.fps = Some(Seconds::from_integer(30));
-    let batch = edit::add_transition(
+    let batch = edit::add_transition_on(
         &p,
         0,
         2.0,

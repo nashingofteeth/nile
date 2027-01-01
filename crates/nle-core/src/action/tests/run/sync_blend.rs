@@ -45,7 +45,7 @@ fn transition_delete_project(with_transition: bool) -> (Project, usize, usize) {
 
     if with_transition {
         let batch =
-            edit::add_transition(&p, 0, 12.0, TransitionKind::Dissolve, Seconds::new(12, 30))
+            edit::add_transition_on(&p, 0, 12.0, TransitionKind::Dissolve, Seconds::new(12, 30))
                 .expect("a 0.4 s dissolve at B/C");
         History::default().apply(&mut p, batch, 0).unwrap();
     }
@@ -142,7 +142,7 @@ fn an_edge_fade_ripple_delete_removes_its_span_from_every_track() {
         p.timeline.track_mut(vi).unwrap().segments = vec![clip(6, 0, 8)];
         let at = if head { 0.0 } else { 6.0 };
         let batch =
-            edit::add_transition(&p, 0, at, TransitionKind::FadeBlack, Seconds::new(12, 30))
+            edit::add_transition_on(&p, 0, at, TransitionKind::FadeBlack, Seconds::new(12, 30))
                 .expect("an edge fade");
         History::default().apply(&mut p, batch, 0).unwrap();
         assert_eq!(
@@ -335,7 +335,8 @@ fn a_far_edge_insert_after_a_gap_before_the_blend_grows_at_the_gap_end() {
         clip(2, 0, 4),
     ];
     let blend =
-        edit::add_transition(&p, 0, 6.0, TransitionKind::FadeBlack, Seconds::new(12, 30)).unwrap();
+        edit::add_transition_on(&p, 0, 6.0, TransitionKind::FadeBlack, Seconds::new(12, 30))
+            .unwrap();
     History::default().apply(&mut p, blend, 0).unwrap();
     let vi = p.timeline.add_track(TrackKind::Video);
     p.timeline.track_mut(vi).unwrap().segments = vec![clip(6, 0, 10)];
@@ -396,7 +397,7 @@ fn a_range_extract_beside_a_blend_syncs_by_the_range_span() {
         })
     };
     p.timeline.video_track_mut().unwrap().segments = vec![clip(1, a, 0, 2), clip(2, b, 0, 2)];
-    let blend = edit::add_transition(
+    let blend = edit::add_transition_on(
         &p,
         0,
         2.0,
@@ -469,7 +470,7 @@ fn a_range_extract_with_unrestored_left_blend_syncs_the_removed_span() {
     // removes the whole 6 s span; the overlay must lose [0,6), not a shifted
     // window derived only from the clip start.
     p.timeline.video_track_mut().unwrap().segments = vec![clip(1, 0, 6)];
-    let fade = edit::add_transition(&p, 0, 0.0, TransitionKind::FadeBlack, Seconds::new(12, 30))
+    let fade = edit::add_transition_on(&p, 0, 0.0, TransitionKind::FadeBlack, Seconds::new(12, 30))
         .expect("head fade");
     History::default().apply(&mut p, fade, 0).unwrap();
     let vi = p.timeline.add_track(TrackKind::Video);
@@ -530,7 +531,8 @@ fn a_synced_insert_at_a_blend_far_edge_moves_the_blend_with_its_clip() {
     let vi = p.timeline.add_track(TrackKind::Video);
     p.timeline.track_mut(vi).unwrap().segments = vec![clip(6), clip(7)];
     let blend =
-        edit::add_transition(&p, vi, 6.0, TransitionKind::Dissolve, Seconds::new(12, 30)).unwrap();
+        edit::add_transition_on(&p, vi, 6.0, TransitionKind::Dissolve, Seconds::new(12, 30))
+            .unwrap();
     History::default().apply(&mut p, blend, 0).unwrap();
     let before = p.timeline.track(vi).unwrap().segments.clone();
 
@@ -606,7 +608,8 @@ fn a_gap_side_fade_delete_removes_only_the_clip_span() {
     let vi = p.timeline.add_track(TrackKind::Video);
     p.timeline.track_mut(vi).unwrap().segments = vec![clip(6, 0, 10)];
     let blend =
-        edit::add_transition(&p, 0, 6.0, TransitionKind::FadeBlack, Seconds::new(12, 30)).unwrap();
+        edit::add_transition_on(&p, 0, 6.0, TransitionKind::FadeBlack, Seconds::new(12, 30))
+            .unwrap();
     History::default().apply(&mut p, blend, 0).unwrap();
     assert_eq!(
         p.timeline.video_track().unwrap().end(),
@@ -666,7 +669,8 @@ fn a_gap_side_fade_delete_removes_only_the_clip_span() {
     let vi = p.timeline.add_track(TrackKind::Video);
     p.timeline.track_mut(vi).unwrap().segments = vec![clip(6, 0, 10)];
     let blend =
-        edit::add_transition(&p, 0, 2.0, TransitionKind::FadeBlack, Seconds::new(12, 30)).unwrap();
+        edit::add_transition_on(&p, 0, 2.0, TransitionKind::FadeBlack, Seconds::new(12, 30))
+            .unwrap();
     History::default().apply(&mut p, blend, 0).unwrap();
     assert_eq!(
         p.timeline.video_track().unwrap().end(),
@@ -723,7 +727,7 @@ fn a_far_edge_insert_without_a_preceding_gap_grows_at_the_blend_start() {
         })
     };
     p.timeline.video_track_mut().unwrap().segments = vec![clip(1), clip(2)];
-    let blend = edit::add_transition(
+    let blend = edit::add_transition_on(
         &p,
         0,
         5.0,
@@ -784,7 +788,7 @@ fn an_edge_fade_delete_plans_the_whole_clip_span() {
         link: None,
     });
     p.timeline.video_track_mut().unwrap().segments = vec![clip];
-    let fade = edit::add_transition(&p, 0, 0.0, TransitionKind::FadeBlack, Seconds::new(12, 30))
+    let fade = edit::add_transition_on(&p, 0, 0.0, TransitionKind::FadeBlack, Seconds::new(12, 30))
         .expect("leading fade");
     History::default().apply(&mut p, fade, 0).unwrap();
     let index = p
@@ -828,8 +832,9 @@ fn a_gap_before_a_blend_absorbs_a_far_edge_insert_at_its_end() {
         }),
         clip(2),
     ];
-    let blend = edit::add_transition(&p, 0, 6.0, TransitionKind::FadeBlack, Seconds::new(12, 30))
-        .expect("fade before the clip");
+    let blend =
+        edit::add_transition_on(&p, 0, 6.0, TransitionKind::FadeBlack, Seconds::new(12, 30))
+            .expect("fade before the clip");
     History::default().apply(&mut p, blend, 0).unwrap();
     let batch = edit::insert_gap_on(&p, 0, 6.4, 30).expect("far-edge gap insert");
     assert_eq!(

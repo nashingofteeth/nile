@@ -60,7 +60,8 @@ pub use history::{
 pub use speed::{set_speed, set_speed_on};
 pub use text::{add_text_on, set_text_on};
 pub use transitions::{
-    add_transition, edit_transition_on, retime_transition_on, set_transition_kind_on, transition_at,
+    add_transition, add_transition_on, edit_transition_on, retime_transition_on,
+    set_transition_kind_on, transition_at, transition_at_on,
 };
 pub use trim::{
     is_gap_at, is_gap_at_on, ripple_gap_in, ripple_gap_in_on, ripple_gap_out, ripple_gap_out_on,

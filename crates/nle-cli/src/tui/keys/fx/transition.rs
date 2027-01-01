@@ -15,7 +15,7 @@ use super::super::super::{App, Mode};
 /// The blend at the playhead on the active track: id, start, kind, frames.
 pub(crate) fn transition_target(app: &App) -> Option<(u32, f64, TransitionKind, i64)> {
     let fps = app.project.fps?;
-    let (_, tr, start) = edit::transition_at(&app.project, app.active(), app.playhead)
+    let (_, tr, start) = edit::transition_at_on(&app.project, app.active(), app.playhead)
         .ok()
         .flatten()?;
     let frames = (tr.dur * fps).round().to_integer();

@@ -177,7 +177,7 @@ fn insert_at_a_cut_coalesces_boundary_gaps() {
 fn range_insert_at_a_blend_start_reanchors_the_a_side() {
     let mut p = clip_pair(); // [1 src 0..3][2 src 0..3]
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         3.0,
@@ -229,7 +229,7 @@ fn range_insert_at_a_blend_start_reanchors_the_a_side() {
 fn range_insert_at_a_blend_far_edge_reanchors_the_b_side() {
     let mut p = clip_pair();
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         3.0,
@@ -281,7 +281,7 @@ fn range_insert_at_a_blend_far_edge_reanchors_the_b_side() {
 fn range_boundary_transitions_are_refused() {
     let mut p = clip_pair();
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         3.0,
@@ -316,7 +316,7 @@ fn range_boundary_transitions_are_refused() {
 fn a_standalone_transition_ripple_paste_is_refused() {
     let mut p = clip_pair();
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         3.0,
@@ -335,7 +335,7 @@ fn a_standalone_transition_ripple_paste_is_refused() {
 #[test]
 fn insert_refuses_inside_a_transition() {
     let mut p = clip_pair();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         3.0,
@@ -389,7 +389,7 @@ fn a_gap_only_range_insert_needs_no_clip_id() {
 fn insert_gap_at_a_blend_far_edge_moves_the_blend_with_the_incoming_clip() {
     let mut p = clip_pair(); // [1 src 0..3][2 src 0..3]
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         3.0,
@@ -549,7 +549,7 @@ fn pasting_a_range_with_a_full_fade_allocates_a_fresh_owner_id() {
     let asset = p.media[0].id;
     p.timeline.video_track_mut().unwrap().segments = vec![crate::testing::clip(1, asset, 0, 2)];
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         0.0,

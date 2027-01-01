@@ -382,7 +382,7 @@ fn adjustment_refuses_speed_extend_and_transition() {
     for at in [0.0, 2.0] {
         assert!(
             matches!(
-                add_transition(
+                add_transition_on(
                     &p,
                     0,
                     at,
@@ -395,7 +395,7 @@ fn adjustment_refuses_speed_extend_and_transition() {
         );
     }
     assert!(matches!(
-        add_transition(
+        add_transition_on(
             &p,
             0,
             2.0,

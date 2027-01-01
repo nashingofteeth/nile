@@ -588,7 +588,7 @@ fn replace_range_reanchors_a_trailing_blend_at_the_splice() {
         )),
     ];
     let mut h = History::default();
-    let blend = edit::add_transition(
+    let blend = edit::add_transition_on(
         &p,
         0,
         4.0,

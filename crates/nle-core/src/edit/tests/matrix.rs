@@ -83,7 +83,7 @@ fn dd_on_a_clip_right_of_a_head_fade_joins_the_gap() {
         clip(1, a, 0, 2),
     ];
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         1.0,
@@ -107,7 +107,7 @@ fn dd_on_a_clip_right_of_a_head_fade_joins_the_gap() {
 fn lifting_both_sides_of_a_transition_keeps_the_span_as_one_gap() {
     let mut p = clip_pair();
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         3.0,

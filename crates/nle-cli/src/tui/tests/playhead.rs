@@ -379,7 +379,7 @@ fn playhead_lands_on_the_seam_a_deleted_transition_leaves() {
         }),
     ];
     let mut app = App::new(p, temp_project_path("t"));
-    let batch = edit::add_transition(
+    let batch = edit::add_transition_on(
         &app.project,
         0,
         3.0,
