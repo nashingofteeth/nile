@@ -75,7 +75,7 @@ id = "AGENTS.11"
 statement = "Compatibility is none by design: reject old project/sidecar versions with a clear error; exact rationals; floats only at ffmpeg/IPC."
 kind = "enforced"
 doc = "AGENTS.md#model-invariants"
-enforced_by = ["test:crates/nle-cli/tests/hostile_project.rs::odd_projects", "test:crates/nle-store/src/tests/project_io.rs::project_v37_persists_an_adjustment_and_rejects_old_files", "test:crates/nle-core/src/time.rs::signed_rates_preserve_the_sign_and_stay_exact"]
+enforced_by = ["test:crates/nle-cli/tests/hostile_project.rs::odd_projects", "test:crates/nle-store/src/tests/project_io.rs::project_v38_persists_an_adjustment_and_rejects_old_files", "test:crates/nle-core/src/time.rs::signed_rates_preserve_the_sign_and_stay_exact"]
 
 [[rule]]
 id = "AGENTS.12"
@@ -1496,10 +1496,10 @@ enforced_by = ["test:crates/nle-ffmpeg/src/graph/tests/effects.rs::an_offset_res
 
 [[rule]]
 id = "PITFALLS.crop-keyframes.010"
-statement = "Compatibility: current project v37 / history v40; migrate converts v25/v26/v28/v29/v30/v31/v32/v33/v34/v35/v36 to v37, resets pre-v40 history."
+statement = "Compatibility: current project v38 / history v41; migrate converts v25/v26/v28/v29/v30/v31/v32/v33/v34/v35/v36 to v37, resets pre-v40 history."
 kind = "enforced"
 doc = "docs/pitfalls/crop-keyframes.md#effect-keyframes"
-enforced_by = ["test:crates/nle-cli/src/cmd/project/migrate.rs::a_v29_project_migrates_to_v37_and_resets_a_v32_history_sidecar", "test:crates/nle-cli/tests/hostile_text.rs::old_project_and_history_versions_are_refused", "test:crates/nle-store/src/tests/project_io.rs::project_v37_persists_an_adjustment_and_rejects_old_files"]
+enforced_by = ["test:crates/nle-cli/src/cmd/project/migrate.rs::a_v29_project_migrates_to_v38_and_resets_a_v32_history_sidecar", "test:crates/nle-cli/tests/hostile_text.rs::old_project_and_history_versions_are_refused", "test:crates/nle-store/src/tests/project_io.rs::project_v38_persists_an_adjustment_and_rejects_old_files"]
 
 [[rule]]
 id = "PITFALLS.crop-keyframes.011"
@@ -2553,7 +2553,7 @@ enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs::undo_is_sco
 
 [[rule]]
 id = "PITFALLS.sequences.003"
-statement = "History sidecars are v40 with per-id stacks, grouped changes, media groups, annotations, anchors and keyed stacks."
+statement = "History sidecars are v41 with per-id stacks, grouped changes, media groups, annotations, anchors and keyed stacks."
 kind = "enforced"
 doc = "docs/pitfalls/sequences.md#one-active-sequence-one-undo-stack"
 enforced_by = ["test:crates/nle-core/src/document/tests/sequence.rs::removing_a_sequence_drops_its_annotations_and_history", "test:crates/nle-core/src/project/tests/sequence.rs::regeneration_refuses_manual_edits_without_force_and_changes_nothing", "test:crates/nle-core/src/document/tests/editing.rs::a_batch_is_one_step_even_at_the_history_cap", "test:crates/nle-store/src/tests/history_sidecar.rs::an_old_adjacent_history_is_copied_into_the_state_directory", "test:crates/nle-cli/tests/behaviour_sequence.rs::two_sequences_export_at_their_own_sizes", "test:crates/nle-cli/tests/serve_sequence.rs::media_usage_is_scoped_per_sequence", "test:crates/nle-cli/tests/serve_sequence_preset.rs::sequence_preset_round_trips_through_the_server", "test:crates/nle-cli/src/tui/tests/sequences_panel.rs::jk_and_the_ends_keys_move_the_selection", "test:crates/nle-cli/src/tui/tests/command/sequence.rs::sequence_regenerate_gates_manual_edits_and_force_resets_the_stack", "test:crates/nle-cli/src/tui/tests/settings_panel.rs::s_opens_the_settings_panel_with_the_active_sequence_summary"]
@@ -2844,6 +2844,13 @@ statement = "Linked non-ripple gap-edge trims resolve one snapped edge per membe
 kind = "enforced"
 doc = "docs/pitfalls/sequences.md#where-the-sound-comes-from"
 enforced_by = ["test:crates/nle-core/src/action/tests/run/linked_gap_trim.rs::linked_gap_trim_off_grid_gap_bounds_apply_one_exact_edge", "test:crates/nle-cli/tests/behaviour_linked_gap_trims.rs::linked_gap_trim_out_accepts_compatible_different_gap_lengths_and_undoes"]
+
+[[rule]]
+id = "PITFALLS.sequences.045"
+statement = "Nested segments validate targets/windows/cycles, clamp children-first, carry Atom::Sequence undo, refuse render/export/preview/proxy typed, and warn deliberately in OTIO."
+kind = "enforced"
+doc = "docs/pitfalls/sequences.md#nested-sequences"
+enforced_by = ["test:crates/nle-core/src/project/tests/nested.rs::nested_segment_validates_and_round_trips_in_parent_id_space", "test:crates/nle-core/src/project/tests/nested.rs::nested_validation_refuses_self_missing_cycle_bad_window_and_duplicate_id", "test:crates/nle-core/src/project/tests/nested.rs::clamp_clamps_nested_windows_children_first", "test:crates/nle-core/src/project/tests/nested.rs::clamp_drops_empty_nested_windows_and_folds_gaps", "test:crates/nle-core/src/project/tests/nested.rs::removing_a_sequence_referenced_by_nested_is_refused", "test:crates/nle-core/src/edit/tests/nested.rs::nested_split_trim_delete_paste_and_undo_round_trip", "test:crates/nle-core/src/edit/tests/nested.rs::nested_edit_refuses_speed_effects_transitions_and_extend", "test:crates/nle-store/src/tests/project_io.rs::project_v38_persists_a_nested_segment_and_rejects_v37_files", "test:crates/nle-store/src/tests/history_sidecar.rs::nested_history_sidecar_round_trips_and_rejects_v40", "test:crates/nle-core/src/otio/tests.rs::nested_tracks_refuse_with_a_deliberate_warning", "test:crates/nle-core/src/otio_export/tests/lossy.rs::nested_segment_is_lossy_gap_and_strict_refuses", "test:crates/nle-ffmpeg/src/graph/tests/compile.rs::nested_sequence_refuses_export_instead_of_painting_black", "test:crates/nle-cli/src/preview/tests/mod.rs::nested_sequence_refuses_preview_and_composite_plans", "test:crates/nle-cli/src/proxy/tests/slice.rs::nested_segment_needs_proxy_and_slicing_refuses_typed"]
 
 [[rule]]
 id = "PITFALLS.text.001"
