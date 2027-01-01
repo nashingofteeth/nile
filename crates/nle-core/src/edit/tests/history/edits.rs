@@ -575,6 +575,117 @@ fn a_master_sync_repair_on_another_track_is_recorded() {
 }
 
 #[test]
+fn a_master_sync_repair_on_the_edited_track_is_recorded() {
+    use crate::edit::Change;
+
+    // Single-track segment edit: the repaired master flag rides in the
+    // whole-list change, not a segment-only `Change::Track`.
+    let mut p = fixture();
+    p.timeline.tracks[0].sync = false;
+    let mut h = History::default();
+    let batch = trim_out(&p, 1.0).unwrap();
+    assert!(h.apply(&mut p, batch, 0).unwrap());
+    assert!(p.timeline.tracks[0].sync, "clamp repaired the master flag");
+    let state = h.state();
+    let Change::Tracks(recorded) = state.done.last().unwrap() else {
+        panic!("the repair must record the whole track list");
+    };
+    assert!(!recorded.before[0].sync, "before keeps the pre-edit flag");
+    assert!(recorded.after[0].sync, "after records the repaired flag");
+
+    // Segments clamp back to the same list, but the sync repair still changed
+    // the project: report a change instead of `Ok(false)` while mutating.
+    let mut p = fixture();
+    p.timeline.tracks[0].sync = false;
+    let mut h = History::default();
+    let same = p.timeline.tracks[0].segments[0].clone();
+    let batch = Batch {
+        ops: vec![EditOp::Replace {
+            track: 0,
+            index: 0,
+            before: same.clone(),
+            after: same,
+        }],
+        desc: "same segment".into(),
+        ..Batch::default()
+    };
+    assert!(h.apply(&mut p, batch, 0).unwrap());
+    assert!(p.timeline.tracks[0].sync);
+    assert!(matches!(h.state().done.as_slice(), [Change::Tracks(_)]));
+
+    // Multi-track project, edited track repaired: record the whole list
+    // rather than a dead `Change::Track` with equal segments.
+    let mut p = two_track_fixture();
+    p.timeline.tracks[0].sync = false;
+    let mut h = History::default();
+    let same = p.timeline.tracks[0].segments[0].clone();
+    let batch = Batch {
+        ops: vec![EditOp::Replace {
+            track: 0,
+            index: 0,
+            before: same.clone(),
+            after: same,
+        }],
+        desc: "same video segment".into(),
+        ..Batch::default()
+    };
+    assert!(h.apply(&mut p, batch, 0).unwrap());
+    assert!(p.timeline.tracks[0].sync);
+    let state = h.state();
+    let Change::Tracks(recorded) = state.done.last().unwrap() else {
+        panic!("the edited-track repair must record the whole track list");
+    };
+    assert!(!recorded.before[0].sync && recorded.after[0].sync);
+
+    // A true no-op with a valid flag still reports false and records nothing.
+    let mut p = fixture();
+    let mut h = History::default();
+    let same = p.timeline.tracks[0].segments[0].clone();
+    let batch = Batch {
+        ops: vec![EditOp::Replace {
+            track: 0,
+            index: 0,
+            before: same.clone(),
+            after: same,
+        }],
+        desc: "same segment, valid flag".into(),
+        ..Batch::default()
+    };
+    assert!(!h.apply(&mut p, batch, 0).unwrap());
+    assert_eq!(h.depth(), 0, "a no-op records no undo step");
+}
+
+#[test]
+fn failed_apply_restores_master_sync_on_single_track() {
+    let mut p = fixture();
+    p.timeline.tracks[0].sync = false;
+    let mut h = History::default();
+    let before = p.clone();
+    // The gap passes op application and triggers the master sync repair during
+    // clamping, then fails validation; rollback must restore the full track.
+    let bad = Segment::Gap(Gap {
+        duration: Seconds::from_integer(crate::timeline::MAX_TIMELINE_SECONDS + 1),
+    });
+    let batch = Batch {
+        ops: vec![EditOp::Replace {
+            track: 0,
+            index: 0,
+            before: p.timeline.tracks[0].segments[0].clone(),
+            after: bad,
+        }],
+        desc: "bad edit".into(),
+        ..Batch::default()
+    };
+    assert!(h.apply(&mut p, batch, 0).is_err());
+    assert!(
+        !p.timeline.tracks[0].sync,
+        "rollback restored the pre-edit sync flag"
+    );
+    assert_eq!(p, before, "a failed apply restores project equality");
+    assert_eq!(h.depth(), 0, "nothing pushed");
+}
+
+#[test]
 fn undo_restores_a_transition_bit_for_bit() {
     let mut p = fixture();
     let track = p.timeline.video_track_mut().unwrap();

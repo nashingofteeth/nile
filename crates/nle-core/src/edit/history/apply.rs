@@ -455,19 +455,20 @@ impl History {
         let needs_tracks =
             project.timeline.tracks.len() > 1 || has_timeline_anchors(&before_annotations);
         let before_tracks = needs_tracks.then(|| project.timeline.tracks.clone());
-        let before = snapshot_track(&project.timeline.tracks[track]);
-        let saved = project.timeline.tracks[track].segments.clone();
+        let saved_track = project.timeline.tracks[track].clone();
+        let before = snapshot_track(&saved_track);
         // Clamp before snapshotting: the recorded `after` must be the state
         // undo restores, so a batch can never leave a clip reading past EOF
         // or a sub-frame sliver behind.
         if let Err(e) = apply_batch(project, &batch.ops) {
-            project.timeline.tracks[track].segments = saved;
+            project.timeline.tracks[track] = saved_track;
             return Err(e);
         }
         let notes = clamp_project(project);
         // `clamp_project` runs on every track, so it can repair a neighbour
-        // the batch never touched. That write is outside a `TrackChange`; if
-        // it happened, record the whole track list so one undo restores every
+        // the batch never touched and the master sync flag on the edited
+        // track itself. Those writes are outside a `TrackChange`; if either
+        // happened, record the whole track list so one undo restores every
         // track's pre-edit state.
         let repaired_neighbour = before_tracks.as_ref().is_some_and(|before| {
             before.iter().enumerate().any(|(i, prior)| {
@@ -480,6 +481,10 @@ impl History {
                         .unwrap_or(true)
             })
         });
+        let live_track = &project.timeline.tracks[track];
+        let repaired_metadata = live_track.kind != saved_track.kind
+            || live_track.muted != saved_track.muted
+            || live_track.sync != saved_track.sync;
         let defer = self.defer_annotations;
         let (annotations_after, dropped) = annotations_after_edit(
             &before_annotations,
@@ -492,7 +497,7 @@ impl History {
         if let Err(e) = validate_history(project, defer) {
             match &before_tracks {
                 Some(tracks) => project.timeline.tracks = tracks.clone(),
-                None => project.timeline.tracks[track].segments = saved,
+                None => project.timeline.tracks[track] = saved_track.clone(),
             }
             project.replace_annotations(sequence, before_annotations);
             return Err(e.into());
@@ -507,19 +512,21 @@ impl History {
                 project.timeline.tracks != *tracks || annotations_after != before_annotations
             }
             None => {
-                project.timeline.tracks[track].segments != saved
+                project.timeline.tracks[track].segments != saved_track.segments
+                    || repaired_metadata
                     || annotations_after != before_annotations
             }
         };
         if !changed {
             return Ok(false);
         }
-        if repaired_neighbour {
+        if repaired_neighbour || repaired_metadata {
+            let before = before_tracks.unwrap_or_else(|| vec![saved_track]);
             self.push_change(
                 project,
                 Change::Tracks(TracksChange {
                     sequence,
-                    before: before_tracks.expect("a neighbour repair captured the tracks"),
+                    before,
                     after: project.timeline.tracks.clone(),
                     annotations_before: before_annotations,
                     annotations_after,
