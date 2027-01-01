@@ -30,6 +30,5 @@ if ./scripts/refuse-live-session "$sandbox/nile.json"; then
   echo "a live serve.lock did not refuse" >&2
   exit 1
 fi
-kill "$pid" 2>/dev/null || true
-wait "$pid" 2>/dev/null || true
-pid=
+# Leave `pid` set so the EXIT trap owns the kill/wait cleanup; that is the
+# path the macOS bash 3.2 second-kill regression broke.
