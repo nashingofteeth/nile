@@ -71,7 +71,10 @@ pub(crate) fn cmd_default(cwd: &Path, file: Option<&Path>, unset: bool) -> Resul
 }
 
 pub(crate) fn cmd_init(path: &Path, force: bool) -> Result<()> {
-    if path.exists() && !force {
+    // `symlink_metadata` sees a dangling or looping symlink, which
+    // `Path::exists()` follows and reports absent; without `--force` the
+    // atomic save would replace that symlink with a regular file.
+    if std::fs::symlink_metadata(path).is_ok() && !force {
         bail!(
             "{} already exists (use --force to overwrite)",
             path.display()
@@ -183,6 +186,47 @@ mod tests {
             std::fs::read(&sidecar).unwrap(),
             bytes,
             "the unreadable sidecar was not removed"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn init_refuses_a_dangling_project_symlink() {
+        use std::os::unix::fs::symlink;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("dangling.json");
+        symlink("missing.json", &path).unwrap();
+        let error = cmd_init(&path, false).expect_err("a dangling symlink owns its name");
+        assert!(format!("{error:#}").contains("already exists"), "{error:#}");
+        assert!(
+            std::fs::symlink_metadata(&path)
+                .unwrap()
+                .file_type()
+                .is_symlink(),
+            "the dangling symlink must not be replaced"
+        );
+        assert!(!dir.path().join("missing.json").exists());
+        assert!(!dir.path().join(".nile").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn init_refuses_a_looping_project_symlink() {
+        use std::os::unix::fs::symlink;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.json");
+        symlink("b.json", &path).unwrap();
+        symlink("a.json", dir.path().join("b.json")).unwrap();
+        let error = cmd_init(&path, false).expect_err("a looping symlink owns its name");
+        assert!(format!("{error:#}").contains("already exists"), "{error:#}");
+        assert!(
+            std::fs::symlink_metadata(&path)
+                .unwrap()
+                .file_type()
+                .is_symlink(),
+            "the looping symlink must not be replaced"
         );
     }
 }
