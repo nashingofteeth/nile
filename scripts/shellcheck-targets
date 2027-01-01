@@ -17,6 +17,7 @@ printf '%s\n' \
   scripts/fast.sh \
   scripts/harden.sh \
   scripts/refuse-live-session \
+  scripts/live-session-guard \
   scripts/shellcheck-targets \
   scripts/tickets.sh \
   scripts/version-check.sh \

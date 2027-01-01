@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# CI's live-session guard: a clean project passes, then a live serve.lock must
+# refuse. Kept in one checked script so Linux and macOS cannot drift, and the
+# EXIT cleanup tolerates the child already being reaped (macOS bash 3.2 turns a
+# failed second kill in a trap into exit status 1 under `set -e`).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+sandbox=$(mktemp -d)
+pid=
+cleanup() {
+  if [ -n "${pid:-}" ]; then
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+  fi
+  rm -rf "$sandbox"
+}
+trap cleanup EXIT
+
+: > "$sandbox/nile.json"
+./scripts/refuse-live-session "$sandbox/nile.json"
+
+mkdir -p "$sandbox/.nile/project-nile.json"
+# A real owner process, not the shell: the fallback accepts a lock only when
+# the PID's command line names the project.
+python3 -c 'import time; time.sleep(60)' "$sandbox/nile.json" &
+pid=$!
+printf '%s\n' "$pid" > "$sandbox/.nile/project-nile.json/serve.lock"
+if ./scripts/refuse-live-session "$sandbox/nile.json"; then
+  echo "a live serve.lock did not refuse" >&2
+  exit 1
+fi
+kill "$pid" 2>/dev/null || true
+wait "$pid" 2>/dev/null || true
+pid=

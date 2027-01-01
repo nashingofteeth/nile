@@ -114,7 +114,8 @@ class GateWorkflowContract(unittest.TestCase):
         linux, macos = check.split("\n  macos:\n", 1)
 
         for label, job in (("linux", linux), ("macos", macos)):
-            self.assertIn("./scripts/refuse-live-session", job, label)
+            self.assertIn("./scripts/live-session-guard", job, label)
+            self.assertNotIn("./scripts/refuse-live-session", job, label)
             self.assertIn('CHECK_REQUIRE_SHELLCHECK: "1"', job, label)
 
         self.assertIn("run: ./scripts/check.sh\n", linux)
@@ -147,6 +148,27 @@ class GateWorkflowContract(unittest.TestCase):
             "python3 -m unittest",
         ]:
             self.assertNotIn(command, check, command)
+
+
+    def test_live_session_guard_script_handles_clean_refusal_and_exit_cleanup(self):
+        script = read("scripts/live-session-guard")
+        self.assertIn("trap cleanup EXIT", script)
+        self.assertIn('kill "$pid" 2>/dev/null || true', script)
+        self.assertIn('wait "$pid" 2>/dev/null || true', script)
+        self.assertIn("pid=", script)
+        # The real script runs both paths: a clean lock passes and a live
+        # serve.lock refuses, then its EXIT cleanup exits 0 even after the
+        # child is reaped (the bash 3.2 trap regression).
+        result = subprocess.run(
+            ["bash", "-euo", "pipefail", "scripts/live-session-guard"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertIn("refusing: a live nile serve", result.stderr)
+        self.assertNotIn("a live serve.lock did not refuse", result.stderr)
 
     def test_docs_mode_rust_filters_match_real_tests(self):
         self.assertIn("mod docs_grammar;", read("crates/nle-cli/src/tests/mod.rs"))
