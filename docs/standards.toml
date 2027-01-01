@@ -23,7 +23,7 @@ ticket = "T-20261217-standards-rationale-maintenance"
 
 [[rule]]
 id = "AGENTS.04"
-statement = "Branch as feat/<slice> or fix/<slice> from main in a worktree; never commit on main; parallel agents get own target/worktree, removed after merge."
+statement = "Branch as feat/<slice> or fix/<slice> from main in a worktree; main takes only tickets/ commits (nothing else); parallel agents get own target/worktree, removed after merge."
 kind = "rationale"
 doc = "AGENTS.md#working-loop"
 ticket = "T-20261217-standards-rationale-maintenance"

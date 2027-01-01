@@ -45,9 +45,9 @@ the merge needs a rebase-time edit.
 
 Parallel slices edit only their own `docs/pitfalls/<area>.md` and their own
 `tickets/<id>.md` (`tickets/README.md` is the claim/close contract), and claim
-it in an intake commit before dispatch. `PLAN.md`, `README.md` and the shared
-version histories are updated once by the integrator after the batch, so two
-branches cannot conflict on wording.
+it in a ticket-only intake commit on `main` before dispatch. `PLAN.md`,
+`README.md` and the shared version histories are updated once by the
+integrator after the batch, so two branches cannot conflict on wording.
 
 An implementation agent hands back a review packet: base and head SHA, the
 gate's `test totals` line, decisions and residual risks, and any public API or
