@@ -119,7 +119,7 @@ relies on `--no-terminal` instead.
   `scripts/doc-budget.sh`, `scripts/standards.sh`,
   `scripts/standards-boundaries.sh`, `scripts/tickets.sh check` and
   `git diff --check` all passed.
-- Quick gate (`scripts/check.sh --quick`): 5,116 passed, 0 failed, 0 ignored.
+- Quick gate (`scripts/check.sh --quick`): 5,117 passed, 0 failed, 0 ignored.
 
 ### Review follow-ups
 - F01.1 (bug): real mpv v0.42 emits no `file-loaded` for a failed load and
@@ -151,5 +151,5 @@ relies on `--no-terminal` instead.
   `scripts/complexity-budget.sh`, `scripts/doc-budget.sh`,
   `scripts/standards.sh`, `scripts/standards-boundaries.sh`,
   `scripts/tickets.sh check`, `git diff --check` and the 41-test standards
-  maintenance contract all passed. Quick gate (`scripts/check.sh --quick`)
-  was not rerun per follow-up instruction; primary reruns it.
+  maintenance contract all passed. Quick gate (`scripts/check.sh --quick`):
+  5,117 passed, 0 failed, 0 ignored.
