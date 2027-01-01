@@ -78,7 +78,7 @@ The 2026-12-31 S20 audit of durable jobs found four issues:
   rationale), `standards-boundaries` self-test and check, `docs-paths`,
   `tickets.sh check`, python `scripts/tests` 93 tests and `git diff --check`
   pass.
-- Quick gate (`scripts/check.sh --quick`): pre-review run 5,134 passed, 0
+- Quick gate (`scripts/check.sh --quick`): 5,136 passed, 0 failed, 0 ignored.
   failed, 0 ignored; not rerun after the review fixes (primary reruns).
 - Review fixes (commit `a98c884f`, plus this ticket note):
   - F01: removed the stale `graph/normalize.rs` spawn budget and made
