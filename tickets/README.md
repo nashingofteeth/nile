@@ -11,10 +11,10 @@ landed record. The gate and the listing live in `scripts/tickets.sh`.
    `## Context`; a `ticket` needs `## Acceptance` with the test or argv that
    proves it, and a `plan` needs `## Plan`.
 2. **Claim.** Before dispatching parallel work, set `status: active` and
-   `branch: feat/<slice>` in the intake commit (a docs-only branch merged
-   before dispatch — never a commit on `main`), so every agent sees the claim
-   on `main`. The feature branch edits only its own ticket; `PLAN.md` and
-   `docs/history.md` stay with the integrator after the batch.
+   `branch: feat/<slice>` in an intake commit on `main` (only `tickets/`
+   paths may commit on `main`), so every agent sees the claim on `main`. The
+   feature branch edits only its own ticket; `PLAN.md` and `docs/history.md`
+   stay with the integrator after the batch.
 3. **Plan.** Put options, the chosen shape and the Rust concept to teach in
    `## Plan`, not in the session.
 4. **Close.** Fill `## Outcome` (commit range, deviations, residual risk), set
