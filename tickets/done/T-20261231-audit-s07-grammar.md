@@ -40,7 +40,7 @@ The 2026-12-31 S07 audit of the shared CLI/`:cmd` grammar found five issues:
 - [x] F07.5: `default_segment_id` and `opt_i64` each carry their own docs.
 - [x] Focused docs_grammar/grammar and core parse tests pass; clippy, fmt,
       line/complexity/doc budgets, standards, tickets and `git diff --check`
-      pass; quick gate left to the primary session after merge.
+      pass; quick gate 5,167 passed.
 
 ## Plan
 - Derive parse verbs from the `parse_verb` match arms in `parse/mod.rs` and
@@ -86,8 +86,6 @@ The 2026-12-31 S07 audit of the shared CLI/`:cmd` grammar found five issues:
   ok (31 docs, 4684 lines), `standards` ok (434 rules: 408 enforced, 0
   enforceable, 0 code-shape, 26 rationale), `tickets.sh check` and `git diff
   --check` pass.
-- Not done: quick gate (`scripts/check.sh --quick`) not run per slice
-  instruction; pending the primary session after merge.
 - Review follow-up (commit `c6b72e5a`, plus this ticket note):
   - F01.1: `parse_verb_clauses` no longer reads only single-line quoted arms;
     `parse_verb_clauses_from_src` scans the match body across rustfmt-wrapped
@@ -102,4 +100,5 @@ The 2026-12-31 S07 audit of the shared CLI/`:cmd` grammar found five issues:
     10 passed; default and headless clippy pass; `cargo fmt --all --check`,
     `line-budget`, `complexity-budget` (20 entries), `doc-budget` (31 docs,
     4684 lines), `standards` (434 rules), `tickets.sh check` and
-    `git diff --check` pass; quick gate remains pending the primary session.
+    `git diff --check` pass; quick gate 5,167 passed, 0 failed, 0 ignored.
+- Quick gate (`scripts/check.sh --quick`): 5,167 passed, 0 failed, 0 ignored.
