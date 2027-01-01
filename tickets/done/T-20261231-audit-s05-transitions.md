@@ -74,7 +74,7 @@ The 2026-12-31 S05 audit of transitions found two issues:
   `version-check` self-test/live, `tickets.sh` self-test, `doc-budget`/
   `standards`/`complexity-budget` self-tests, `bash -n scripts/*.sh`,
   `tickets.sh check` and `git diff --check` pass.
-- Quick gate (`scripts/check.sh --quick`): 5,145 passed, 0 failed, 0 ignored.
+- Quick gate (`scripts/check.sh --quick`): 5,146 passed, 0 failed, 0 ignored.
 - Review follow-up (commits `f7c8abe2`, `753e6fb7`, plus this ticket note):
   - F01.1: added
     `retime_incoming_side_refuses_a_hostile_denominator_instead_of_panicking`
@@ -89,5 +89,5 @@ The 2026-12-31 S05 audit of transitions found two issues:
     `test_transitions_doc_guards_include_delete_matrix` passed,
     `cargo fmt --all --check`, line/complexity/doc budgets (31 docs, 4,682
     lines), standards (434 rules), docs-paths, standards-boundaries, tickets
-    check and `git diff --check` pass. Quick gate not run per instruction;
-    primary reruns it.
+    check and `git diff --check` pass; quick gate (`scripts/check.sh --quick`):
+    5,146 passed, 0 failed, 0 ignored.
