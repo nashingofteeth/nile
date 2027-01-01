@@ -39,5 +39,7 @@ carry the unqualified "extend lands on the edge" wording:
 User approved the wording change. `AGENTS.md:119` and `docs/standards.toml`
 `AGENTS.44` now state TUI armed extend lands on the edge while serve/one-shot
 Extend anchors by the media frame; the playhead maintenance contract test pins
-both statements, and the PLAN deferral was removed. Focused contract test,
-standards, doc/line budgets, tickets check and diff check pass.
+both statements, and the PLAN deferral was removed. Review follow-up restored
+the "offset or land on seam" clause in a <=180-char statement and cited the
+serve/CLI extend guard tests in `AGENTS.44.enforced_by`. Full maintenance
+contract suite passes; standards, doc/line budgets, tickets and diff pass.
