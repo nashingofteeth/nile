@@ -17,6 +17,7 @@ pub mod edit;
 pub mod edl;
 pub mod expect;
 pub mod extend;
+mod flatten;
 mod group;
 pub mod intent;
 pub mod jobs;
@@ -35,6 +36,7 @@ mod timemap;
 pub mod transcript_edit;
 
 pub use crate::{
+    flatten::{FlattenError, FlattenedTimeline, SegmentOrigin, flatten_sequence},
     otio::OtioItem,
     otio_export::{
         LossyFeature, LossyKind, MediaOrigins, OtioExport, OtioExportError, OtioExportOptions,
