@@ -128,9 +128,10 @@ mpv blocks `lavfi://` inside EDL (hence black-file cache).
   transition ids are also unique across every track of a sequence
   (`ProjectError::SegmentDuplicate`), because `next_clip_id` and `--clip`
   address one sequence-wide space.
-- **Playhead anchoring:** normal edits follow the *media frame*; extend
-  commits land on the *edge*; undo restores the *pre-edit* position; delete
-  lands at the seam (ripple) or the same offset in the resulting gap (plain).
+- **Playhead anchoring:** normal edits follow the *media frame*; TUI armed
+  extend commits land on the *edge* while serve/one-shot Extend anchors by the
+  shared media frame; undo restores the *pre-edit* position; delete lands at
+  the seam (ripple) or the same offset in the resulting gap (plain).
 - **Frames are 0-based** everywhere (`f…`, timecode `:FF`).
 
 ## Keymap
