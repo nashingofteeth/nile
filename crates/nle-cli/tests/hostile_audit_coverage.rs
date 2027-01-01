@@ -35,7 +35,33 @@ fn sub_frame_cli_durations_refuse() {
 }
 
 #[test]
-fn zero_byte_media_detect_and_edl_refuse() {
+fn sub_frame_add_out_drops_the_sliver() {
+    let s = Sandbox::new();
+    s.base();
+    let before: Value = serde_json::from_str(&s.read(P)).expect("project");
+    let segments = before["sequences"][0]["timeline"]["tracks"][0]["segments"]
+        .as_array()
+        .expect("segments")
+        .len();
+    let out = s.run(&["add", "red.mp4", "--in", "0", "--out", "0.001"]);
+    let text = merged(&out);
+    assert!(!text.contains("panicked"), "{text}");
+    assert_eq!(out.status.code(), Some(0), "accepted sliver drop: {text}");
+    assert!(text.contains("holds no whole frame"), "{text}");
+    s.assert_loads("sub-frame add --out", &text);
+    let after: Value = serde_json::from_str(&s.read(P)).expect("project");
+    assert_eq!(
+        after["sequences"][0]["timeline"]["tracks"][0]["segments"]
+            .as_array()
+            .expect("segments")
+            .len(),
+        segments,
+        "the sub-frame sliver is not left on the track"
+    );
+}
+
+#[test]
+fn zero_byte_media_detect_edl_and_otio_refuse() {
     let s = Sandbox::new();
     s.base();
     std::fs::write(s.file("empty.mp4"), b"").unwrap();
@@ -45,9 +71,21 @@ fn zero_byte_media_detect_and_edl_refuse() {
          001  AX  V  C  00:00:00:00 00:00:01:00 01:00:00:00 01:00:01:00\n\
          * FROM CLIP NAME: empty.mp4\n",
     );
+    s.write(
+        "empty.otio",
+        r#"{ "OTIO_SCHEMA": "Timeline.1", "tracks": { "OTIO_SCHEMA": "Stack.1", "children": [
+          { "OTIO_SCHEMA": "Track.1", "kind": "Video", "children": [
+            { "OTIO_SCHEMA": "Clip.1", "name": "empty",
+              "media_reference": { "OTIO_SCHEMA": "ExternalReference.1", "target_url": "empty.mp4" },
+              "source_range": { "OTIO_SCHEMA": "TimeRange.1",
+                "start_time": { "OTIO_SCHEMA": "RationalTime.1", "rate": 30, "value": 0 },
+                "duration": { "OTIO_SCHEMA": "RationalTime.1", "rate": 30, "value": 30 } } }
+          ] } ] } }"#,
+    );
     for argv in [
         &["detect-edits", "empty.mp4", "--force", "--fps", "30"][..],
         &["import-edl", "empty.edl", "--media", ".", "--force"][..],
+        &["import-otio", "empty.otio", "--force"][..],
     ] {
         let out = s.run(argv);
         let text = merged(&out);
@@ -186,6 +224,35 @@ fn non_utf8_still_and_default_paths_refuse() {
     assert!(!text.contains("panicked"), "{text}");
     assert_eq!(out.status.code(), Some(1), "{text}");
     assert!(text.contains("UTF-8"), "{text}");
+}
+
+#[cfg(unix)]
+#[test]
+fn non_utf8_trim_input_path_refuses_before_probing() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt as _;
+
+    let s = Sandbox::new();
+    s.base();
+    let bad_in = OsStr::from_bytes(b"in-\xff.mp4");
+    let out = s.run_os(&[
+        OsStr::new("trim"),
+        bad_in,
+        OsStr::new("--in"),
+        OsStr::new("0"),
+        OsStr::new("--out"),
+        OsStr::new("1"),
+        OsStr::new("-o"),
+        OsStr::new("out.mp4"),
+    ]);
+    let text = merged(&out);
+    assert!(!text.contains("panicked"), "{text}");
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    assert!(
+        text.contains("trim input/output paths must be valid UTF-8 for ffmpeg"),
+        "{text}"
+    );
+    assert!(!s.file("out.mp4").exists(), "a refused trim wrote output");
 }
 
 #[test]
