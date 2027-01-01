@@ -118,3 +118,29 @@ The S18 interchange audit (ATEM, OTIO, EDL and detection) found four issues:
   `python3 -m unittest discover -s scripts/tests -p 'test_*.py'` (91 tests)
   and `git diff --check` pass.
 - Quick gate (`scripts/check.sh --quick`): 5,123 passed, 0 failed, 0 ignored.
+- Review fixes (commit `9ffa1dc6`, plus this ticket follow-up):
+  - F01.1: `test_atem_doc_guards_resolve_to_atem_tests` now uses
+    `is_atem_guard` with a whole-token `atem` match (`(?<![A-Za-z])atem(?![A-Za-z])`)
+    over path and text, so ffmpeg `atempo` cannot satisfy it; negative fixtures
+    reject both an unrelated `effects.rs` containing `atempo` and an
+    `atempo.rs` filename.
+  - F01.2: `export_otio_bake_strict_failure_leaves_no_media_and_rebake_sweeps_stale`
+    changes clip 1's scale between bakes, asserts the re-rendered span bytes
+    replace the old media, asserts only `.out.otio-media` remains after a
+    successful bake (catching `.bak-*` or temp leftovers if commit cleanup is
+    removed), and asserts an effect-less re-bake leaves no media sibling.
+  - F01.3: `ExportPlan::input_starts` and `track.rs` `Inputs` docs now describe
+    `ExportSpec::seek` as orthogonal to preview keyed quality, noting a
+    deliverable bake can seek without lowering quality.
+  - F01.4: `docs/cli.md`'s `import-otio` help notes that audio-only OTIO needs
+    `--size WxH` for the export canvas like the adjacent EDL example, with the
+    doc line count unchanged (486).
+  - Review-fix verification observed: focused
+    `test_atem_doc_guards_resolve_to_atem_tests`,
+    `export_otio_bake_strict_failure_leaves_no_media_and_rebake_sweeps_stale`
+    and `export_otio_bake_write_failure_preserves_previous_media` pass;
+    `cargo clippy --locked -p nle-ffmpeg -p nile --all-targets -- -D warnings`,
+    `cargo fmt --all -- --check`, `scripts/line-budget.sh`,
+    `scripts/complexity-budget.sh`, `scripts/doc-budget.sh` (31 docs, 4,682
+    lines), `scripts/standards.sh` (434 rules), `scripts/tickets.sh check` and
+    `git diff --check` pass. Quick gate was not rerun per review instruction.
