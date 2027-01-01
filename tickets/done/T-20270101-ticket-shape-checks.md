@@ -53,6 +53,14 @@ checkboxes and documented the rules in `tickets/README.md`.
 
 Gate: `scripts/check.sh --docs` passed; local shellcheck skipped (CI runs it).
 
+Review fixes: removed an unused local (ShellCheck), made the section scanners
+fence-aware so fenced code cannot end a section or fake a checkbox, limited
+checkout claims to active/review or done/dropped branches, and added self-test
+fixtures for fenced Acceptance blocks, proposed-only branches and an unclaimed
+branch with no active claims. Shellcheck (v0.10.0) is clean on
+`scripts/tickets.sh`; `scripts/tickets.sh --self-test` and `check` pass and
+`scripts/check.sh --docs` was rerun after the fix.
+
 Deviations/residual risk: parallel active claims are allowed when the
 checked-out branch is claimed by any ticket header (so parallel worktrees keep
 working); an unclaimed feature/fix checkout reports active claims whose branch

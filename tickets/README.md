@@ -54,8 +54,9 @@ placement, resolved `parent`/`blocked-by`, and every `T-...` reference in
 text; and a `done`/`dropped` ticket needs non-empty `## Outcome` text.
 `active`/`review` tickets need a `branch:` shaped `feat/<slug>` or
 `fix/<slug>`, and two of them cannot claim the same branch. In a `feat/` or
-`fix/` checkout the checked-out branch must be claimed by some ticket's
-`branch:` header; integration/main checkouts (including detached HEAD) are
+`fix/` checkout the checked-out branch must be claimed by an active/review
+ticket or a done/dropped ticket (proposed/blocked headers do not claim a
+working branch); integration/main checkouts (including detached HEAD) are
 exempt so the claim-only intake commit on `main` stays valid.
 `tickets.sh list [--open|--active|--area <area>]` prints the open items.
 

@@ -82,16 +82,34 @@ has_section() {
 
 # First line number of a `## Heading` (1 when missing).
 section_line() {
-  grep -n -E "^## $1[[:space:]]*$" "$2" 2>/dev/null | head -1 | cut -d: -f1
+  local ln
+  ln=$(grep -n -E "^## $1[[:space:]]*$" "$2" 2>/dev/null | head -1 | cut -d: -f1 || true)
+  printf '%s' "${ln:-1}"
+}
+
+# Trim leading and trailing whitespace.
+trimmed_line() {
+  local s=$1
+  s=${s#"${s%%[![:space:]]*}"}
+  s=${s%"${s##*[![:space:]]}"}
+  printf '%s' "$s"
 }
 
 # True when any `## Heading` section has a non-blank, non-comment body line.
+# Fenced code blocks do not end a section and do not count as body text.
 section_has_body() {
-  local file=$1 heading=$2 line trimmed in_section=0
+  local file=$1 heading=$2 line trimmed in_section=0 fence=0
   while IFS= read -r line || [ -n "$line" ]; do
-    case $line in
+    trimmed=$(trimmed_line "$line")
+    case $trimmed in
+      '```'* | '~~~'*)
+        fence=$((1 - fence))
+        continue ;;
+    esac
+    [ "$fence" = 1 ] && continue
+    case $trimmed in
       '## '*)
-        trimmed=${line#'## '}
+        trimmed=${trimmed#'## '}
         trimmed=${trimmed%"${trimmed##*[![:space:]]}"}
         if [ "$trimmed" = "$heading" ]; then
           in_section=1
@@ -101,8 +119,6 @@ section_has_body() {
         continue ;;
     esac
     [ "$in_section" = 1 ] || continue
-    trimmed=${line#"${line%%[![:space:]]*}"}
-    trimmed=${trimmed%"${trimmed##*[![:space:]]}"}
     case $trimmed in
       '' | '#'* | '<!--'*) ;;
       *) return 0 ;;
@@ -112,14 +128,22 @@ section_has_body() {
 }
 
 # True when any `## Acceptance` section has a non-empty `- [ ]`/`- [x]` item.
+# Fenced code lines are ignored so documentation examples never count.
 section_has_checkbox() {
-  local file=$1 heading=$2 line in_section=0
+  local file=$1 heading=$2 line trimmed in_section=0 fence=0
   while IFS= read -r line || [ -n "$line" ]; do
-    case $line in
+    trimmed=$(trimmed_line "$line")
+    case $trimmed in
+      '```'* | '~~~'*)
+        fence=$((1 - fence))
+        continue ;;
+    esac
+    [ "$fence" = 1 ] && continue
+    case $trimmed in
       '## '*)
-        line=${line#'## '}
-        line=${line%"${line##*[![:space:]]}"}
-        if [ "$line" = "$heading" ]; then
+        trimmed=${trimmed#'## '}
+        trimmed=${trimmed%"${trimmed##*[![:space:]]}"}
+        if [ "$trimmed" = "$heading" ]; then
           in_section=1
         else
           in_section=0
@@ -127,7 +151,7 @@ section_has_checkbox() {
         continue ;;
     esac
     [ "$in_section" = 1 ] || continue
-    if [[ $line =~ ^[[:space:]]*-[[:space:]]+\[[\ xX]\][[:space:]]+[^[:space:]] ]]; then
+    if [[ $trimmed =~ ^-[[:space:]]+\[[\ xX]\][[:space:]]+[^[:space:]] ]]; then
       return 0
     fi
   done < "$file"
@@ -147,7 +171,7 @@ check() {
   local active_file=$work/active done_file=$work/done dropped_file=$work/dropped
   local claims=$work/claims seen_claims=$work/seen_claims
   local all_branches=$work/all_branches current_branch='' branch_line=0
-  local claim_branch claim_file claim_line prior_file section_ln
+  local claim_branch claim_file claim_line prior_file
   local branch_re='^(feat|fix)/[a-z0-9]+(-[a-z0-9]+)*$'
 
   : > "$ids"
@@ -264,7 +288,10 @@ check() {
           printf '%s|%s|%s\n' "$branch" "$file" "${branch_line:-1}" >> "$claims"
         fi ;;
     esac
-    [ -z "$branch" ] || printf '%s\n' "$branch" >> "$all_branches"
+    case $status in
+      active | review | done | dropped)
+        [ -z "$branch" ] || printf '%s\n' "$branch" >> "$all_branches" ;;
+    esac
 
     case $file in
       tickets/done/*/*)
@@ -293,14 +320,14 @@ check() {
         if ! has_section Acceptance "$file"; then
           err "$file" 1 "kind: ticket needs '## Acceptance'"
         elif ! section_has_checkbox "$file" Acceptance; then
-          err "$file" "$(section_line Acceptance "$file" || true)" \
+          err "$file" "$(section_line Acceptance "$file")" \
             "kind: ticket needs a non-empty '- [ ]' item under '## Acceptance'"
         fi ;;
       plan)
         if ! has_section Plan "$file"; then
           err "$file" 1 "kind: plan needs '## Plan'"
         elif ! section_has_body "$file" Plan; then
-          err "$file" "$(section_line Plan "$file" || true)" \
+          err "$file" "$(section_line Plan "$file")" \
             "kind: plan needs a non-empty '## Plan'"
         fi ;;
     esac
@@ -309,7 +336,7 @@ check() {
         if ! has_section Outcome "$file"; then
           err "$file" 1 "status '$status' needs '## Outcome'"
         elif ! section_has_body "$file" Outcome; then
-          err "$file" "$(section_line Outcome "$file" || true)" \
+          err "$file" "$(section_line Outcome "$file")" \
             "status '$status' needs a non-empty '## Outcome'"
         fi ;;
     esac
@@ -520,7 +547,7 @@ EOF
   }
   good=$tmp/tickets/T-20260101-good.md
   git_fixture() {
-    local repo=$tmp/gitrepo ticket_branch=$1
+    local repo=$tmp/gitrepo ticket_branch=$1 ticket_status=${2:-active}
     rm -rf "$repo" "$tmp/gitwt"
     mkdir -p "$repo/tickets" "$repo/docs/pitfalls"
     : > "$repo/docs/pitfalls/transitions.md"
@@ -530,7 +557,7 @@ EOF
     cp "$self_dir/../tickets/_template.md" "$repo/tickets/_template.md"
     cat > "$repo/tickets/T-20260101-good.md" <<EOF
 kind: ticket
-status: active
+status: $ticket_status
 area: transitions
 branch: $ticket_branch
 
@@ -652,6 +679,39 @@ EOF
   expect_fail "duplicate branch claim"
 
   fixture
+  cat > "$tmp/tickets/T-20260101-fence.md" <<'EOF'
+kind: ticket
+status: proposed
+area: transitions
+
+# Fenced ticket
+
+## Acceptance
+```sh
+## not a heading
+- [ ] not a real item
+```
+
+- [ ] real item
+EOF
+  expect_pass "fenced code under Acceptance does not end the section"
+
+  fixture
+  cat > "$tmp/tickets/T-20260101-fence.md" <<'EOF'
+kind: ticket
+status: proposed
+area: transitions
+
+# Fenced ticket
+
+## Acceptance
+```text
+- [ ] fenced only
+```
+EOF
+  expect_fail "fenced-only acceptance checkbox is ignored"
+
+  fixture
   cp "$good" "$tmp/tickets/blend.md"
   expect_fail "bad filename"
 
@@ -746,6 +806,14 @@ EOF
   git_fixture "feat/current"
   git -C "$tmp/gitrepo" worktree add -q -b feat/current "$tmp/gitwt" main
   expect_pass_at "$tmp/gitwt" "worktree branch matches active ticket branch"
+
+  git_fixture "feat/unclaimed" proposed
+  git -C "$tmp/gitrepo" worktree add -q -b feat/unclaimed "$tmp/gitwt" main
+  expect_fail_at "$tmp/gitwt" "proposed branch does not claim a checkout"
+
+  git_fixture "feat/other" proposed
+  git -C "$tmp/gitrepo" worktree add -q -b feat/unclaimed "$tmp/gitwt" main
+  expect_fail_at "$tmp/gitwt" "unclaimed worktree branch with no active claims is refused"
 
   echo "tickets: self-test ok"
 }
