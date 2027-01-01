@@ -38,6 +38,14 @@ pub(super) fn dispatch_pre_project(cli: &Cli, cwd: &std::path::Path) -> Result<b
         cmd::action::cmd_catalog(*json)?;
         return Ok(true);
     }
+    // The operator skill is bundled with the binary, not the project.
+    if let Cmd::Skill { action } = &cli.command {
+        if cli.project.is_some() {
+            anyhow::bail!("`nile skill` is bundled with the binary; --project is not used");
+        }
+        cmd::skill::cmd_skill(action)?;
+        return Ok(true);
+    }
     // The analyzer child has no project: it reads the packed sample paths the
     // parent put on its stdin, so dispatch before project resolution.
     if let Cmd::AnalysisAnalyzer { external_task } = &cli.command {

@@ -1,5 +1,5 @@
 kind: ticket
-status: active
+status: done
 area: tooling
 branch: feat/agent-skill
 parent:
@@ -59,3 +59,31 @@ installed copy always matches the installed `nile`.
   source of truth shared by `print`, `install` and a parity test.
 
 ## Outcome
+Landed on `feat/agent-skill` (rebased onto main `3e273e4c`) in `d7cb4f90`,
+`fc4049d9`, `281a6e5d` and this close commit. `skill/nile/SKILL.md` plus
+`references/{workflow,rules,errors}.md` are embedded via `include_str!` in
+`cmd/skill.rs`; `nile skill print|install [--dir DIR]` runs before project
+resolution, refuses `--project`, and installs atomically/idempotently to
+`${XDG_CONFIG_HOME:-$HOME/.config}/opencode/skills/nile`. `scripts/install.sh`
+installs it with `--skill` or when `~/.config/opencode` exists; docs/cli.md and
+README mention the command (existing prose reflowed to stay under the
+doc-budget ratchet). Tests: `cmd::skill` disk-parity/table checks,
+`tests::skill` (commands are visible subcommands; references bundled),
+`tests::behaviour_skill` (print/install/default dirs/refusal), docs_grammar
+and parity snapshots captured; `docs_grammar`'s reverse check covers the new
+verb. Gate: `CHECK_SKIP_INSTALL=1 scripts/check.sh` green, `test totals: 5223
+passed, 0 failed, 0 ignored` (headless 1076), parity checks included.
+Review fixes (`nile-review`): `nile <verb> --help` spelling everywhere
+(`--help` before the verb only prints root help), `nile effect --help` /
+`nile action catalog --json` instead of the nonexistent `effect catalog`,
+effect keying documented as one key per invocation, relative `XDG_CONFIG_HOME`
+ignored (XDG spec; shell installer matches), and installed files set to 0644.
+Guards: `tests::skill::{skill_help_guidance_uses_valid_clap_form,
+skill_documented_subcommands_are_real, skill_effect_keying_is_one_key_per_call}`
+and `behaviour_skill::install_ignores_relative_xdg_config_home` plus mode
+asserts; a review follow-up tightened the guard to validate positional kinds
+(`effect`, `transition`) through the `:cmd` parser and made the 0644 chmod
+best-effort on non-POSIX filesystems (`tolerate_chmod` test). Residual: shellcheck is not installed locally (CI runs it), the skill
+text is guarded for verb/reference/help/keying validity but not full semantic
+drift with future flag changes, and reinstall does not prune obsolete files
+from an existing skill directory. No project/history/protocol schema change.

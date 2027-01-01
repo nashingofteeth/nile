@@ -89,6 +89,9 @@ nile sequence use
 nile serve
 nile sheet
 nile show
+nile skill
+nile skill install
+nile skill print
 nile speed
 nile split
 nile split-all
