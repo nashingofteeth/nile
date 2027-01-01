@@ -1,5 +1,5 @@
 kind: ticket
-status: active
+status: done
 area: tooling
 branch: fix/remove-prod-unwraps
 parent:
@@ -17,12 +17,12 @@ returned `Some(c)`, and they also redundantly recompute `grid_time` and
 `track.index_at(...)` to recover the segment start and end.
 
 ## Acceptance
-- [ ] `crates/nle-cli/src/tui/panels/info.rs` no longer calls `.unwrap()` (returns
+- [x] `crates/nle-cli/src/tui/panels/info.rs` no longer calls `.unwrap()` (returns
       the segment span alongside the clip or uses `let ... else` / `and_then`
       without panicking).
-- [ ] Zero `.unwrap()` calls remain in production Rust under `crates/` and
+- [x] Zero `.unwrap()` calls remain in production Rust under `crates/` and
       `experts/` (excluding `#[cfg(test)]` and test files).
-- [ ] Existing TUI info-panel tests pass (`cargo test --locked -p nile tui`) and
+- [x] Existing TUI info-panel tests pass (`cargo test --locked -p nile tui`) and
       `scripts/check.sh --quick` passes.
 
 ## Plan
@@ -34,3 +34,19 @@ returned `Some(c)`, and they also redundantly recompute `grid_time` and
   a known-present `Option`).
 
 ## Outcome
+
+Closed on `fix/remove-prod-unwraps` (`0f333a1f`): `clip_under_span` in
+`crates/nle-cli/src/tui/actions.rs` resolves `(clip, start, end)` in one
+lookup, and `panels/info.rs` renders the clip line from it, so the last two
+production `.unwrap()` calls are gone (production scan excluding test files
+and inline `#[cfg(test)]` finds zero). Added the focused TUI render test
+`info_clip_line_carries_the_segment_span_without_unwrapping`.
+
+Gate: `scripts/check.sh --quick` passed `5208 passed, 0 failed, 0 ignored`
+(4140 default + 1068 headless); local shellcheck skipped (CI runs it).
+
+Deviations/residual risk: `clip_under_span` keeps the existing unchecked
+rational addition pattern (`start + clip.duration()`, same value the old
+`track.segments[si].duration()` produced) so no new overflow behaviour is
+introduced; no public API change (`pub(crate)` helper); the production
+`.unwrap()` scan excludes test files and inline `#[cfg(test)]` blocks.
