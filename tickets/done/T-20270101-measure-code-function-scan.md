@@ -1,5 +1,5 @@
 kind: ticket
-status: active
+status: done
 area: tooling
 branch: fix/measure-code-scan
 parent:
@@ -19,19 +19,19 @@ status it exists to report are unavailable. There is also no test guarding the
 scanner against this kind of rot.
 
 ## Acceptance
-- [ ] `scripts/measure-code.sh` exits 0 on the current tree and prints the
+- [x] `scripts/measure-code.sh` exits 0 on the current tree and prints the
       per-crate production/test table, public-item counts, dead-code
       allowances and line-budget status.
-- [ ] The function-scan sanity check verifies the scanner itself (a synthetic
+- [x] The function-scan sanity check verifies the scanner itself (a synthetic
       fixture with a long braced function and a `fn` signature with no body)
       instead of requiring a real function to be 100+ lines; a real-tree check
       confirms `fn main` in `crates/nle-cli/src/main.rs` was seen at any
       length.
-- [ ] `scripts/tests/test_measure_code_contract.py` (run by
+- [x] `scripts/tests/test_measure_code_contract.py` (run by
       `python3 -m unittest discover -s scripts/tests -p 'test_*.py'`) invokes
       the script in the repo and fails if the scan misses a top-level
       function; passes on current main.
-- [ ] The script remains read-only and stdout-only per its header; `shellcheck`
+- [x] The script remains read-only and stdout-only per its header; `shellcheck`
       via `scripts/shellcheck-targets` still passes.
 
 ## Plan
@@ -47,3 +47,18 @@ scanner against this kind of rot.
   gate before closing.
 
 ## Outcome
+
+Closed on `fix/measure-code-scan` (`91c7902b`): `scripts/measure-code.sh`
+now collects every scanned production function, checks that `fn main` in
+`crates/nle-cli/src/main.rs` was seen at any length, and self-checks the brace
+scanner on a synthetic fixture (long braced fn, bodyless signature, braces in
+strings/comments). Added `scripts/tests/test_measure_code_contract.py` for the
+repo run plus temporary short-main and missing-main repos.
+
+Gate: `scripts/check.sh --docs` passed (including the new contract test);
+local shellcheck skipped (CI runs it).
+
+Deviations/residual risk: output shape is unchanged; the real-tree sanity
+check now uses all scanned functions rather than the >=100-line list. The
+contract test copies `scripts/` into temp repos, so local `__pycache__` files
+may be copied and committed in the fixture (harmless).

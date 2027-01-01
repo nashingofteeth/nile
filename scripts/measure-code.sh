@@ -143,6 +143,30 @@ def functions(source):
         yield (end - start + 1, start, match.group(1))
 
 
+def scanner_self_check():
+    """Exercise the brace scanner on a synthetic source, independent of the repo."""
+    filler = "".join("    let _x = 1;\n" for _ in range(105))
+    fixture = (
+        "// fn commented() {\n"
+        "fn long_one() {\n"
+        f"{filler}"
+        "}\n"
+        "fn prototype(x: u32);\n"
+        "fn short_one() {\n"
+        '    let _s = "}";\n'
+        "    /* } */\n"
+        "}\n"
+    )
+    found = [(length, name) for length, _, name in functions(fixture)]
+    if (len(found), found) != (2, [(107, "long_one"), (4, "short_one")]):
+        raise SystemExit(
+            f"measure-code: scanner self-check failed: {found!r}"
+        )
+
+
+scanner_self_check()
+
+
 def group(path):
     parts = path.split("/")
     if len(parts) > 1 and parts[0] in ("crates", "experts"):
@@ -155,6 +179,7 @@ pub_items = defaultdict(int)
 allow_dead = 0
 cfg_attr = 0
 worst = []
+seen = set()
 
 for path in FILES:
     with open(path, encoding="utf-8", errors="replace") as handle:
@@ -192,12 +217,12 @@ for path in FILES:
     if is_test_path(path):
         continue
     for length, line, name in functions(prod_text):
+        seen.add((path, name))
         if length >= 100:
             worst.append((length, path, line, name))
 
 worst.sort(key=lambda row: (-row[0], row[1], row[2]))
-if not any(path.endswith("crates/nle-cli/src/main.rs") and name == "main"
-           for _, path, _, name in worst):
+if ("crates/nle-cli/src/main.rs", "main") not in seen:
     raise SystemExit("measure-code: function scan missed crates/nle-cli/src/main.rs")
 
 print("# nile code measurement")
