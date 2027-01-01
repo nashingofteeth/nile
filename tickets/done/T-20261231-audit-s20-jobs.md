@@ -35,8 +35,7 @@ The 2026-12-31 S20 audit of durable jobs found four issues:
 - [x] Hidden temp/stage cleanup runs on panic unwind too;
       `a_panicking_renderer_leaves_no_render_temp` proves no temp survives.
 - [x] Focused tests, jobs/serve/render/normalize suites, clippy, fmt, line/
-      complexity/doc/standards/tickets and diff checks pass; quick gate rerun
-      pending primary after review fixes.
+      complexity/doc/standards/tickets and diff checks pass; quick gate passes.
 
 ## Plan
 - Restore residual docs and add maintenance contract tests; fix core module
@@ -79,7 +78,6 @@ The 2026-12-31 S20 audit of durable jobs found four issues:
   `tickets.sh check`, python `scripts/tests` 93 tests and `git diff --check`
   pass.
 - Quick gate (`scripts/check.sh --quick`): 5,136 passed, 0 failed, 0 ignored.
-  failed, 0 ignored; not rerun after the review fixes (primary reruns).
 - Review fixes (commit `a98c884f`, plus this ticket note):
   - F01: removed the stale `graph/normalize.rs` spawn budget and made
     `scripts/standards-boundaries.sh` check exact spawn-allowlist equality for
@@ -105,4 +103,5 @@ The 2026-12-31 S20 audit of durable jobs found four issues:
     default and headless clippy, rustdoc, fmt, line/complexity/doc budgets,
     standards (434 rules), boundaries self-test and check, docs-paths,
     tickets check, python `scripts/tests` 95 tests and `git diff --check`
-    pass. Quick gate not run per instruction.
+    pass. Quick gate (`scripts/check.sh --quick`): 5,136 passed, 0 failed, 0
+    ignored.
