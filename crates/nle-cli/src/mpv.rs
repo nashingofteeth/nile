@@ -6,16 +6,18 @@
 //! fresh; the TUI reads it every tick and sends commands through a separate
 //! cloned stream (readers and writers don't contend).
 
-use std::collections::VecDeque;
-use std::io::{BufRead, BufReader, Write};
+mod ipc;
+
+use std::io::Write;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use serde::Deserialize;
 use thiserror::Error;
+
+use ipc::{LoadState, begin_load, read_loop};
 
 #[cfg(feature = "tui")]
 use crate::rex;
@@ -211,10 +213,8 @@ pub struct MpvPlayer {
     socket_path: PathBuf,
     writer: Mutex<UnixStream>,
     state: Arc<Mutex<PlaybackState>>,
-    /// One FIFO entry per `loadfile` (including `None` for no master): mpv
-    /// processes loadfile commands in order and emits one `file-loaded` per
-    /// accepted load, so each event consumes its own load's audio master.
-    pending_audio: Arc<Mutex<VecDeque<Option<PathBuf>>>>,
+    /// Pending audio masters correlated by loadfile request/playlist entry id.
+    loads: Arc<Mutex<LoadState>>,
     reader: Option<std::thread::JoinHandle<()>>,
 }
 
@@ -358,18 +358,18 @@ impl MpvPlayer {
             Err(e) => return Err(cleanup_failed(launch, &socket_path, Failure::Io(e))),
         };
         let state = Arc::new(Mutex::new(PlaybackState::default()));
-        let pending_audio = Arc::new(Mutex::new(VecDeque::new()));
+        let loads = Arc::new(Mutex::new(LoadState::default()));
         let reader_state = Arc::clone(&state);
-        let reader_pending = Arc::clone(&pending_audio);
+        let reader_loads = Arc::clone(&loads);
         let reader = std::thread::spawn(move || {
-            read_loop(reader_stream, reader_writer, reader_state, reader_pending)
+            read_loop(reader_stream, reader_writer, reader_state, reader_loads)
         });
         Ok(Self {
             launch,
             socket_path,
             writer: Mutex::new(stream),
             state,
-            pending_audio,
+            loads,
             reader: Some(reader),
         })
     }
@@ -388,12 +388,15 @@ impl MpvPlayer {
     }
 
     fn send(&self, command: serde_json::Value) -> Result<(), MpvError> {
+        self.send_message(serde_json::json!({ "command": command }))
+    }
+
+    fn send_message(&self, message: serde_json::Value) -> Result<(), MpvError> {
         let mut writer = self
             .writer
             .lock()
             .map_err(|e| MpvError::Ipc(e.to_string()))?;
-        writeln!(writer, "{}", serde_json::json!({ "command": command }))
-            .map_err(|e| MpvError::Ipc(e.to_string()))
+        writeln!(writer, "{message}").map_err(|e| MpvError::Ipc(e.to_string()))
     }
 
     /// Load (or replace) the file to play. `url` may be an edl:// URI.
@@ -408,12 +411,20 @@ impl MpvPlayer {
         if let Ok(mut st) = self.state.lock() {
             begin_load(&mut st);
         }
-        queue_audio(&self.pending_audio, audio);
+        let request_id = self
+            .loads
+            .lock()
+            .ok()
+            .map(|mut loads| loads.queue_request(audio))
+            .unwrap_or(0);
         let cmd = match start {
             Some(t) => serde_json::json!(["loadfile", url, "replace", 0, format!("start={t:.6}")]),
             None => serde_json::json!(["loadfile", url, "replace", 0]),
         };
-        let _ = self.send(cmd);
+        let _ = self.send_message(serde_json::json!({
+            "command": cmd,
+            "request_id": request_id,
+        }));
     }
 
     pub fn toggle_pause(&self) {
@@ -554,145 +565,58 @@ impl Drop for MpvPlayer {
     }
 }
 
-// ------------------------------------------------------------- IPC parsing
-
-/// Either a response to one of our commands, or an event.
-#[derive(Debug, Deserialize)]
-#[serde(untagged)]
-enum IpcMessage {
-    Response {
-        error: String,
-    },
-    Event {
-        event: String,
-        #[serde(default)]
-        name: Option<String>,
-        #[serde(default)]
-        data: Option<serde_json::Value>,
-        #[serde(default)]
-        reason: Option<String>,
-    },
-}
-
-fn queue_audio(pending: &Mutex<VecDeque<Option<PathBuf>>>, audio: Option<&Path>) {
-    if let Ok(mut pending) = pending.lock() {
-        pending.push_back(audio.map(Path::to_path_buf));
-    }
-}
-
-fn read_loop(
-    stream: UnixStream,
-    mut writer: UnixStream,
-    state: Arc<Mutex<PlaybackState>>,
-    pending_audio: Arc<Mutex<VecDeque<Option<PathBuf>>>>,
-) {
-    let mut reader = BufReader::new(stream);
-    let mut line = String::new();
-    loop {
-        line.clear();
-        match reader.read_line(&mut line) {
-            Ok(0) | Err(_) => {
-                if let Ok(mut st) = state.lock() {
-                    st.dead = true;
-                }
-                break;
-            }
-            Ok(_) => {
-                let Ok(msg) = serde_json::from_str::<IpcMessage>(line.trim()) else {
-                    continue;
-                };
-                let Ok(mut st) = state.lock() else { break };
-                match msg {
-                    IpcMessage::Response { error } => {
-                        if error != "success" {
-                            st.last_error = Some(error);
-                        }
-                    }
-                    IpcMessage::Event {
-                        event,
-                        name,
-                        data,
-                        reason,
-                    } => match event.as_str() {
-                        "property-change" => apply_property(&mut st, name.as_deref(), data),
-                        "file-loaded" => {
-                            st.file_loaded = true;
-                            let audio = pending_audio
-                                .lock()
-                                .ok()
-                                .and_then(|mut pending| pending.pop_front())
-                                .flatten();
-                            if let Some(audio) = audio {
-                                let path = audio.display().to_string();
-                                let _ = writeln!(
-                                    writer,
-                                    "{}",
-                                    serde_json::json!({
-                                        "command": ["audio-add", path, "select"]
-                                    })
-                                );
-                            }
-                        }
-                        "end-file" => {
-                            begin_load(&mut st);
-                            if let Some(r) = reason
-                                && r != "eof"
-                                && r != "stop"
-                                && r != "redirect"
-                            {
-                                st.last_error = Some(format!("playback ended: {r}"));
-                            }
-                        }
-                        _ => {}
-                    },
-                }
-            }
-        }
-    }
-}
-
-/// A load request or end-file invalidates the previous file's clock: clear
-/// the per-file fields so a failed load after EOF cannot leave stale eof or
-/// position for the TUI to sync.
-fn begin_load(st: &mut PlaybackState) {
-    st.time_pos = None;
-    st.duration = None;
-    st.eof = false;
-    st.file_loaded = false;
-}
-
-fn apply_property(st: &mut PlaybackState, name: Option<&str>, data: Option<serde_json::Value>) {
-    match name {
-        Some("time-pos") => st.time_pos = data.as_ref().and_then(|v| v.as_f64()),
-        Some("duration") => st.duration = data.as_ref().and_then(|v| v.as_f64()),
-        Some("pause") => st.paused = data.as_ref().and_then(|v| v.as_bool()).unwrap_or(false),
-        Some("eof-reached") => st.eof = data.as_ref().and_then(|v| v.as_bool()).unwrap_or(false),
-        _ => {}
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use super::ipc::IpcMessage;
     use super::*;
+    use serde_json::json;
     use std::io::{BufRead, BufReader, Write};
     use std::os::unix::net::UnixStream;
 
-    fn read_loop_fixture(
-        pending: VecDeque<Option<PathBuf>>,
-    ) -> (
-        Arc<Mutex<PlaybackState>>,
-        UnixStream,
-        BufReader<UnixStream>,
-        std::thread::JoinHandle<()>,
-    ) {
-        let (nile_read, mpv_write) = UnixStream::pair().unwrap();
+    struct Fixture {
+        state: Arc<Mutex<PlaybackState>>,
+        loads: Arc<Mutex<LoadState>>,
+        mpv: UnixStream,
+        commands: BufReader<UnixStream>,
+        handle: std::thread::JoinHandle<()>,
+    }
+
+    fn read_loop_fixture() -> Fixture {
+        let (nile_read, mpv) = UnixStream::pair().unwrap();
         let (nile_write, mpv_read) = UnixStream::pair().unwrap();
         let state = Arc::new(Mutex::new(PlaybackState::default()));
-        let pending = Arc::new(Mutex::new(pending));
+        let loads = Arc::new(Mutex::new(LoadState::default()));
         let loop_state = Arc::clone(&state);
+        let loop_loads = Arc::clone(&loads);
         let handle =
-            std::thread::spawn(move || read_loop(nile_read, nile_write, loop_state, pending));
-        (state, mpv_write, BufReader::new(mpv_read), handle)
+            std::thread::spawn(move || read_loop(nile_read, nile_write, loop_state, loop_loads));
+        Fixture {
+            state,
+            loads,
+            mpv,
+            commands: BufReader::new(mpv_read),
+            handle,
+        }
+    }
+
+    fn send(mpv: &mut UnixStream, msg: serde_json::Value) {
+        writeln!(mpv, "{msg}").unwrap();
+    }
+
+    fn respond(mpv: &mut UnixStream, request_id: u64, entry: u64) {
+        send(
+            mpv,
+            json!({"error": "success", "request_id": request_id,
+                   "data": {"playlist_entry_id": entry}}),
+        );
+        send(
+            mpv,
+            json!({"event": "start-file", "playlist_entry_id": entry}),
+        );
+    }
+
+    fn queue_load(loads: &Mutex<LoadState>, audio: Option<&str>) -> u64 {
+        loads.lock().unwrap().queue_request(audio.map(Path::new))
     }
 
     fn read_command(reader: &mut impl BufRead) -> serde_json::Value {
@@ -778,32 +702,42 @@ mod tests {
     fn a_loaded_file_adds_the_pending_audio_master() {
         // Two socket pairs: the loop reads mpv events from one and writes its
         // own commands to the other, exactly like the real plumbing.
-        let (_, mut mpv_write, mut commands, handle) =
-            read_loop_fixture(VecDeque::from([Some(PathBuf::from("/tmp/preview.m4a"))]));
-        mpv_write
-            .write_all(b"{\"event\":\"file-loaded\"}\n")
-            .unwrap();
+        let Fixture {
+            loads,
+            mut mpv,
+            mut commands,
+            handle,
+            ..
+        } = read_loop_fixture();
+        let req = queue_load(&loads, Some("/tmp/preview.m4a"));
+        respond(&mut mpv, req, 7);
+        send(&mut mpv, json!({"event": "file-loaded"}));
         let msg = read_command(&mut commands);
         assert_eq!(msg["command"][0], "audio-add");
         assert_eq!(msg["command"][1], "/tmp/preview.m4a");
         assert_eq!(msg["command"][2], "select");
-        drop(mpv_write);
+        drop(mpv);
         let _ = handle.join();
     }
 
     #[test]
     fn end_file_clears_stale_position_and_eof() {
-        let (state, mut mpv_write, _, handle) = read_loop_fixture(VecDeque::new());
-        mpv_write
-            .write_all(
-                b"{\"event\":\"property-change\",\"name\":\"time-pos\",\"data\":12.5}\n\
-                  {\"event\":\"property-change\",\"name\":\"duration\",\"data\":20.0}\n\
-                  {\"event\":\"property-change\",\"name\":\"eof-reached\",\"data\":true}\n\
-                  {\"event\":\"file-loaded\"}\n\
-                  {\"event\":\"end-file\",\"reason\":\"error\"}\n",
-            )
-            .unwrap();
-        drop(mpv_write);
+        let Fixture {
+            state,
+            mut mpv,
+            handle,
+            ..
+        } = read_loop_fixture();
+        for msg in [
+            json!({"event":"property-change","name":"time-pos","data":12.5}),
+            json!({"event":"property-change","name":"duration","data":20.0}),
+            json!({"event":"property-change","name":"eof-reached","data":true}),
+            json!({"event":"file-loaded"}),
+            json!({"event":"end-file","reason":"error"}),
+        ] {
+            send(&mut mpv, msg);
+        }
+        drop(mpv);
         handle.join().unwrap();
         let st = state.lock().unwrap();
         assert_eq!(st.time_pos, None, "end-file clears the stale position");
@@ -819,22 +753,89 @@ mod tests {
 
     #[test]
     fn a_second_load_before_file_loaded_keeps_its_audio() {
-        let pending = Mutex::new(VecDeque::new());
-        queue_audio(&pending, Some(Path::new("/tmp/first.m4a")));
-        queue_audio(&pending, Some(Path::new("/tmp/second.m4a")));
-        let (_, mut mpv_write, mut commands, handle) =
-            read_loop_fixture(pending.into_inner().unwrap());
-        mpv_write
-            .write_all(b"{\"event\":\"file-loaded\"}\n{\"event\":\"file-loaded\"}\n")
-            .unwrap();
+        let Fixture {
+            loads,
+            mut mpv,
+            mut commands,
+            handle,
+            ..
+        } = read_loop_fixture();
+        let first = queue_load(&loads, Some("/tmp/first.m4a"));
+        let second = queue_load(&loads, Some("/tmp/second.m4a"));
+        respond(&mut mpv, first, 1);
+        send(&mut mpv, json!({"event": "file-loaded"}));
+        respond(&mut mpv, second, 2);
+        send(&mut mpv, json!({"event": "file-loaded"}));
         for want in ["/tmp/first.m4a", "/tmp/second.m4a"] {
             let msg = read_command(&mut commands);
             assert_eq!(msg["command"][0], "audio-add");
             assert_eq!(msg["command"][1], want, "each load keeps its own master");
             assert_eq!(msg["command"][2], "select");
         }
-        drop(mpv_write);
+        drop(mpv);
         let _ = handle.join();
+    }
+
+    #[test]
+    fn a_failed_or_superseded_load_does_not_misalign_the_audio_queue() {
+        let Fixture {
+            loads,
+            mut mpv,
+            mut commands,
+            handle,
+            ..
+        } = read_loop_fixture();
+        let first = queue_load(&loads, Some("/tmp/first.m4a"));
+        let failed = queue_load(&loads, Some("/tmp/failed.m4a"));
+        let plain = queue_load(&loads, None);
+        let fourth = queue_load(&loads, Some("/tmp/fourth.m4a"));
+        let old = queue_load(&loads, Some("/tmp/superseded.m4a"));
+        let winner = queue_load(&loads, Some("/tmp/winner.m4a"));
+
+        respond(&mut mpv, first, 1);
+        send(&mut mpv, json!({"event": "file-loaded"}));
+        // A failed load starts then ends with no file-loaded.
+        respond(&mut mpv, failed, 2);
+        send(
+            &mut mpv,
+            json!({"event": "end-file", "reason": "error", "playlist_entry_id": 2}),
+        );
+        // The plain load must not inherit the failed load's master.
+        respond(&mut mpv, plain, 3);
+        send(&mut mpv, json!({"event": "file-loaded"}));
+        respond(&mut mpv, fourth, 4);
+        send(&mut mpv, json!({"event": "file-loaded"}));
+        // Back-to-back loads: both responses arrive, only the final starts.
+        send(
+            &mut mpv,
+            json!({"error": "success", "request_id": old,
+                   "data": {"playlist_entry_id": 5}}),
+        );
+        respond(&mut mpv, winner, 6);
+        send(&mut mpv, json!({"event": "file-loaded"}));
+        let after = queue_load(&loads, Some("/tmp/after.m4a"));
+        respond(&mut mpv, after, 7);
+        send(&mut mpv, json!({"event": "file-loaded"}));
+
+        for want in [
+            "/tmp/first.m4a",
+            "/tmp/fourth.m4a",
+            "/tmp/winner.m4a",
+            "/tmp/after.m4a",
+        ] {
+            let msg = read_command(&mut commands);
+            assert_eq!(msg["command"][0], "audio-add");
+            assert_eq!(msg["command"][1], want, "only successful loads add audio");
+            assert_eq!(msg["command"][2], "select");
+        }
+        drop(mpv);
+        handle.join().unwrap();
+        let mut rest = String::new();
+        assert_eq!(
+            commands.read_line(&mut rest).unwrap(),
+            0,
+            "no extra audio-add commands: {rest}"
+        );
     }
 
     #[test]
@@ -858,7 +859,7 @@ mod tests {
         let json = r#"{"error":"loading failed","request_id":0}"#;
         let msg: IpcMessage = serde_json::from_str(json).unwrap();
         match msg {
-            IpcMessage::Response { error } => assert_eq!(error, "loading failed"),
+            IpcMessage::Response { error, .. } => assert_eq!(error, "loading failed"),
             _ => panic!("expected response"),
         }
     }
