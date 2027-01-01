@@ -197,6 +197,27 @@ fn validate_rejects_bad_transitions() {
     );
 }
 
+#[test]
+fn validate_rejects_text_on_an_audio_track() {
+    let mut t = Timeline::new();
+    t.add_track(TrackKind::Audio);
+    t.tracks[1].segments = vec![Segment::Text(TextSegment {
+        id: 3,
+        duration: Seconds::from_integer(1),
+        text: "Hi".into(),
+        style: Default::default(),
+    })];
+    let refused = |t: &Timeline| {
+        matches!(
+            t.validate(),
+            Err(TimelineError::Corrupt(ref m)) if m.contains("a text is on an audio track")
+        )
+    };
+    assert!(refused(&t), "audio-track text: {:?}", t.validate());
+    let loaded: Timeline = serde_json::from_str(&serde_json::to_string(&t).unwrap()).unwrap();
+    assert!(refused(&loaded), "round-trip: {:?}", loaded.validate());
+}
+
 /// Hand-edited arithmetic that the rational can't hold is rejected, not a
 /// panic: `validate` used to sum durations before checking them (a zero
 /// `speed` divided by zero) and to add with the panicking operator.

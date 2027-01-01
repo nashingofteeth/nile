@@ -72,6 +72,53 @@ fn frame_rgb(s: &Sandbox, file: &str, t: f64) -> Vec<u8> {
     out.stdout
 }
 
+/// Decode one image or one indexed video frame as full-frame packed RGB24.
+fn raw_rgb(s: &Sandbox, file: &str, frame: Option<i64>) -> Vec<u8> {
+    let mut cmd = Command::new("ffmpeg");
+    cmd.current_dir(s.path())
+        .args(["-v", "error", "-y", "-i", file]);
+    if let Some(frame) = frame {
+        cmd.args(["-vf", &format!("select=eq(n\\,{frame})")]);
+    }
+    let out = cmd
+        .args(["-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+        .output()
+        .expect("spawn ffmpeg decode");
+    assert!(
+        out.status.success(),
+        "decode {file} frame {frame:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(!out.stdout.is_empty(), "no frame in {file}");
+    out.stdout
+}
+
+fn white_pixels(rgb: &[u8]) -> usize {
+    rgb.as_chunks::<3>()
+        .0
+        .iter()
+        .filter(|p| p[0] > 180 && p[1] > 180 && p[2] > 180)
+        .count()
+}
+
+fn rgb_psnr(a: &[u8], b: &[u8]) -> f64 {
+    assert_eq!(a.len(), b.len(), "matching decoded frame sizes");
+    let mse = a
+        .iter()
+        .zip(b)
+        .map(|(&x, &y)| {
+            let d = f64::from(x) - f64::from(y);
+            d * d
+        })
+        .sum::<f64>()
+        / a.len() as f64;
+    if mse == 0.0 {
+        f64::INFINITY
+    } else {
+        10.0 * (255.0f64 * 255.0 / mse).log10()
+    }
+}
+
 /// Count pixels in a 320×240 frame close to white (glyph ink) and read the
 /// corner pixel (background).
 fn ink_and_corner(s: &Sandbox, file: &str, t: f64) -> (usize, [u8; 3]) {
@@ -379,5 +426,108 @@ fn text_add_records_its_own_position_for_undo() {
     assert_eq!(
         v["sequences"][0]["playhead"], "5/1",
         "undo returns to the --at the text edit was made from"
+    );
+}
+
+#[test]
+fn unicode_quotes_and_newlines_match_between_still_proxy_and_export() {
+    let path = drawtext_path();
+    let s = Sandbox::new();
+    s.ok(&["init", "--force"]);
+    s.ok(&["import", "red.mp4"]);
+    s.ok(&["add", "red.mp4", "--in", "0", "--out", "2"]);
+    s.ok(&["track", "add", "video"]);
+    let payload = "Ünïcode \"quote\" 'apos'\nsecond — café";
+    let out = ok_path(
+        &s,
+        &path,
+        &[
+            "text",
+            "add",
+            payload,
+            "--at",
+            "0",
+            "--dur",
+            "1",
+            "--track",
+            "2",
+            "--size-pct",
+            "16",
+        ],
+    );
+    assert!(out.contains("add text") || out.contains("added"), "{out}");
+    let (id, text) = text_in(&s).expect("text segment");
+    assert_eq!(
+        text, payload,
+        "the unicode/quote/newline payload round-trips"
+    );
+    assert!(
+        s.ok(&["show"]).contains(&format!("text #{id}")),
+        "show lists the unicode title"
+    );
+
+    // TUI smoke: render the loaded project, including the multiline payload.
+    #[cfg(feature = "tui")]
+    {
+        let dump = s.ok(&["edit", "--dump", "--dump-size", "80x24"]);
+        assert!(dump.contains("text #"), "TUI dump lists the title: {dump}");
+        assert!(!dump.contains("panicked"), "{dump}");
+    }
+
+    let still = ok_path(&s, &path, &["still", "--at", "0.5", "--out", "frame.png"]);
+    assert!(still.contains("frame.png") || !still.is_empty());
+    assert!(s.file("frame.png").exists(), "the still rendered");
+    let report = s.export_report_on_env(&path, "out.mp4");
+    assert!(
+        report.contains("exported") || report.contains("out.mp4"),
+        "{report}"
+    );
+    let edl = ok_path(&s, &path, &["edl"]);
+    assert!(edl.starts_with("edl://"), "{edl}");
+    let proxies: Vec<String> = edl_paths(&edl)
+        .into_iter()
+        .filter(|p| p.to_string_lossy().contains("/proxy/"))
+        .map(|p| p.to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(
+        proxies.len(),
+        1,
+        "one text-window proxy in the monitor EDL: {proxies:?} {edl}"
+    );
+    let proxy = &proxies[0];
+    assert_eq!(s.frame_count(proxy), 30, "one-second window at 30 fps");
+
+    let still_rgb = raw_rgb(&s, "frame.png", None);
+    let export_rgb = raw_rgb(&s, "out.mp4", Some(15));
+    let proxy_rgb = raw_rgb(&s, proxy, Some(15));
+    for (label, rgb) in [
+        ("still", &still_rgb),
+        ("export", &export_rgb),
+        ("proxy", &proxy_rgb),
+    ] {
+        assert!(
+            white_pixels(rgb) > 20,
+            "{label} renders the unicode glyph ink"
+        );
+        assert!(
+            rgb[0] > 180 && rgb[1] < 60 && rgb[2] < 60,
+            "{label} keeps the transparent red background: {:?}",
+            [rgb[0], rgb[1], rgb[2]]
+        );
+    }
+    let still_export = rgb_psnr(&still_rgb, &export_rgb);
+    let proxy_export = rgb_psnr(&proxy_rgb, &export_rgb);
+    let still_proxy = rgb_psnr(&still_rgb, &proxy_rgb);
+    assert!(
+        still_export >= 25.0,
+        "still vs export frame 15: {still_export:.2} dB"
+    );
+    assert!(
+        proxy_export >= 25.0,
+        "monitor proxy vs export frame 15: {proxy_export:.2} dB"
+    );
+    assert!(
+        still_proxy >= 25.0,
+        "still vs monitor proxy frame 15: {still_proxy:.2} dB"
     );
 }

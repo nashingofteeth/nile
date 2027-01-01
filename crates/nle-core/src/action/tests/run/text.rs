@@ -220,54 +220,177 @@ fn set_text_edits_content_and_style_by_id_and_by_position() {
     assert_eq!(text_segments(&p)[0].text, "New");
 }
 
-#[test]
-fn text_trim_clamps_to_one_frame_and_ripples_like_a_clip() {
-    let mut p = fixture();
-    let mut reg = None;
-    let mut h = History::default();
-    run_action(
-        &mut p,
-        &mut h,
-        &mut reg,
-        &add(0.0, crate::TextLen::Seconds(2.0), "T"),
-        0.0,
-    )
-    .unwrap();
-    let id = text_segments(&p)[0].id;
-    // Leave-gap trim of the out-edge to 1.5 s: the text shortens and a gap
-    // takes its tail.
-    run_action(
-        &mut p,
-        &mut h,
-        &mut reg,
-        &Action::TrimOut {
-            track: 0,
-            at: 1.5,
-            ripple: false,
-            target: Some(crate::TrimTarget::Clip(id)),
-        },
-        1.5,
-    )
-    .unwrap();
-    assert_eq!(text_segments(&p)[0].duration, Seconds::new(3, 2));
+fn text_fixture(gaps: bool) -> Project {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let mut segments = Vec::new();
+    if gaps {
+        segments.push(Segment::Gap(Gap {
+            duration: Seconds::from_integer(1),
+        }));
+    }
+    segments.push(Segment::Text(TextSegment {
+        id: 7,
+        duration: Seconds::from_integer(2),
+        text: "T".into(),
+        style: TextStyle::default(),
+    }));
+    if gaps {
+        segments.push(Segment::Gap(Gap {
+            duration: Seconds::from_integer(1),
+        }));
+    }
+    p.timeline.video_track_mut().unwrap().segments = segments;
+    p
+}
 
-    // Ripple trim to one frame: the text holds exactly one frame.
-    let frame_at = crate::time::secs_f64(&Seconds::new(1, 30));
-    run_action(
-        &mut p,
-        &mut h,
-        &mut reg,
-        &Action::TrimOut {
-            track: 0,
-            at: frame_at,
-            ripple: true,
-            target: Some(crate::TrimTarget::Clip(id)),
-        },
-        frame_at,
-    )
-    .unwrap();
-    assert_eq!(text_segments(&p)[0].duration, Seconds::new(1, 30));
-    // A one-frame text cannot be trimmed shorter.
+/// `(label, start, duration)` rows pinning every seam of the text track.
+fn trim_shape(p: &Project) -> Vec<(String, Seconds, Seconds)> {
+    let track = p.timeline.video_track().unwrap();
+    let mut cursor = Seconds::from_integer(0);
+    track
+        .segments
+        .iter()
+        .map(|seg| {
+            let label = match seg {
+                Segment::Gap(_) => "gap".to_string(),
+                Segment::Text(t) => format!("text #{}", t.id),
+                Segment::Clip(c) => format!("clip #{}", c.id),
+                Segment::Transition(t) => format!("transition #{}", t.id),
+                Segment::Adjustment(a) => format!("adjustment #{}", a.id),
+            };
+            let (start, dur) = (cursor, seg.duration());
+            cursor += dur;
+            (label, start, dur)
+        })
+        .collect()
+}
+
+#[test]
+fn text_trim_in_and_plain_trim_out_leave_gaps_while_ripple_trims_ripple() {
+    let trim = |gaps: bool, at: f64, out: bool, ripple: bool| {
+        let mut p = text_fixture(gaps);
+        let mut h = History::default();
+        let mut reg = None;
+        let action = if out {
+            Action::TrimOut {
+                track: 0,
+                at,
+                ripple,
+                target: Some(crate::TrimTarget::Clip(7)),
+            }
+        } else {
+            Action::TrimIn {
+                track: 0,
+                at,
+                ripple,
+                target: Some(crate::TrimTarget::Clip(7)),
+            }
+        };
+        run_action(&mut p, &mut h, &mut reg, &action, at).unwrap();
+        trim_shape(&p)
+    };
+    let row = |label: &str, start: Seconds, dur: Seconds| (label.to_string(), start, dur);
+    let secs = Seconds::from_integer;
+    let frame = Seconds::new(1, 30);
+
+    // A lone text: plain trims leave a new gap on the trimmed side.
+    assert_eq!(
+        trim(false, 0.5, true, false),
+        vec![
+            row("text #7", secs(0), Seconds::new(1, 2)),
+            row("gap", Seconds::new(1, 2), Seconds::new(3, 2)),
+        ],
+        "plain o leaves a trailing gap"
+    );
+    assert_eq!(
+        trim(false, 1.5, false, false),
+        vec![
+            row("gap", secs(0), Seconds::new(3, 2)),
+            row("text #7", Seconds::new(3, 2), Seconds::new(1, 2)),
+        ],
+        "plain i leaves a leading gap"
+    );
+
+    // Plain `o` in a text with a gap after it: the tail grows that gap and
+    // the timeline length is unchanged.
+    assert_eq!(
+        trim(true, 2.5, true, false),
+        vec![
+            row("gap", secs(0), secs(1)),
+            row("text #7", secs(1), Seconds::new(3, 2)),
+            row("gap", Seconds::new(5, 2), Seconds::new(3, 2)),
+        ],
+        "plain o grows the following gap"
+    );
+
+    // Plain `i` grows the leading gap instead of inserting another one.
+    assert_eq!(
+        trim(true, 1.5, false, false),
+        vec![
+            row("gap", secs(0), Seconds::new(3, 2)),
+            row("text #7", Seconds::new(3, 2), Seconds::new(3, 2)),
+            row("gap", secs(3), secs(1)),
+        ],
+        "plain i grows the leading gap"
+    );
+
+    // At the opposite edge plain trims clamp to one frame and grow the gap.
+    assert_eq!(
+        trim(true, 1.0, true, false),
+        vec![
+            row("gap", secs(0), secs(1)),
+            row("text #7", secs(1), frame),
+            row("gap", secs(1) + frame, Seconds::new(89, 30)),
+        ],
+        "plain o at the start clamps to one frame"
+    );
+    assert_eq!(
+        trim(true, 3.0, false, false),
+        vec![
+            row("gap", secs(0), Seconds::new(89, 30)),
+            row("text #7", Seconds::new(89, 30), frame),
+            row("gap", secs(3), secs(1)),
+        ],
+        "plain i at the end clamps to one frame"
+    );
+
+    // Uppercase ripple trims leave no new gap and slide followers left.
+    assert_eq!(
+        trim(true, 1.5, false, true),
+        vec![
+            row("gap", secs(0), secs(1)),
+            row("text #7", secs(1), Seconds::new(3, 2)),
+            row("gap", Seconds::new(5, 2), secs(1)),
+        ],
+        "ripple I shrinks the text and slides the trailing gap"
+    );
+    assert_eq!(
+        trim(true, 2.0, true, true),
+        vec![
+            row("gap", secs(0), secs(1)),
+            row("text #7", secs(1), secs(1)),
+            row("gap", secs(2), secs(1)),
+        ],
+        "ripple O shrinks the text and slides the trailing gap"
+    );
+    assert_eq!(
+        trim(true, 1.0, true, true),
+        vec![
+            row("gap", secs(0), secs(1)),
+            row("text #7", secs(1), frame),
+            row("gap", secs(1) + frame, secs(1)),
+        ],
+        "ripple O at the start clamps to one frame"
+    );
+
+    // A one-frame text cannot be trimmed shorter (a no-op refusal, not delete).
+    let mut p = text_fixture(true);
+    if let Segment::Text(t) = &mut p.timeline.video_track_mut().unwrap().segments[1] {
+        t.duration = frame;
+    }
+    let mut h = History::default();
+    let mut reg = None;
     assert!(
         run_action(
             &mut p,
@@ -275,13 +398,14 @@ fn text_trim_clamps_to_one_frame_and_ripples_like_a_clip() {
             &mut reg,
             &Action::TrimOut {
                 track: 0,
-                at: frame_at / 2.0,
+                at: 1.0,
                 ripple: true,
-                target: Some(crate::TrimTarget::Clip(id)),
+                target: Some(crate::TrimTarget::Clip(7)),
             },
-            frame_at,
+            1.0,
         )
-        .is_err()
+        .is_err(),
+        "a one-frame text cannot be trimmed shorter"
     );
 }
 
