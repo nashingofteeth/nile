@@ -33,7 +33,8 @@ through `checked_offset_of_source`; fix key docs; add source scan guards.
 
 - `crates/nle-core/src/timeline/model.rs`: public `checked_source_span`;
   re-exported from `timeline`, used by `edit/util.rs`, `speed_audio.rs`,
-  `blend_audio.rs`, `speed.rs` and `otio.rs`.
+  `blend_audio.rs`, `speed.rs`, `otio.rs`, `transitions.rs`, `trim/blend.rs`,
+  `otio_export.rs` and `timeline/model.rs` (clip_position rate).
 - `crates/nle-core/src/edit/{speed.rs,clamp.rs,clip/delete.rs}`: transition
   side rates use `checked_rate`; new
   `edit::tests::rational::speed_crossings_route_through_the_named_helpers`
@@ -42,6 +43,9 @@ through `checked_offset_of_source`; fix key docs; add source scan guards.
   `checked_offset_of_source(zero, ...)`; new
   `tui::tests::extend::extend_plan_crosses_the_source_boundary_through_the_checked_helper`.
 - `crates/nle-core/src/action/mod.rs` and `docs/history.md`: `r` speed key.
+- Review follow-up: swept remaining raw transition-rate/span crossings in
+  `transitions.rs`, `trim/blend.rs`, `otio_export.rs` and `model.rs`, and
+  extended the source guard to scan them.
 - Verification: `nle-core --lib` 1,147 passed; cased extend guard passed;
   clippy (all targets `-D warnings`), rustdoc, fmt, line/complexity/doc
   budgets, standards (434 rules), boundaries, tickets and diff pass.

@@ -255,4 +255,27 @@ fn speed_crossings_route_through_the_named_helpers() {
     }
     let otio = include_str!("../../otio.rs");
     assert!(!otio.contains("checked_mul(&dur, &speed)"));
+    let transitions = include_str!("../transitions.rs");
+    assert!(transitions.contains("checked_timeline_span("));
+    for raw in [
+        "checked_mul(&dur, &rate)",
+        "checked_mul(&tr.dur, &rate)",
+        "checked_mul(&start_shift, &rate)",
+    ] {
+        assert!(
+            !transitions.contains(raw),
+            "transitions.rs still scales a span by speed directly: {raw}"
+        );
+    }
+    let blend = include_str!("../trim/blend.rs");
+    assert!(blend.contains("checked_timeline_span("));
+    assert!(!blend.contains("checked_mul(&blend.dur, &rate)"));
+    let otio_export = include_str!("../../otio_export.rs");
+    assert!(otio_export.contains(".checked_rate(tr.dur)"));
+    assert!(!otio_export.contains("checked_div(&a_span, &tr.dur)"));
+    assert!(!otio_export.contains("checked_div(&b_span, &tr.dur)"));
+    assert!(!otio_export.contains("checked_mul(&b_rate, &out_offset)"));
+    let model = include_str!("../../timeline/model.rs");
+    assert!(model.contains(".checked_rate(t.dur)"));
+    assert!(!model.contains("checked_div(&span, &t.dur)"));
 }

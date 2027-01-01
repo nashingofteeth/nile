@@ -181,7 +181,6 @@ pub fn clip_position(tracks: &[Track], clip: u32, source: Seconds) -> Option<Sec
                         let TransitionSource::Clip {
                             owner: Some(owner),
                             src_in,
-                            src_out,
                             ..
                         } = side
                         else {
@@ -190,8 +189,7 @@ pub fn clip_position(tracks: &[Track], clip: u32, source: Seconds) -> Option<Sec
                         if *owner != clip {
                             continue;
                         }
-                        let span = checked_sub(src_out, src_in)?;
-                        let speed = checked_div(&span, &t.dur)?;
+                        let speed = side.checked_rate(t.dur)?;
                         let offset = checked_offset_of_source(*src_in, speed, source)?;
                         return checked_add(&track.checked_start_of(index)?, &offset);
                     }

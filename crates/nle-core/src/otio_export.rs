@@ -22,10 +22,11 @@ use thiserror::Error;
 use crate::annotation::{Anchor, AnnotationKind};
 use crate::project::Project;
 use crate::time::{
-    Seconds, checked_add, checked_div, checked_frames_to_seconds, checked_mul, checked_sub,
-    secs_f64,
+    Seconds, checked_add, checked_frames_to_seconds, checked_mul, checked_sub, secs_f64,
 };
-use crate::timeline::{Clip, Effect, Segment, TrackKind, TransitionKind, TransitionSource};
+use crate::timeline::{
+    Clip, Effect, Segment, TrackKind, TransitionKind, TransitionSource, checked_source_span,
+};
 use serde_json::Number;
 
 /// Export options for [`export`].
@@ -485,12 +486,12 @@ fn map_transition(
     if a_span <= zero || b_span <= zero {
         return None;
     }
-    let a_rate = checked_div(&a_span, &tr.dur)?;
-    let b_rate = checked_div(&b_span, &tr.dur)?;
+    let a_rate = tr.a.checked_rate(tr.dur)?;
+    let b_rate = tr.b.checked_rate(tr.dur)?;
     if left.speed != a_rate || right.speed != b_rate {
         return None;
     }
-    let right_head_source = checked_mul(&b_rate, &out_offset)?;
+    let right_head_source = checked_source_span(out_offset, b_rate)?;
     let right_start = checked_sub(&right.asset_in, &right_head_source)?;
     if right_start < zero {
         return None;
