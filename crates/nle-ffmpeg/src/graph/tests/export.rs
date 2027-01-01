@@ -207,6 +207,7 @@ fn a_preview_window_seeks_to_the_clips_in_point() {
         audio: AudioCodec::Aac,
         gain_db: None,
         preview: true,
+        seek: true,
     };
     export_quiet(&p, &spec).unwrap();
 
@@ -303,6 +304,7 @@ fn a_split_still_exports_the_plan_frame_count() {
         audio: AudioCodec::Aac,
         gain_db: None,
         preview: false,
+        seek: false,
     };
     export_quiet(&p, &spec).unwrap();
     assert_eq!(
@@ -346,9 +348,11 @@ fn non_utf8_inputs_refuse_before_running() {
         audio: AudioCodec::Aac,
         gain_db: None,
         preview: true,
+        seek: true,
     };
     let deliverable = ExportSpec {
         preview: false,
+        seek: false,
         ..preview.clone()
     };
     for result in [

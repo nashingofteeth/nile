@@ -149,6 +149,7 @@ impl ExportOptions {
             audio: AudioCodec::Aac,
             gain_db: self.gain_db,
             preview: false,
+            seek: false,
         }
     }
 
@@ -168,6 +169,7 @@ impl ExportOptions {
             audio: spec.audio,
             gain_db: spec.gain_db,
             preview: spec.preview,
+            seek: spec.seek,
         }
     }
 }

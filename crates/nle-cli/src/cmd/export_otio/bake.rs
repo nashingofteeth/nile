@@ -149,8 +149,10 @@ pub(super) fn bake_effect_spans(
             audio: AudioCodec::Aac,
             gain_db: None,
             // Input seeking keeps a long timeline slice from decoding every
-            // camera file from zero; geometry is still full resolution.
-            preview: true,
+            // camera file from zero; baked media is a deliverable, so keyed
+            // passes still compile at 2x rather than preview quality.
+            preview: false,
+            seek: true,
         };
         export_quiet(&sub, &spec)
             .with_context(|| format!("baking effect span #{index} ({start:?}..{end:?})"))?;

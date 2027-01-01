@@ -104,8 +104,14 @@ pub struct ExportSpec {
     pub gain_db: Option<f64>,
     /// Preview quality: the keyed crop renders at 1x the source instead of the
     /// export's 2x supersample. Proxies, the stream and stills set this; a
-    /// deliverable never does.
+    /// deliverable (including baked OTIO media) never does. Quality only:
+    /// input seeking is [`ExportSpec::seek`].
     pub preview: bool,
+    /// Input seeking: seek each input to its earliest source time (`-ss`
+    /// before `-i` with `-copyts`) instead of decoding from zero. Independent
+    /// of [`ExportSpec::preview`]: previews and baked spans seek while a plain
+    /// deliverable keeps full inputs as before.
+    pub seek: bool,
 }
 
 /// Compile the graph and run the export. Returns the plan on success.
@@ -353,11 +359,12 @@ fn is_mp4(path: &std::path::Path) -> bool {
     )
 }
 
-/// The `-i` args for a plan. A preview seeks each input to its earliest
-/// source time (`-ss` before `-i`) and keeps original timestamps (`-copyts`)
-/// so the graph's absolute `trim`/`atrim` starts still match. Without this a
-/// window at 25 min into a source decodes the whole file first; a deliverable
-/// keeps the plain argv.
+/// The `-i` args for a plan. A seeking render (`seek`, chosen by callers from
+/// [`ExportSpec::seek`]) seeks each input to its earliest source time (`-ss`
+/// before `-i`) and keeps original timestamps (`-copyts`) so the graph's
+/// absolute `trim`/`atrim` starts still match. Without this a window at 25 min
+/// into a source decodes the whole file first; a plain deliverable keeps the
+/// full-input argv.
 pub(super) fn input_args(args: &mut Vec<String>, plan: &ExportPlan, seek: bool) {
     if seek
         && plan
@@ -423,7 +430,7 @@ fn export_args(
     let mut args: Vec<String> = vec!["-y".into()];
     // export decodes in software (filters want sw frames)
     args.extend(device_args(spec.encoder, false));
-    input_args(&mut args, plan, spec.preview);
+    input_args(&mut args, plan, spec.seek);
     args.push("-/filter_complex".into());
     args.push(script.display().to_string());
     args.push("-map".into());
@@ -572,10 +579,51 @@ mod tests {
             audio: AudioCodec::Aac,
             gain_db: None,
             preview: true,
+            seek: true,
         };
         assert!(!should_measure_normalize(&spec), "a preview skips it");
         spec.preview = false;
         assert!(should_measure_normalize(&spec), "a deliverable measures");
+    }
+
+    #[test]
+    fn seeking_is_independent_of_preview_quality() {
+        let mut p = plan(&["/a.mp4", "/b.mp4"]);
+        p.input_starts = vec![
+            nle_core::Seconds::from_integer(0),
+            nle_core::Seconds::new(15425, 10),
+        ];
+        let spec = |preview, seek| ExportSpec {
+            output: PathBuf::from("/tmp/out.mp4"),
+            encoder: Encoder::Cpu,
+            crf: 18,
+            preset: "ultrafast".into(),
+            bitrate: "8M".into(),
+            audio: AudioCodec::Aac,
+            gain_db: None,
+            preview,
+            seek,
+        };
+        // A deliverable-quality bake still seeks its inputs.
+        let bake = export_args(
+            &p,
+            &spec(false, true),
+            Path::new("graph.txt"),
+            "vout",
+            "aout",
+        );
+        assert!(bake.windows(2).any(|w| w == ["-ss", "1542.5"]), "{bake:?}");
+        assert!(bake.iter().any(|arg| arg == "-copyts"), "{bake:?}");
+        // A non-seeking preview-quality render keeps full inputs.
+        let preview = export_args(
+            &p,
+            &spec(true, false),
+            Path::new("graph.txt"),
+            "vout",
+            "aout",
+        );
+        assert!(!preview.iter().any(|arg| arg == "-ss"), "{preview:?}");
+        assert!(!preview.iter().any(|arg| arg == "-copyts"), "{preview:?}");
     }
 
     #[test]
@@ -641,6 +689,7 @@ mod tests {
             audio: AudioCodec::Aac,
             gain_db: None,
             preview: true,
+            seek: true,
         };
         let project = Project::new();
         for result in [
@@ -664,6 +713,7 @@ mod tests {
             audio: AudioCodec::Aac,
             gain_db: None,
             preview: false,
+            seek: false,
         };
         let args = export_args(
             &plan(&["in.mp4"]),
