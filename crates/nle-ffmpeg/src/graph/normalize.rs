@@ -112,6 +112,28 @@ mod tests {
     use std::path::Path;
     use std::process::Command;
 
+    fn project_for_media(media: &Path) -> Project {
+        let probe = crate::probe(media).expect("probe");
+        let mut p = Project::new();
+        p.fps = Some(nle_core::Seconds::from_integer(30));
+        p.video = Some(VideoSettings {
+            width: 320,
+            height: 240,
+        });
+        p.audio = AudioSettings {
+            normalize: true,
+            ..AudioSettings::default()
+        };
+        let (asset, _) = p.add_asset(media.to_path_buf(), probe).expect("asset");
+        p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(Clip::new(
+            1,
+            asset,
+            nle_core::Seconds::from_integer(0),
+            nle_core::Seconds::from_integer(2),
+        ))];
+        p
+    }
+
     fn measured_project(dir: &Path, volume: &str) -> Project {
         let media = dir.join(format!("tone-{volume}.mp4"));
         let status = Command::new("ffmpeg")
@@ -140,25 +162,7 @@ mod tests {
             .status()
             .expect("ffmpeg");
         assert!(status.success(), "generate {volume} fixture");
-        let probe = crate::probe(&media).expect("probe");
-        let mut p = Project::new();
-        p.fps = Some(nle_core::Seconds::from_integer(30));
-        p.video = Some(VideoSettings {
-            width: 320,
-            height: 240,
-        });
-        p.audio = AudioSettings {
-            normalize: true,
-            ..AudioSettings::default()
-        };
-        let (asset, _) = p.add_asset(media, probe).expect("asset");
-        p.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(Clip::new(
-            1,
-            asset,
-            nle_core::Seconds::from_integer(0),
-            nle_core::Seconds::from_integer(2),
-        ))];
-        p
+        project_for_media(&media)
     }
 
     #[test]
@@ -204,6 +208,51 @@ mod tests {
         assert!(
             !seen.is_empty(),
             "a deliverable measurement emits progress for liveness"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_measurement_with_non_utf8_metadata_still_parses_gain() {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt as _;
+
+        let dir = tempfile::tempdir().unwrap();
+        let media = dir.path().join("non-utf8-metadata.mp4");
+        let status = Command::new("ffmpeg")
+            .args([
+                "-y",
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=c=gray:s=320x240:d=2:r=30",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=1000:duration=2,volume=0.05",
+                "-c:v",
+                "libx264",
+                "-preset",
+                "ultrafast",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "aac",
+                "-metadata",
+            ])
+            .arg(OsStr::from_bytes(b"comment=bad\xffbytes"))
+            .arg(&media)
+            .status()
+            .expect("ffmpeg");
+        assert!(status.success(), "generate non-UTF-8 metadata fixture");
+        let p = project_for_media(&media);
+        let gain = measure_normalize_gain(&p)
+            .expect("non-UTF-8 metadata before loudnorm JSON must not truncate stderr");
+        assert!(
+            (5.0..=30.0).contains(&gain),
+            "quiet speech lifts by one static gain, got {gain:.1} dB"
         );
     }
 

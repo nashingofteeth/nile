@@ -120,13 +120,17 @@ pub(crate) fn run_export_job(
     let spec = options.spec(&temp);
     let fps = project.fps.unwrap_or_else(|| Seconds::from_integer(30));
     let mut last = Instant::now() - Duration::from_secs(1);
+    let mut last_done = 0u64;
     let mut report = |seconds: f64| {
         if last.elapsed() < Duration::from_millis(250) {
             return;
         }
         last = Instant::now();
-        let done = (seconds * secs_f64(&fps)).round().max(0.0) as u64;
-        progress(done.min(total), total);
+        let done = ((seconds * secs_f64(&fps)).round().max(0.0) as u64)
+            .min(total)
+            .max(last_done);
+        last_done = done;
+        progress(done, total);
     };
     let result = nle_ffmpeg::export_quiet_progress_cancel(&project, &spec, &mut report, cancel);
     let (used, result) = match result {

@@ -2007,7 +2007,7 @@ enforced_by = ["test:crates/nle-ffmpeg/src/graph/tests/audio.rs::audio_post_is_s
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.045"
-statement = "Proxy previews never measure; the audio master and deliverable/job exports can, with progress and cancel."
+statement = "Proxy previews never measure; audio master and callback-aware deliverable/job exports do, threading progress/cancel into normalize measurement while plain export stays blocking."
 kind = "enforced"
 doc = "docs/pitfalls/mpv-ffmpeg.md#sequence-audio-post"
 enforced_by = ["test:crates/nle-ffmpeg/src/graph/tests/export.rs::a_preview_window_seeks_to_the_clips_in_point", "test:crates/nle-ffmpeg/src/graph/normalize.rs::a_quiet_programme_gets_one_static_lift", "test:crates/nle-ffmpeg/src/graph/normalize.rs::a_deliverable_measurement_reports_progress", "test:crates/nle-cli/src/jobs/tests/startup.rs::a_cancelled_normalize_job_does_not_wait_for_measurement", "test:crates/nle-cli/src/preview/tests/audio.rs::a_continuous_audio_master_is_cached"]

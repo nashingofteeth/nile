@@ -504,6 +504,66 @@ class StandardsMaintenanceContract(unittest.TestCase):
                 result = run_standards(repo)
                 self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_expected_spawn_allowlist_matches_actual_spawn_counts(self):
+        baseline = run_boundaries(ROOT)
+        self.assertEqual(baseline.returncode, 0, baseline.stderr)
+        script = read("scripts/standards-boundaries.sh")
+        self.assertNotIn('"crates/nle-ffmpeg/src/graph/normalize.rs": 1', script)
+        entry = '    "crates/nle-ffmpeg/src/trim.rs": 1,\n'
+        self.assertIn(entry, script)
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td) / "repo"
+            copy_repo(repo)
+            guard = repo / "scripts" / "standards-boundaries.sh"
+            original = guard.read_text()
+            # A stale budget for a file with zero actual spawns (the former
+            # normalize.rs entry) may not pass.
+            guard.write_text(
+                original.replace(
+                    entry,
+                    entry + '    "crates/nle-ffmpeg/src/graph/normalize.rs": 1,\n',
+                    1,
+                )
+            )
+            result = run_boundaries(repo)
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertIn("stale ffmpeg/ffprobe spawn allowlist entry", result.stderr)
+            self.assertIn("crates/nle-ffmpeg/src/graph/normalize.rs", result.stderr)
+            # An actual spawn over budget also fails.
+            guard.write_text(
+                original.replace(entry, '    "crates/nle-ffmpeg/src/trim.rs": 0,\n', 1)
+            )
+            result = run_boundaries(repo)
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertIn("unexpected ffmpeg/ffprobe spawn site(s)", result.stderr)
+            # Removing a needed budget row fails as an unlisted site.
+            guard.write_text(original.replace(entry, "", 1))
+            result = run_boundaries(repo)
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertIn(
+                "new production ffmpeg/ffprobe spawn site is not in the checked invocation allowlist",
+                result.stderr,
+            )
+
+    def test_mpv_ffmpeg_doc_scopes_measurement_progress_to_callback_callers(self):
+        doc = read("docs/pitfalls/mpv-ffmpeg.md")
+        self.assertIn("callback-aware deliverable/job exports", doc)
+        self.assertIn(
+            "normalize measurement reports progress and honours cancel only when "
+            "the caller supplies a progress callback/cancel flag",
+            doc,
+        )
+        self.assertIn("plain export/export_quiet keep the blocking no-progress measurement", doc)
+        self.assertNotIn(
+            "deliverable/job measurement reports progress and honours cancel);",
+            doc,
+        )
+        rule = next(r for r in rules() if r["id"] == "PITFALLS.mpv-ffmpeg.045")
+        self.assertEqual(
+            rule["statement"],
+            "Proxy previews never measure; audio master and callback-aware deliverable/job exports do, threading progress/cancel into normalize measurement while plain export stays blocking.",
+        )
+
     def test_boundary_guard_checks_mpv_spawn_args_not_test_code(self):
         with tempfile.TemporaryDirectory() as td:
             repo = Path(td) / "repo"

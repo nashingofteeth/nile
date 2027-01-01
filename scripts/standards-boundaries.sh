@@ -65,26 +65,37 @@ name = "nle-ffmpeg"
 [dependencies]
 serde.workspace = true
 EOF
-  for f in trim.rs detect.rs graph/export.rs; do
-    cat > "$tmp/crates/nle-ffmpeg/src/$f" <<'EOF'
+  write_spawns() {
+    local path=$1
+    local count=$2
+    local i=1
+    mkdir -p "$(dirname "$path")"
+    : > "$path"
+    while [ "$i" -le "$count" ]; do
+      cat >> "$path" <<EOF
+fn spawn_$i() {
+    let _ = local_path_arg_os(out);
+    let _ = "--";
+    let _ = Command::new("ffmpeg").arg("--").arg(local_path_arg_os(out));
+}
+EOF
+      i=$((i + 1))
+    done
+  }
+  cat > "$tmp/crates/nle-ffmpeg/src/graph/export.rs" <<'EOF'
 fn args() {
     let _ = local_path_arg(output);
     let _ = "--";
 }
 EOF
-  done
-  cat > "$tmp/crates/nle-ffmpeg/src/probe.rs" <<'EOF'
-fn args() {
-    let _ = local_path_arg_os(output);
-    let _ = "--";
-}
-EOF
+  write_spawns "$tmp/crates/nle-ffmpeg/src/trim.rs" 1
+  write_spawns "$tmp/crates/nle-ffmpeg/src/detect.rs" 1
+  write_spawns "$tmp/crates/nle-ffmpeg/src/probe.rs" 4
   cat > "$tmp/crates/nle-ffmpeg/src/graph/normalize.rs" <<'EOF'
 fn measure() {
     let mut args: Vec<String> = vec![];
     input_args(&mut args, plan);
     args.push("--".into());
-    let out = Command::new("ffmpeg").args(&args).output();
 }
 EOF
   cat > "$tmp/crates/nle-ffmpeg/src/sampling/ffmpeg.rs" <<'EOF'
@@ -109,18 +120,10 @@ fn load() {
     let _ = Command::new("ffmpeg").arg("--").arg(local_path_arg_os(out));
 }
 EOF
-  cat > "$tmp/crates/nle-cli/src/thumbnails.rs" <<'EOF'
-fn f() { let _ = local_path_arg_os(&path); }
-EOF
-  cat > "$tmp/crates/nle-cli/src/filmstrip.rs" <<'EOF'
-fn f() { let _ = local_path_arg_os(&path); }
-EOF
-  cat > "$tmp/crates/nle-cli/src/cmd/sheet.rs" <<'EOF'
-fn f() { let _ = local_path_arg_os(&path); }
-EOF
-  cat > "$tmp/crates/nle-cli/src/preview/black.rs" <<'EOF'
-fn f() { let _ = local_path_arg_os(&path); }
-EOF
+  write_spawns "$tmp/crates/nle-cli/src/thumbnails.rs" 1
+  write_spawns "$tmp/crates/nle-cli/src/filmstrip.rs" 1
+  write_spawns "$tmp/crates/nle-cli/src/cmd/sheet.rs" 2
+  write_spawns "$tmp/crates/nle-cli/src/preview/black.rs" 1
   cat > "$tmp/crates/nle-cli/src/mpv.rs" <<'EOF'
 fn spawn_args() {
     let _ = "--no-config";
@@ -734,7 +737,7 @@ EOF
   expect_fail ".cargo/config.toml source override"
   restore
 
-  cat > "$tmp/crates/nle-ffmpeg/src/trim.rs" <<'EOF'
+  cat > "$tmp/crates/nle-ffmpeg/src/graph/export.rs" <<'EOF'
 fn args() {
     let _ = local_path_arg(output);
 }
@@ -742,12 +745,29 @@ EOF
   expect_fail "missing -- terminator"
   restore
 
-  cat > "$tmp/crates/nle-ffmpeg/src/graph/normalize.rs" <<'EOF'
+  cat > "$tmp/crates/nle-ffmpeg/src/trim.rs" <<'EOF'
 fn bad() {
     let _ = Command::new("ffmpeg").args(["-i", "x"]);
 }
 EOF
   expect_fail "unlisted spawn in argv builder"
+  restore
+
+  cat > "$tmp/crates/nle-ffmpeg/src/trim.rs" <<'EOF'
+fn args() {
+    let _ = local_path_arg_os(out);
+    let _ = "--";
+}
+EOF
+  expect_fail "stale spawn allowlist budget"
+  restore
+
+  cat >> "$tmp/crates/nle-ffmpeg/src/trim.rs" <<'EOF'
+fn extra() {
+    let _ = Command::new("ffmpeg").arg("--").arg(local_path_arg_os(out));
+}
+EOF
+  expect_fail "extra spawn over allowlist budget"
   restore
 
   printf 'fn bad() { let _ = Command::new("ffmpeg").args(["-i", "x"]); }\n' \
@@ -1184,13 +1204,18 @@ EOF
   expect_fail "launcher ignores --no-stream"
   restore
 
-  printf 'use nle_ffmpeg::local_path_arg_os;\nfn decode() { let _ = local_path_arg(out); }\n' \
-    > "$tmp/crates/nle-cli/src/waveform.rs"
+  cat > "$tmp/crates/nle-cli/src/waveform.rs" <<'EOF'
+use nle_ffmpeg::local_path_arg_os;
+fn decode() { let _ = local_path_arg(out); }
+fn load() { let _ = Command::new("ffmpeg").arg("--").arg(local_path_arg_os); }
+EOF
   expect_fail "OsString argv call uses lossy helper even with import present"
   restore
 
-  printf 'fn f() { let _ = Command::new("ffmpeg").arg(local_path_arg(path)); }\n' \
-    > "$tmp/crates/nle-cli/src/cmd/sheet.rs"
+  cat > "$tmp/crates/nle-cli/src/cmd/sheet.rs" <<'EOF'
+fn ok() { let _ = Command::new("ffmpeg").arg("--").arg(local_path_arg(out)); }
+fn bad() { let _ = Command::new("ffmpeg").arg("--").arg(local_path_arg(path)); }
+EOF
   expect_fail "Command::arg uses lossy path helper"
   restore
 
@@ -2390,7 +2415,6 @@ for path in files_under("crates"):
 # ratchets of known sites, so a new or duplicate spawn fails until reviewed.
 EXPECTED_SPAWNS = {
     "crates/nle-ffmpeg/src/detect.rs": 1,
-    "crates/nle-ffmpeg/src/graph/normalize.rs": 1,
     "crates/nle-ffmpeg/src/probe.rs": 4,
     "crates/nle-ffmpeg/src/sampling/ffmpeg.rs": 1,
     "crates/nle-ffmpeg/src/trim.rs": 1,
@@ -2415,6 +2439,8 @@ def mpv_tool_literal(rhs: str) -> bool:
     return bool(re.search(r"\bmpv\b", literal_names(rhs)))
 
 
+actual_ffmpeg_spawns: dict[str, int] = {}
+actual_mpv_spawns: dict[str, int] = {}
 for path in files_under("crates"):
     if is_test_path(path):
         continue
@@ -2439,8 +2465,10 @@ for path in files_under("crates"):
     if not ffmpeg_matches and not mpv_matches:
         continue
     rel = path.relative_to(root).as_posix()
-    first = (ffmpeg_matches or mpv_matches)[0]
-    line = text.count("\n", 0, first.start()) + 1
+    if ffmpeg_matches:
+        actual_ffmpeg_spawns[rel] = len(ffmpeg_matches)
+    if mpv_matches:
+        actual_mpv_spawns[rel] = len(mpv_matches)
     for m in ffmpeg_matches:
         spawn_line = text.count("\n", 0, m.start()) + 1
         if not spawn_guarded(text, m.start()):
@@ -2450,30 +2478,42 @@ for path in files_under("crates"):
                 "ffmpeg/ffprobe spawn must place positional paths after --"
                 " and route them through local_path_arg",
             )
-    if ffmpeg_matches:
-        if rel not in EXPECTED_SPAWNS:
+
+
+def check_spawn_allowlist(
+    kind: str,
+    label: str,
+    allowlist: dict[str, int],
+    actual: dict[str, int],
+) -> None:
+    """Exact allowlist equality: stale budgets, extra sites and missing rows fail."""
+    for rel in sorted(set(allowlist) | set(actual)):
+        expected = allowlist.get(rel)
+        found = actual.get(rel, 0)
+        if expected == found:
+            continue
+        if expected is None:
+            add(rel, 1, f"{label} is not in the checked invocation allowlist")
+        elif found > expected:
             add(
                 rel,
-                line,
-                "new production ffmpeg/ffprobe spawn site is not in the checked invocation allowlist",
+                1,
+                f"unexpected {kind} spawn site(s) in {rel}"
+                f" (found {found}, allowlist {expected})",
             )
-        elif len(ffmpeg_matches) > EXPECTED_SPAWNS[rel]:
+        else:
             add(
                 rel,
-                line,
-                f"unexpected ffmpeg/ffprobe spawn site(s) in {rel}"
-                f" (found {len(ffmpeg_matches)}, allowlist max {EXPECTED_SPAWNS[rel]})",
+                1,
+                f"stale {kind} spawn allowlist entry for {rel}"
+                f" (expected {expected}, found {found})",
             )
-    if mpv_matches:
-        if rel not in EXPECTED_MPV_SPAWNS:
-            add(rel, line, "mpv spawn site is not in the checked invocation allowlist")
-        elif len(mpv_matches) > EXPECTED_MPV_SPAWNS[rel]:
-            add(
-                rel,
-                line,
-                f"unexpected mpv spawn site(s) in {rel}"
-                f" (found {len(mpv_matches)}, allowlist max {EXPECTED_MPV_SPAWNS[rel]})",
-            )
+
+
+check_spawn_allowlist(
+    "ffmpeg/ffprobe", "new production ffmpeg/ffprobe spawn site", EXPECTED_SPAWNS, actual_ffmpeg_spawns
+)
+check_spawn_allowlist("mpv", "mpv spawn site", EXPECTED_MPV_SPAWNS, actual_mpv_spawns)
 
 mpv = root / "crates/nle-cli/src/mpv.rs"
 if not mpv.is_file():

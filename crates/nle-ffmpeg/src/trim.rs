@@ -343,9 +343,25 @@ fn run_ffmpeg_inner_capture(
         .spawn()?;
     let stderr = child.stderr.take().expect("stderr was piped");
     let reader = std::thread::spawn(move || {
+        let mut reader = BufReader::new(stderr);
+        let mut raw = Vec::new();
         let mut tail: std::collections::VecDeque<String> = std::collections::VecDeque::new();
         let mut full = capture_stderr.then(String::new);
-        for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+        loop {
+            raw.clear();
+            match reader.read_until(b'\n', &mut raw) {
+                Ok(0) | Err(_) => break,
+                Ok(_) => {}
+            }
+            if raw.last() == Some(&b'\n') {
+                raw.pop();
+                if raw.last() == Some(&b'\r') {
+                    raw.pop();
+                }
+            }
+            // Decode lossily per line: non-UTF-8 metadata must not end the
+            // stream and hide the loudnorm JSON that follows it.
+            let line = String::from_utf8_lossy(&raw);
             // Live, like the old inherited stderr; a closed pipe is not a
             // reason to panic.
             if echo {
@@ -358,7 +374,7 @@ fn run_ffmpeg_inner_capture(
             if tail.len() == TAIL {
                 tail.pop_front();
             }
-            tail.push_back(line);
+            tail.push_back(line.into_owned());
         }
         (
             error_lines(&tail.into_iter().collect::<Vec<_>>()),

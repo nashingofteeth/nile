@@ -308,7 +308,9 @@ fn audio_master_args(plan: &ExportPlan, script: &Path, output: &Path) -> Vec<Str
 }
 
 /// [`export_quiet`] reporting the output position (seconds) as it renders —
-/// the monitor turns this into the proxy progress in its status row.
+/// the monitor turns this into the proxy progress in its status row. The
+/// timeline is monotonic: a static normalize measurement gets the first ten
+/// percent of the programme, then the encode fills the rest.
 pub fn export_quiet_progress(
     project: &Project,
     spec: &ExportSpec,
@@ -427,6 +429,67 @@ fn static_gain(
     }
 }
 
+/// Fraction of the programme's output timeline reserved for the static
+/// normalize measurement pass so measurement->encode progress never regresses.
+const MEASURE_FRACTION: f64 = 0.1;
+
+/// Maps raw ffmpeg output seconds from the measurement and encode phases onto
+/// one non-decreasing output-seconds timeline. Measurement is compressed into
+/// `[0, MEASURE_FRACTION]`; encoding fills `[MEASURE_FRACTION, 1]` when a
+/// measurement emitted progress (otherwise encoding keeps the whole range).
+/// Clamping and `last` also absorb copyts timestamps beyond the end and any
+/// decreasing ffmpeg poll.
+struct PhasedProgress<'a> {
+    callback: &'a mut dyn FnMut(f64),
+    duration: f64,
+    offset: f64,
+    scale: f64,
+    last: f64,
+}
+
+impl<'a> PhasedProgress<'a> {
+    fn new(callback: &'a mut dyn FnMut(f64), duration: f64) -> Self {
+        Self {
+            callback,
+            duration,
+            offset: 0.0,
+            scale: 1.0,
+            last: 0.0,
+        }
+    }
+
+    fn begin_measurement(&mut self) {
+        self.offset = 0.0;
+        self.scale = if self.duration > 0.0 {
+            MEASURE_FRACTION
+        } else {
+            1.0
+        };
+    }
+
+    fn begin_encode(&mut self, measured: bool) {
+        if measured && self.duration > 0.0 {
+            self.offset = self.duration * MEASURE_FRACTION;
+            self.scale = 1.0 - MEASURE_FRACTION;
+        } else {
+            self.offset = 0.0;
+            self.scale = 1.0;
+        }
+    }
+
+    fn emit(&mut self, seconds: f64) {
+        let mapped = if self.duration > 0.0 {
+            let clamped = seconds.clamp(0.0, self.duration);
+            self.offset + clamped * self.scale
+        } else {
+            seconds
+        };
+        let value = mapped.max(self.last);
+        self.last = value;
+        (self.callback)(value);
+    }
+}
+
 /// The deliverable/preview argv for one compiled graph. Split out so the `--`
 /// option terminator before the positional output is pinned by argv tests.
 fn export_args(
@@ -495,16 +558,28 @@ fn run_export(
     project: &Project,
     spec: &ExportSpec,
     echo: bool,
-    mut progress: Option<&mut dyn FnMut(f64)>,
+    progress: Option<&mut dyn FnMut(f64)>,
     range: Option<(Seconds, Seconds)>,
     cancel: Option<&std::sync::atomic::AtomicBool>,
 ) -> Result<ExportPlan, ExportError> {
     require_utf8_output(&spec.output)?;
+    let duration = secs_f64(&project.timeline.end()).max(0.0);
+    let mut phased = progress.map(|callback| PhasedProgress::new(callback, duration));
+    let mut measured = false;
     // The explicit `--gain-db` wins; otherwise measure the programme once and
     // bake that one gain in, so a quiet mix does not pump. A failed
     // measurement falls back to the dynamic `loudnorm` path.
-    let gain = if let Some(callback) = progress.as_mut() {
-        static_gain(spec, project, Some(&mut **callback), cancel)
+    let gain = if let Some(phased) = phased.as_mut() {
+        if spec.gain_db.is_none() && should_measure_normalize(spec) {
+            phased.begin_measurement();
+            let mut measurement = |seconds: f64| {
+                measured = true;
+                phased.emit(seconds);
+            };
+            static_gain(spec, project, Some(&mut measurement), cancel)
+        } else {
+            static_gain(spec, project, None, cancel)
+        }
     } else {
         static_gain(spec, project, None, cancel)
     };
@@ -533,11 +608,13 @@ fn run_export(
     if echo {
         eprintln!("$ ffmpeg {}", args.join(" "));
     }
-    if let Some(cb) = progress.as_mut() {
+    if let Some(phased) = phased.as_mut() {
+        phased.begin_encode(measured);
+        let mut encode = |seconds: f64| phased.emit(seconds);
         match cancel {
-            Some(cancel) => run_ffmpeg_progress_cancel(&args, echo, &mut **cb, cancel)
+            Some(cancel) => run_ffmpeg_progress_cancel(&args, echo, &mut encode, cancel)
                 .map_err(explain_old_ffmpeg)?,
-            None => run_ffmpeg_progress(&args, echo, &mut **cb).map_err(explain_old_ffmpeg)?,
+            None => run_ffmpeg_progress(&args, echo, &mut encode).map_err(explain_old_ffmpeg)?,
         }
     } else {
         run_ffmpeg_opt(&args, echo).map_err(explain_old_ffmpeg)?;
@@ -600,6 +677,45 @@ mod tests {
         assert!(!should_measure_normalize(&spec), "a preview skips it");
         spec.preview = false;
         assert!(should_measure_normalize(&spec), "a deliverable measures");
+    }
+
+    #[test]
+    fn normalize_measurement_progress_does_not_regress_job_progress() {
+        let total_frames = 300u64;
+        let fps = 30.0;
+        let duration = 10.0;
+        let seen = {
+            let mut seen = Vec::new();
+            {
+                let mut record = |seconds: f64| {
+                    let done = (seconds * fps).round().max(0.0) as u64;
+                    seen.push(done.min(total_frames));
+                };
+                let mut phased = PhasedProgress::new(&mut record, duration);
+                phased.begin_measurement();
+                for seconds in [0.0, 4.0, 8.0, 10.0] {
+                    phased.emit(seconds);
+                }
+                phased.begin_encode(true);
+                // Encode restarts near zero and copyts can overshoot the end.
+                for seconds in [0.0, 1.0, 4.0, 10.0, 12.0, 2.0, 10.0] {
+                    phased.emit(seconds);
+                }
+            }
+            seen
+        };
+        assert!(!seen.is_empty());
+        for pair in seen.windows(2) {
+            assert!(
+                pair[1] >= pair[0],
+                "job progress regressed across measurement->encode: {seen:?}"
+            );
+        }
+        assert_eq!(seen.last().copied(), Some(total_frames), "{seen:?}");
+        assert!(
+            seen[3] <= total_frames / 10,
+            "measurement stays in the pre-export fraction: {seen:?}"
+        );
     }
 
     #[test]
