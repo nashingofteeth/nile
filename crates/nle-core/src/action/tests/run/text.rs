@@ -374,6 +374,15 @@ fn text_trim_in_and_plain_trim_out_leave_gaps_while_ripple_trims_ripple() {
         ],
         "ripple O shrinks the text and slides the trailing gap"
     );
+    assert_eq!(
+        trim(true, 1.0, true, true),
+        vec![
+            row("gap", secs(0), secs(1)),
+            row("text #7", secs(1), frame),
+            row("gap", secs(1) + frame, secs(1)),
+        ],
+        "ripple O at the start clamps to one frame"
+    );
 
     // A one-frame text cannot be trimmed shorter (a no-op refusal, not delete).
     let mut p = text_fixture(true);

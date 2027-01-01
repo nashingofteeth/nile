@@ -48,9 +48,10 @@ between the still, monitor proxy and export pixels.
   and run `nile edit --dump` as a TUI render smoke under the `tui` feature.
 
 ## Outcome
-- Branch `fix/audit-s16-text`, commits `6e18e6c5..64567bae`:
+- Branch `fix/audit-s16-text`, commits `6e18e6c5..HEAD`:
   `6e18e6c5` (claim), `a589ae87` (F16.1), `d50916b0` (F16.2),
-  `a78a0314` (F16.3), `64567bae` (F16.4), plus this ticket-close commit.
+  `a78a0314` (F16.3), `64567bae` (F16.4), `eedf12b3` (ticket close),
+  `59ca458e` (quick gate), plus this review-fix commit.
 - F16.1: `a_text_sharing_a_segment_id_is_refused_on_load` pins a
   `Segment::Text` sharing id 1 with a clip and with another text, refusing via
   `ProjectError::SegmentDuplicate` on validate and after a JSON round-trip.
@@ -63,9 +64,10 @@ between the still, monitor proxy and export pixels.
 - F16.3: `text_trim_in_and_plain_trim_out_leave_gaps_while_ripple_trims_ripple`
   replaces the partial action guard with exact seam pinning for a lone text
   (plain trims leave gaps), a gap-bounded text (plain i/o grow adjacent gaps),
-  both one-frame clamps, both uppercase ripple trims (no new gap, followers
-  slide), and the one-frame trim refusal. Rust concept: shared `dispatch_edge`
-  routing for text and clips pinned by exact segment geometry.
+  both plain one-frame clamps, both uppercase ripple trims (no new gap,
+  followers slide), the ripple trim-to-one-frame clamp (gap 0..1, text
+  1..1/30, gap 31/30..1), and the one-frame trim refusal. Rust concept: shared
+  `dispatch_edge` routing for text and clips pinned by exact segment geometry.
 - F16.4: `unicode_quotes_and_newlines_match_between_still_proxy_and_export`
   round-trips `Ünïcode "quote" 'apos'\nsecond — café` through `nile text add`,
   verifies the JSON and `show`, runs `nile edit --dump` as a TUI render smoke
@@ -86,5 +88,18 @@ between the still, monitor proxy and export pixels.
   `scripts/standards.sh` (434 rules: 408 enforced, 0 enforceable, 0 code-shape,
   26 rationale), `scripts/standards-boundaries.sh`, `scripts/docs-paths.sh`,
   `scripts/tickets.sh check` and `git diff --check` all passed.
-- Quick gate (`scripts/check.sh --quick`): 5,137 passed, 0 failed, 0 ignored.
+- Quick gate (`scripts/check.sh --quick`): 5,137 passed, 0 failed, 0 ignored;
+  not rerun for the review fix per instruction.
+- Review fixes (this review-fix commit):
+  - F01.1: the Outcome commit range now runs `6e18e6c5..HEAD` and lists the
+    claim, four finding commits, ticket close, quick gate and this fix.
+  - F02.1: the text trim guard restores ripple trim-to-one-frame coverage with
+    the `trim(true, 1.0, true, true)` row and keeps the refusal on an already
+    one-frame text.
+  - Review-fix verification observed: focused
+    `text_trim_in_and_plain_trim_out_leave_gaps_while_ripple_trims_ripple` and
+    `cargo test -p nle-core --lib` pass; `cargo fmt --all -- --check`,
+    `scripts/line-budget.sh`, `scripts/complexity-budget.sh`,
+    `scripts/doc-budget.sh`, `scripts/standards.sh`, `scripts/tickets.sh check`
+    and `git diff --check` pass.
 - Not done: none; no push/merge or `main` edits.
