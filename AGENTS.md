@@ -40,7 +40,7 @@ One slice, one branch; skipping a step needs the user to say so — except **fas
 no ticket/review/gate, never push), harden with `scripts/harden.sh` — `docs/fast-lane.md`.
 
 **Plan first** (file/claim a `tickets/` item unless one-commit fix; settle scope/model/API/tests/docs; edit nothing in
-Plan mode). **Branch from `main`** in a worktree as `feat/<slice>` or `fix/<slice>`; `main` takes only `tickets/` commits (nothing else),
+Plan mode). **Branch from `main`** in a worktree as `feat/<slice>` or `fix/<slice>`; only `tickets/` paths may commit on `main` (nothing else),
 one worktree per parallel agent (own target; `CHECK_SKIP_INSTALL=1 scripts/check.sh`). **Commit in reviewable slices**
 (core/model, front-ends/protocol, tests/docs): one logical change per commit with subject, why, Rust concept and test.
 **Verify before final commit:** focused tests then full `scripts/check.sh`; markdown-only skips the gate for
