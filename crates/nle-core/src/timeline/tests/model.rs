@@ -19,6 +19,35 @@ fn slicing_close_large_denominators_stays_valid() {
 }
 
 #[test]
+fn slice_range_refuses_hostile_rationals_instead_of_panicking() {
+    // A validated clip can map a half-second timeline offset past the exact
+    // Rational64 grid: source_time used to expect() and panic in slicing.
+    let d = 5_000_000_000_000_000_000i64;
+    let mut t = Timeline::new();
+    let mut c = match clip(1, 2) {
+        Segment::Clip(c) => c,
+        _ => unreachable!(),
+    };
+    c.asset_in = Seconds::new(1, d);
+    c.asset_out = Seconds::new(2, d);
+    c.speed = Seconds::new(1, d);
+    t.tracks[0].segments.push(Segment::Clip(c));
+    t.validate().expect("the hostile fixture passes validation");
+    let sliced =
+        std::panic::catch_unwind(|| t.slice_range(Seconds::new(1, 2), Seconds::from_integer(1)));
+    assert!(sliced.is_ok(), "slice_range panicked instead of refusing");
+    assert!(matches!(sliced.unwrap(), Err(TimelineError::Corrupt(_))));
+
+    // Even computing the slice length can overflow the exact rational grid.
+    let empty = Timeline::new();
+    let start = Seconds::new(1, 3_500_000_011);
+    let end = Seconds::new(1, 3_500_000_003);
+    let refused = std::panic::catch_unwind(|| empty.slice_range(start, end));
+    assert!(refused.is_ok(), "slice_range length panicked");
+    assert!(matches!(refused.unwrap(), Err(TimelineError::Corrupt(_))));
+}
+
+#[test]
 fn source_mapping_scales_by_speed() {
     // 2× clip reading source [1, 5): 1s of timeline = 2s of source.
     let c = Clip {
