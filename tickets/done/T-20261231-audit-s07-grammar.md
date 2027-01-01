@@ -88,3 +88,18 @@ The 2026-12-31 S07 audit of the shared CLI/`:cmd` grammar found five issues:
   --check` pass.
 - Not done: quick gate (`scripts/check.sh --quick`) not run per slice
   instruction; pending the primary session after merge.
+- Review follow-up (commit `c6b72e5a`, plus this ticket note):
+  - F01.1: `parse_verb_clauses` no longer reads only single-line quoted arms;
+    `parse_verb_clauses_from_src` scans the match body across rustfmt-wrapped
+    multiline patterns, skips block/expression bodies (including nested
+    matches and strings/comments), extracts every quoted alias, requires an
+    explicit `other` fallback, and returns an error on unexpected non-quoted
+    arm shapes instead of skipping them. `every_parse_verb_is_listed_in_command_help`
+    now requires at least the current 24 verbs (still including `link`/`unlink`)
+    and new synthetic tests pin multiline arms, nested bodies, non-quoted arm
+    refusal and missing-fallback refusal.
+  - Review-fix verification observed: `nile --bin nile tests::docs_grammar`
+    10 passed; default and headless clippy pass; `cargo fmt --all --check`,
+    `line-budget`, `complexity-budget` (20 entries), `doc-budget` (31 docs,
+    4684 lines), `standards` (434 rules), `tickets.sh check` and
+    `git diff --check` pass; quick gate remains pending the primary session.
