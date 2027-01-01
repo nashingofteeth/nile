@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import subprocess
@@ -114,7 +115,8 @@ class GateWorkflowContract(unittest.TestCase):
         linux, macos = check.split("\n  macos:\n", 1)
 
         for label, job in (("linux", linux), ("macos", macos)):
-            self.assertIn("./scripts/refuse-live-session", job, label)
+            self.assertIn("./scripts/live-session-guard", job, label)
+            self.assertNotIn("./scripts/refuse-live-session", job, label)
             self.assertIn('CHECK_REQUIRE_SHELLCHECK: "1"', job, label)
 
         self.assertIn("run: ./scripts/check.sh\n", linux)
@@ -147,6 +149,32 @@ class GateWorkflowContract(unittest.TestCase):
             "python3 -m unittest",
         ]:
             self.assertNotIn(command, check, command)
+
+
+    def test_live_session_guard_script_handles_clean_refusal_and_exit_cleanup(self):
+        script = read("scripts/live-session-guard")
+        self.assertIn("trap cleanup EXIT", script)
+        self.assertIn('kill "$pid" 2>/dev/null || true', script)
+        self.assertIn('wait "$pid" 2>/dev/null || true', script)
+        self.assertNotIn("pid=\n", script.split("trap cleanup EXIT", 1)[1])
+        # Run the executable exactly as CI does. The live refusal leaves `pid`
+        # set, so the EXIT trap exercises the kill/wait branch and must still
+        # return 0 and reap the child (the macOS bash 3.2 trap regression).
+        result = subprocess.run(
+            ["./scripts/live-session-guard"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertIn("refusing: a live nile serve", result.stderr)
+        self.assertNotIn("a live serve.lock did not refuse", result.stderr)
+        match = re.search(r"pid (\d+)", result.stderr)
+        self.assertIsNotNone(match, result.stderr)
+        child = int(match.group(1))
+        with self.assertRaises(ProcessLookupError):
+            os.kill(child, 0)
 
     def test_docs_mode_rust_filters_match_real_tests(self):
         self.assertIn("mod docs_grammar;", read("crates/nle-cli/src/tests/mod.rs"))
