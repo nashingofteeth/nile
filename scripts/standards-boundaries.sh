@@ -1597,7 +1597,7 @@ def spawn_guarded(text: str, pos: int) -> bool:
         )
         if use:
             context = stmt + use.group(0)
-        elif fn[0] in {"run_ffmpeg", "run_ffmpeg_inner"} and builder_has_markers(text):
+        elif fn[0] in {"run_ffmpeg", "run_ffmpeg_inner", "run_ffmpeg_inner_capture"} and builder_has_markers(text):
             return True
     if '"--"' in context and MARKER.search(context):
         return True
@@ -1611,7 +1611,7 @@ def spawn_guarded(text: str, pos: int) -> bool:
                 if builder_has_markers(body):
                     return True
                 signature = text[fn[1] : fn[2]]
-                if fn[0] in {"run_ffmpeg", "run_ffmpeg_inner"} and re.search(
+                if fn[0] in {"run_ffmpeg", "run_ffmpeg_inner", "run_ffmpeg_inner_capture"} and re.search(
                     rf"\b{re.escape(var)}\s*:", signature
                 ) and builder_has_markers(text):
                     return True
@@ -2152,10 +2152,12 @@ RUNNER_DEFS = {
     "run_ffmpeg_opt",
     "run_ffmpeg_progress",
     "run_ffmpeg_progress_cancel",
+    "run_ffmpeg_capture",
     "run_ffmpeg_inner",
+    "run_ffmpeg_inner_capture",
 }
 RUNNER_CALL = re.compile(
-    r"\b(?:run_ffmpeg(?:_opt|_progress(?:_cancel)?)?)\s*\("
+    r"\b(?:run_ffmpeg(?:_opt|_progress(?:_cancel)?|_capture)?)\s*\("
 )
 
 

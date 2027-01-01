@@ -209,7 +209,7 @@ id = "AGENTS.30"
 statement = "Jobs are server state owned by nile serve under jobs/<id>/ (job.json+snapshot), CAS submit, never resume running or replace output, prune terminal only, sweep temp."
 kind = "enforced"
 doc = "AGENTS.md#monitor-and-export"
-enforced_by = ["test:crates/nle-cli/tests/serve_jobs.rs::job_submit_renders_the_snapshot_and_retains_the_report"]
+enforced_by = ["test:crates/nle-cli/tests/serve_jobs.rs::job_submit_renders_the_snapshot_and_retains_the_report", "test:crates/nle-cli/src/jobs/tests/startup.rs::a_cancelled_normalize_job_does_not_wait_for_measurement", "test:crates/nle-cli/src/jobs/tests/startup.rs::a_panicking_renderer_leaves_no_render_temp"]
 
 [[rule]]
 id = "AGENTS.31"
@@ -2007,10 +2007,10 @@ enforced_by = ["test:crates/nle-ffmpeg/src/graph/tests/audio.rs::audio_post_is_s
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.045"
-statement = "Proxy previews never measure; the audio master can."
+statement = "Proxy previews never measure; the audio master and deliverable/job exports can, with progress and cancel."
 kind = "enforced"
 doc = "docs/pitfalls/mpv-ffmpeg.md#sequence-audio-post"
-enforced_by = ["test:crates/nle-ffmpeg/src/graph/tests/export.rs::a_preview_window_seeks_to_the_clips_in_point", "test:crates/nle-ffmpeg/src/graph/normalize.rs::a_quiet_programme_gets_one_static_lift", "test:crates/nle-cli/src/preview/tests/audio.rs::a_continuous_audio_master_is_cached"]
+enforced_by = ["test:crates/nle-ffmpeg/src/graph/tests/export.rs::a_preview_window_seeks_to_the_clips_in_point", "test:crates/nle-ffmpeg/src/graph/normalize.rs::a_quiet_programme_gets_one_static_lift", "test:crates/nle-ffmpeg/src/graph/normalize.rs::a_deliverable_measurement_reports_progress", "test:crates/nle-cli/src/jobs/tests/startup.rs::a_cancelled_normalize_job_does_not_wait_for_measurement", "test:crates/nle-cli/src/preview/tests/audio.rs::a_continuous_audio_master_is_cached"]
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.046"

@@ -21,6 +21,39 @@ pub(crate) enum JobRunError {
     Failed(String),
 }
 
+/// Removes a job's hidden render temp and publish staging path on every exit
+/// from the renderer, including a panic unwind. Publish consumes the temp on
+/// success; this guard keeps a failed or panicked worker from leaving a stale
+/// temp for the next server-start sweep.
+pub(super) struct RenderTempGuard {
+    temp: PathBuf,
+    copy_temp: PathBuf,
+}
+
+impl RenderTempGuard {
+    pub(super) fn new(output: &std::path::Path, id: u64) -> Self {
+        Self {
+            temp: partial_path(output, id),
+            copy_temp: copy_path(output, id),
+        }
+    }
+}
+
+impl Drop for RenderTempGuard {
+    fn drop(&mut self) {
+        for path in [&self.temp, &self.copy_temp] {
+            match std::fs::remove_file(path) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => log::line(&format!(
+                    "job queue: could not remove render temp {}: {error}",
+                    path.display()
+                )),
+            }
+        }
+    }
+}
+
 /// The seam between the queue and the renderer. A test runner replaces this so
 /// FIFO/cancel/recovery can be tested without ffmpeg or media.
 pub(crate) type JobRunner = dyn Fn(
@@ -58,7 +91,7 @@ pub(crate) fn export_options(export: &JobExport) -> ExportOptions {
 
 /// Render one job from its snapshot. Writes a hidden temp file, then
 /// publishes it without replacing an existing output, and removes it on every
-/// failure — including cancellation.
+/// failure — including cancellation and a panic unwind.
 pub(crate) fn run_export_job(
     store: &JobStore,
     job: &JobRecord,
@@ -75,6 +108,7 @@ pub(crate) fn run_export_job(
     let options = export_options(&job.export);
     let temp = partial_path(&job.output, job.id);
     let copy_temp = copy_path(&job.output, job.id);
+    let _cleanup = RenderTempGuard::new(&job.output, job.id);
     if let Some(parent) = temp.parent().filter(|p| !p.as_os_str().is_empty())
         && let Err(e) = std::fs::create_dir_all(parent)
     {
@@ -97,7 +131,6 @@ pub(crate) fn run_export_job(
     let result = nle_ffmpeg::export_quiet_progress_cancel(&project, &spec, &mut report, cancel);
     let (used, result) = match result {
         Err(nle_ffmpeg::graph::ExportError::Ffmpeg(FfmpegError::Cancelled)) => {
-            let _ = std::fs::remove_file(&temp);
             return Err(JobRunError::Cancelled);
         }
         Err(e) if spec.encoder.is_hardware() => {
@@ -113,7 +146,6 @@ pub(crate) fn run_export_job(
     let plan = match result {
         Ok(plan) => plan,
         Err(e) => {
-            let _ = std::fs::remove_file(&temp);
             return match e {
                 nle_ffmpeg::graph::ExportError::Ffmpeg(FfmpegError::Cancelled) => {
                     Err(JobRunError::Cancelled)
@@ -128,7 +160,6 @@ pub(crate) fn run_export_job(
     if let Some(actual) = nle_ffmpeg::frame_count(&temp)
         && (actual - plan.frames).abs() > 1
     {
-        let _ = std::fs::remove_file(&temp);
         return Err(JobRunError::Failed(format!(
             "render produced {actual} frames, planned {} (tolerance one frame)",
             plan.frames
@@ -139,7 +170,6 @@ pub(crate) fn run_export_job(
         && let Some(gap) = nle_ffmpeg::max_pts_gap(&temp)
         && gap > (1.5 / frame)
     {
-        let _ = std::fs::remove_file(&temp);
         return Err(JobRunError::Failed(format!(
             "render has a {gap:.3} s PTS gap (limit {:.3} s)",
             1.5 / frame
@@ -148,7 +178,6 @@ pub(crate) fn run_export_job(
     // Cancellation may have been requested between the child's exit and the
     // publish: still honour it, and never publish a file after a cancel.
     if cancel.load(Ordering::Relaxed) {
-        let _ = std::fs::remove_file(&temp);
         return Err(JobRunError::Cancelled);
     }
     publish_job_output(&temp, &copy_temp, &job.output, cancel)?;

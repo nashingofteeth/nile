@@ -288,12 +288,34 @@ pub fn run_ffmpeg_progress_cancel(
     run_ffmpeg_inner(args, echo, Some(progress), Some(cancel))
 }
 
+/// Run ffmpeg and return its full stderr for callers that parse it (the
+/// loudnorm measurement pass), with optional progress reporting and
+/// cancellation.
+pub(crate) fn run_ffmpeg_capture(
+    args: &[String],
+    echo: bool,
+    progress: Option<&mut dyn FnMut(f64)>,
+    cancel: Option<&std::sync::atomic::AtomicBool>,
+) -> Result<String, FfmpegError> {
+    run_ffmpeg_inner_capture(args, echo, progress, cancel, true)
+}
+
 fn run_ffmpeg_inner(
+    args: &[String],
+    echo: bool,
+    progress: Option<&mut dyn FnMut(f64)>,
+    cancel: Option<&std::sync::atomic::AtomicBool>,
+) -> Result<(), FfmpegError> {
+    run_ffmpeg_inner_capture(args, echo, progress, cancel, false).map(|_| ())
+}
+
+fn run_ffmpeg_inner_capture(
     args: &[String],
     echo: bool,
     mut progress: Option<&mut dyn FnMut(f64)>,
     cancel: Option<&std::sync::atomic::AtomicBool>,
-) -> Result<(), FfmpegError> {
+    capture_stderr: bool,
+) -> Result<String, FfmpegError> {
     use std::io::{BufRead, BufReader, Write as _};
     use std::process::Stdio;
     use std::sync::atomic::Ordering;
@@ -322,18 +344,26 @@ fn run_ffmpeg_inner(
     let stderr = child.stderr.take().expect("stderr was piped");
     let reader = std::thread::spawn(move || {
         let mut tail: std::collections::VecDeque<String> = std::collections::VecDeque::new();
+        let mut full = capture_stderr.then(String::new);
         for line in BufReader::new(stderr).lines().map_while(Result::ok) {
             // Live, like the old inherited stderr; a closed pipe is not a
             // reason to panic.
             if echo {
                 let _ = writeln!(std::io::stderr(), "{line}");
             }
+            if let Some(full) = full.as_mut() {
+                full.push_str(&line);
+                full.push('\n');
+            }
             if tail.len() == TAIL {
                 tail.pop_front();
             }
             tail.push_back(line);
         }
-        error_lines(&tail.into_iter().collect::<Vec<_>>())
+        (
+            error_lines(&tail.into_iter().collect::<Vec<_>>()),
+            full.unwrap_or_default(),
+        )
     });
     // The progress stream is read on its own thread; we poll the child so the
     // callback runs on the caller's thread (no shared mutable state).
@@ -373,11 +403,11 @@ fn run_ffmpeg_inner(
             (**cb)(t);
         }
     }
-    let tail = reader.join().unwrap_or_default();
+    let (tail, full) = reader.join().unwrap_or_default();
     if !status.success() {
         return Err(FfmpegError::Failed { status, tail });
     }
-    Ok(())
+    Ok(full)
 }
 
 /// One `-progress` key/value line. `out_time_us` is microseconds;

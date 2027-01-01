@@ -2,9 +2,11 @@
 //! gain for the whole file. One-pass `loudnorm` follows quiet speech and pumps;
 //! a measured static `volume` plus the true-peak limiter stays constant.
 
-use std::process::{Command, Stdio};
+use std::sync::atomic::AtomicBool;
 
 use nle_core::Project;
+
+use crate::trim::run_ffmpeg_capture;
 
 use super::export::input_args;
 use super::{ExportPlan, compile_audio_only};
@@ -20,11 +22,22 @@ const TARGET_LUFS: f64 = -16.0;
 /// `None` when the sequence does not normalize, has no usable audio, or the
 /// measurement fails — the caller then keeps the dynamic fallback.
 pub fn measure_normalize_gain(project: &Project) -> Option<f64> {
+    measure_normalize_gain_with(project, None, None)
+}
+
+/// [`measure_normalize_gain`] for a deliverable export or job: the same
+/// measurement pass, but with progress reporting and cancellation so a long
+/// decode does not block the job worker or leave `job watch` without events.
+/// A cancelled or failed measurement returns `None`; the caller's cancel flag
+/// remains set, so the export returns `Cancelled` without spawning.
+pub(crate) fn measure_normalize_gain_with(
+    project: &Project,
+    progress: Option<&mut dyn FnMut(f64)>,
+    cancel: Option<&AtomicBool>,
+) -> Option<f64> {
     let plan = measurement_plan(project)?;
-    let mut args: Vec<String> = vec!["-y".into()];
-    // The measurement decodes the whole programme, but not from the file's
-    // start: seek each input to its in-point first.
-    input_args(&mut args, &plan, true);
+    let script = tempfile::NamedTempFile::new().ok()?;
+    let args = measurement_args(&plan, script.path());
     let mut graph = plan.graph;
     // The video branch is unconnected: give it a sink, or ffmpeg refuses the
     // graph. Only the audio measurement is mapped.
@@ -32,30 +45,9 @@ pub fn measure_normalize_gain(project: &Project) -> Option<f64> {
     // `loudnorm`'s first pass reports the input values; its output is thrown
     // away. The label is consumed here, so the export graph itself is intact.
     graph.push_str(";\n[aout]loudnorm=I=-16:TP=-1.5:print_format=json[measure]\n");
-    let script = tempfile::NamedTempFile::new().ok()?;
     std::fs::write(script.path(), graph).ok()?;
 
-    args.push("-/filter_complex".into());
-    args.push(script.path().display().to_string());
-    args.push("-map".into());
-    args.push("[measure]".into());
-    args.push("-vn".into());
-    args.push("-f".into());
-    args.push("null".into());
-    args.push("--".into());
-    args.push("-".into());
-
-    let out = Command::new("ffmpeg")
-        .args(&args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    let stderr = String::from_utf8_lossy(&out.stderr);
+    let stderr = run_ffmpeg_capture(&args, false, progress, cancel).ok()?;
     let start = stderr.rfind('{')?;
     let end = start + stderr[start..].find('}')? + 1;
     let value: serde_json::Value = serde_json::from_str(&stderr[start..end]).ok()?;
@@ -84,6 +76,25 @@ fn measurement_plan(project: &Project) -> Option<ExportPlan> {
         .iter()
         .all(|path| path.to_str().is_some())
         .then_some(plan)
+}
+
+/// The loudnorm measurement argv: guarded inputs, the filter script, the
+/// audio-only measure map, and the `null` muxer behind `--`.
+fn measurement_args(plan: &ExportPlan, script: &std::path::Path) -> Vec<String> {
+    let mut args: Vec<String> = vec!["-y".into()];
+    // The measurement decodes the whole programme, but not from the file's
+    // start: seek each input to its in-point first.
+    input_args(&mut args, plan, true);
+    args.push("-/filter_complex".into());
+    args.push(script.display().to_string());
+    args.push("-map".into());
+    args.push("[measure]".into());
+    args.push("-vn".into());
+    args.push("-f".into());
+    args.push("null".into());
+    args.push("--".into());
+    args.push("-".into());
+    args
 }
 
 fn number(value: &serde_json::Value, key: &str) -> Option<f64> {
@@ -178,6 +189,22 @@ mod tests {
         let mut p = measured_project(dir.path(), "0.05");
         p.audio.normalize = false;
         assert_eq!(measure_normalize_gain(&p), None);
+    }
+
+    #[test]
+    fn a_deliverable_measurement_reports_progress() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = measured_project(dir.path(), "0.05");
+        let cancel = AtomicBool::new(false);
+        let mut seen = Vec::new();
+        let mut progress = |seconds: f64| seen.push(seconds);
+        let gain = measure_normalize_gain_with(&p, Some(&mut progress), Some(&cancel))
+            .expect("a measurable programme");
+        assert!((5.0..=30.0).contains(&gain));
+        assert!(
+            !seen.is_empty(),
+            "a deliverable measurement emits progress for liveness"
+        );
     }
 
     #[cfg(unix)]

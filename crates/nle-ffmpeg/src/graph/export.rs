@@ -17,7 +17,7 @@ use crate::trim::{
 };
 
 use super::filter::secs_f64;
-use super::normalize::measure_normalize_gain;
+use super::normalize::{measure_normalize_gain, measure_normalize_gain_with};
 use super::{
     CompileError, ExportError, ExportPlan, TextPayload, compile_audio_only,
     compile_export_with_quality,
@@ -400,22 +400,30 @@ pub(super) fn input_args(args: &mut Vec<String>, plan: &ExportPlan, seek: bool) 
 }
 
 /// Deliverables measure the programme once for the static normalize gain;
-/// previews (proxy windows, the stream, stills) never do. The measurement
-/// decodes the whole programme and does not observe a cancel flag, so a
-/// preview that measured would block its worker — and `StreamJob::drop` joins
-/// that worker on the UI thread, freezing the TUI.
+/// previews (proxy windows, the stream, stills) never do because the
+/// measurement decodes the whole programme and a preview needs no
+/// programme-wide gain. Deliverable/job callers pass their progress callback
+/// and cancel flag through to the measurement child so it reports liveness
+/// and stops promptly instead of blocking the job worker.
 fn should_measure_normalize(spec: &ExportSpec) -> bool {
     !spec.preview
 }
 
-fn static_gain(spec: &ExportSpec, project: &Project) -> Option<f64> {
+fn static_gain(
+    spec: &ExportSpec,
+    project: &Project,
+    progress: Option<&mut dyn FnMut(f64)>,
+    cancel: Option<&std::sync::atomic::AtomicBool>,
+) -> Option<f64> {
     if let Some(gain) = spec.gain_db {
         return Some(gain);
     }
-    if should_measure_normalize(spec) {
-        measure_normalize_gain(project)
-    } else {
-        None
+    if !should_measure_normalize(spec) {
+        return None;
+    }
+    match (progress, cancel) {
+        (None, None) => measure_normalize_gain(project),
+        (progress, cancel) => measure_normalize_gain_with(project, progress, cancel),
     }
 }
 
@@ -495,7 +503,14 @@ fn run_export(
     // The explicit `--gain-db` wins; otherwise measure the programme once and
     // bake that one gain in, so a quiet mix does not pump. A failed
     // measurement falls back to the dynamic `loudnorm` path.
-    let gain = static_gain(spec, project);
+    let gain = if let Some(callback) = progress.as_mut() {
+        static_gain(spec, project, Some(&mut **callback), cancel)
+    } else {
+        static_gain(spec, project, None, cancel)
+    };
+    if cancel.is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Relaxed)) {
+        return Err(ExportError::Ffmpeg(FfmpegError::Cancelled));
+    }
     let plan = compile_export_with_quality(project, gain, spec.preview)?;
     require_utf8_inputs(&plan)?;
     let (graph, vout, aout) = match range {
