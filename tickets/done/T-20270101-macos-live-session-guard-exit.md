@@ -53,5 +53,5 @@ and updated the workflow contract assertions; the test runs the executable as
 CI does, verifies the live refusal, and confirms the EXIT-trap child is reaped.
 `scripts/tests/test_gate_workflow_contract.py` 18 tests pass; the script itself
 exits 0 after the expected refusal and cleans up. Ticket updated in commit
-range `412f3529..HEAD`; quick gate/full gate and macOS CI rerun pending after
-merge.
+range `412f3529..HEAD`; quick gate (`scripts/check.sh --quick`): 5,236
+passed, 0 failed, 0 ignored; full gate and macOS CI rerun pending after merge.
