@@ -43,3 +43,4 @@ snapshots); shortening a nested target refuses typed
 standards version drift synced. Not done: nested rendering/flattening and
 CLI/TUI creation commands are deliberately out of scope; `add_nested_on` is
 the model edit API.
+- Quick gate (`scripts/check.sh --quick`): 5,205 passed, 0 failed, 0 ignored.
