@@ -1,6 +1,6 @@
 use super::super::motion::{
-    TimelineView, Viewport, cut_points, fmt_timecode, marker_col, next_clip_start, next_cut,
-    next_gap_start, on_boundary, prev_clip_start, prev_cut, prev_gap_start, snap_to_cut,
+    TimelineView, Viewport, cut_points, display_width, fmt_timecode, marker_col, next_clip_start,
+    next_cut, next_gap_start, on_boundary, prev_clip_start, prev_cut, prev_gap_start, snap_to_cut,
     truncate_label,
 };
 use super::super::panels::timeline::{TRACK_GUTTER_W, render_timeline};
@@ -535,4 +535,9 @@ fn label_truncation_and_padding() {
     assert_eq!(truncate_label("red.mp4", 10), " red.mp4  ");
     assert_eq!(truncate_label("very-long-name.mp4", 8), "very-lon");
     assert_eq!(truncate_label("ab", 2), "ab");
+    // Wide glyphs occupy two cells and are never cut in half.
+    assert_eq!(truncate_label("日本", 6), " 日本 ");
+    assert_eq!(truncate_label("日", 2), "日");
+    assert_eq!(truncate_label("日本語", 5), "日本 ");
+    assert_eq!(display_width("日本語"), 6);
 }

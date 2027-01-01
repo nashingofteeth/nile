@@ -8,6 +8,9 @@ use super::actions::{clip_under, grid_time};
 use nle_core::project::Project;
 use nle_core::time::Seconds;
 use nle_core::timeline::Segment as TimelineSegment;
+use ratatui::buffer::CellWidth;
+use ratatui::style::Style;
+use ratatui::text::Span;
 
 /// Seconds → f64 for display/playhead math. The model stays rational;
 /// only rendering and mpv IPC touch floats.
@@ -374,15 +377,72 @@ pub(super) fn marker_col(t: f64, total: f64, width: u16) -> u16 {
     Viewport::fit(total).col(t, width)
 }
 
+/// Display width of `text` in terminal cells, measured the same way
+/// ratatui's buffer renders it: graphemes filtered for controls, with
+/// halfwidth sound marks counted as independent cells.
+pub(super) fn display_width(text: &str) -> usize {
+    Span::raw(text)
+        .styled_graphemes(Style::default())
+        .map(|g| g.symbol.cell_width() as usize)
+        .sum()
+}
+
+/// Pad or truncate `label` to exactly `width` display cells. Wide glyphs
+/// are never cut in half: a glyph that would cross the right edge is
+/// dropped and the remaining cells become spaces, so the returned string
+/// always occupies `width` terminal columns.
 pub(super) fn truncate_label(label: &str, width: u16) -> String {
     let w = width as usize;
     if w == 0 {
         return String::new();
     }
-    let chars: Vec<char> = label.chars().collect();
-    if chars.len() >= w {
-        chars[..w].iter().collect()
+    let span = Span::raw(label);
+    let label_w = display_width(label);
+    let mut out = String::new();
+    if label_w > w {
+        let mut used = 0usize;
+        for g in span.styled_graphemes(Style::default()) {
+            let gw = g.symbol.cell_width() as usize;
+            if used + gw > w {
+                break;
+            }
+            out.push_str(g.symbol);
+            used += gw;
+        }
+        out.extend(std::iter::repeat_n(' ', w - used));
     } else {
-        format!("{:^width$}", label, width = w)
+        let pad = w - label_w;
+        let left = pad / 2;
+        let right = pad - left;
+        out.extend(std::iter::repeat_n(' ', left));
+        for g in span.styled_graphemes(Style::default()) {
+            out.push_str(g.symbol);
+        }
+        out.extend(std::iter::repeat_n(' ', right));
     }
+    out
+}
+
+/// Split a row of `text` (already padded to its cell width) around display
+/// column `off`, returning the cells left and right of the marker column.
+/// A wide glyph overlapping the marker is replaced by spaces on its other
+/// cells, keeping both sides at their original cell counts.
+pub(super) fn split_at_col(text: &str, off: usize) -> (String, String) {
+    let mut before = String::new();
+    let mut after = String::new();
+    let mut col = 0usize;
+    for g in Span::raw(text).styled_graphemes(Style::default()) {
+        let gw = g.symbol.cell_width() as usize;
+        let end = col + gw;
+        if end <= off {
+            before.push_str(g.symbol);
+        } else if col >= off + 1 {
+            after.push_str(g.symbol);
+        } else {
+            before.extend(std::iter::repeat_n(' ', off.saturating_sub(col)));
+            after.extend(std::iter::repeat_n(' ', end.saturating_sub(off + 1)));
+        }
+        col = end;
+    }
+    (before, after)
 }

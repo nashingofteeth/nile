@@ -14,7 +14,7 @@ use nle_core::timeline::{Segment as TimelineSegment, Track, TrackKind};
 use nle_core::track_label;
 use nle_core::{Seconds, secs_f64};
 
-use super::super::motion::{Viewport, on_boundary, truncate_label};
+use super::super::motion::{Viewport, display_width, on_boundary, split_at_col, truncate_label};
 use super::super::{App, Mode, clip_location, pool_strip_active, secs};
 use super::pool::render_pool_strip;
 
@@ -676,11 +676,9 @@ pub(crate) fn draw_track_row(
         let at_edge = (app.playhead - edge).abs() < 1e-9;
         let notch_style = Style::default().fg(if at_edge { Color::White } else { Color::Yellow });
         for (x0, text, style) in &cells {
-            let chars: Vec<char> = text.chars().collect();
             let off = (ph as usize).saturating_sub(*x0 as usize);
-            if ph >= *x0 && off < chars.len() {
-                let before: String = chars[..off].iter().collect();
-                let after: String = chars[off + 1..].iter().collect();
+            if ph >= *x0 && off < display_width(text) {
+                let (before, after) = split_at_col(text, off);
                 if !before.is_empty() {
                     spans.push(Span::styled(before, *style));
                 }

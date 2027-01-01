@@ -1,5 +1,17 @@
 use super::*;
 
+/// The full captured grid, for AGENTS.48 failure messages.
+fn grid(buf: &ratatui::buffer::Buffer) -> String {
+    (0..buf.area.height)
+        .map(|y| {
+            (0..buf.area.width)
+                .map(|x| buf[(x, y)].symbol().chars().next().unwrap_or(' '))
+                .collect::<String>()
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 // A blend's boundary is a bare colour change (no bar), while a hard
 // boundary keeps the left-aligned `▏` that lines up with the marker — a
 // dotted box glyph would read as permeable but sits mid-cell.
@@ -741,5 +753,107 @@ fn crop_keys_mode_marks_keyframes_on_the_marker_row() {
         "▏",
         "the playhead wins the shared column:\n{}",
         (0..60).map(|x| buf[(x, 2)].symbol()).collect::<String>()
+    );
+}
+
+// A wide-character label must still fill its exact cell range: truncation
+// and padding use display width, so dividers stay on the quantizer's cut
+// columns and mouse hit testing selects the same drawn segment.
+#[test]
+fn wide_text_labels_keep_cut_dividers_on_marker_col() {
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+    use ratatui::widgets::Block;
+    let mut p = asset_project();
+    let a = p.media[0].id;
+    let clip = |id| {
+        TimelineSegment::Clip(Clip {
+            id,
+            asset: a,
+            asset_in: Seconds::from_integer(0),
+            asset_out: Seconds::from_integer(2),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+            link: None,
+        })
+    };
+    p.timeline.tracks[0].segments = vec![
+        clip(1),
+        TimelineSegment::Text(nle_core::timeline::TextSegment {
+            id: 2,
+            duration: Seconds::from_integer(2),
+            text: "日本語テスト".into(),
+            style: nle_core::timeline::TextStyle::default(),
+        }),
+        clip(3),
+    ];
+    let mut app = App::new(p, temp_project_path("wide-label"));
+    app.playhead = 4.0; // the cut into clip #3
+    let width = 60u16;
+    let rect = Rect {
+        x: 0,
+        y: 0,
+        width,
+        height: 4,
+    };
+    let mut term = Terminal::new(TestBackend::new(width, 4)).unwrap();
+    term.draw(|f| render_timeline(f, rect, &app)).unwrap();
+    let buf = term.backend().buffer().clone();
+    let inner = Block::bordered().inner(rect);
+    let total = app.total();
+    let cut_col = |cut: f64| inner.x + marker_col(cut, total, inner.width);
+    let divider_cols: Vec<u16> = (0..width)
+        .filter(|&x| buf[(x, 1)].symbol() == "▏")
+        .collect();
+    let mut want = vec![cut_col(2.0), cut_col(4.0)];
+    want.sort_unstable();
+    assert_eq!(
+        divider_cols,
+        want,
+        "hard dividers stay on their cut columns:\n{}",
+        grid(&buf)
+    );
+    let marker_cols: Vec<u16> = (0..width)
+        .filter(|&x| buf[(x, 2)].symbol() == "▏")
+        .collect();
+    assert_eq!(
+        marker_cols,
+        vec![cut_col(4.0)],
+        "the marker row sits on the cut:\n{}",
+        grid(&buf)
+    );
+
+    // The drawn edge of clip #3 is also its click target.
+    let area = Rect::new(0, 0, 80, 24);
+    app.note_terminal_width(area.width);
+    let timeline = crate::tui::panels::frame_areas(area, &app).timeline;
+    let bar = Block::bordered().inner(timeline);
+    let view = app.timeline_viewport(bar.width);
+    let click_x = bar.x + view.col(4.0, bar.width);
+    let click = |kind| crossterm::event::MouseEvent {
+        kind,
+        column: click_x,
+        row: bar.y,
+        modifiers: crossterm::event::KeyModifiers::NONE,
+    };
+    use crate::tui::keys::mouse::handle_mouse;
+    use crossterm::event::{MouseButton, MouseEventKind};
+    assert!(
+        handle_mouse(
+            &mut app,
+            click(MouseEventKind::Down(MouseButton::Left)),
+            area
+        ),
+        "the drawn cut cell is selectable"
+    );
+    assert!(handle_mouse(
+        &mut app,
+        click(MouseEventKind::Up(MouseButton::Left)),
+        area
+    ));
+    assert_eq!(
+        crate::tui::keys::visual::selection(&app),
+        Some((0, 2, 2)),
+        "clicking the drawn clip #3 edge selects segment #3"
     );
 }
