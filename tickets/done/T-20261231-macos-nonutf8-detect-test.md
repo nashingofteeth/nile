@@ -20,5 +20,10 @@ Tighten the test cfg to `all(unix, not(target_os = "macos"))` and note why.
 
 ## Outcome
 
-Gated `detect_edits_non_utf8_path_lists_but_refuses_rebuild` off macOS with
-rationale; focused `behaviour_detect` passes (Linux).
+Branch `fix/macos-nonutf8-detect`, commit range `356e60ce..HEAD`. Gated
+`detect_edits_non_utf8_path_lists_but_refuses_rebuild` with
+`cfg(all(unix, not(target_os = "macos")))` and rationale. Focused
+`behaviour_detect` 5 passed, 0 failed, 0 ignored (Linux); fmt, tickets and diff
+checks pass. Residual risk: macOS no longer exercises non-UTF-8 detect-path
+coverage because APFS cannot create the fixture name; Linux/other Unix keeps
+it. Quick gate recorded below.
