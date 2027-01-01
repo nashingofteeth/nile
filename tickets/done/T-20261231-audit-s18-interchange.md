@@ -143,4 +143,5 @@ The S18 interchange audit (ATEM, OTIO, EDL and detection) found four issues:
     `cargo fmt --all -- --check`, `scripts/line-budget.sh`,
     `scripts/complexity-budget.sh`, `scripts/doc-budget.sh` (31 docs, 4,682
     lines), `scripts/standards.sh` (434 rules), `scripts/tickets.sh check` and
-    `git diff --check` pass. Quick gate was not rerun per review instruction.
+    `git diff --check` pass; quick gate (`scripts/check.sh --quick`): 5,123
+    passed, 0 failed, 0 ignored.
