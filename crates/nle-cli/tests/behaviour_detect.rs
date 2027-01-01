@@ -143,7 +143,9 @@ fn detect_edits_append_refuses_a_conflicting_fps() {
     );
 }
 
-#[cfg(unix)]
+// APFS rejects invalid-UTF-8 filenames (`EILSEQ`), so the fixture rename
+// cannot run on macOS; Linux/other Unix filesystems keep the coverage.
+#[cfg(all(unix, not(target_os = "macos")))]
 #[test]
 fn detect_edits_non_utf8_path_lists_but_refuses_rebuild() {
     use std::ffi::{OsStr, OsString};
