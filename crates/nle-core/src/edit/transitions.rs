@@ -12,7 +12,7 @@ use crate::time::{
 };
 use crate::timeline::{
     Clip, Effect, MAX_TIMELINE_SECONDS, Segment, Track, TrackKind, Transition, TransitionKind,
-    TransitionSource,
+    TransitionSource, checked_offset_of_source,
 };
 
 use super::util::{at_least_a_frame, checked_source_span, snap, stamp, track_at};
@@ -419,7 +419,8 @@ fn retime_outgoing_side(
                     detail: format!("clip #{} has no more tail", c.id),
                 });
             }
-            let left = c.timeline_offset_of(new_in);
+            let left = checked_offset_of_source(c.asset_in, c.speed, new_in)
+                .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
             if at_least_a_frame(project, &left).is_err() {
                 return Err(EditError::BlendNoHandle {
                     id: trans.id,
@@ -472,7 +473,8 @@ fn retime_incoming_side(
                     detail: format!("clip #{} has no more head", c.id),
                 });
             }
-            let right = c.duration() - c.timeline_offset_of(new_out);
+            let right = checked_offset_of_source(new_out, c.speed, c.asset_out)
+                .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
             if at_least_a_frame(project, &right).is_err() {
                 return Err(EditError::BlendNoHandle {
                     id: trans.id,

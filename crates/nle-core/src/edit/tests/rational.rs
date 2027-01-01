@@ -212,3 +212,50 @@ fn a_hostile_speed_extend_with_coprime_gap_and_playhead_refuses_instead_of_panic
         "tail extend across a coprime-denominator delta must be refused"
     );
 }
+
+/// A validated project may carry an extreme rational rate whose clip remains
+/// representable while the transition retime's side-offset math overflows.
+/// Retime must return a typed refusal rather than panicking in `Ratio`.
+#[test]
+fn retime_transition_refuses_a_hostile_denominator_instead_of_panicking() {
+    let d = 2_000_000_033i64;
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (a, _) = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset");
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        Segment::Clip(Clip {
+            id: 1,
+            asset: a,
+            asset_in: Seconds::new(1, 4_000_000_007),
+            asset_out: Seconds::new(1, d),
+            speed: Seconds::new(1, d),
+            effects: Vec::new(),
+            link: None,
+        }),
+        Segment::Transition(Transition {
+            id: 2,
+            dur: Seconds::from_integer(1),
+            kind: TransitionKind::Dissolve,
+            a: TransitionSource::Clip {
+                asset: a,
+                src_in: Seconds::new(1, d),
+                src_out: Seconds::new(2, d),
+                effects: Vec::new(),
+                owner: None,
+            },
+            b: TransitionSource::Black,
+        }),
+    ];
+    p.validate().expect("the hostile fixture passes validation");
+    p.invariants()
+        .expect("the hostile fixture passes invariants");
+    assert!(
+        matches!(
+            retime_transition_on(&p, 0, 0.5, Seconds::new(1, 30)),
+            Err(EditError::TooLong(_))
+        ),
+        "an overflowing retime side offset must be a typed refusal"
+    );
+}
