@@ -50,7 +50,13 @@ fn socket_backpressure_does_not_wedge_a_connection() {
     };
 
     let mut guard = ChildGuard(Some(spawn()));
-    let read_side = connect(Instant::now() + Duration::from_secs(5));
+    // Set the timeout before the server can close the stalled connection:
+    // macOS rejects `setsockopt(SO_RCVTIMEO)` with EINVAL once the socket has
+    // been shut down by the peer.
+    let mut read_side = connect(Instant::now() + Duration::from_secs(5));
+    read_side
+        .set_read_timeout(Some(Duration::from_millis(500)))
+        .expect("set read timeout on the stalled connection");
     let mut writer = read_side.try_clone().expect("clone socket");
     // Send far more than the writer queue and kernel buffer, never reading.
     std::thread::spawn(move || {
@@ -64,10 +70,6 @@ fn socket_backpressure_does_not_wedge_a_connection() {
     });
     // Let the blocked writer hit the socket write timeout and close.
     std::thread::sleep(Duration::from_millis(3200));
-    let mut read_side = read_side;
-    read_side
-        .set_read_timeout(Some(Duration::from_millis(500)))
-        .unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
     let mut buf = [0u8; 8192];
     let mut closed = false;
