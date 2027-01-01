@@ -355,6 +355,27 @@ fn every_parse_verb_is_listed_in_command_help() {
 
 #[test]
 #[cfg(feature = "tui")]
+fn split_help_names_the_tui_cut_key() {
+    let root = Cli::command();
+    let split = root
+        .find_subcommand("split")
+        .expect("Cli has a split subcommand");
+    let about = split
+        .get_about()
+        .map(|about| about.to_string())
+        .unwrap_or_default();
+    assert!(
+        about.contains("TUI `c`"),
+        "split help must name the TUI cut key `c`: {about}"
+    );
+    assert!(
+        !about.contains("TUI `s`"),
+        "split help must not name `s` (the sequence switcher): {about}"
+    );
+}
+
+#[test]
+#[cfg(feature = "tui")]
 fn command_help_entries_parse_the_shorthand() {
     let help = command_help_verbs();
     assert!(help.contains("trim-in"), "{help:?}");
