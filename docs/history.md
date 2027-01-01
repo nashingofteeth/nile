@@ -436,7 +436,7 @@ below.)
 - **Editing:** timeline↔source deltas scale by speed
   (`checked_source_span`/`checked_source_edge`, or
   `Clip::source_at`/`timeline_offset_of`); a speed change **always ripples**
-  (`set_speed` / `:speed` / `nile speed`, and the `R` key) and lands the new
+  (`set_speed` / `:speed` / `nile speed`, and the `r` key) and lands the new
   duration on the frame grid, storing the rate that fits (`source / duration`)
   with the source span untouched.
 - **Repair:** `nile purge-stumps [--track N]` / `:purge` drops sub-frame stumps

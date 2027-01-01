@@ -307,3 +307,70 @@ fn retime_incoming_side_refuses_a_hostile_denominator_instead_of_panicking() {
         "an overflowing incoming retime offset must be a typed refusal"
     );
 }
+
+/// Speed boundaries are defined once: transition-side rates use
+/// `TransitionSource::checked_rate`, timeline→source spans use
+/// `checked_source_span`, and TUI extend planning uses
+/// `checked_offset_of_source` (covered in the TUI extend tests). This pins
+/// the source-level invariant that keeps the definitions from drifting.
+#[test]
+fn speed_crossings_route_through_the_named_helpers() {
+    let speed = include_str!("../speed.rs");
+    assert!(speed.contains(".checked_rate(old_dur)"));
+    assert!(!speed.contains("checked_div(\n                &checked_sub(src_out, src_in)"));
+    assert!(!speed.contains("checked_mul(&new_dur, &rate)"));
+    let clamp = include_str!("../clamp.rs");
+    assert!(clamp.contains(".checked_rate(old_dur)"));
+    let delete = include_str!("../clip/delete.rs");
+    assert!(delete.contains(".checked_rate(t.dur)"));
+    for (name, src) in [
+        (
+            "speed_audio.rs",
+            include_str!("../../action/run/linked/speed_audio.rs"),
+        ),
+        (
+            "blend_audio.rs",
+            include_str!("../../action/run/linked/blend_audio.rs"),
+        ),
+        ("otio.rs", include_str!("../../otio.rs")),
+    ] {
+        assert!(src.contains("checked_source_span("), "{name}");
+        for raw in [
+            "&clip.speed)",
+            "&old.speed)",
+            "&current.speed)",
+            "&left.speed)",
+            "&right.speed)",
+        ] {
+            assert!(
+                !src.contains(raw),
+                "{name} still has a raw speed crossing: {raw}"
+            );
+        }
+    }
+    let otio = include_str!("../../otio.rs");
+    assert!(!otio.contains("checked_mul(&dur, &speed)"));
+    let transitions = include_str!("../transitions.rs");
+    assert!(transitions.contains("checked_timeline_span("));
+    for raw in [
+        "checked_mul(&dur, &rate)",
+        "checked_mul(&tr.dur, &rate)",
+        "checked_mul(&start_shift, &rate)",
+    ] {
+        assert!(
+            !transitions.contains(raw),
+            "transitions.rs still scales a span by speed directly: {raw}"
+        );
+    }
+    let blend = include_str!("../trim/blend.rs");
+    assert!(blend.contains("checked_timeline_span("));
+    assert!(!blend.contains("checked_mul(&blend.dur, &rate)"));
+    let otio_export = include_str!("../../otio_export.rs");
+    assert!(otio_export.contains(".checked_rate(tr.dur)"));
+    assert!(!otio_export.contains("checked_div(&a_span, &tr.dur)"));
+    assert!(!otio_export.contains("checked_div(&b_span, &tr.dur)"));
+    assert!(!otio_export.contains("checked_mul(&b_rate, &out_offset)"));
+    let model = include_str!("../../timeline/model.rs");
+    assert!(model.contains(".checked_rate(t.dur)"));
+    assert!(!model.contains("checked_div(&span, &t.dur)"));
+}

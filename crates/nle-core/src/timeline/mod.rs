@@ -56,7 +56,8 @@ pub use keyframe::{
 };
 pub use model::{
     Clip, Gap, Segment, Transition, TransitionKind, TransitionSource, checked_offset_of_source,
-    checked_source_time, clip_position, clip_source_span, offset_of_source, source_time,
+    checked_source_span, checked_source_time, clip_position, clip_source_span, offset_of_source,
+    source_time,
 };
 pub use text::{MAX_TEXT_BYTES, Rgb, TextAlign, TextPosition, TextSegment, TextStyle};
 pub use track::{Timeline, Track, TrackKind};

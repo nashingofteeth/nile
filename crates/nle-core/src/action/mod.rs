@@ -520,7 +520,7 @@ pub enum Action {
         /// Id of the annotation.
         id: u32,
     },
-    /// Retime a clip; the track ripples to fit (`R`, `:speed`). `rate` is the
+    /// Retime a clip; the track ripples to fit (`r`, `:speed`). `rate` is the
     /// model rate (1 = normal); the front-ends take a percentage.
     SetSpeed {
         /// 0-based track index.

@@ -1,6 +1,6 @@
 use super::*;
 
-use nle_core::time::checked_div;
+use nle_core::timeline::checked_offset_of_source;
 
 pub(crate) fn plan_extend(
     project: &Project,
@@ -117,8 +117,9 @@ struct ClipPlanFields {
 }
 
 /// The clip-plan bounds/material/exact-preview half of `plan_for_armed`.
-/// Source↔timeline crossings use exact rational seconds (`checked_div` of
-/// source by the clip rate), converting to f64 only for the UI bounds.
+/// Source↔timeline crossings use exact rational seconds
+/// (`checked_offset_of_source` from source zero), converting to f64 only for
+/// the UI bounds.
 #[allow(clippy::too_many_arguments)]
 fn clip_plan_fields(
     asset: &nle_core::Asset,
@@ -136,7 +137,7 @@ fn clip_plan_fields(
         return Err("clip speed must be positive".to_string());
     }
     let timeline_of = |source: &Seconds| -> Result<Seconds, String> {
-        checked_div(source, &speed)
+        checked_offset_of_source(zero, speed, *source)
             .ok_or_else(|| "clip rate or source span is too large".to_string())
     };
     let dur_opt = asset.duration();
@@ -217,7 +218,7 @@ fn clip_preview(
         Some(d) => {
             let src_at_edge =
                 blend_edge_source(track, idx, edge, head).unwrap_or(if head { ain } else { aout });
-            let span = checked_div(&src_at_edge, &speed)
+            let span = checked_offset_of_source(zero, speed, src_at_edge)
                 .ok_or_else(|| "clip rate or source span is too large".to_string())?;
             let edge_exact = Seconds::approximate_float(edge)
                 .ok_or_else(|| "extend edge is not representable".to_string())?;

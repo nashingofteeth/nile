@@ -4,12 +4,11 @@
 
 use crate::project::Project;
 use crate::time::{
-    Seconds, checked_add, checked_div, checked_frames_to_seconds, checked_mul, checked_sub,
-    format_seconds, whole_frames,
+    Seconds, checked_add, checked_frames_to_seconds, checked_sub, format_seconds, whole_frames,
 };
 use crate::timeline::{
     Clip, Gap, Segment, Track, Transition, TransitionSource, checked_offset_of_source,
-    checked_source_time, source_time,
+    checked_source_span, checked_source_time, source_time,
 };
 
 /// Snap one clip's media-clamped out-point onto the frame grid, keeping the
@@ -67,28 +66,28 @@ fn clamp_transition_side(
     media: &dyn Fn(u32) -> Option<Seconds>,
     keep_out: bool,
 ) -> SideClamp {
-    let TransitionSource::Clip {
-        asset,
-        src_in,
-        src_out,
-        ..
-    } = side
-    else {
+    let TransitionSource::Clip { asset, .. } = side else {
         return SideClamp::Kept;
     };
     let Some(d) = media(*asset) else {
         return SideClamp::Kept;
     };
     let zero = Seconds::from_integer(0);
-    let (old_in, old_out) = (*src_in, *src_out);
+    let (old_in, old_out) = match side {
+        TransitionSource::Clip {
+            src_in, src_out, ..
+        } => (*src_in, *src_out),
+        TransitionSource::Black => unreachable!("matched a clip side above"),
+    };
     // A side already wholly past the media has no overlap to preserve; the
     // transition is dropped rather than resurrected inside the file.
     if old_out.min(d) <= old_in.max(zero) {
         return SideClamp::Outside;
     }
     let span = checked_sub(&old_out, &old_in).unwrap_or(zero);
-    let target_span = checked_div(&span, &old_dur)
-        .and_then(|rate| checked_mul(&rate, &new_dur))
+    let target_span = side
+        .checked_rate(old_dur)
+        .and_then(|rate| checked_source_span(new_dur, rate))
         .unwrap_or(span);
     // The media length caps the span when the side was already out of bounds.
     let target_span = if target_span > d { d } else { target_span };
@@ -117,6 +116,12 @@ fn clamp_transition_side(
         return SideClamp::Outside;
     }
     let clamped = new_in != old_in || new_out != old_out;
+    let TransitionSource::Clip {
+        src_in, src_out, ..
+    } = side
+    else {
+        unreachable!("matched a clip side above")
+    };
     *src_in = new_in;
     *src_out = new_out;
     if clamped {

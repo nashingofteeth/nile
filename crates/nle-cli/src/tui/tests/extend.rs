@@ -829,3 +829,18 @@ fn extend_frame_step_seeks_the_preview_clock() {
         "frame-step maps through the preview clock, not timeline coords: {calls:?}"
     );
 }
+
+/// Extend planning crosses the source boundary through the one checked
+/// offset helper, not a raw `checked_div(source, speed)`.
+#[test]
+fn extend_plan_crosses_the_source_boundary_through_the_checked_helper() {
+    let src = include_str!("../keys/extend/plan.rs");
+    assert!(
+        src.contains("checked_offset_of_source"),
+        "extend plan must route source↔timeline crossings through checked_offset_of_source"
+    );
+    assert!(
+        !src.contains("checked_div("),
+        "extend plan must not divide source by speed directly"
+    );
+}

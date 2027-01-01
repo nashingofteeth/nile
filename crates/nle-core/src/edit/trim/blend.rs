@@ -1,8 +1,11 @@
 //! Trims at or beside a transition: the blend moves, never a gap.
 
 use crate::project::Project;
-use crate::time::{Seconds, checked_add, checked_mul, checked_sub};
-use crate::timeline::{Clip, MAX_TIMELINE_SECONDS, Segment, Transition, TransitionSource};
+use crate::time::{Seconds, checked_add, checked_sub};
+use crate::timeline::{
+    Clip, MAX_TIMELINE_SECONDS, Segment, Transition, TransitionSource,
+    checked_source_span as checked_timeline_span,
+};
 
 use super::super::transitions::{ensure_blend_fits, move_blend_edge, transition_only_span};
 use super::super::util::{at_least_a_frame, checked_source_span, stamp, track_at};
@@ -366,7 +369,8 @@ fn tracked_ripple_side(
     let rate = side
         .checked_rate(blend.dur)
         .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
-    let span = checked_mul(&blend.dur, &rate).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+    let span =
+        checked_timeline_span(blend.dur, rate).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
     let tracked = if out {
         TransitionSource::Clip {
             asset: *asset,

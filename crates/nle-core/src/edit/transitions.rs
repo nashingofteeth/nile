@@ -12,7 +12,7 @@ use crate::time::{
 };
 use crate::timeline::{
     Clip, Effect, MAX_TIMELINE_SECONDS, Segment, Track, TrackKind, Transition, TransitionKind,
-    TransitionSource, checked_offset_of_source,
+    TransitionSource, checked_offset_of_source, checked_source_span as checked_timeline_span,
 };
 
 use super::util::{at_least_a_frame, checked_source_span, snap, stamp, track_at};
@@ -721,13 +721,13 @@ pub(super) fn move_blend_edge(
             let mut moved_in = src_in;
             let mut moved_out = src_out;
             if left {
-                let shift = checked_mul(&start_shift, &rate)
+                let shift = checked_timeline_span(start_shift, rate)
                     .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
                 moved_in =
                     checked_add(&src_in, &shift).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
             } else {
-                let span =
-                    checked_mul(&dur, &rate).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+                let span = checked_timeline_span(dur, rate)
+                    .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
                 moved_out =
                     checked_add(&src_in, &span).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
             }
@@ -752,7 +752,8 @@ pub(super) fn move_blend_edge(
             },
             Some(rate),
         ) => {
-            let span = checked_mul(&dur, &rate).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+            let span =
+                checked_timeline_span(dur, rate).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
             let (moved_in, moved_out) = if left {
                 (
                     checked_sub(&src_out, &span).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?,
@@ -858,8 +859,8 @@ pub(super) fn shift_blend_side(
             Some(rate),
         ) = (&tr.a, clip_side_rate(&tr.a, tr.dur)?)
         {
-            let span =
-                checked_mul(&tr.dur, &rate).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+            let span = checked_timeline_span(tr.dur, rate)
+                .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
             out.a = TransitionSource::Clip {
                 asset: *asset,
                 src_in: edge_source,
@@ -879,7 +880,8 @@ pub(super) fn shift_blend_side(
         Some(rate),
     ) = (&tr.b, clip_side_rate(&tr.b, tr.dur)?)
     {
-        let span = checked_mul(&tr.dur, &rate).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+        let span =
+            checked_timeline_span(tr.dur, rate).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
         out.b = TransitionSource::Clip {
             asset: *asset,
             src_in: checked_sub(&edge_source, &span)
