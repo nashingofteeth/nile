@@ -15,6 +15,9 @@ pub(crate) use media::MediaCmd;
 mod action;
 pub(crate) use action::ActionCmd;
 
+mod skill;
+pub(crate) use skill::SkillCmd;
+
 mod annotation;
 pub(crate) use annotation::AnnotationCmd;
 
@@ -509,6 +512,11 @@ pub(crate) enum Cmd {
     Action {
         #[command(subcommand)]
         action: ActionCmd,
+    },
+    /// Print or install the bundled agent operator skill
+    Skill {
+        #[command(subcommand)]
+        action: SkillCmd,
     },
     /// Notes, markers and render expectations
     Annotation {

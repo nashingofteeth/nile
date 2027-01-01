@@ -28,6 +28,7 @@ pub(crate) mod media;
 pub(crate) mod project;
 pub(crate) mod schedule;
 pub(crate) mod sheet;
+pub(crate) mod skill;
 pub(crate) mod still;
 pub(crate) mod transcribe;
 pub(crate) mod transcript;

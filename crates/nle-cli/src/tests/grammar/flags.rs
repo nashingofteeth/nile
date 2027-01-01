@@ -92,6 +92,10 @@ fn every_action_verb_flag_is_pinned_on_its_own_verb() {
         ("annotation ls", "read-only annotation listing"),
         ("annotation check", "render-report check, not an edit"),
         ("action", "protocol batch front door and action catalog"),
+        (
+            "skill",
+            "print/install the bundled host-agent operator skill",
+        ),
     ];
 
     // Root-level global args; clap propagates them into every subcommand.
