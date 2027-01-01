@@ -18,7 +18,7 @@ work camera only when that camera actually shows visible work.
 
 ## Acceptance
 
-- `cargo test -p clip-expert judge::backstops` covers silent-face re-angle to
+- [x] `cargo test -p clip-expert judge::backstops` covers silent-face re-angle to
   visible work, active-face hold, absence of activity data (leave alone), and
   no-visible-work fallback (never cut to an empty work shot).
 
