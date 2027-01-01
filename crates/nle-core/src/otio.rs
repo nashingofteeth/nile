@@ -45,9 +45,6 @@ pub enum OtioError {
     /// The timeline has no tracks.
     #[error("timeline has no tracks")]
     NoTracks,
-    /// The timeline has no video track.
-    #[error("timeline has no video track")]
-    NoVideo,
     /// A track or item is structurally invalid.
     #[error("track {track}: malformed {what}")]
     Malformed {
@@ -252,8 +249,8 @@ pub fn parse(input: &str) -> Result<OtioDoc, OtioError> {
         }
         tracks.push(OtioTrack { kind, muted, items });
     }
-    if tracks.iter().all(|t| t.kind != TrackKind::Video) {
-        return Err(OtioError::NoVideo);
+    if tracks.is_empty() {
+        return Err(OtioError::NoTracks);
     }
     Ok(OtioDoc {
         title,
@@ -915,6 +912,12 @@ pub fn build_resolved(
             sync: true,
             segments,
         });
+    }
+    // An audio-only document exports an empty V1 plus its audio tracks; parse
+    // skips the empty track, so build restores the model's required empty base
+    // video track (the same shape an audio-only EDL builds).
+    if !tracks.iter().any(|track| track.kind == TrackKind::Video) {
+        tracks.insert(0, Track::new(TrackKind::Video));
     }
     Ok(Timeline { tracks })
 }

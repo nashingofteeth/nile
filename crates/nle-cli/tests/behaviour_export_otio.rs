@@ -150,6 +150,50 @@ fn export_otio_round_trips_through_import_otio() {
 }
 
 #[test]
+fn export_otio_round_trips_an_audio_only_timeline() {
+    let s = Sandbox::new();
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    p.video = Some(nle_core::VideoSettings {
+        width: 320,
+        height: 240,
+    });
+    let (asset, _) = p
+        .add_asset(
+            s.file("audio_only.m4a"),
+            nle_core::testing::Probe::new()
+                .audio_only()
+                .duration("2")
+                .build(),
+        )
+        .expect("audio asset");
+    let audio = p.timeline.add_track(nle_core::timeline::TrackKind::Audio);
+    p.timeline.tracks[audio].segments = vec![nle_core::timeline::Segment::Clip(
+        nle_core::Clip::new(1, asset, Seconds::from_integer(0), Seconds::from_integer(1)),
+    )];
+    p.save(&s.file(P)).expect("save audio-only project");
+    let before = show_timeline(&s, P);
+
+    s.ok(&["export-otio", "out.otio"]);
+    let doc: Value = serde_json::from_str(&s.read("out.otio")).unwrap();
+    let tracks = doc["tracks"]["children"].as_array().unwrap();
+    assert_eq!(tracks[0]["kind"], "Video");
+    assert!(tracks[0]["children"].as_array().unwrap().is_empty());
+    assert_eq!(tracks[1]["kind"], "Audio");
+
+    s.ok_on(
+        "round.json",
+        &["import-otio", "out.otio", "--size", "320x240"],
+    );
+    let after = show_timeline(&s, "round.json");
+    assert_eq!(
+        normalized_tracks(&after),
+        normalized_tracks(&before),
+        "an audio-only timeline round-trips export-otio -> import-otio with its empty base video track"
+    );
+}
+
+#[test]
 fn export_otio_offsets_ranges_by_the_media_start_timecode() {
     let s = Sandbox::new();
     s.ok(&["init", "--force"]);
