@@ -98,9 +98,7 @@ fn skill_references_are_bundled() {
     let mut seen = 0;
     while let Some(at) = rest.find("references/") {
         let after = &rest[at..];
-        let stop = after
-            .find(|c: char| c == '`' || c == ')' || c == ' ' || c == '\n')
-            .unwrap_or(after.len());
+        let stop = after.find(['`', ')', ' ', '\n']).unwrap_or(after.len());
         let path = &after[..stop];
         assert!(
             bundled.contains(path),
