@@ -26,4 +26,5 @@ Branch `fix/macos-nonutf8-detect`, commit range `356e60ce..HEAD`. Gated
 `behaviour_detect` 5 passed, 0 failed, 0 ignored (Linux); fmt, tickets and diff
 checks pass. Residual risk: macOS no longer exercises non-UTF-8 detect-path
 coverage because APFS cannot create the fixture name; Linux/other Unix keeps
-it. Quick gate recorded below.
+it.
+- Quick gate (`scripts/check.sh --quick`): 5,178 passed, 0 failed, 0 ignored.
