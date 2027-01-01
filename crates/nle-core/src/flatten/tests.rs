@@ -138,8 +138,8 @@ fn transition(id: u32, asset: u32) -> Segment {
         kind: TransitionKind::Dissolve,
         a: TransitionSource::Clip {
             asset,
-            src_in: secs(0),
-            src_out: secs(1),
+            src_in: secs(2),
+            src_out: secs(3),
             effects: Vec::new(),
             owner: None,
         },
@@ -150,6 +150,33 @@ fn transition(id: u32, asset: u32) -> Segment {
             effects: Vec::new(),
             owner: None,
         },
+    })
+}
+
+fn flat_project_invariants(
+    p: &Project,
+    flat: &FlattenedTimeline,
+) -> Result<(), crate::project::InvariantError> {
+    let mut out = p.clone();
+    let root = out.sequence_mut(1).expect("root");
+    root.timeline = flat.timeline.clone();
+    root.playhead = secs(0);
+    out.invariants()
+}
+
+fn full_fade_owner(asset: u32) -> Segment {
+    Segment::Transition(Transition {
+        id: 2,
+        dur: secs(1),
+        kind: TransitionKind::Dissolve,
+        a: TransitionSource::Clip {
+            asset,
+            src_in: secs(0),
+            src_out: secs(1),
+            effects: Vec::new(),
+            owner: Some(5),
+        },
+        b: TransitionSource::Black,
     })
 }
 
@@ -604,6 +631,7 @@ fn invalid_and_out_of_bounds_windows_are_rejected() {
         flatten_sequence(&p, 1, Some((secs(0), secs(10)))).unwrap_err(),
         FlattenError::WindowOutOfBounds {
             sequence: 1,
+            segment: None,
             start: secs(0),
             end: secs(10),
             length: secs(4),
@@ -615,6 +643,7 @@ fn invalid_and_out_of_bounds_windows_are_rejected() {
         flatten_sequence(&p, 1, None).unwrap_err(),
         FlattenError::WindowOutOfBounds {
             sequence: child,
+            segment: Some(2),
             start: secs(0),
             end: secs(9),
             length: secs(2),
@@ -633,142 +662,6 @@ fn invalid_and_out_of_bounds_windows_are_rejected() {
         flatten_sequence(&p, 1, None).unwrap_err(),
         FlattenError::InvalidWindow { .. }
     ));
-}
-
-#[test]
-fn settings_mismatch_is_refused_per_field_and_matches_flatten() {
-    let (mut p, asset) = base_project();
-    let build = |p: &mut Project, mutate: &dyn Fn(&mut crate::project::Sequence)| {
-        let c = new_child(p, "Check");
-        set_sequence_tracks(p, c, vec![video_track(vec![clip(1, asset, 0, 2)])]);
-        mutate(p.sequence_mut(c).expect("sequence"));
-        set_root_tracks(p, vec![video_track(vec![nested(2, c, 0, 2)])]);
-    };
-
-    let check = |mutate: &dyn Fn(&mut crate::project::Sequence), field: &'static str| {
-        let mut project = p.clone();
-        build(&mut project, mutate);
-        let target = project.sequences.last().expect("child").id;
-        assert_eq!(
-            flatten_sequence(&project, 1, None).unwrap_err(),
-            FlattenError::SettingsMismatch {
-                sequence: target,
-                field,
-            }
-        );
-    };
-
-    check(&|s| s.fps = Some(secs(24)), "fps");
-    check(
-        &|s| {
-            s.video = Some(VideoSettings {
-                width: 640,
-                height: 360,
-            })
-        },
-        "video",
-    );
-    check(&|s| s.fit = Fit::Contain, "fit");
-    check(&|s| s.audio.normalize = true, "audio");
-    check(&|s| s.audio_source = AudioSource::Tracks, "audio_source");
-    check(&|s| s.export_preset = ExportPreset::Max, "export_preset");
-
-    let default_child = new_child(&mut p, "Same");
-    set_sequence_tracks(
-        &mut p,
-        default_child,
-        vec![video_track(vec![clip(1, asset, 0, 2)])],
-    );
-    set_root_tracks(
-        &mut p,
-        vec![video_track(vec![nested(2, default_child, 0, 2)])],
-    );
-    flatten_sequence(&p, 1, None).expect("matching defaults flatten");
-
-    // Transitive mismatch: root matches middle, middle differs from leaf.
-    let middle = new_child(&mut p, "Middle");
-    let leaf = new_child(&mut p, "Leaf");
-    p.sequence_mut(leaf).unwrap().fps = Some(secs(24));
-    set_sequence_tracks(&mut p, leaf, vec![video_track(vec![clip(1, asset, 0, 2)])]);
-    set_sequence_tracks(
-        &mut p,
-        middle,
-        vec![video_track(vec![nested(1, leaf, 0, 2)])],
-    );
-    set_root_tracks(&mut p, vec![video_track(vec![nested(1, middle, 0, 2)])]);
-    assert_eq!(
-        flatten_sequence(&p, 1, None).unwrap_err(),
-        FlattenError::SettingsMismatch {
-            sequence: leaf,
-            field: "fps",
-        }
-    );
-}
-
-#[test]
-fn windowed_leaves_keep_speed_text_and_adjustment_semantics() {
-    let (mut p, asset) = base_project();
-    set_root_tracks(
-        &mut p,
-        vec![video_track(vec![
-            speed_clip(1, asset, 2, 8, secs(2)),
-            Segment::Text(TextSegment {
-                id: 2,
-                duration: secs(2),
-                text: "title".to_string(),
-                style: TextStyle::default(),
-            }),
-            Segment::Adjustment(AdjustmentSegment {
-                id: 3,
-                duration: secs(2),
-                effects: Vec::new(),
-            }),
-        ])],
-    );
-
-    let flat = flatten_sequence(&p, 1, Some((secs(1), secs(6)))).expect("flatten");
-    assert_flat(&flat);
-    let track = &flat.timeline.tracks[0];
-    assert_eq!(segment_durations(track), vec![secs(2), secs(2), secs(1)]);
-    // 2x clip timeline [0,3) sliced [1,3): source advances 2 per timeline sec.
-    assert_eq!(clip_source(&track.segments[0]), (secs(4), secs(8)));
-    match &track.segments[0] {
-        Segment::Clip(c) => assert_eq!(c.speed, secs(2)),
-        _ => unreachable!(),
-    }
-    let clip_id = match &track.segments[0] {
-        Segment::Clip(c) => c.id,
-        _ => unreachable!(),
-    };
-    let text_id = match &track.segments[1] {
-        Segment::Text(t) => t.id,
-        _ => unreachable!(),
-    };
-    let adjustment_id = match &track.segments[2] {
-        Segment::Adjustment(a) => a.id,
-        _ => unreachable!(),
-    };
-    assert_eq!(
-        flat.origins[&clip_id],
-        SegmentOrigin {
-            sequence: 1,
-            segment: 1
-        }
-    );
-    assert_eq!(
-        flat.origins[&text_id],
-        SegmentOrigin {
-            sequence: 1,
-            segment: 2
-        }
-    );
-    assert_eq!(
-        flat.origins[&adjustment_id],
-        SegmentOrigin {
-            sequence: 1,
-            segment: 3
-        }
-    );
 }
 
 #[test]
@@ -815,3 +708,134 @@ fn transition_owner_ids_are_remapped_to_fresh_ids_with_origins() {
         }
     );
 }
+
+#[test]
+fn flatten_keeps_transition_adjacency_invariants() {
+    let (mut p, asset) = base_project();
+    let child = new_child(&mut p, "Child");
+    set_sequence_tracks(&mut p, child, vec![video_track(vec![clip(1, asset, 0, 2)])]);
+    set_root_tracks(
+        &mut p,
+        vec![video_track(vec![
+            full_fade_owner(asset),
+            nested(3, child, 0, 2),
+        ])],
+    );
+    p.invariants().expect("root fixture is valid");
+
+    // Child clip directly after a Black transition side would break
+    // transition adjacency; refuse typed instead of emitting invalid output.
+    let err = flatten_sequence(&p, 1, None).unwrap_err();
+    assert!(
+        matches!(err, FlattenError::TransitionAdjacency { sequence: 1, .. }),
+        "{err:?}"
+    );
+    assert!(
+        err.to_string()
+            .contains("transition side b is black beside clip"),
+        "{err}"
+    );
+
+    // A leading gap keeps adjacency valid and the flattened project passes the
+    // full shared invariant checker.
+    let child_gap = new_child(&mut p, "ChildGap");
+    set_sequence_tracks(
+        &mut p,
+        child_gap,
+        vec![video_track(vec![gap(1), clip(1, asset, 0, 1)])],
+    );
+    set_root_tracks(
+        &mut p,
+        vec![video_track(vec![
+            full_fade_owner(asset),
+            nested(3, child_gap, 0, 2),
+        ])],
+    );
+    p.invariants().expect("gap fixture is valid");
+    let flat = flatten_sequence(&p, 1, None).expect("adjacent gap is valid");
+    assert_flat(&flat);
+    flat_project_invariants(&p, &flat).expect("flattened output passes project invariants");
+}
+
+#[test]
+fn empty_child_extras_are_omitted_or_precisely_documented() {
+    let (mut p, asset) = base_project();
+    let child = new_child(&mut p, "Child");
+    set_sequence_tracks(
+        &mut p,
+        child,
+        vec![
+            video_track(vec![clip(1, asset, 0, 2)]),
+            video_track(vec![gap(2), clip(2, asset, 0, 2)]),
+            audio_track(vec![gap(2), clip(3, asset, 0, 2)]),
+        ],
+    );
+    set_root_tracks(&mut p, vec![video_track(vec![nested(4, child, 0, 2)])]);
+
+    let flat = flatten_sequence(&p, 1, None).expect("flatten");
+    assert_flat(&flat);
+    assert_eq!(
+        flat.timeline.tracks.len(),
+        1,
+        "window-empty extra video/audio tracks must be omitted"
+    );
+    assert_eq!(segment_durations(&flat.timeline.tracks[0]), vec![secs(2)]);
+    assert_eq!(flat.origins.len(), 1);
+    assert_eq!(
+        flat.origins.values().next().copied(),
+        Some(SegmentOrigin {
+            sequence: child,
+            segment: 1
+        })
+    );
+}
+
+#[test]
+fn overflowing_nested_window_is_invalid_window() {
+    let (mut p, asset) = base_project();
+    let child = new_child(&mut p, "Child");
+    set_sequence_tracks(&mut p, child, vec![video_track(vec![clip(1, asset, 0, 1)])]);
+    let huge = Segment::Sequence(NestedSequence::new(
+        2,
+        child,
+        Seconds::new(i64::MIN, 1),
+        Seconds::new(i64::MAX, 1),
+    ));
+    set_root_tracks(&mut p, vec![video_track(vec![huge.clone()])]);
+
+    let err = flatten_sequence(&p, 1, None).unwrap_err();
+    assert!(
+        matches!(
+            err,
+            FlattenError::InvalidWindow {
+                sequence,
+                segment: Some(2),
+                ..
+            } if sequence == child
+        ),
+        "{err:?}"
+    );
+    assert!(
+        err.to_string().contains(&format!("sequence #{child}")),
+        "{err}"
+    );
+    assert!(err.to_string().contains("segment #2"), "{err}");
+
+    let mut muted = video_track(vec![huge]);
+    muted.muted = true;
+    set_root_tracks(&mut p, vec![muted]);
+    let err = flatten_sequence(&p, 1, None).unwrap_err();
+    assert!(
+        matches!(
+            err,
+            FlattenError::InvalidWindow {
+                sequence,
+                segment: Some(2),
+                ..
+            } if sequence == child
+        ),
+        "{err:?}"
+    );
+}
+
+mod review;

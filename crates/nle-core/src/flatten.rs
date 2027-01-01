@@ -21,10 +21,19 @@
 //! - on an audio track, the first child audio track inlines into the parent
 //!   slot and extra child audio tracks are emitted the same way; child video
 //!   tracks are ignored because an audio track is sound-only;
+//! - extra child tracks whose window content is entirely gaps are omitted
+//!   (never emitted as full-length all-gap tracks);
 //! - a muted track contributes nothing: a muted child base track becomes a
 //!   gap at the slot, muted extra child tracks are omitted, and a muted parent
 //!   track replaces the nested slot with a gap and omits all extras (its own
 //!   clips stay on the muted track).
+//!
+//! Transition adjacency is kept safe deterministically: if inlining a child
+//! base would leave a transition with an invalid neighbour (for example a
+//! child clip directly after a Black-sided blend, or a full-fade owner beside
+//! a clip that breaks transition invariants), flattening refuses with
+//! [`FlattenError::TransitionAdjacency`] instead of returning a timeline that
+//! fails `Project::invariants`.
 
 use std::collections::BTreeMap;
 
@@ -94,10 +103,13 @@ pub enum FlattenError {
         path: Vec<u32>,
     },
     /// A window is negative, empty or overflows exact time arithmetic.
-    #[error("invalid window {start}..{end} for sequence #{sequence}: {detail}")]
+    #[error("invalid window {start}..{end} for sequence #{sequence}{}: {detail}", segment_suffix(*segment))]
     InvalidWindow {
         /// Sequence whose timeline the window addresses.
         sequence: u32,
+        /// Nested segment id when this is a nested window; `None` for a root
+        /// call window.
+        segment: Option<u32>,
         /// Window start in seconds.
         start: Seconds,
         /// Window end in seconds.
@@ -106,10 +118,13 @@ pub enum FlattenError {
         detail: &'static str,
     },
     /// A window extends past the referenced timeline's end.
-    #[error("window {start}..{end} exceeds sequence #{sequence} length {length}")]
+    #[error("window {start}..{end} exceeds sequence #{sequence} length {length}{}", segment_suffix(*segment))]
     WindowOutOfBounds {
         /// Sequence whose timeline the window addresses.
         sequence: u32,
+        /// Nested segment id when this is a nested window; `None` for a root
+        /// call window.
+        segment: Option<u32>,
         /// Window start in seconds.
         start: Seconds,
         /// Window end in seconds.
@@ -143,6 +158,14 @@ pub enum FlattenError {
         sequence: u32,
         /// Setting field name.
         field: &'static str,
+    },
+    /// Flattening would leave a transition with an invalid neighbour.
+    #[error("sequence #{sequence}: flattened transition adjacency invalid: {detail}")]
+    TransitionAdjacency {
+        /// Sequence whose track would violate transition adjacency.
+        sequence: u32,
+        /// Invariant detail naming the transition side.
+        detail: String,
     },
     /// Exact rational arithmetic overflowed while aligning flattened content.
     #[error("sequence #{sequence}: {detail}")]
@@ -179,6 +202,7 @@ pub fn flatten_sequence(
     let root = project
         .sequence(sequence)
         .ok_or(FlattenError::MissingSequence(sequence))?;
+    validate_timeline_nested_windows(&root.timeline)?;
     let root_len = checked_timeline_end(&root.timeline, sequence)?;
     let (sliced, out_len) = match window {
         None => (None, root_len),
@@ -186,6 +210,7 @@ pub fn flatten_sequence(
             validate_window(sequence, start, end, root_len)?;
             let length = checked_sub(&end, &start).ok_or(FlattenError::InvalidWindow {
                 sequence,
+                segment: None,
                 start,
                 end,
                 detail: "window length overflows",
@@ -247,6 +272,14 @@ impl Resolver<'_> {
             output.push(flat);
             output.extend(extras);
         }
+        for (ti, track) in output.iter().enumerate() {
+            crate::project::check_track_transitions(&track.segments).map_err(|error| {
+                FlattenError::TransitionAdjacency {
+                    sequence,
+                    detail: format!("track {ti}: {error}"),
+                }
+            })?;
+        }
         Ok(output)
     }
 
@@ -261,16 +294,17 @@ impl Resolver<'_> {
         let mut extras = Vec::new();
         let mut offset = Seconds::from_integer(0);
         for segment in &track.segments {
-            let dur = segment.checked_duration().ok_or(FlattenError::Arithmetic {
-                sequence,
-                detail: "segment duration overflows",
-            })?;
-            match segment {
-                Segment::Gap(gap) => push_gap(&mut inline, gap.duration, sequence)?,
+            let dur = match segment {
+                Segment::Gap(gap) => {
+                    push_gap(&mut inline, gap.duration, sequence)?;
+                    gap.duration
+                }
                 Segment::Sequence(nested) => {
                     if track.muted {
+                        let window_dur = nested_window_duration(nested)?;
                         self.validate_nested_tree(sequence, nested, stack)?;
-                        push_gap(&mut inline, dur, sequence)?;
+                        push_gap(&mut inline, window_dur, sequence)?;
+                        window_dur
                     } else {
                         let (child_tracks, window_dur) =
                             self.resolve_child(sequence, track.kind, nested, stack)?;
@@ -280,15 +314,23 @@ impl Resolver<'_> {
                             _ => push_gap(&mut inline, window_dur, sequence)?,
                         }
                         for extra in extra_tracks {
-                            if extra.muted {
+                            if extra.muted || !has_non_gap(&extra.segments) {
                                 continue;
                             }
                             extras.push(align_extra(extra, offset, window_dur, out_len, sequence)?);
                         }
+                        window_dur
                     }
                 }
-                leaf => inline.push(self.flatten_leaf(sequence, leaf)?),
-            }
+                leaf => {
+                    let dur = leaf.checked_duration().ok_or(FlattenError::Arithmetic {
+                        sequence,
+                        detail: "segment duration overflows",
+                    })?;
+                    inline.push(self.flatten_leaf(sequence, leaf)?);
+                    dur
+                }
+            };
             offset = checked_add(&offset, &dur).ok_or(FlattenError::Arithmetic {
                 sequence,
                 detail: "track offset overflows",
@@ -488,32 +530,18 @@ impl Resolver<'_> {
             .sequence(sequence)
             .ok_or(FlattenError::MissingSequence(sequence))?;
         check_settings(parent, target)?;
+        let duration = nested_window_duration(nested)?;
+        validate_timeline_nested_windows(&target.timeline)?;
         let target_len = checked_timeline_end(&target.timeline, target.id)?;
-        let zero = Seconds::from_integer(0);
-        if nested.sequence_in < zero || nested.sequence_out <= nested.sequence_in {
-            return Err(FlattenError::InvalidWindow {
-                sequence: target.id,
-                start: nested.sequence_in,
-                end: nested.sequence_out,
-                detail: "nested window must be positive and non-negative",
-            });
-        }
         if nested.sequence_out > target_len {
             return Err(FlattenError::WindowOutOfBounds {
                 sequence: target.id,
+                segment: Some(nested.id),
                 start: nested.sequence_in,
                 end: nested.sequence_out,
                 length: target_len,
             });
         }
-        let duration = checked_sub(&nested.sequence_out, &nested.sequence_in).ok_or(
-            FlattenError::InvalidWindow {
-                sequence: target.id,
-                start: nested.sequence_in,
-                end: nested.sequence_out,
-                detail: "nested window length overflows",
-            },
-        )?;
         let timeline = slice_timeline(
             &target.timeline,
             target.id,
@@ -526,6 +554,53 @@ impl Resolver<'_> {
             timeline,
         })
     }
+}
+
+fn segment_suffix(segment: Option<u32>) -> String {
+    match segment {
+        Some(id) => format!(" segment #{id}"),
+        None => String::new(),
+    }
+}
+
+fn nested_window_duration(nested: &NestedSequence) -> Result<Seconds, FlattenError> {
+    let duration = checked_sub(&nested.sequence_out, &nested.sequence_in).ok_or(
+        FlattenError::InvalidWindow {
+            sequence: nested.sequence,
+            segment: Some(nested.id),
+            start: nested.sequence_in,
+            end: nested.sequence_out,
+            detail: "nested window length overflows",
+        },
+    )?;
+    let zero = Seconds::from_integer(0);
+    if nested.sequence_in < zero || nested.sequence_out <= nested.sequence_in {
+        return Err(FlattenError::InvalidWindow {
+            sequence: nested.sequence,
+            segment: Some(nested.id),
+            start: nested.sequence_in,
+            end: nested.sequence_out,
+            detail: "nested window must be positive and non-negative",
+        });
+    }
+    Ok(duration)
+}
+
+fn validate_timeline_nested_windows(timeline: &Timeline) -> Result<(), FlattenError> {
+    for track in &timeline.tracks {
+        for segment in &track.segments {
+            if let Segment::Sequence(nested) = segment {
+                nested_window_duration(nested)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn has_non_gap(segments: &[Segment]) -> bool {
+    segments
+        .iter()
+        .any(|segment| !matches!(segment, Segment::Gap(_)))
 }
 
 fn check_settings(parent: &Sequence, child: &Sequence) -> Result<(), FlattenError> {
@@ -673,6 +748,7 @@ fn validate_window(
     if start < zero || end <= start {
         return Err(FlattenError::InvalidWindow {
             sequence,
+            segment: None,
             start,
             end,
             detail: if start < zero {
@@ -685,6 +761,7 @@ fn validate_window(
     if end > length {
         return Err(FlattenError::WindowOutOfBounds {
             sequence,
+            segment: None,
             start,
             end,
             length,

@@ -45,14 +45,20 @@ fresh ids/origins, and refuse incompatible child sequence settings and cut
 transitions explicitly. Existing renderers stay refusing until slice 2.
 
 ## Outcome
-
-## Outcome
 Implemented `crates/nle-core/src/flatten.rs` (`flatten_sequence`, `FlattenedTimeline`,
 `SegmentOrigin`, typed `FlattenError`) exported from the crate root and covered
-by `crates/nle-core/src/flatten/tests.rs` (11 tests: full/trimmed windows, base
+by `crates/nle-core/src/flatten/tests.rs` and `flatten/tests/review.rs` (14 tests: full/trimmed windows, base
 inline, overlay/audio alignment, muted parent/child, audio-track nesting,
 recursive/repeated siblings, transitions cut/owner remap, missing/self/cycle,
-invalid windows, settings mismatches and leaf speed/text/adjustment slicing).
-Docs and `PITFALLS.sequences.046` describe the resolver; render/export/preview/
-proxy remain typed refusals pending slice 2. Quick gate was not run per the
-slice instruction.
+invalid windows, overflow windows, settings mismatches, leaf
+speed/text/adjustment slicing, transition-adjacency invariants and empty-extra
+omission). Docs and `PITFALLS.sequences.046` describe the resolver;
+render/export/preview/proxy remain typed refusals pending slice 2. Quick gate
+was not run per the slice instruction.
+
+Review follow-ups: flatten refuses unsafe transition neighbour adjacency typed
+(`FlattenError::TransitionAdjacency`) instead of emitting an
+invariant-violating timeline; all-gap extra child tracks are omitted; nested
+window bounds/overflow are validated first (including muted tracks) and
+reported as `InvalidWindow` naming sequence/segment; the ticket has one clear
+Outcome section. Guards cover all three cases.
