@@ -325,31 +325,90 @@ fn the_readme_paragraph_matches_the_cli_and_tui() {
 #[test]
 #[cfg(feature = "tui")]
 fn every_parse_verb_is_listed_in_command_help() {
+    // Internal pure-model spelling (hidden in clap too), so `:help` omits it.
+    const HIDDEN_PARSE_VERBS: &[&str] = &["add-linked"];
+
+    /// Each `parse_verb` match arm's string spellings. Only the first is the
+    /// canonical command name; the rest are accepted aliases.
+    fn parse_verb_clauses() -> Vec<Vec<String>> {
+        let src = include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../nle-core/src/action/parse/mod.rs"
+        ));
+        let body = src
+            .split_once("fn parse_verb(")
+            .expect("parse_verb in action/parse/mod.rs")
+            .1;
+        let arms = body
+            .split_once("other =>")
+            .expect("parse_verb fallback arm")
+            .0;
+        let mut clauses = Vec::new();
+        for line in arms.lines() {
+            let line = line.trim_start();
+            let Some((lhs, _)) = line.split_once("=>") else {
+                continue;
+            };
+            if !lhs.trim_start().starts_with('"') {
+                continue;
+            }
+            let mut names = Vec::new();
+            let mut rest = lhs;
+            while let Some(open) = rest.find('"') {
+                let after = &rest[open + 1..];
+                let Some(close) = after.find('"') else {
+                    break;
+                };
+                names.push(after[..close].to_string());
+                rest = &after[close + 1..];
+            }
+            assert!(!names.is_empty(), "unparsed parse_verb arm: {line:?}");
+            clauses.push(names);
+        }
+        clauses
+    }
+
+    let clauses = parse_verb_clauses();
+    let verbs: BTreeSet<String> = clauses.iter().map(|names| names[0].clone()).collect();
+    assert!(verbs.len() > 20, "parse_verb scan found only {verbs:?}");
+    assert!(
+        verbs.contains("link") && verbs.contains("unlink"),
+        "parse_verb scan missed link/unlink: {verbs:?}"
+    );
     let help = command_help_verbs();
-    for verb in [
-        "trim-in",
-        "trim-out",
-        "split",
-        "split-all",
-        "gap",
-        "transition",
-        "effect",
-        "annotation",
-        "text",
-        "adjustment",
-        "delete",
-        "yank",
-        "paste",
-        "replace-range",
-        "speed",
-        "extend",
-        "purge",
-        "undo",
-        "redo",
-        "media",
-        "track",
-    ] {
-        assert!(help.contains(verb), "COMMAND_HELP is missing :{verb}");
+    for verb in &verbs {
+        if HIDDEN_PARSE_VERBS.contains(&verb.as_str()) {
+            assert!(
+                !help.contains(verb),
+                "hidden parse verb :{verb} is listed in COMMAND_HELP"
+            );
+        } else {
+            assert!(help.contains(verb), "COMMAND_HELP is missing :{verb}");
+        }
+    }
+    for hidden in HIDDEN_PARSE_VERBS {
+        assert!(
+            verbs.contains(*hidden),
+            "HIDDEN_PARSE_VERBS names `{hidden}`, which parse_verb does not accept"
+        );
+        if let Some(sub) = Cli::command()
+            .get_subcommands()
+            .find(|sub| sub.get_name() == *hidden)
+        {
+            assert!(
+                sub.is_hide_set(),
+                "hidden parse verb `:{hidden}` is visible in clap; list it in COMMAND_HELP"
+            );
+        }
+    }
+    for clause in &clauses {
+        for alias in &clause[1..] {
+            assert!(
+                !help.contains(alias),
+                "COMMAND_HELP lists alias :{alias} instead of canonical :{}",
+                clause[0]
+            );
+        }
     }
 }
 
