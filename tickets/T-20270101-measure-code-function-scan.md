@@ -1,7 +1,7 @@
 kind: ticket
-status: proposed
+status: active
 area: tooling
-branch:
+branch: fix/measure-code-scan
 parent:
 blocked-by:
 

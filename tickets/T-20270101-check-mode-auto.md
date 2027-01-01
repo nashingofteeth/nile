@@ -1,7 +1,7 @@
 kind: ticket
-status: proposed
+status: active
 area: tooling
-branch:
+branch: feat/check-mode-auto
 parent:
 blocked-by:
 

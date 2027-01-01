@@ -1,7 +1,7 @@
 kind: ticket
-status: proposed
+status: active
 area: tooling
-branch:
+branch: feat/ticket-shape-checks
 parent:
 blocked-by:
 
