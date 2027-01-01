@@ -75,3 +75,19 @@ The 2026-12-31 S05 audit of transitions found two issues:
   `standards`/`complexity-budget` self-tests, `bash -n scripts/*.sh`,
   `tickets.sh check` and `git diff --check` pass.
 - Quick gate (`scripts/check.sh --quick`): 5,145 passed, 0 failed, 0 ignored.
+- Review follow-up (commits `f7c8abe2`, `753e6fb7`, plus this ticket note):
+  - F01.1: added
+    `retime_incoming_side_refuses_a_hostile_denominator_instead_of_panicking`
+    with a clip↔clip fixture whose right clip reaches `retime_incoming_side`;
+    verified the old raw `Ratio` subtraction panics while the checked path
+    returns typed `TooLong`.
+  - F02.1: `docs/pitfalls/transitions.md` now cites
+    `crates/nle-core/src/edit/tests/rational.rs`; the extended
+    `test_transitions_doc_guards_include_delete_matrix` asserts the citation
+    and both hostile retime test symbols.
+  - Review-fix verification observed: `edit::tests::rational` 7 passed,
+    `test_transitions_doc_guards_include_delete_matrix` passed,
+    `cargo fmt --all --check`, line/complexity/doc budgets (31 docs, 4,682
+    lines), standards (434 rules), docs-paths, standards-boundaries, tickets
+    check and `git diff --check` pass. Quick gate not run per instruction;
+    primary reruns it.
