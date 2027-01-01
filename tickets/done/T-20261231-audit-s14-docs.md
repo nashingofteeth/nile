@@ -40,7 +40,8 @@ colon rows against `COMMAND_HELP`).
   line/complexity/doc budgets, standards, tickets check and diff check pass.
 - Updated `scripts/parity/cli-help*.txt` snapshots for both the full and
   headless help trees; `tests/help.rs` passes on both feature sets.
-- Quick gate (`scripts/check.sh --quick`): 5,147 passed, 0 failed, 0 ignored.
+- Quick gate (`scripts/check.sh --quick`): pre-review 5,147 passed, 0 failed,
+  0 ignored; post-review-fix rerun also 5,147 passed, 0 failed, 0 ignored.
 
 Residual risk: the guard covers README key tables and selected live mode/action
 claims; prose key claims outside the tables (effects panel, visual/extend
