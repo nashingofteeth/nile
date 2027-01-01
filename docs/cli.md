@@ -70,7 +70,7 @@ nile annotation add --marker "Act 2" --timeline --at 30 --to 45 # clip-relative 
 nile annotation retitle 3 "New title"   # blank "" clears a marker title
 nile annotation retarget 23 --anchor '{"on":"sequence","time":"2/1"}'
 # repair a timeline clip/source/sequence anchor after destructive edits
-nile project migrate                      # v25/v26/v28/v29/v30/v31/v32/v33/v34/v35/v36 project -> v37; reset pre-v40 history
+nile project migrate                      # v25/v26/v28/v29/v30/v31/v32/v33/v34/v35/v36/v37 project -> v38; reset pre-v41 history
 # CHECK = cam|crop-stable|work-in-frame|subject-in-frame|words-complete|absent|no-sliver
 nile annotation add --expect cam --asset 1 --timeline --at 2 --to 5
 nile annotation add --expect crop-stable --max-move 10 --timeline --at 2 --track 2

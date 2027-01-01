@@ -249,6 +249,7 @@ pub fn set_speed_on(
         Segment::Clip(c) => c.clone(),
         Segment::Text(_) => return Err(EditError::TextSpeed),
         Segment::Adjustment(_) => return Err(EditError::AdjustmentSpeed),
+        Segment::Sequence(_) => return Err(EditError::NestedSpeed),
         Segment::Gap(_) | Segment::Transition(_) => return Err(EditError::ClipNotFound(clip_id)),
     };
 

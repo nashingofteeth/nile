@@ -167,15 +167,7 @@ pub(crate) fn show_report(project: &Project) -> String {
             match seg {
                 Segment::Transition(t) => {
                     let end = cursor + t.dur;
-                    let frames = project
-                        .fps
-                        .map_or(0, |fps| (t.dur * fps).round().to_integer());
-                    out += &format!(
-                        "      [{si}] ⟶ transition #{} {}–{} ({frames}f)\n",
-                        t.id,
-                        format_seconds(&cursor),
-                        format_seconds(&end)
-                    );
+                    out += &transition_report(project, si, t, &cursor, &end);
                     cursor = end;
                 }
                 Segment::Text(t) => {
@@ -195,6 +187,11 @@ pub(crate) fn show_report(project: &Project) -> String {
                 Segment::Adjustment(adjustment) => {
                     let end = cursor + adjustment.duration;
                     out += &adjustment_report(si, adjustment, &cursor, &end);
+                    cursor = end;
+                }
+                Segment::Sequence(nested) => {
+                    let end = cursor + nested.duration();
+                    out += &nested_report(si, nested, &cursor, &end);
                     cursor = end;
                 }
                 Segment::Clip(clip) => {
@@ -302,6 +299,41 @@ fn adjustment_report(
         format_seconds(start),
         format_seconds(end),
         format_seconds(&adjustment.duration)
+    )
+}
+
+fn transition_report(
+    project: &Project,
+    si: usize,
+    t: &nle_core::timeline::Transition,
+    start: &Seconds,
+    end: &Seconds,
+) -> String {
+    let frames = project
+        .fps
+        .map_or(0, |fps| (t.dur * fps).round().to_integer());
+    format!(
+        "      [{si}] ⟶ transition #{} {}–{} ({frames}f)\n",
+        t.id,
+        format_seconds(start),
+        format_seconds(end)
+    )
+}
+
+fn nested_report(
+    si: usize,
+    nested: &nle_core::timeline::NestedSequence,
+    start: &Seconds,
+    end: &Seconds,
+) -> String {
+    format!(
+        "      [{si}] ⤢ nested sequence #{} {}–{} (seq #{} {}–{})\n",
+        nested.id,
+        format_seconds(start),
+        format_seconds(end),
+        nested.sequence,
+        format_seconds(&nested.sequence_in),
+        format_seconds(&nested.sequence_out)
     )
 }
 

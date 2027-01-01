@@ -192,7 +192,8 @@ fn annotation_point_at(
         }),
         crate::timeline::Segment::Gap(_)
         | crate::timeline::Segment::Text(_)
-        | crate::timeline::Segment::Adjustment(_) => Err(EditError::NoClip),
+        | crate::timeline::Segment::Adjustment(_)
+        | crate::timeline::Segment::Sequence(_) => Err(EditError::NoClip),
         crate::timeline::Segment::Transition(_) => Err(EditError::AnnotationBlend),
     }
 }

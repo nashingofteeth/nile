@@ -153,6 +153,9 @@ impl Project {
                         Segment::Adjustment(adjustment) => {
                             check_adjustment_segment(sequence, adjustment, &mut segment_ids)?;
                         }
+                        Segment::Sequence(nested) => {
+                            check_nested_segment(self, sequence, nested, &mut segment_ids)?;
+                        }
                         // A transition owns its source spans too, so its assets
                         // must be pooled exactly like a clip's (`remove_asset`
                         // already refuses to strand one) — and carry picture: the
@@ -174,6 +177,7 @@ impl Project {
             }
             validate_link_groups(sequence.id, link_tracks)?;
         }
+        self.validate_nested_cycles()?;
         if annotations {
             self.validate_annotations()?;
         }
@@ -284,7 +288,10 @@ impl Project {
                                 }
                             }
                         }
-                        Segment::Gap(_) | Segment::Text(_) | Segment::Adjustment(_) => {}
+                        Segment::Gap(_)
+                        | Segment::Text(_)
+                        | Segment::Adjustment(_)
+                        | Segment::Sequence(_) => {}
                     }
                 }
             }
@@ -492,6 +499,114 @@ impl Project {
                     ));
                 }
             }
+        }
+        Ok(())
+    }
+}
+
+/// Validate one nested-sequence segment: shared id space, valid target and a
+/// non-empty window that stays inside the referenced sequence's timeline.
+fn check_nested_segment(
+    project: &Project,
+    sequence: &super::Sequence,
+    nested: &crate::timeline::NestedSequence,
+    segment_ids: &mut HashSet<u32>,
+) -> Result<(), ProjectError> {
+    id_has_room("clip", nested.id)?;
+    if !segment_ids.insert(nested.id) {
+        return Err(ProjectError::SegmentDuplicate(sequence.id, nested.id));
+    }
+    if let Some(why) = nested.validation_error() {
+        return Err(ProjectError::Timeline(TimelineError::Corrupt(format!(
+            "nested segment #{}: {why}",
+            nested.id
+        ))));
+    }
+    if nested.sequence == sequence.id {
+        return Err(ProjectError::NestedSelf(sequence.id, nested.id));
+    }
+    let target = project
+        .sequence(nested.sequence)
+        .ok_or(ProjectError::NestedTarget(
+            sequence.id,
+            nested.id,
+            nested.sequence,
+        ))?;
+    let end = target
+        .timeline
+        .tracks
+        .iter()
+        .try_fold(Seconds::from_integer(0), |acc, track| {
+            let len = track.checked_end()?;
+            checked_max(acc, len)
+        })
+        .ok_or_else(|| {
+            ProjectError::NestedWindow(
+                sequence.id,
+                nested.id,
+                format!("sequence #{} timeline overflows", target.id),
+            )
+        })?;
+    if nested.sequence_out > end {
+        return Err(ProjectError::NestedWindow(
+            sequence.id,
+            nested.id,
+            format!(
+                "window {}–{} exceeds sequence #{} length {}",
+                format_seconds(&nested.sequence_in),
+                format_seconds(&nested.sequence_out),
+                target.id,
+                format_seconds(&end)
+            ),
+        ));
+    }
+    Ok(())
+}
+
+fn checked_max(a: Seconds, b: Seconds) -> Option<Seconds> {
+    Some(if b > a { b } else { a })
+}
+
+impl Project {
+    /// Reject a nested-sequence reference cycle (including through several
+    /// sequences) with a typed error naming the first offending segment.
+    fn validate_nested_cycles(&self) -> Result<(), ProjectError> {
+        fn visit(
+            project: &Project,
+            id: u32,
+            state: &mut BTreeMap<u32, u8>,
+        ) -> Result<(), ProjectError> {
+            match state.get(&id).copied().unwrap_or(0) {
+                1 => return Ok(()),
+                2 => return Ok(()),
+                _ => {}
+            }
+            state.insert(id, 1);
+            if let Some(sequence) = project.sequence(id) {
+                for track in &sequence.timeline.tracks {
+                    for segment in &track.segments {
+                        if let Segment::Sequence(nested) = segment {
+                            match state.get(&nested.sequence).copied().unwrap_or(0) {
+                                1 => {
+                                    return Err(ProjectError::NestedCycle(
+                                        id,
+                                        nested.id,
+                                        nested.sequence,
+                                    ));
+                                }
+                                0 => visit(project, nested.sequence, state)?,
+                                _ => {}
+                            }
+                        }
+                    }
+                }
+            }
+            state.insert(id, 2);
+            Ok(())
+        }
+        let mut state = BTreeMap::new();
+        for sequence in &self.sequences {
+            visit(self, sequence.id, &mut state)?;
         }
         Ok(())
     }

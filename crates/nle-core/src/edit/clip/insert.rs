@@ -311,6 +311,19 @@ fn split_segment_at(
             right.id = take_id_avoiding(next_id, reserved)?;
             Ok((Segment::Adjustment(left), Segment::Adjustment(right)))
         }
+        Segment::Sequence(n) => {
+            let dur = n
+                .checked_duration()
+                .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+            at_least_a_frame(project, &offset)?;
+            let remainder =
+                checked_sub(&dur, &offset).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+            at_least_a_frame(project, &remainder)?;
+            let left = n.split_left_at(offset)?;
+            let mut right = n.split_right_at(offset)?;
+            right.id = take_id_avoiding(next_id, reserved)?;
+            Ok((Segment::Sequence(left), Segment::Sequence(right)))
+        }
     }
 }
 
@@ -448,6 +461,48 @@ pub(super) fn insert_segments_on_with(
     Ok((batch, start))
 }
 
+#[allow(clippy::too_many_arguments)]
+fn insert_inside_nested(
+    project: &Project,
+    track: usize,
+    tr: &Track,
+    si: usize,
+    seg: &Segment,
+    n: &crate::timeline::NestedSequence,
+    offset: Seconds,
+    payload: Vec<Segment>,
+    desc: &str,
+    next: &mut Option<u32>,
+    t: Seconds,
+    seg_start: Seconds,
+) -> Result<(Batch, Seconds), EditError> {
+    let dur = n
+        .checked_duration()
+        .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+    let (head_ok, tail_ok) = split_sides(project, dur, offset);
+    if !head_ok {
+        return Ok((plain_insert(track, tr, si, payload, desc), seg_start));
+    }
+    if !tail_ok {
+        return Ok((
+            plain_insert(track, tr, si + 1, payload, desc),
+            seg_start + dur,
+        ));
+    }
+    let left = Segment::Sequence(n.split_left_at(offset)?);
+    let mut right = n.split_right_at(offset)?;
+    right.id = take_id(next)?;
+    let mut pieces = vec![left];
+    pieces.extend(payload);
+    pieces.push(Segment::Sequence(right));
+    let batch = Batch {
+        ops: replace_with_many(track, si, seg, pieces),
+        desc: format!("{desc} (split nested sequence #{})", n.id),
+        ..Batch::default()
+    };
+    Ok((batch, t))
+}
+
 fn insert_inside_segment(
     project: &Project,
     track: usize,
@@ -468,6 +523,9 @@ fn insert_inside_segment(
     match &seg {
         Segment::Transition(_) => Err(EditError::PasteTransition),
         Segment::Text(_) => Err(EditError::TextSplit),
+        Segment::Sequence(n) => insert_inside_nested(
+            project, track, tr, si, &seg, n, offset, payload, desc, next, t, seg_start,
+        ),
         Segment::Adjustment(a) => {
             let (head_ok, tail_ok) = split_sides(project, a.duration, offset);
             if !head_ok {
@@ -715,6 +773,7 @@ fn fresh_payload(
             }
             Segment::Text(t) => vec![t.id],
             Segment::Adjustment(a) => vec![a.id],
+            Segment::Sequence(n) => vec![n.id],
             Segment::Gap(_) => Vec::new(),
         })
         .collect();
@@ -762,6 +821,7 @@ fn fresh_payload(
             }
             Segment::Text(t) => t.id = resolve(t.id, &mut used, next)?,
             Segment::Adjustment(a) => a.id = resolve(a.id, &mut used, next)?,
+            Segment::Sequence(n) => n.id = resolve(n.id, &mut used, next)?,
             Segment::Gap(_) => {}
         }
         out.push(segment);

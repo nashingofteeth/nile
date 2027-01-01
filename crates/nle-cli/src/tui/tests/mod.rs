@@ -163,7 +163,8 @@ fn clip_of(p: &Project, id: u32) -> nle_core::Clip {
             TimelineSegment::Gap(_)
             | TimelineSegment::Transition(_)
             | TimelineSegment::Text(_)
-            | TimelineSegment::Adjustment(_) => None,
+            | TimelineSegment::Adjustment(_)
+            | TimelineSegment::Sequence(_) => None,
         })
         .find(|c| c.id == id)
         .unwrap()

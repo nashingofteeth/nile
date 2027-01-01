@@ -102,6 +102,15 @@ enum Piece {
     },
 }
 
+fn classic_refusal(seg: &Segment) -> CompileError {
+    match seg {
+        Segment::Text(_) => CompileError::TextNeedsMultiTrack,
+        Segment::Adjustment(_) => CompileError::AdjustmentNeedsMultiTrack,
+        Segment::Sequence(nested) => CompileError::NestedSequence(nested.id),
+        _ => unreachable!("classic_refusal is only called for graph-only segments"),
+    }
+}
+
 /// The classic single-video-track graph: per-segment chains, one concat.
 pub(super) fn compile_single_video(
     project: &Project,
@@ -122,8 +131,7 @@ pub(super) fn compile_single_video(
     let fps_s = format!("{}/{}", fps.numer(), fps.denom());
     let scale = fit_chain(w, h, project.fit, false);
 
-    let mut pieces: Vec<Piece> = Vec::new();
-    let mut inputs = Inputs::new();
+    let (mut pieces, mut inputs): (Vec<Piece>, Inputs) = (Vec::new(), Inputs::new());
 
     for seg in &track.segments {
         match seg {
@@ -140,8 +148,9 @@ pub(super) fn compile_single_video(
             Segment::Gap(g) => pieces.push(Piece::Gap {
                 dur: format_seconds(&g.duration),
             }),
-            Segment::Text(_) => return Err(CompileError::TextNeedsMultiTrack),
-            Segment::Adjustment(_) => return Err(CompileError::AdjustmentNeedsMultiTrack),
+            Segment::Text(_) | Segment::Adjustment(_) | Segment::Sequence(_) => {
+                return Err(classic_refusal(seg));
+            }
         }
     }
 
@@ -333,8 +342,7 @@ pub(super) fn compile_multi_track(
 
     let tracks_only = project.audio_source == nle_core::AudioSource::Tracks;
     let audio_post = multi_audio_post(project, total, tracks_only, gain_db);
-    let mut graph = String::new();
-    let mut inputs = Inputs::new();
+    let (mut graph, mut inputs) = (String::new(), Inputs::new());
     let mut texts: Vec<super::TextPayload> = Vec::new();
 
     let (included, base_video) = included_tracks(project);
@@ -439,6 +447,7 @@ pub(super) fn compile_multi_track(
                     ti,
                     idx,
                 )?,
+                Segment::Sequence(nested) => return Err(CompileError::NestedSequence(nested.id)),
             }
             idx += 1;
         }

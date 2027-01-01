@@ -198,6 +198,7 @@ fn reserved_ids(segments: &[Segment]) -> HashSet<u32> {
             }
             Segment::Text(t) => reserve(t.id),
             Segment::Adjustment(a) => reserve(a.id),
+            Segment::Sequence(n) => reserve(n.id),
             Segment::Gap(_) => {}
         }
     }

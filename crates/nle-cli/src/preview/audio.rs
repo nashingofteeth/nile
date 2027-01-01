@@ -196,6 +196,18 @@ pub(super) fn audio_hash_for(project: &Project, version: u64) -> u64 {
                         segs.push(AudioKeySeg::Gap(pair(&a.duration)));
                     }
                 }
+                TimelineSegment::Sequence(nested) => {
+                    // Nested sequences are refused by preview rendering; keep
+                    // the audio cache key advancing by their timeline span.
+                    let dur = nested.duration();
+                    if let Some(AudioKeySeg::Gap((n, d))) = segs.last_mut() {
+                        let total = Seconds::new(*n, *d) + dur;
+                        *n = *total.numer();
+                        *d = *total.denom();
+                    } else {
+                        segs.push(AudioKeySeg::Gap(pair(&dur)));
+                    }
+                }
                 TimelineSegment::Transition(t) => {
                     segs.push(AudioKeySeg::Transition {
                         kind: match t.kind {

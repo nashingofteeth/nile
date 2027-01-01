@@ -33,6 +33,13 @@ pub(super) enum WindowKind<'a> {
 /// the layers below it — a transition is rendered material (its proxy), not a
 /// hole; a gap falls through.
 pub(super) fn composite_windows(project: &Project) -> Result<Vec<Window<'_>>, PreviewError> {
+    for track in &project.timeline.tracks {
+        for segment in &track.segments {
+            if let TimelineSegment::Sequence(nested) = segment {
+                return Err(PreviewError::NestedSequence(nested.id));
+            }
+        }
+    }
     let total = project.timeline.end();
     if total <= Seconds::from_integer(0) {
         return Err(PreviewError::Empty);
@@ -78,7 +85,9 @@ pub(super) fn composite_windows(project: &Project) -> Result<Vec<Window<'_>>, Pr
                 TimelineSegment::Clip(_)
                 | TimelineSegment::Transition(_)
                 | TimelineSegment::Text(_) => Some((vi, &t.segments[si], t.start_of(si))),
-                TimelineSegment::Gap(_) | TimelineSegment::Adjustment(_) => None,
+                TimelineSegment::Gap(_)
+                | TimelineSegment::Adjustment(_)
+                | TimelineSegment::Sequence(_) => None,
             }
         });
         // An adjustment layer is transparent when picking the topmost picture,
@@ -137,9 +146,10 @@ fn audible(project: &Project, kind: nle_core::timeline::TrackKind, seg: &Timelin
         TimelineSegment::Transition(t) => {
             t.a.asset().is_some_and(heard) || t.b.asset().is_some_and(heard)
         }
-        TimelineSegment::Gap(_) | TimelineSegment::Text(_) | TimelineSegment::Adjustment(_) => {
-            false
-        }
+        TimelineSegment::Gap(_)
+        | TimelineSegment::Text(_)
+        | TimelineSegment::Adjustment(_)
+        | TimelineSegment::Sequence(_) => false,
     }
 }
 
@@ -203,7 +213,9 @@ fn masks_edges(project: &Project, seg: &TimelineSegment) -> bool {
         TimelineSegment::Text(t) => t.style.is_transparent(),
         // Adjustment spans are forced into Mix windows before masking is
         // consulted; the layer itself has no picture.
-        TimelineSegment::Adjustment(_) | TimelineSegment::Gap(_) => false,
+        TimelineSegment::Adjustment(_) | TimelineSegment::Gap(_) | TimelineSegment::Sequence(_) => {
+            false
+        }
     }
 }
 

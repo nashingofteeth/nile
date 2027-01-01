@@ -64,6 +64,9 @@ pub enum LossyKind {
     Text,
     /// An adjustment layer, exported as a same-length lossy gap placeholder.
     Adjustment,
+    /// A nested-sequence segment, exported as a same-length lossy gap
+    /// placeholder (OTIO nested tracks are not mapped on import either).
+    NestedSequence,
     /// A transition that cannot map faithfully (FadeBlack, Dip, a black side, an
     /// edge/transition-only blend, or mismatched/non-contiguous neighbours),
     /// exported as a same-length gap placeholder.
@@ -104,6 +107,16 @@ impl std::fmt::Display for LossyFeature {
                     write!(f, "{where_}adjustment #{id} not exported (left as gap)")
                 } else {
                     write!(f, "{where_}adjustment not exported (left as gap)")
+                }
+            }
+            LossyKind::NestedSequence => {
+                if let Some(id) = self.segment {
+                    write!(
+                        f,
+                        "{where_}nested sequence #{id} not exported (left as gap)"
+                    )
+                } else {
+                    write!(f, "{where_}nested sequence not exported (left as gap)")
                 }
             }
             LossyKind::Transition => {
@@ -400,6 +413,15 @@ fn track_items(
                     kind: LossyKind::Adjustment,
                 });
                 items.push(gap_json(adjustment.duration, fps));
+                i += 1;
+            }
+            Segment::Sequence(nested) => {
+                lossy.push(LossyFeature {
+                    track: Some(ti),
+                    segment: Some(nested.id),
+                    kind: LossyKind::NestedSequence,
+                });
+                items.push(gap_json(nested.duration(), fps));
                 i += 1;
             }
             Segment::Transition(tr) => {

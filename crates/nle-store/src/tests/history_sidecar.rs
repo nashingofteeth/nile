@@ -538,3 +538,54 @@ fn an_image_matte_round_trips_through_the_sidecar_and_undo() {
     loaded.redo(&mut q).unwrap();
     assert_eq!(without_revision(&q), without_revision(&applied));
 }
+
+#[test]
+fn nested_history_sidecar_round_trips_and_rejects_v40() {
+    let mut tp = TestProject::new();
+    let asset = tp.add_media_secs("/media/red.mp4", "10");
+    let mut p = tp.into_project();
+    let video = p.video.clone();
+    let child = p.add_sequence("Child", p.fps, video).unwrap();
+    p.sequence_mut(child)
+        .unwrap()
+        .timeline
+        .video_track_mut()
+        .unwrap()
+        .segments = vec![clip(1, asset, 0, 4)];
+    p.timeline.video_track_mut().unwrap().segments =
+        vec![Segment::Sequence(nle_core::timeline::NestedSequence::new(
+            1,
+            child,
+            Seconds::from_integer(0),
+            Seconds::from_integer(4),
+        ))];
+    let mut h = History::default();
+    let batch = edit::split_on(&p, 0, 2.0).unwrap();
+    h.apply(&mut p, batch, 0).unwrap();
+    assert_eq!(p.timeline.video_track().unwrap().segments.len(), 2);
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nle.history.json");
+    save(&h, &path);
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("\"Sequence\""), "{text}");
+    assert!(
+        text.contains(&format!("\"version\": {HISTORY_VERSION}")),
+        "{text}"
+    );
+
+    let mut loaded = load(&path);
+    let mut q = p.clone();
+    loaded.undo(&mut q).unwrap();
+    assert_eq!(q.timeline.video_track().unwrap().segments.len(), 1);
+    loaded.redo(&mut q).unwrap();
+    assert_eq!(q.timeline.video_track().unwrap().segments.len(), 2);
+
+    let old = dir.path().join("v40.json");
+    std::fs::write(&old, r#"{"version":40,"stacks":{}}"#).unwrap();
+    let err = <Histories as HistoriesStore>::load(&old)
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("history version 40"), "{err}");
+    assert!(!err.contains("missing field"), "{err}");
+}

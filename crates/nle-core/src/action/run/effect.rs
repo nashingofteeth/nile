@@ -173,6 +173,7 @@ fn plan_key(
         Segment::Clip(c) => (c.duration(), &c.effects),
         Segment::Adjustment(a) => (a.duration, &a.effects),
         Segment::Text(_) => return Err(EditError::TextEffects),
+        Segment::Sequence(_) => return Err(EditError::NestedEffects),
         Segment::Transition(t) if t.a.owner() == Some(clip) || t.b.owner() == Some(clip) => {
             return Err(EditError::KeyedCropTransition(clip));
         }

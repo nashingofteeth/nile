@@ -59,6 +59,8 @@ pub enum PreviewError {
     NoVideoTrack,
     #[error("asset #{0} is referenced but missing from the media pool")]
     MissingAsset(u32),
+    #[error("nested sequence #{0} can't be previewed yet — unnest or remove it")]
+    NestedSequence(u32),
     #[error("timeline has gaps but no output size set — add a clip first")]
     NoSize,
     #[error("no frame rate set — add a clip first")]
@@ -98,6 +100,7 @@ pub fn has_material(project: &Project) -> bool {
                         | TimelineSegment::Transition(_)
                         | TimelineSegment::Text(_)
                         | TimelineSegment::Adjustment(_)
+                        | TimelineSegment::Sequence(_)
                 )
             })
         })
@@ -203,6 +206,9 @@ pub fn segments(
 
     let mut segs = Vec::new();
     for seg in &track.segments {
+        if let TimelineSegment::Sequence(nested) = seg {
+            return Err(PreviewError::NestedSequence(nested.id));
+        }
         // Effects, a retime, a transition and an off-sequence size can't be
         // expressed by `edl://`: play the rendered proxy instead of the raw
         // source.
@@ -231,6 +237,9 @@ pub fn segments(
             TimelineSegment::Transition(tr) => segs.push(Segment::Gap { length: tr.dur }),
             TimelineSegment::Text(t) => segs.push(Segment::Gap { length: t.duration }),
             TimelineSegment::Adjustment(a) => segs.push(Segment::Gap { length: a.duration }),
+            TimelineSegment::Sequence(nested) => {
+                return Err(PreviewError::NestedSequence(nested.id));
+            }
         }
     }
     let tail = total - track.end();

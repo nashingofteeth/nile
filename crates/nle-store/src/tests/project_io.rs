@@ -564,8 +564,8 @@ fn adjustment_segment(id: u32, duration: i64) -> Segment {
 }
 
 #[test]
-fn project_v37_persists_an_adjustment_and_rejects_old_files() {
-    assert_eq!(PROJECT_VERSION, 37);
+fn project_v38_persists_an_adjustment_and_rejects_old_files() {
+    assert_eq!(PROJECT_VERSION, 38);
     let mut p = sample_project();
     p.timeline
         .video_track_mut()
@@ -731,4 +731,52 @@ fn load_and_save_refuse_model_invariant_violations() {
         err.to_string().contains("not contiguous with clip"),
         "{err}"
     );
+}
+
+#[test]
+fn project_v38_persists_a_nested_segment_and_rejects_v37_files() {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (asset, _) = p
+        .add_asset("a.mp4".into(), probe_report("10", 320, 240, "30/1", false))
+        .expect("asset");
+    let video = p.video.clone();
+    let child = p
+        .add_sequence("Child", Some(Seconds::from_integer(30)), video)
+        .unwrap();
+    p.sequence_mut(child)
+        .unwrap()
+        .timeline
+        .video_track_mut()
+        .unwrap()
+        .segments = vec![Segment::Clip(Clip::new(
+        1,
+        asset,
+        Seconds::from_integer(0),
+        Seconds::from_integer(3),
+    ))];
+    p.timeline.video_track_mut().unwrap().segments =
+        vec![Segment::Sequence(nle_core::timeline::NestedSequence::new(
+            1,
+            child,
+            Seconds::from_integer(0),
+            Seconds::from_integer(2),
+        ))];
+    p.validate().expect("valid nested");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nile.json");
+    p.save(&path).unwrap();
+    let loaded = Project::load(&path).unwrap();
+    assert_eq!(loaded, p);
+    assert_eq!(p.next_clip_id().unwrap(), 2, "nested id in parent space");
+
+    let mut value: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    value["version"] = serde_json::json!(37);
+    let old = dir.path().join("old.json");
+    std::fs::write(&old, serde_json::to_string_pretty(&value).unwrap()).unwrap();
+    assert!(matches!(
+        Project::load(&old),
+        Err(ProjectError::Version(37))
+    ));
 }

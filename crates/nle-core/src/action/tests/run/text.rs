@@ -258,6 +258,7 @@ fn trim_shape(p: &Project) -> Vec<(String, Seconds, Seconds)> {
                 Segment::Clip(c) => format!("clip #{}", c.id),
                 Segment::Transition(t) => format!("transition #{}", t.id),
                 Segment::Adjustment(a) => format!("adjustment #{}", a.id),
+                Segment::Sequence(n) => format!("nested #{}", n.id),
             };
             let (start, dur) = (cursor, seg.duration());
             cursor += dur;

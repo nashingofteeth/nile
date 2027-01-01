@@ -20,10 +20,12 @@ use crate::timeline::{
 
 mod adjustment;
 mod clamp;
+mod clamp_nested;
 mod clip;
 mod effects;
 mod extend;
 mod history;
+mod nested;
 mod speed;
 mod text;
 mod transitions;
@@ -57,6 +59,8 @@ pub use history::{
     HistoriesState, History, HistoryEntry, HistoryEntryState, HistoryState, MediaGroupsChange,
     TrackChange, TracksChange, UndoOutcome,
 };
+pub use nested::add_nested_on;
+pub(crate) use nested::{check_nested_target_bounds, validate_nested_payload};
 pub use speed::{set_speed, set_speed_on};
 pub use text::{add_text_on, set_text_on};
 pub use transitions::{
@@ -98,8 +102,9 @@ pub const MAX_HISTORY: usize = 100;
 /// carries `Atom::Clip.link` (explicit link groups survive undo/redo); v38
 /// carries `Effect::Matte` (soft elliptical alpha masks survive undo/redo);
 /// v39 carries `Effect::ImageMatte` (luma image masks survive undo/redo);
-/// v40 carries the image-matte channel/invert options.
-pub const HISTORY_VERSION: u32 = 40;
+/// v40 carries the image-matte channel/invert options; v41 carries
+/// `Atom::Sequence` (nested-sequence segments survive undo/redo).
+pub const HISTORY_VERSION: u32 = 41;
 
 /// Why an edit could not be applied.
 #[derive(Debug, Error)]
@@ -343,6 +348,37 @@ pub enum EditError {
     /// Adjustment layers have no source material to extend.
     #[error("an adjustment layer can't be extended — trim it instead")]
     AdjustmentExtend,
+    /// Nested sequences have no playback speed.
+    #[error("a nested sequence has no speed")]
+    NestedSpeed,
+    /// Effects do not apply to nested sequences.
+    #[error("a nested sequence takes no effects")]
+    NestedEffects,
+    /// Transitions need two clips; a nested sequence cannot be a blend side.
+    #[error("transitions can't touch a nested sequence — blends need two clips")]
+    NestedTransition,
+    /// Nested sequences have no source handles to extend.
+    #[error("a nested sequence can't be extended — trim it instead")]
+    NestedExtend,
+    /// The nested sequence payload failed validation.
+    #[error("invalid nested sequence: {0}")]
+    InvalidNested(String),
+    /// Trimming a target sequence would cut a parent nested segment's window.
+    #[error(
+        "sequence #{target} is nested by sequence #{parent} segment #{segment} through {out}; shortening it to {end} would cut that window — trim the nested segment first"
+    )]
+    NestedTargetShrink {
+        /// The sequence being shortened.
+        target: u32,
+        /// The parent sequence holding the nested segment.
+        parent: u32,
+        /// The nested segment id in the parent.
+        segment: u32,
+        /// The nested window's out-point.
+        out: String,
+        /// The shortened target timeline length.
+        end: String,
+    },
     /// A link group needs at least two clips on distinct tracks.
     #[error("linking needs at least two clips on distinct tracks")]
     LinkNeedsTwo,
@@ -620,6 +656,12 @@ fn forward_compatible(
                     .is_some_and(|(x, y)| x == y)
         }
         (Segment::Text(a), Segment::Text(b)) => old_off == new_off && same_text(a, b),
+        (Segment::Sequence(a), Segment::Sequence(b)) => {
+            a.sequence == b.sequence
+                && checked_add(&a.sequence_in, old_off)
+                    .zip(checked_add(&b.sequence_in, new_off))
+                    .is_some_and(|(x, y)| x == y)
+        }
         (Segment::Adjustment(a), Segment::Adjustment(b)) => {
             old_off == new_off && a.effects == b.effects
         }

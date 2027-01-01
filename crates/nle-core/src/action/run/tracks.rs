@@ -59,6 +59,7 @@ pub(super) fn purge_stumps(
         // Same backstop as `History::apply`'s empty batch: a no-op still
         // refuses a project that does not validate, but an open batch may
         // have a deferred annotation for a later retarget.
+        edit::check_nested_target_bounds(project, project.active_id())?;
         if history.defers_annotations() {
             project.validate_without_annotations()?;
         } else {

@@ -400,7 +400,7 @@ fn topmost_source(project: &Project, at: Seconds, until: Seconds) -> Option<Fram
             continue;
         };
         match &track.segments[index] {
-            Segment::Gap(_) | Segment::Adjustment(_) => continue,
+            Segment::Gap(_) | Segment::Adjustment(_) | Segment::Sequence(_) => continue,
             // A transparent text lets the layer below show through; an opaque
             // title card is its own full-frame picture.
             Segment::Text(text) => {

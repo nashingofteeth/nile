@@ -72,8 +72,10 @@ pub use track_no::TrackNo;
 /// (video+audio sync, multi-cam, audio+audio); v35 adds `Effect::Matte`
 /// soft elliptical alpha masks with keyed windows and feather; v36 adds
 /// `Effect::ImageMatte` luma image/bitmap masks with keyed paths; v37 adds
-/// image-matte channel (luma/alpha) and invert options on base and keys.
-pub const PROJECT_VERSION: u32 = 37;
+/// image-matte channel (luma/alpha) and invert options on base and keys;
+/// v38 adds `Segment::Sequence` (nested-sequence references with exact trim
+/// windows).
+pub const PROJECT_VERSION: u32 = 38;
 
 /// Validate a sequence frame rate: positive and small enough that a
 /// full-length timeline's frame count still fits `i64`.
@@ -110,7 +112,7 @@ pub enum ProjectError {
     #[error(
         "project version {0} is not supported (this build reads v{expected}); \
          back up the file and either rebuild it or run `nile project migrate` \
-         (v25/v26/v28/v29/v30/v31/v32/v33/v34/v35/v36 files become v37; a v27 file is rebuild-only; a pre-v40 \
+         (v25/v26/v28/v29/v30/v31/v32/v33/v34/v35/v36/v37 files become v38; a v27 file is rebuild-only; a pre-v41 \
          history sidecar is backed up and reset)",
         expected = PROJECT_VERSION
     )]
@@ -158,6 +160,9 @@ pub enum ProjectError {
     /// Two sequences share an id.
     #[error("sequence #{0} is duplicated")]
     SequenceDuplicate(u32),
+    /// A sequence is still referenced by a nested segment and cannot be removed.
+    #[error("sequence #{0} is used by nested segment(s) {1:?} — remove them first")]
+    SequenceInUse(u32, Vec<u32>),
     /// Two segments in one sequence share an id.
     #[error("sequence #{0}: segment #{1} is duplicated")]
     SegmentDuplicate(u32, u32),
@@ -168,6 +173,18 @@ pub enum ProjectError {
     /// `"n/d"` field parses only a non-negative rational).
     #[error("sequence #{0} has a negative stored playhead")]
     NegativePlayhead(u32),
+    /// A nested segment points at the sequence that contains it.
+    #[error("sequence #{0}: nested segment #{1} references its own sequence")]
+    NestedSelf(u32, u32),
+    /// A nested segment references a sequence id not in the project.
+    #[error("sequence #{0}: nested segment #{1} references missing sequence #{2}")]
+    NestedTarget(u32, u32, u32),
+    /// A nested segment closes a reference cycle through another sequence.
+    #[error("sequence #{0}: nested segment #{1} reaches sequence #{2} again (cycle)")]
+    NestedCycle(u32, u32, u32),
+    /// A nested segment window is invalid or outside the referenced timeline.
+    #[error("sequence #{0}: nested segment #{1}: {2}")]
+    NestedWindow(u32, u32, String),
     /// A loaded or saved project violated a cross-cutting model invariant.
     #[error(transparent)]
     Invariant(#[from] InvariantError),

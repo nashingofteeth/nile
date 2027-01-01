@@ -396,6 +396,7 @@ fn evidence_anchor(anchor: &playhead::Anchor) -> PlayheadAnchor {
         playhead::Anchor::Gap(gap) => match gap.anchored {
             Some(playhead::AnchoredSegment::Text(id)) => PlayheadAnchor::Text { id },
             Some(playhead::AnchoredSegment::Adjustment(id)) => PlayheadAnchor::Adjustment { id },
+            Some(playhead::AnchoredSegment::Sequence(_)) => PlayheadAnchor::Gap,
             Some(playhead::AnchoredSegment::Transition(id)) => PlayheadAnchor::Transition { id },
             None => PlayheadAnchor::Gap,
         },

@@ -112,7 +112,9 @@ pub(crate) fn armed_on_side(
             },
             // Text and adjustment layers have no source material to extend;
             // the bracket callers turn this into the typed refusal.
-            TimelineSegment::Text(_) | TimelineSegment::Adjustment(_) => {}
+            TimelineSegment::Text(_)
+            | TimelineSegment::Adjustment(_)
+            | TimelineSegment::Sequence(_) => {}
         }
     }
     None
@@ -131,7 +133,9 @@ pub(crate) fn text_on_side(project: &Project, t: f64, side: Side, ti: usize) -> 
         acc = end;
         if matches!(
             seg,
-            TimelineSegment::Text(_) | TimelineSegment::Adjustment(_)
+            TimelineSegment::Text(_)
+                | TimelineSegment::Adjustment(_)
+                | TimelineSegment::Sequence(_)
         ) {
             let hit = match side {
                 Side::Left => (end - t).abs() < eps,

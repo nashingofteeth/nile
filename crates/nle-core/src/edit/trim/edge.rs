@@ -154,22 +154,11 @@ pub(crate) fn trim_in_at_on(
     }
 
     if let Segment::Adjustment(adjustment) = &track.segments[si] {
-        let delta = checked_time_sub(&t, &track.start_of(si))?;
-        if delta <= Seconds::from_integer(0) {
-            return Err(EditError::NothingToTrim(stamp(project, &t)));
-        }
-        return trim_adjustment_edge(
-            project,
-            track,
-            ti,
-            si,
-            adjustment,
-            checked_time_sub(&adjustment.duration, &delta)?,
-            delta,
-            true,
-            t,
-            ripple,
-        );
+        return trim_adjustment_in(project, track, ti, si, adjustment, t, ripple);
+    }
+
+    if let Segment::Sequence(nested) = &track.segments[si] {
+        return trim_nested_in(project, track, ti, si, nested, t, ripple);
     }
 
     if matches!(track.segments[si], Segment::Transition(_)) {
@@ -358,6 +347,20 @@ pub(crate) fn trim_out_at_on(
         return trim_adjustment_out(project, track, ti, si, adjustment, t, ripple);
     }
 
+    if let Segment::Sequence(nested) = &track.segments[si] {
+        let dur = nested
+            .checked_duration()
+            .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+        let new_len = checked_time_sub(&t, &track.start_of(si))?;
+        if new_len <= Seconds::from_integer(0) || new_len >= dur {
+            return Err(EditError::NothingToTrim(stamp(project, &t)));
+        }
+        let trimmed = checked_time_sub(&dur, &new_len)?;
+        return trim_nested_edge(
+            project, track, ti, si, nested, new_len, trimmed, false, t, ripple,
+        );
+    }
+
     if matches!(track.segments[si], Segment::Transition(_)) {
         return trim_blend_on(project, ti, t, true)?
             .ok_or_else(|| EditError::NothingToTrim(stamp(project, &t)));
@@ -443,6 +446,149 @@ fn trim_text_edge(
         index: si,
         before: Segment::Text(text.clone()),
         after: Segment::Text(after),
+    }];
+    let desc = if head {
+        format!("trim in to {}", stamp(project, &t))
+    } else {
+        format!("trim out to {}", stamp(project, &t))
+    };
+    if ripple {
+        return Ok(Batch {
+            ops,
+            desc,
+            ..Batch::default()
+        });
+    }
+    let gap_index = if head {
+        si.checked_sub(1)
+    } else {
+        (si + 1 < track.segments.len()).then_some(si + 1)
+    };
+    let grew_gap =
+        gap_index.is_some_and(|gi| matches!(track.segments.get(gi), Some(Segment::Gap(_))));
+    if let Some(gi) = gap_index
+        && let Segment::Gap(g) = &track.segments[gi]
+    {
+        ops.push(EditOp::Replace {
+            track: ti,
+            index: gi,
+            before: Segment::Gap(g.clone()),
+            after: Segment::Gap(Gap {
+                duration: checked_time_add(&g.duration, &trimmed)?,
+            }),
+        });
+    } else if let Some(g) = gap_piece(trimmed) {
+        ops.push(EditOp::Insert {
+            track: ti,
+            index: if head { si } else { si + 1 },
+            segment: g,
+        });
+    }
+    if grew_gap {
+        coalesce_gaps_in_batch(
+            project,
+            ti,
+            Batch {
+                ops,
+                desc,
+                ..Batch::default()
+            },
+        )
+    } else {
+        Ok(Batch {
+            ops,
+            desc,
+            ..Batch::default()
+        })
+    }
+}
+
+/// Trim an adjustment layer's head to `t`, keeping key origins.
+fn trim_adjustment_in(
+    project: &Project,
+    track: &crate::timeline::Track,
+    ti: usize,
+    si: usize,
+    adjustment: &crate::timeline::AdjustmentSegment,
+    t: Seconds,
+    ripple: bool,
+) -> Result<Batch, EditError> {
+    let delta = checked_time_sub(&t, &track.start_of(si))?;
+    if delta <= Seconds::from_integer(0) {
+        return Err(EditError::NothingToTrim(stamp(project, &t)));
+    }
+    trim_adjustment_edge(
+        project,
+        track,
+        ti,
+        si,
+        adjustment,
+        checked_time_sub(&adjustment.duration, &delta)?,
+        delta,
+        true,
+        t,
+        ripple,
+    )
+}
+
+/// Trim a nested segment's head to `t` (the window in-point advances).
+fn trim_nested_in(
+    project: &Project,
+    track: &crate::timeline::Track,
+    ti: usize,
+    si: usize,
+    nested: &crate::timeline::NestedSequence,
+    t: Seconds,
+    ripple: bool,
+) -> Result<Batch, EditError> {
+    let dur = nested
+        .checked_duration()
+        .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+    let delta = checked_time_sub(&t, &track.start_of(si))?;
+    if delta <= Seconds::from_integer(0) {
+        return Err(EditError::NothingToTrim(stamp(project, &t)));
+    }
+    trim_nested_edge(
+        project,
+        track,
+        ti,
+        si,
+        nested,
+        checked_time_sub(&dur, &delta)?,
+        delta,
+        true,
+        t,
+        ripple,
+    )
+}
+
+/// Replace a nested-sequence segment with one of `new_dur`, adjusting the
+/// source window from the trimmed side. Unless `ripple` is set, leave the
+/// trimmed span as a gap on the trimmed side.
+#[allow(clippy::too_many_arguments)]
+fn trim_nested_edge(
+    project: &Project,
+    track: &crate::timeline::Track,
+    ti: usize,
+    si: usize,
+    nested: &crate::timeline::NestedSequence,
+    new_dur: Seconds,
+    trimmed: Seconds,
+    head: bool,
+    t: Seconds,
+    ripple: bool,
+) -> Result<Batch, EditError> {
+    at_least_a_frame(project, &new_dur)?;
+    let after = if head {
+        nested.trimmed(trimmed, new_dur)?
+    } else {
+        nested.trimmed(Seconds::from_integer(0), new_dur)?
+    };
+    let mut ops = vec![EditOp::Replace {
+        track: ti,
+        index: si,
+        before: Segment::Sequence(nested.clone()),
+        after: Segment::Sequence(after),
     }];
     let desc = if head {
         format!("trim in to {}", stamp(project, &t))

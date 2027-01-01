@@ -63,6 +63,8 @@ pub(crate) const RENDER_VERSION: u64 = 17;
 pub enum ProxyError {
     #[error("no output size or frame rate set — add a clip first")]
     NoSettings,
+    #[error("nested sequence #{0} can't be proxied yet — unnest or remove it")]
+    NestedSequence(u32),
     #[error(transparent)]
     Edit(#[from] nle_core::edit::EditError),
     #[error(transparent)]
@@ -104,6 +106,9 @@ pub fn needs_proxy(project: &Project, seg: &Segment) -> bool {
         // An adjustment layer has no `edl://` picture; its effect stack
         // renders through the export graph.
         Segment::Adjustment(_) => true,
+        // A nested sequence has no `edl://` entry; force the proxy path so the
+        // render reports the typed NestedSequence refusal instead of black.
+        Segment::Sequence(_) => true,
         Segment::Gap(_) => false,
     }
 }

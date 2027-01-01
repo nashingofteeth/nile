@@ -23,6 +23,7 @@ mod fade_trim;
 mod gap_trim;
 mod history;
 mod matrix;
+mod nested;
 mod rational;
 mod speed;
 mod tracks;
@@ -53,7 +54,8 @@ fn clip_by_id(p: &Project, id: u32) -> Clip {
             Segment::Gap(_)
             | Segment::Transition(_)
             | Segment::Text(_)
-            | Segment::Adjustment(_) => None,
+            | Segment::Adjustment(_)
+            | Segment::Sequence(_) => None,
         })
         .find(|c| c.id == id)
         .unwrap()
@@ -71,7 +73,8 @@ fn clip_ids(p: &Project) -> Vec<u32> {
             Segment::Gap(_)
             | Segment::Transition(_)
             | Segment::Text(_)
-            | Segment::Adjustment(_) => None,
+            | Segment::Adjustment(_)
+            | Segment::Sequence(_) => None,
         })
         .collect()
 }

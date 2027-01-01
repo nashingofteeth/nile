@@ -352,7 +352,7 @@ fn track_items(
                 )),
             },
             "Stack" | "Track" => warnings.push(format!(
-                "track {ti}: nested {schema} skipped",
+                "track {ti}: nested {schema} skipped — nested tracks/sequences are not mapped",
                 schema = schema(ch)
             )),
             other => warnings.push(format!("track {ti}: {other} skipped")),

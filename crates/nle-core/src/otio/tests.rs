@@ -806,3 +806,41 @@ fn build_resolved_distinguishes_raw_and_decoded_paths() {
         .collect();
     assert_eq!(assets, vec![1, 2]);
 }
+
+#[test]
+fn nested_tracks_refuse_with_a_deliberate_warning() {
+    let mut value: serde_json::Value = serde_json::from_str(CUTS).unwrap();
+    let children = value["tracks"]["children"][0]["children"]
+        .as_array_mut()
+        .unwrap();
+    children.push(serde_json::json!({
+        "OTIO_SCHEMA": "Stack.1",
+        "name": "nested",
+        "children": [],
+    }));
+    children.push(serde_json::json!({
+        "OTIO_SCHEMA": "Track.1",
+        "kind": "Video",
+        "children": [],
+    }));
+    let doc = parse(&value.to_string()).unwrap();
+    assert!(
+        doc.warnings
+            .iter()
+            .any(|w| w.contains("nested Stack") && w.contains("not mapped")),
+        "{:?}",
+        doc.warnings
+    );
+    assert!(
+        doc.warnings
+            .iter()
+            .any(|w| w.contains("nested Track") && w.contains("not mapped")),
+        "{:?}",
+        doc.warnings
+    );
+    assert_eq!(
+        doc.tracks[0].items.len(),
+        3,
+        "nested tracks contribute no items"
+    );
+}

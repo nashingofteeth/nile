@@ -34,7 +34,8 @@ fn clip_ids_are_fresh_across_inserts() {
             Segment::Gap(_)
             | Segment::Transition(_)
             | Segment::Text(_)
-            | Segment::Adjustment(_) => None,
+            | Segment::Adjustment(_)
+            | Segment::Sequence(_) => None,
         })
         .collect();
     assert_eq!(ids, vec![1, 2]);

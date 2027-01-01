@@ -129,6 +129,7 @@ fn armed_clip(track: &Track, clip_id: u32) -> Result<(usize, Clip), EditError> {
         Segment::Clip(c) => Ok((si, c.clone())),
         Segment::Text(_) => Err(EditError::TextExtend),
         Segment::Adjustment(_) => Err(EditError::AdjustmentExtend),
+        Segment::Sequence(_) => Err(EditError::NestedExtend),
         Segment::Gap(_) | Segment::Transition(_) => Err(EditError::ClipNotFound(clip_id)),
     }
 }
@@ -224,7 +225,11 @@ pub fn extend_gap_end_on(
         .ok_or(EditError::NoSegment)?;
     let g = match &track.segments[last] {
         Segment::Gap(g) => g.clone(),
-        Segment::Clip(_) | Segment::Transition(_) | Segment::Text(_) | Segment::Adjustment(_) => {
+        Segment::Clip(_)
+        | Segment::Transition(_)
+        | Segment::Text(_)
+        | Segment::Adjustment(_)
+        | Segment::Sequence(_) => {
             return Err(EditError::NoGap);
         }
     };

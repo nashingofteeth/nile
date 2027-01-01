@@ -705,7 +705,8 @@ fn first_video_size(project: &Project, timeline: &Timeline) -> Option<(u32, u32)
             Segment::Gap(_)
             | Segment::Transition(_)
             | Segment::Text(_)
-            | Segment::Adjustment(_) => None,
+            | Segment::Adjustment(_)
+            | Segment::Sequence(_) => None,
         })
         .or_else(|| project.media.iter().find_map(|a| a.video_size()))
 }

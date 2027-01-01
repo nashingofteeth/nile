@@ -325,6 +325,23 @@ impl Document {
         if self.project.sequences.len() <= 1 {
             return Err(ProjectError::NoSequences);
         }
+        let used_by: Vec<u32> = self
+            .project
+            .sequences
+            .iter()
+            .filter(|sequence| sequence.id != id)
+            .flat_map(|sequence| sequence.timeline.tracks.iter())
+            .flat_map(|track| track.segments.iter())
+            .filter_map(|segment| match segment {
+                crate::timeline::Segment::Sequence(nested) if nested.sequence == id => {
+                    Some(nested.id)
+                }
+                _ => None,
+            })
+            .collect();
+        if !used_by.is_empty() {
+            return Err(ProjectError::SequenceInUse(id, used_by));
+        }
         self.project.sequences.retain(|sequence| sequence.id != id);
         self.project
             .annotations

@@ -53,11 +53,13 @@ pub fn delete_under_on(project: &Project, track: usize, playhead: f64) -> Result
         // Removing a transition gives its trimmed spans back to the
         // neighbours (see `delete_transition_on`).
         Segment::Transition(_) => delete_segment_ripple(project, ti, si),
-        Segment::Clip(_) | Segment::Text(_) | Segment::Adjustment(_) => {
+        Segment::Clip(_) | Segment::Text(_) | Segment::Adjustment(_) | Segment::Sequence(_) => {
             let kind = match &seg {
                 Segment::Clip(_) => "clip",
                 Segment::Text(_) => "text",
-                _ => "adjustment",
+                Segment::Adjustment(_) => "adjustment",
+                Segment::Sequence(_) => "nested sequence",
+                _ => unreachable!(),
             };
             delete_segment_leaving_gap(
                 project,

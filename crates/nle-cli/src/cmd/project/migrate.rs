@@ -1,9 +1,9 @@
-//! `nile project migrate`: the explicit v25/v26/v28/v29/v30/v31/v32/v33/v34/v35/v36→v37
+//! `nile project migrate`: the explicit v25/v26/v28/v29/v30/v31/v32/v33/v34/v35/v36/v37→v38
 //! conversion.
 //!
 //! There is no silent compatibility: a v25 project is read as raw JSON, point
 //! markers are resolved through its tracks and rewritten as `Anchor::Sequence`
-//! (`{on:"sequence", time}`), and the file is written as v37 after a backup.
+//! (`{on:"sequence", time}`), and the file is written as v38 after a backup.
 //! A v26 project gains the defaulted track `sync` flag; a v28 project's
 //! flat `Crop.keys` already are the generic flat keyframe shape, so its effect
 //! keys carry over and static effects gain no keys; a v29 project gains only
@@ -15,9 +15,10 @@
 //! project gains the optional clip link default; a v34 project gains only the
 //! version because matte effects are new; a v35 project gains only the version
 //! because image mattes are new; a v36 project gains the defaulted luma /
-//! non-inverted image-matte options. A pre-v40 undo sidecar cannot be replayed
-//! by v40; it is backed up and reset, which is the same manual recovery the
-//! version error used to require.
+//! non-inverted image-matte options; a v37 project gains only the version
+//! because nested-sequence segments are new. A pre-v41 undo sidecar cannot be
+//! replayed by v41; it is backed up and reset, which is the same manual
+//! recovery the version error used to require.
 
 use nle_store::prelude::*;
 use std::path::Path;
@@ -52,6 +53,7 @@ fn assign_missing_fade_owners(project: &mut Project) -> Result<()> {
                     Segment::Clip(c) => max = max.max(c.id),
                     Segment::Text(t) => max = max.max(t.id),
                     Segment::Adjustment(a) => max = max.max(a.id),
+                    Segment::Sequence(n) => max = max.max(n.id),
                     Segment::Transition(t) => {
                         max = max.max(t.id);
                         if let Some(owner) = t.a.owner() {
@@ -121,16 +123,16 @@ fn reset_history_transaction(project_path: &Path) -> Result<()> {
 fn check_migratable_version(version: u64) -> Result<()> {
     if version == 27 {
         bail!(
-            "project v27 is not migrated (only v25/v26/v28/v29/v30/v31/v32/v33/v34/v35/v36 are) — \
+            "project v27 is not migrated (only v25/v26/v28/v29/v30/v31/v32/v33/v34/v35/v36/v37 are) — \
              rebuild with ./demo.sh or `nile init` (v{PROJECT_VERSION})"
         );
     }
     if !matches!(
         version,
-        25 | 26 | 28 | 29 | 30 | 31 | 32 | 33 | 34 | 35 | 36
+        25 | 26 | 28 | 29 | 30 | 31 | 32 | 33 | 34 | 35 | 36 | 37
     ) {
         bail!(
-            "only v25/v26/v28/v29/v30/v31/v32/v33/v34/v35/v36→v{PROJECT_VERSION} migration is supported; this file is v{version}"
+            "only v25/v26/v28/v29/v30/v31/v32/v33/v34/v35/v36/v37→v{PROJECT_VERSION} migration is supported; this file is v{version}"
         );
     }
     Ok(())
@@ -361,7 +363,7 @@ mod tests {
         std::fs::write(&path, serde_json::to_string_pretty(&value).unwrap()).unwrap();
         cmd_project(&path, &ProjectCmd::Migrate).unwrap();
         let value: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        assert_eq!(value["version"], json!(37));
+        assert_eq!(value["version"], json!(38));
         for track in value["sequences"][0]["timeline"]["tracks"]
             .as_array()
             .expect("tracks")
@@ -488,7 +490,7 @@ mod tests {
                 .is_symlink(),
             "the alias stays a symlink"
         );
-        assert_eq!(version(&real), 37, "the real file is migrated");
+        assert_eq!(version(&real), 38, "the real file is migrated");
     }
 
     #[cfg(unix)]
@@ -516,7 +518,7 @@ mod tests {
         assert!(err.contains("rebuild"), "{err}");
     }
     #[test]
-    fn a_v28_project_migrates_to_v37_with_generic_effect_keys() {
+    fn a_v28_project_migrates_to_v38_with_generic_effect_keys() {
         let dir = tempfile::tempdir().unwrap();
         let mut p = Project::new();
         p.fps = Some(Seconds::from_integer(30));
@@ -559,7 +561,7 @@ mod tests {
 
         cmd_project(&path, &ProjectCmd::Migrate).unwrap();
         let value: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        assert_eq!(value["version"], json!(37));
+        assert_eq!(value["version"], json!(38));
         assert!(path.with_extension("json.v28.bak").exists());
         let effects =
             &value["sequences"][0]["timeline"]["tracks"][0]["segments"][0]["Clip"]["effects"];
@@ -583,7 +585,7 @@ mod tests {
     }
 
     #[test]
-    fn a_v29_project_migrates_to_v37_and_resets_a_v32_history_sidecar() {
+    fn a_v29_project_migrates_to_v38_and_resets_a_v32_history_sidecar() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("nile.json");
         let mut value = serde_json::to_value(Project::new()).unwrap();
@@ -595,7 +597,7 @@ mod tests {
 
         cmd_project(&path, &ProjectCmd::Migrate).unwrap();
         let value: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        assert_eq!(value["version"], json!(37));
+        assert_eq!(value["version"], json!(38));
         assert!(path.with_extension("json.v29.bak").exists());
         assert!(!sidecar.exists(), "the v32 sidecar is reset");
         assert!(sidecar.with_extension("json.v32.bak").exists());
@@ -658,14 +660,14 @@ mod tests {
         let err = Project::load(&path).unwrap_err().to_string();
         assert!(err.contains("project version 30 is not supported"), "{err}");
         assert!(
-            err.contains("v25/v26/v28/v29/v30/v31/v32/v33/v34/v35/v36 files become v37"),
+            err.contains("v25/v26/v28/v29/v30/v31/v32/v33/v34/v35/v36/v37 files become v38"),
             "{err}"
         );
         assert!(err.contains("nile project migrate"), "{err}");
 
         cmd_project(&path, &ProjectCmd::Migrate).unwrap();
         let value: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        assert_eq!(value["version"], json!(37));
+        assert_eq!(value["version"], json!(38));
         let eq = &value["sequences"][0]["timeline"]["tracks"][0]["segments"][0]["Clip"]["effects"]
             [0]["Eq"];
         assert_eq!(eq["brightness"], 0.2);
@@ -687,7 +689,7 @@ mod tests {
     }
 
     #[test]
-    fn a_v32_project_migrates_to_v37_and_resets_a_v35_sidecar() {
+    fn a_v32_project_migrates_to_v38_and_resets_a_v35_sidecar() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("nile.json");
         let mut p = Project::new();
@@ -703,11 +705,11 @@ mod tests {
         assert!(err.contains("project version 32 is not supported"), "{err}");
         cmd_project(&path, &ProjectCmd::Migrate).unwrap();
         let value: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        assert_eq!(value["version"], json!(37));
+        assert_eq!(value["version"], json!(38));
         assert!(path.with_extension("json.v32.bak").exists());
-        assert!(!sidecar.exists(), "the pre-v40 sidecar is reset");
+        assert!(!sidecar.exists(), "the pre-v41 sidecar is reset");
         assert!(sidecar.with_extension("json.v35.bak").exists());
-        Project::load(&path).expect("migrated v37 project loads");
+        Project::load(&path).expect("migrated v38 project loads");
         let out = cmd_project(&path, &ProjectCmd::Migrate);
         assert!(out.is_ok(), "a current project is a no-op");
         assert_eq!(Project::load(&path).unwrap().timeline, p.timeline);
@@ -745,19 +747,19 @@ mod tests {
 
         cmd_project(&path, &ProjectCmd::Migrate).unwrap();
         let value: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        assert_eq!(value["version"], json!(37));
+        assert_eq!(value["version"], json!(38));
         assert_eq!(
             value["sequences"][0]["timeline"]["tracks"][0]["segments"][0]["Transition"]["a"]["Clip"]
                 ["owner"],
             json!(3),
             "the migrated span gets a fresh unique owner id"
         );
-        Project::load(&path).expect("migrated v37 project loads and validates");
+        Project::load(&path).expect("migrated v38 project loads and validates");
         assert!(path.with_extension("json.v31.bak").exists());
     }
 
     #[test]
-    fn a_v34_project_migrates_to_v37_without_rewriting_effects() {
+    fn a_v34_project_migrates_to_v38_without_rewriting_effects() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("nile.json");
         let p = Project::new();
@@ -766,13 +768,13 @@ mod tests {
         std::fs::write(&path, serde_json::to_string_pretty(&value).unwrap()).unwrap();
         cmd_project(&path, &ProjectCmd::Migrate).unwrap();
         let value: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        assert_eq!(value["version"], json!(37));
+        assert_eq!(value["version"], json!(38));
         assert!(path.with_extension("json.v34.bak").exists());
-        Project::load(&path).expect("migrated v37 project loads");
+        Project::load(&path).expect("migrated v38 project loads");
     }
 
     #[test]
-    fn a_v35_project_migrates_to_v37_without_rewriting_effects() {
+    fn a_v35_project_migrates_to_v38_without_rewriting_effects() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("nile.json");
         let p = Project::new();
@@ -781,9 +783,9 @@ mod tests {
         std::fs::write(&path, serde_json::to_string_pretty(&value).unwrap()).unwrap();
         cmd_project(&path, &ProjectCmd::Migrate).unwrap();
         let value: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        assert_eq!(value["version"], json!(37));
+        assert_eq!(value["version"], json!(38));
         assert!(path.with_extension("json.v35.bak").exists());
-        Project::load(&path).expect("migrated v37 project loads");
+        Project::load(&path).expect("migrated v38 project loads");
     }
     #[test]
     fn a_v36_project_gains_luma_non_inverted_image_matte_options() {
@@ -834,7 +836,7 @@ mod tests {
         std::fs::write(&path, serde_json::to_string_pretty(&value).unwrap()).unwrap();
         cmd_project(&path, &ProjectCmd::Migrate).unwrap();
         let value: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        assert_eq!(value["version"], json!(37));
+        assert_eq!(value["version"], json!(38));
         let effect = &value["sequences"][0]["timeline"]["tracks"][0]["segments"][0]["Clip"]["effects"]
             [0]["ImageMatte"];
         assert_eq!(effect["channel"], "luma");
@@ -844,7 +846,7 @@ mod tests {
         assert!(path.with_extension("json.v36.bak").exists());
         assert!(!sidecar.exists());
         assert!(sidecar.with_extension("json.v39.bak").exists());
-        Project::load(&path).expect("migrated v37 project loads");
+        Project::load(&path).expect("migrated v38 project loads");
     }
 
     #[test]
@@ -877,5 +879,21 @@ mod tests {
             9,
             "a current-version no-op does not bump the revision"
         );
+    }
+    #[test]
+    fn a_v37_project_migrates_to_v38_without_rewriting_body() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("nile.json");
+        let p = Project::new();
+        let mut value = serde_json::to_value(&p).unwrap();
+        value["version"] = json!(37);
+        std::fs::write(&path, serde_json::to_string_pretty(&value).unwrap()).unwrap();
+        let err = Project::load(&path).unwrap_err().to_string();
+        assert!(err.contains("project version 37 is not supported"), "{err}");
+        cmd_project(&path, &ProjectCmd::Migrate).unwrap();
+        let value: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(value["version"], json!(38));
+        assert!(path.with_extension("json.v37.bak").exists());
+        Project::load(&path).expect("migrated v38 project loads");
     }
 }
