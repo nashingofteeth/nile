@@ -766,16 +766,18 @@ fn wide_text_labels_keep_cut_dividers_on_marker_col() {
             click(MouseEventKind::Down(MouseButton::Left)),
             area
         ),
-        "the drawn cut cell is selectable"
+        "the drawn cut cell is selectable:\n{}",
+        grid(&buf)
     );
-    assert!(handle_mouse(
-        &mut app,
-        click(MouseEventKind::Up(MouseButton::Left)),
-        area
-    ));
+    assert!(
+        handle_mouse(&mut app, click(MouseEventKind::Up(MouseButton::Left)), area),
+        "the release ends the click:\n{}",
+        grid(&buf)
+    );
     assert_eq!(
         crate::tui::keys::visual::selection(&app),
         Some((0, 2, 2)),
-        "clicking the drawn clip #3 edge selects segment #3"
+        "clicking the drawn clip #3 edge selects segment #3:\n{}",
+        grid(&buf)
     );
 }
