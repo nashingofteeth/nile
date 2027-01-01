@@ -363,6 +363,22 @@ pub enum EditError {
     /// The nested sequence payload failed validation.
     #[error("invalid nested sequence: {0}")]
     InvalidNested(String),
+    /// Trimming a target sequence would cut a parent nested segment's window.
+    #[error(
+        "sequence #{target} is nested by sequence #{parent} segment #{segment} through {out}; shortening it to {end} would cut that window — trim the nested segment first"
+    )]
+    NestedTargetShrink {
+        /// The sequence being shortened.
+        target: u32,
+        /// The parent sequence holding the nested segment.
+        parent: u32,
+        /// The nested segment id in the parent.
+        segment: u32,
+        /// The nested window's out-point.
+        out: String,
+        /// The shortened target timeline length.
+        end: String,
+    },
     /// A link group needs at least two clips on distinct tracks.
     #[error("linking needs at least two clips on distinct tracks")]
     LinkNeedsTwo,

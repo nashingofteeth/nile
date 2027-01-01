@@ -36,5 +36,10 @@ blue band; report skips nested spans; OTIO import warns on nested Track/Stack
 and export emits a lossy gap warning with strict refusal. Project v38/history
 v41 include explicit v37→v38 migration. Guards cover model validation/clamping,
 edit/undo, project/history sidecars, OTIO, ffmpeg and preview/proxy refusal.
-Not done: nested rendering/flattening and CLI/TUI creation commands are
-deliberately out of scope; `add_nested_on` is the model edit API.
+Review follow-up: children-first clamping re-snaps parent nested windows
+after the child-end clamp (idempotent save-stable clamping and history
+snapshots); shortening a nested target refuses typed
+`EditError::NestedTargetShrink` naming parent/segment/target; docs/PLAN/
+standards version drift synced. Not done: nested rendering/flattening and
+CLI/TUI creation commands are deliberately out of scope; `add_nested_on` is
+the model edit API.

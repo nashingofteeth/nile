@@ -597,3 +597,50 @@ fn a_playhead_only_save_leaves_the_revision_alone() {
     assert_eq!(doc.revision(), 0);
     assert_eq!(Project::load(&path).unwrap().revision, 0);
 }
+
+#[test]
+fn save_is_idempotent_for_nested_window_after_child_end_clamp() {
+    use nle_core::timeline::NestedSequence;
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (asset, _) = p
+        .add_asset("/media/a.mp4".into(), probe("10"))
+        .expect("asset");
+    let video = p.video.clone();
+    let child = p
+        .add_sequence("Child", Some(Seconds::new(24, 1)), video)
+        .unwrap();
+    p.sequence_mut(child)
+        .unwrap()
+        .timeline
+        .video_track_mut()
+        .unwrap()
+        .segments = vec![Segment::Clip(Clip::new(
+        1,
+        asset,
+        Seconds::from_integer(0),
+        Seconds::new(1, 8),
+    ))];
+    p.select_sequence(1).unwrap();
+    p.timeline.video_track_mut().unwrap().segments = vec![Segment::Sequence(NestedSequence::new(
+        1,
+        child,
+        Seconds::from_integer(0),
+        Seconds::new(1, 7),
+    ))];
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nle.json");
+    let mut doc = Document::new(p);
+    doc.save(&path).unwrap();
+    let first_revision = doc.revision();
+    let first_bytes = std::fs::read(&path).unwrap();
+    doc.save(&path).unwrap();
+    assert_eq!(doc.revision(), first_revision, "second save is a no-op");
+    assert_eq!(std::fs::read(&path).unwrap(), first_bytes);
+    let loaded = Project::load(&path).unwrap();
+    let nested = match &loaded.sequence(1).unwrap().timeline.tracks[0].segments[0] {
+        Segment::Sequence(n) => n.clone(),
+        other => panic!("expected nested, got {other:?}"),
+    };
+    assert_eq!(nested.sequence_out, Seconds::new(1, 10));
+}

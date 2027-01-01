@@ -861,9 +861,10 @@ pub fn clamp_project_all(project: &mut Project) -> Vec<String> {
                 continue;
             };
             let target_end = |target: u32| ends.get(&target).copied();
+            let fps = sequence.fps;
             let mut changed = false;
             for track in &mut sequence.timeline.tracks {
-                changed |= clamp_nested_sources(track, &target_end, &mut notes);
+                changed |= clamp_nested_sources(track, &target_end, fps, &mut notes);
             }
             changed
         };

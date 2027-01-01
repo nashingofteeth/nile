@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::project::Project;
-use crate::time::{Seconds, checked_add, format_seconds, whole_frames};
+use crate::time::{Seconds, checked_add, checked_frames_to_seconds, format_seconds, whole_frames};
 use crate::timeline::{Segment, Track};
 
 use super::clamp::fold_adjacent_gaps;
@@ -30,6 +30,7 @@ pub(crate) fn checked_sequence_end(sequence: &crate::project::Sequence) -> Optio
 pub(crate) fn clamp_nested_sources(
     track: &mut Track,
     target_end: &dyn Fn(u32) -> Option<Seconds>,
+    fps: Option<Seconds>,
     notes: &mut Vec<String>,
 ) -> bool {
     let zero = Seconds::from_integer(0);
@@ -42,15 +43,15 @@ pub(crate) fn clamp_nested_sources(
         let Some(end) = target_end(nested.sequence) else {
             return true;
         };
-        let Some(span) = nested.checked_duration() else {
+        if nested.checked_duration().is_none() {
             notes.push(format!(
                 "nested sequence #{}: window overflows — dropped",
                 nested.id
             ));
             changed = true;
             return false;
-        };
-        let _ = span;
+        }
+        let before = nested.clone();
         let in_ = nested.sequence_in.max(zero);
         let out = nested.sequence_out.min(end);
         if out <= in_ {
@@ -69,7 +70,6 @@ pub(crate) fn clamp_nested_sources(
                 format_seconds(&in_)
             ));
             nested.sequence_in = in_;
-            changed = true;
         }
         if out != nested.sequence_out {
             notes.push(format!(
@@ -79,6 +79,15 @@ pub(crate) fn clamp_nested_sources(
                 format_seconds(&out)
             ));
             nested.sequence_out = out;
+        }
+        if let Some(fps) = fps.filter(|fps| *fps > zero) {
+            let frame_secs = |n| checked_frames_to_seconds(n, fps);
+            if !clamp_nested_duration(nested, fps, &frame_secs, notes) {
+                changed = true;
+                return false;
+            }
+        }
+        if *nested != before {
             changed = true;
         }
         true
@@ -166,9 +175,10 @@ pub(super) fn sequence_ends(project: &Project) -> BTreeMap<u32, Seconds> {
 pub(super) fn clamp_active_nested(project: &mut Project, notes: &mut Vec<String>) -> bool {
     let ends = sequence_ends(project);
     let target_end = |id: u32| ends.get(&id).copied();
+    let fps = project.fps;
     let mut changed = false;
     for track in &mut project.timeline.tracks {
-        changed |= clamp_nested_sources(track, &target_end, notes);
+        changed |= clamp_nested_sources(track, &target_end, fps, notes);
     }
     changed
 }

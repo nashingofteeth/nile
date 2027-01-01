@@ -219,3 +219,56 @@ fn removing_a_sequence_referenced_by_nested_is_refused() {
         "{err}"
     );
 }
+
+#[test]
+fn clamp_all_snaps_after_child_end_clamp_and_is_save_stable() {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (asset, _) = p
+        .add_asset(
+            "/media/a.mp4".into(),
+            probe_report("10", 320, 240, "30/1", false),
+        )
+        .expect("asset");
+    let video = p.video.clone();
+    let child = p
+        .add_sequence("Child", Some(Seconds::new(24, 1)), video)
+        .unwrap();
+    p.sequence_mut(child)
+        .unwrap()
+        .timeline
+        .video_track_mut()
+        .unwrap()
+        .segments = vec![Segment::Clip(Clip::new(
+        1,
+        asset,
+        Seconds::from_integer(0),
+        Seconds::new(1, 8),
+    ))];
+    p.select_sequence(1).unwrap();
+    p.timeline.video_track_mut().unwrap().segments = vec![Segment::Sequence(NestedSequence::new(
+        1,
+        child,
+        Seconds::from_integer(0),
+        Seconds::new(1, 7),
+    ))];
+    let revision = p.revision;
+    let notes = edit::clamp_project_all(&mut p);
+    assert!(!notes.is_empty(), "clamp reports the child-end snap repair");
+    let nested = match &p.timeline.video_track().unwrap().segments[0] {
+        Segment::Sequence(n) => n.clone(),
+        other => panic!("expected nested, got {other:?}"),
+    };
+    assert_eq!(
+        nested.sequence_out,
+        Seconds::new(1, 10),
+        "child end 1/8 snaps back onto the parent 30 fps grid after clamping"
+    );
+    p.validate().expect("clamped project validates");
+
+    let first = p.clone();
+    let second_notes = edit::clamp_project_all(&mut p);
+    assert!(second_notes.is_empty(), "{second_notes:?}");
+    assert_eq!(p, first, "a second save/clamp changes nothing");
+    assert_eq!(p.revision, revision, "clamping does not bump revision");
+}

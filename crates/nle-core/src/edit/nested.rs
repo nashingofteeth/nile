@@ -2,7 +2,7 @@
 //! in. Splits, trims, deletes, yanks and pastes ride the shared segment paths.
 
 use crate::project::Project;
-use crate::time::Seconds;
+use crate::time::{Seconds, format_seconds};
 use crate::timeline::{MAX_TIMELINE_SECONDS, NestedSequence, Segment};
 
 use super::clamp_nested::checked_sequence_end;
@@ -53,6 +53,41 @@ pub(crate) fn validate_nested_payload(
             "window ends after sequence #{}'s timeline",
             nested.sequence
         )));
+    }
+    Ok(())
+}
+
+/// Refuse a history edit that shrinks `target` below a parent nested window.
+/// Clamping another sequence's segment here would write outside the active
+/// stack (and make undo lose the window), so the edit names the parent and
+/// asks the caller to trim the nested segment first.
+pub(crate) fn check_nested_target_bounds(project: &Project, target: u32) -> Result<(), EditError> {
+    let Some(sequence) = project.sequence(target) else {
+        return Ok(());
+    };
+    let Some(end) = checked_sequence_end(sequence) else {
+        return Ok(());
+    };
+    for parent in &project.sequences {
+        if parent.id == target {
+            continue;
+        }
+        for track in &parent.timeline.tracks {
+            for segment in &track.segments {
+                let Segment::Sequence(nested) = segment else {
+                    continue;
+                };
+                if nested.sequence == target && nested.sequence_out > end {
+                    return Err(EditError::NestedTargetShrink {
+                        target,
+                        parent: parent.id,
+                        segment: nested.id,
+                        out: format_seconds(&nested.sequence_out),
+                        end: format_seconds(&end),
+                    });
+                }
+            }
+        }
     }
     Ok(())
 }

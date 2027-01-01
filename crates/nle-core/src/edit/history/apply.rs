@@ -12,6 +12,7 @@ use crate::timeline::{Track, TrackKind};
 
 use super::super::clamp::{clamp_project, clamp_sources_to_media, clamp_to_media};
 use super::super::clamp_nested::{checked_sequence_end, clamp_nested_sources};
+use super::super::nested::check_nested_target_bounds;
 use super::super::util::video_track_index;
 use super::super::{Batch, EditError, EditOp, TimelineShift};
 use super::History;
@@ -317,15 +318,14 @@ fn clamp_snapshot_track(
     media: &dyn Fn(u32) -> Option<Seconds>,
     ends: &std::collections::BTreeMap<u32, Seconds>,
     fps: Option<Seconds>,
-) -> bool {
+) {
     if let Some(fps) = fps {
         clamp_to_media(track, media, fps);
     } else {
         clamp_sources_to_media(track, media);
     }
-    let mut notes = Vec::new();
     let target_end = |id: u32| ends.get(&id).copied();
-    clamp_nested_sources(track, &target_end, &mut notes)
+    clamp_nested_sources(track, &target_end, fps, &mut Vec::new());
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -444,7 +444,7 @@ impl History {
         shift: Option<TimelineShift>,
     ) -> Result<bool, EditError> {
         if batch.ops.is_empty() {
-            validate_history(project, self.defer_annotations)?;
+            validate_history(project, project.active_id(), self.defer_annotations)?;
             return Ok(false);
         }
         // A sync ripple edits several tracks at once. Snapshot the whole track
@@ -511,13 +511,13 @@ impl History {
             defer,
         );
         project.replace_annotations(sequence, annotations_after.clone());
-        if let Err(e) = validate_history(project, defer) {
+        if let Err(e) = validate_history(project, sequence, defer) {
             match &before_tracks {
                 Some(tracks) => project.timeline.tracks = tracks.clone(),
                 None => project.timeline.tracks[track] = saved_track.clone(),
             }
             project.replace_annotations(sequence, before_annotations);
-            return Err(e.into());
+            return Err(e);
         }
         self.warnings.extend(notes);
         self.warnings.extend(dropped);
@@ -602,10 +602,10 @@ impl History {
             defer,
         );
         project.replace_annotations(sequence, annotations_after.clone());
-        if let Err(e) = validate_history(project, defer) {
+        if let Err(e) = validate_history(project, sequence, defer) {
             project.timeline.tracks = before;
             project.replace_annotations(sequence, before_annotations);
-            return Err(e.into());
+            return Err(e);
         }
         self.warnings.extend(notes);
         self.warnings.extend(dropped);
@@ -632,12 +632,14 @@ impl History {
     }
 }
 
-fn validate_history(project: &Project, defer: bool) -> Result<(), crate::project::ProjectError> {
-    if defer {
+fn validate_history(project: &Project, sequence: u32, defer: bool) -> Result<(), EditError> {
+    check_nested_target_bounds(project, sequence)?;
+    let result = if defer {
         project.validate_without_annotations()
     } else {
         project.validate()
-    }
+    };
+    result.map_err(EditError::from)
 }
 
 /// Re-anchor timeline annotations and shift sequence markers after an edit.

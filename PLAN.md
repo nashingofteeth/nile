@@ -65,7 +65,7 @@ and range Lift. Its residual cleanups: the structural `track_shift` plan
 (`T-20261213-agentic-protocol-hardening`) landed on protocol v6: the stdio
 lock, stale-writer CAS, structured apply/error kinds, and `hello`
 ownership/poison state. Open backlog in `tickets/` (`scripts/tickets.sh list`):
-nested sequences, GPU offload, GUI, two merge tickets and standards rationale
+GPU offload, GUI, two merge tickets and standards rationale
 owners; the
 verifiable edit loop is the direction plan. Tickets hold detail; course
 `init`/`transcribe` are inputs, `--no-steps` is `steps-run`, not expert gaps;
@@ -144,7 +144,7 @@ editing (`i/o`, `I/O`, `s`, `_`, `dd/D`, `yy/p/P`, `u`), and extend
 
 ## Open / deferred
 
-- **Open backlog:** nested sequences, GPU offload, GUI and two merge tickets; standards rationale owners; all in `tickets/`. The verifiable edit loop (`T-20261217-verifiable-edit-loop`) is closed: certification reports (`nile.expert-certification/1`, `clipgen inspect`/`certify`), `scripts/benchmark.py` and read-only `nile-mcp` live in kit/experts/scripts; nile never reads manifests or runs experts.
+- **Open backlog:** GPU offload, GUI and two merge tickets; standards rationale owners; all in `tickets/`. The verifiable edit loop (`T-20261217-verifiable-edit-loop`) is closed: certification reports (`nile.expert-certification/1`, `clipgen inspect`/`certify`), `scripts/benchmark.py` and read-only `nile-mcp` live in kit/experts/scripts; nile never reads manifests or runs experts.
 - The gate guard covers a live `nile serve` (and any TUI attached to it) via
   `serve.lock`; a standalone local TUI now takes the same lock, so it is
   detected too (a remote TUI still uses its server's lock).
@@ -197,7 +197,7 @@ editing (`i/o`, `I/O`, `s`, `_`, `dd/D`, `yy/p/P`, `u`), and extend
   repro guard against the current tree. The 2026-12-30 ledger's first slice (`T-20261230-audit-keyed-rationals`) landed checked keyed-effect retime/scale/origin arithmetic (origin bound included), `split_left_at`/proxy source checks and typed refusals through core edits, previews and OTIO baking; the next slice (`T-20261230-audit-load-invariants`) refuses invariant-violating projects and duplicate effect kinds on load/save and fails duplicate-crop expectation checks. `T-20261230-audit-boundary-guards` scans dependency allowlists relative to the workspace root and restricts internal crate dependencies per crate directory and actual package identity. `T-20261230-audit-edit-transition-edges` applies exact trim edges and reconciles/refuses grow and sync-splice boundaries around blends. `T-20261230-audit-persistence-undo` resets sidecars before saves, rolls back paired raw writes, preserves deferred annotation validation and classifies `sequence.audio` save failures. `T-20261230-audit-render-media` guards matte/detect paths, previews audio-only material and overlapping blends, bumps `RENDER_VERSION`, emits exact static crop filters and reports opaque text cards distinctly. `T-20261230-audit-interchange` keeps raw/decoded OTIO clip spellings distinct, maps ATEM sources without `_index_` by list position, refuses invalid OTIO available start rates, marks track sync/clip links as typed OTIO lossy features, stops EDL matching at an ambiguous exact tier, and pairs `detect-edits --track` with `--append`. `T-20261230-audit-ui-serve-jobs` makes CLI one-shot actions follow the media frame/seam, fixes the TUI idle playhead flush, bounds socket write backpressure, inserts gaps/pastes before text starts and refuses a base edit when a synced follower text would be split, fixes direct-applied approval labels, restricts run-ledger mutation, budgets terminal job write failures, and retries next queued jobs. `T-20261230-audit-docs-guards` corrects README/PLAN/pitfall/history/expert drift, cites real guard files, runs grammar/actions parity, scans every `run_ffmpeg*` caller argv, and adds hostile edge and maintenance-contract coverage.
 - Old fixture-cache keys are never pruned (only `*.tmp-*` debris); `cargo
   clean` is the escape hatch.
-- `AGENTS.md` is capped at 131 lines by `scripts/line-budget.txt`; `docs/standards.toml` + `scripts/standards.sh`/`doc-budget.sh` guard rules and docs ceilings; standards plan `T-20261217-standards-as-checks` closed after Slices 0–4, agent feedback, boundary/invariant follow-ups and a rationale audit (434 rules: 408 enforced, 0 enforceable, 0 code-shape, 26 rationale); ongoing rationale owners are `T-20261217-standards-manual-rationale` (8) and `T-20261217-standards-rationale-maintenance` (18).
+- `AGENTS.md` is capped at 131 lines by `scripts/line-budget.txt`; `docs/standards.toml` + `scripts/standards.sh`/`doc-budget.sh` guard rules and docs ceilings; standards plan `T-20261217-standards-as-checks` closed after Slices 0–4, agent feedback, boundary/invariant follow-ups and a rationale audit (435 rules: 409 enforced, 0 enforceable, 0 code-shape, 26 rationale); ongoing rationale owners are `T-20261217-standards-manual-rationale` (8) and `T-20261217-standards-rationale-maintenance` (18).
 
 ## Open decisions (non-blocking)
 
