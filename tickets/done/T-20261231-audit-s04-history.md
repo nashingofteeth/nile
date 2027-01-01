@@ -40,8 +40,7 @@ adoption:
       `a_dropped_paste_on_a_rate_less_sequence_drops_adoption_clamp_warnings`
       in `crates/nle-core/src/action/tests/run/clip.rs`.
 - [x] Focused core tests, full `nle-core` lib, fmt, clippy, budgets,
-      standards, tickets check and `git diff --check` pass; quick gate left to
-      the primary on merged `main`.
+      standards, tickets check and `git diff --check` pass; quick gate passes.
 
 ## Plan
 - Snapshot the full edited track before a single-track apply (segments plus
@@ -96,5 +95,4 @@ adoption:
   lines), `scripts/standards.sh` (434 rules: 408 enforced, 0 enforceable, 0
   code-shape, 26 rationale), `scripts/standards-boundaries.sh`,
   `scripts/tickets.sh check` and `git diff --check` pass.
-- Not done: quick gate was not run per instructions; pending primary on merged
-  `main`.
+- Quick gate (`scripts/check.sh --quick`): 5,104 passed, 0 failed, 0 ignored.
