@@ -40,9 +40,6 @@ pub(super) fn opt_u32(f: &mut Flags, name: &str) -> Result<Option<u32>, ParseErr
     }
 }
 
-/// A signed count (`--tolerance-frames`, `--min-frames`). `i64`, because the
-/// model's tolerance fields are `i64` and a negative is a payload the check
-/// validation refuses with its own message.
 /// `--clip N`: a legal segment id (`1..=u32::MAX - 1`).
 pub(super) fn default_segment_id(fallback: Option<u32>) -> Result<Option<SegmentId>, ParseError> {
     match fallback {
@@ -62,6 +59,9 @@ pub(super) fn opt_segment_id(f: &mut Flags, name: &str) -> Result<Option<Segment
     }
 }
 
+/// A signed count (`--tolerance-frames`, `--min-frames`, `--frames`). `i64`,
+/// because the model's tolerance fields are `i64` and a negative is a payload
+/// the check validation refuses with its own message.
 pub(super) fn opt_i64(f: &mut Flags, name: &str) -> Result<Option<i64>, ParseError> {
     match f.take(name) {
         Some(v) => v
