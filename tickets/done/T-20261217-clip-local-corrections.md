@@ -20,11 +20,11 @@ re-plan applies the nudge only where the human left it.
 
 ## Acceptance
 
-- `cargo test -p clip-expert plan::pins` and
+- [x] `cargo test -p clip-expert plan::pins` and
   `cargo test -p clip-expert plan::crop_plan` prove per-shot notes become
   separate adjustments, opposite directions are read correctly, and keyed
   crops change only inside the corrected source range.
-- `clipgen corrections` output on a two-shot fixture retains each shot's
+- [x] `clipgen corrections` output on a two-shot fixture retains each shot's
   `asset`/`start`/`end`; re-planning with `--corrections` leaves keys outside
   the range untouched.
 

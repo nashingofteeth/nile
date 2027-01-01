@@ -18,11 +18,11 @@ it over hand centroids when framing work.
 
 ## Acceptance
 
-- `python3 -m unittest discover -s python/ml -p 'test_*.py'` covers pale
+- [x] `python3 -m unittest discover -s python/ml -p 'test_*.py'` covers pale
   region detection/centroid alongside the existing warm/vivid masks.
-- `cargo test -p clip-expert plan::crop_plan_camera` covers a pale work
+- [x] `cargo test -p clip-expert plan::crop_plan_camera` covers a pale work
   object outranking hand material and falling back when absent.
-- Existing warm/vivid-only crop camera tests stay green.
+- [x] Existing warm/vivid-only crop camera tests stay green.
 
 ## Plan
 

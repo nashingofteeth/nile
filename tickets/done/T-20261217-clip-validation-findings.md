@@ -21,12 +21,12 @@ general planner defects:
 
 ## Acceptance
 
-- `cargo test -p clip-expert plan::crop_plan` proves pale remains a fallback
+- [x] `cargo test -p clip-expert plan::crop_plan` proves pale remains a fallback
   when no hand material is detected and does not override hand material.
-- `cargo test -p clip-expert judge::backstops` proves speech intervals keep a
+- [x] `cargo test -p clip-expert judge::backstops` proves speech intervals keep a
   speaking face span, silence re-angles a no-turn face span to visible work,
   and legacy MAR/motion fallbacks still work.
-- Re-running the Star Magnolia validation plans shows the silent clip 5
+- [x] Re-running the Star Magnolia validation plans shows the silent clip 5
   opening/tail re-angled and reduced crop regression on work shots.
 
 ## Plan

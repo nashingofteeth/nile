@@ -19,10 +19,10 @@ dependency) and give the judge prompt the exact column times from the same
 
 ## Acceptance
 
-- `cargo test -p nile sheet` / `cargo test -p nile behaviour_sheet` covers the
+- [x] `cargo test -p nile sheet` / `cargo test -p nile behaviour_sheet` covers the
   `--timestamps` overlay on a PPM sheet and leaves the unlabelled sheet
   unchanged.
-- `cargo test -p clip-expert judge_live` proves the prompt lists each column's
+- [x] `cargo test -p clip-expert judge_live` proves the prompt lists each column's
   exact clip-relative time and defaults to three columns; CLI parsing accepts
   `--judge-columns`.
 

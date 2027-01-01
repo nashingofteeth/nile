@@ -20,9 +20,9 @@ of who is talking and is robust to landmark noise.
 
 ## Acceptance
 
-- `python3 -m unittest discover -s python/ml -p 'test_*.py'` covers the
+- [x] `python3 -m unittest discover -s python/ml -p 'test_*.py'` covers the
   lower-face ROI motion helper on synthetic aligned mouth changes.
-- `cargo test -p clip-expert speakers` proves rows carrying `mouth_motion`
+- [x] `cargo test -p clip-expert speakers` proves rows carrying `mouth_motion`
   choose the moving-mouth side even when MAR is inverted, while legacy rows
   still use MAR.
 

@@ -19,11 +19,11 @@ a sustained move or reversal to reach the subject.
 
 ## Acceptance
 
-- `cargo test -p clip-expert plan::crop_plan_camera` covers: sustained drift
+- [x] `cargo test -p clip-expert plan::crop_plan_camera` covers: sustained drift
   inside the safe zone keeps one static key; sustained movement outside it
   still follows; short oscillations produce no extra moves; a sustained
   reversal across the hold still lands on the new side.
-- Existing work-camera crop tests stay green.
+- [x] Existing work-camera crop tests stay green.
 
 ## Plan
 
