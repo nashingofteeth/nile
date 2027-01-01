@@ -20,6 +20,7 @@ use crate::media::RawProbe;
 use crate::project::{AudioSettings, Project};
 use crate::provenance::{Actor, Provenance};
 
+use super::nested::check_nested_target_bounds;
 use super::{EditError, HISTORY_VERSION, MAX_HISTORY};
 
 mod apply;
@@ -33,6 +34,16 @@ pub use change::{
     TrackChange, TracksChange, UndoOutcome,
 };
 use change::{check_annotation_sequence, scoped_annotations};
+
+fn validate_history(project: &Project, sequence: u32, defer: bool) -> Result<(), EditError> {
+    check_nested_target_bounds(project, sequence)?;
+    let result = if defer {
+        project.validate_without_annotations()
+    } else {
+        project.validate()
+    };
+    result.map_err(EditError::from)
+}
 
 /// Undo/redo stack of project changes. `apply` (timeline) and the asset,
 /// track, group, annotation and audio setters are the ways in: each
@@ -125,15 +136,10 @@ impl History {
             reanchor_timeline(&before_annotations, &before, &project.timeline.tracks)
         };
         project.replace_annotations(sequence, reanchored);
-        let validation = if self.defer_annotations {
-            project.validate_without_annotations()
-        } else {
-            project.validate()
-        };
-        if let Err(e) = validation {
+        if let Err(e) = validate_history(project, sequence, self.defer_annotations) {
             project.timeline.tracks = before;
             project.replace_annotations(sequence, before_annotations);
-            return Err(e.into());
+            return Err(e);
         }
         // Every write path clamps clips to their media after the closure runs,
         // so the recorded `after` is the state undo restores and save cannot
@@ -145,15 +151,10 @@ impl History {
             reanchor_timeline(&before_annotations, &before, &project.timeline.tracks)
         };
         project.replace_annotations(sequence, annotations_after.clone());
-        let validation = if self.defer_annotations {
-            project.validate_without_annotations()
-        } else {
-            project.validate()
-        };
-        if let Err(e) = validation {
+        if let Err(e) = validate_history(project, sequence, self.defer_annotations) {
             project.timeline.tracks = before;
             project.replace_annotations(sequence, before_annotations);
-            return Err(e.into());
+            return Err(e);
         }
         let after = project.timeline.tracks.clone();
         self.warnings.extend(notes);
@@ -480,9 +481,9 @@ impl History {
             return Ok(desc);
         }
         project.audio = audio;
-        if let Err(e) = project.validate() {
+        if let Err(e) = validate_history(project, sequence, false) {
             project.audio = before;
-            return Err(e.into());
+            return Err(e);
         }
         self.push_change(
             project,

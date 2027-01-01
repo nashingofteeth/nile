@@ -43,4 +43,9 @@ snapshots); shortening a nested target refuses typed
 standards version drift synced. Not done: nested rendering/flattening and
 CLI/TUI creation commands are deliberately out of scope; `add_nested_on` is
 the model edit API.
+Second review follow-up: all `History` edit paths (`edit_tracks`, track
+rm/purge-stumps, `set_audio`) route through nested target bounds validation so
+shortening a referenced sequence refuses typed `EditError::NestedTargetShrink`
+and rolls back; PLAN sidecar summary includes `Atom::Sequence`; track index
+docs mention nested sequences.
 - Quick gate (`scripts/check.sh --quick`): 5,205 passed, 0 failed, 0 ignored.

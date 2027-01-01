@@ -139,3 +139,48 @@ fn purge_stumps_noop_respects_deferred_annotations() {
     .expect("deferred annotation does not refuse a no-op purge");
     assert!(!out.changed);
 }
+
+#[test]
+fn purge_stumps_shortening_a_nested_target_refuses_nested_target_shrink() {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let video = p.video.clone();
+    let child = p.add_sequence("Child", p.fps, video).unwrap();
+    let tiny = Seconds::new(1, 120);
+    p.timeline.video_track_mut().unwrap().segments = vec![Segment::Sequence(
+        crate::timeline::NestedSequence::new(1, child, Seconds::from_integer(0), tiny),
+    )];
+    p.sequence_mut(child)
+        .unwrap()
+        .timeline
+        .video_track_mut()
+        .unwrap()
+        .segments = vec![Segment::Gap(Gap { duration: tiny })];
+    p.select_sequence(child).unwrap();
+    p.validate().unwrap();
+    let before = p.clone();
+    let mut reg = None;
+    let mut h = History::default();
+    let err = run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::PurgeStumps { track: Some(0) },
+        0.0,
+    )
+    .unwrap_err();
+    assert!(
+        matches!(
+            err,
+            EditError::NestedTargetShrink {
+                target,
+                parent: 1,
+                segment: 1,
+                ..
+            } if target == child
+        ),
+        "{err:?}"
+    );
+    assert_eq!(p.timeline, before.timeline, "the purge rolled back");
+    assert!(!h.can_undo(), "a refused purge records nothing");
+}

@@ -12,14 +12,13 @@ use crate::timeline::{Track, TrackKind};
 
 use super::super::clamp::{clamp_project, clamp_sources_to_media, clamp_to_media};
 use super::super::clamp_nested::{checked_sequence_end, clamp_nested_sources};
-use super::super::nested::check_nested_target_bounds;
 use super::super::util::video_track_index;
 use super::super::{Batch, EditError, EditOp, TimelineShift};
-use super::History;
 use super::change::{
     AnnotationsChange, AssetChange, AudioChange, Change, MediaGroupsChange, TrackChange,
     TracksChange, has_timeline_anchors, scoped_annotations, segment_from_atom, snapshot_track,
 };
+use super::{History, validate_history};
 
 impl History {
     /// Bring every recorded track snapshot for the active sequence onto the
@@ -630,16 +629,6 @@ impl History {
         project.bump_revision();
         Ok(true)
     }
-}
-
-fn validate_history(project: &Project, sequence: u32, defer: bool) -> Result<(), EditError> {
-    check_nested_target_bounds(project, sequence)?;
-    let result = if defer {
-        project.validate_without_annotations()
-    } else {
-        project.validate()
-    };
-    result.map_err(EditError::from)
 }
 
 /// Re-anchor timeline annotations and shift sequence markers after an edit.

@@ -104,7 +104,7 @@ nile (process)                       mpv window (child) or Rex pane (kitty VO)
 | Export | filter-graph compiler: `trim`/`atrim` + normalization + `concat`; gaps → `color`/`anullsrc`; frame-grid snapping; hw tail; `-/filter_complex` script files |
 | Encoders | `cpu` (libx264), `vaapi` (Linux/UHD 630), `qsv` (Quick Sync), `videotoolbox` (macOS), `x265` (HEVC, `max` tier), `svt-av1` |
 | Time | `Rational64` everywhere; floats only at ffmpeg/IPC boundaries |
-| Undo | per-sequence frame-topology history (segment before/after), provenance, sidecar v41 (grouped batches, media groups, annotations, timeline anchors, effect keyframes/origins, sequence audio post, subject checks, full-fade owners, adjustment layers, link ids, mattes, image mattes) |
+| Undo | per-sequence frame-topology history (segment before/after), provenance, sidecar v41 (grouped batches, media groups, annotations, timeline anchors, effect keyframes/origins, sequence audio post, subject checks, full-fade owners, adjustment layers, link ids, nested sequences (Atom::Sequence), mattes, image mattes) |
 
 **Lessons banked in comments:** `-filter_complex_script` removed in ffmpeg
 9 → `-/filter_complex`; filter options use `:` not `,`;

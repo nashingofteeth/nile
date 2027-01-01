@@ -128,9 +128,9 @@ impl Track {
             .position(|s| matches!(s, Segment::Clip(c) if c.id == id))
     }
 
-    /// Index of the clip, text or adjustment segment with the given id — the
-    /// id set `--clip N` addresses (transitions share the id space but are
-    /// not clip-targeted by id).
+    /// Index of the clip, text, adjustment or nested-sequence segment with
+    /// the given id — the id set `--clip N` addresses (transitions share the
+    /// id space but are not clip-targeted by id).
     pub fn clip_or_text_index(&self, id: u32) -> Option<usize> {
         self.segments.iter().position(|s| match s {
             Segment::Clip(c) => c.id == id,

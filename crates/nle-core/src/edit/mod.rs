@@ -60,7 +60,7 @@ pub use history::{
     TrackChange, TracksChange, UndoOutcome,
 };
 pub use nested::add_nested_on;
-pub(crate) use nested::validate_nested_payload;
+pub(crate) use nested::{check_nested_target_bounds, validate_nested_payload};
 pub use speed::{set_speed, set_speed_on};
 pub use text::{add_text_on, set_text_on};
 pub use transitions::{

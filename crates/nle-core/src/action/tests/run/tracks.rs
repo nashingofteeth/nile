@@ -177,3 +177,72 @@ fn an_idempotent_sync_reports_no_change() {
     assert!(!outcome.changed, "already synced is not a project change");
     assert_eq!(h.depth(), depth, "and records no undo entry");
 }
+
+#[test]
+fn removing_a_track_from_a_nested_target_refuses_nested_target_shrink() {
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let asset = p
+        .add_asset("/media/a.mp4".into(), crate::testing::probe_report("10"))
+        .unwrap()
+        .0;
+    let video = p.video.clone();
+    let child = p.add_sequence("Child", p.fps, video).unwrap();
+    p.timeline.video_track_mut().unwrap().segments =
+        vec![Segment::Sequence(crate::timeline::NestedSequence::new(
+            1,
+            child,
+            Seconds::from_integer(0),
+            Seconds::from_integer(2),
+        ))];
+    p.sequence_mut(child)
+        .unwrap()
+        .timeline
+        .video_track_mut()
+        .unwrap()
+        .segments = vec![crate::testing::clip(1, asset, 0, 1)];
+    let audio = p
+        .sequence_mut(child)
+        .unwrap()
+        .timeline
+        .add_track(TrackKind::Audio);
+    p.sequence_mut(child).unwrap().timeline.tracks[audio].segments =
+        vec![crate::testing::clip(2, asset, 0, 2)];
+    p.select_sequence(child).unwrap();
+    p.validate().unwrap();
+    let before = p.clone();
+    let mut h = History::default();
+    let mut reg = None;
+    let err = run_action(
+        &mut p,
+        &mut h,
+        &mut reg,
+        &Action::TrackRm { track: audio },
+        0.0,
+    )
+    .unwrap_err();
+    assert!(
+        matches!(
+            err,
+            EditError::NestedTargetShrink {
+                target,
+                parent: 1,
+                segment: 1,
+                ..
+            } if target == child
+        ),
+        "{err:?}"
+    );
+    assert!(
+        err.to_string().contains("is nested by sequence #1"),
+        "{err}"
+    );
+    assert_eq!(p.timeline, before.timeline, "the track removal rolled back");
+    assert_eq!(
+        p.sequence(1).unwrap(),
+        before.sequence(1).unwrap(),
+        "the parent sequence is untouched"
+    );
+    assert!(!h.can_undo(), "a refused edit records nothing");
+    assert_eq!(p.revision, before.revision, "a refused edit does not bump");
+}
