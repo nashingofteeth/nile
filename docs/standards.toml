@@ -1699,10 +1699,10 @@ enforced_by = ["test:crates/nle-cli/src/tui/tests/intent_panel.rs::the_panel_lis
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.001"
-statement = "mpv is spawned with --no-config and a per-PID unix socket (--input-ipc-server)."
+statement = "mpv is spawned with --no-config, --no-terminal (inherited stdio) and a per-PID unix socket (--input-ipc-server)."
 kind = "enforced"
 doc = "docs/pitfalls/mpv-ffmpeg.md#mpv-isolation"
-enforced_by = ["script:scripts/standards-boundaries.sh"]
+enforced_by = ["script:scripts/standards-boundaries.sh", "test:crates/nle-cli/src/mpv.rs::spawn_args_ignore_user_config"]
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.002"
@@ -1727,10 +1727,10 @@ enforced_by = ["test:crates/nle-cli/src/mpv.rs::the_real_socket_path_fits_sun_pa
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.005"
-statement = "--keep-open=always holds at EOF a frame or two before the probe duration; the pool clock snaps to dur \u2212 1/fps at EOF."
+statement = "--keep-open=always holds near probe duration; pool EOF snaps to dur \u2212 1/fps, load/end-file clear stale state, and pending audio follows loadfile entries."
 kind = "enforced"
 doc = "docs/pitfalls/mpv-ffmpeg.md#mpv-states"
-enforced_by = ["test:crates/nle-cli/src/mpv.rs::socket_path_falls_back_to_tmp_when_tmpdir_is_too_deep", "test:crates/nle-cli/src/tui/tests/pool.rs::pool_last_frame_is_one_before_duration"]
+enforced_by = ["test:crates/nle-cli/src/mpv.rs::socket_path_falls_back_to_tmp_when_tmpdir_is_too_deep", "test:crates/nle-cli/src/tui/tests/pool.rs::pool_last_frame_is_one_before_duration", "test:crates/nle-cli/src/mpv.rs::end_file_clears_stale_position_and_eof", "test:crates/nle-cli/src/mpv.rs::a_second_load_before_file_loaded_keeps_its_audio", "test:crates/nle-cli/src/mpv.rs::a_failed_or_superseded_load_does_not_misalign_the_audio_queue"]
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.006"
@@ -1800,7 +1800,7 @@ id = "PITFALLS.mpv-ffmpeg.015"
 statement = "Long proxy-required renders are split into bounded timeline windows."
 kind = "enforced"
 doc = "docs/pitfalls/mpv-ffmpeg.md#preview-proxy-cache"
-enforced_by = ["test:crates/nle-cli/src/preview/tests/windows.rs::a_twenty_second_proxy_clip_is_six_second_windows", "test:crates/nle-cli/tests/behaviour_preview.rs::a_long_proxy_clip_previews_in_windows"]
+enforced_by = ["test:crates/nle-cli/src/preview/tests/windows.rs::a_twenty_second_proxy_clip_is_six_second_windows", "test:crates/nle-cli/src/preview/tests/windows.rs::a_long_text_and_adjustment_proxies_are_windowed", "test:crates/nle-cli/tests/behaviour_preview.rs::a_long_proxy_clip_previews_in_windows"]
 
 [[rule]]
 id = "PITFALLS.mpv-ffmpeg.016"
@@ -2889,10 +2889,10 @@ enforced_by = ["test:crates/nle-ffmpeg/src/graph/tests/text.rs::a_single_text_tr
 
 [[rule]]
 id = "PITFALLS.text.007"
-statement = "The monitor proxies timeline text segments through the export graph."
+statement = "The monitor proxies timeline text segments through the export graph in bounded windows."
 kind = "enforced"
 doc = "docs/pitfalls/text.md#text-titles"
-enforced_by = ["test:crates/nle-ffmpeg/src/graph/tests/text.rs::a_single_text_track_routes_through_the_multi_track_graph", "test:crates/nle-ffmpeg/src/graph/export.rs::text_placeholders_become_temp_files_with_escaped_paths", "test:crates/nle-core/src/action/tests/run/text.rs::add_text_ripples_in_with_a_fresh_id_and_undoes_in_one_step", "test:crates/nle-cli/tests/behaviour_text.rs::text_add_renders_over_picture_exports_proxies_and_undoes", "test:crates/nle-cli/tests/hostile_text.rs::empty_control_and_oversized_text_are_refused", "test:crates/nle-cli/src/preview/tests/composite.rs::a_muted_video_timeline_previews_as_black", "test:crates/nle-cli/src/proxy/tests/mod.rs::proxies_live_in_the_project_state"]
+enforced_by = ["test:crates/nle-ffmpeg/src/graph/tests/text.rs::a_single_text_track_routes_through_the_multi_track_graph", "test:crates/nle-ffmpeg/src/graph/export.rs::text_placeholders_become_temp_files_with_escaped_paths", "test:crates/nle-core/src/action/tests/run/text.rs::add_text_ripples_in_with_a_fresh_id_and_undoes_in_one_step", "test:crates/nle-cli/tests/behaviour_text.rs::text_add_renders_over_picture_exports_proxies_and_undoes", "test:crates/nle-cli/tests/hostile_text.rs::empty_control_and_oversized_text_are_refused", "test:crates/nle-cli/src/preview/tests/composite.rs::a_muted_video_timeline_previews_as_black", "test:crates/nle-cli/src/preview/tests/windows.rs::a_long_text_and_adjustment_proxies_are_windowed", "test:crates/nle-cli/src/proxy/tests/mod.rs::proxies_live_in_the_project_state"]
 
 [[rule]]
 id = "PITFALLS.text.008"

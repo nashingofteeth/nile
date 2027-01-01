@@ -4,11 +4,11 @@ Read before touching `graph/`, `preview/`, `proxy/`, or the mpv client. Registry
 
 ## mpv isolation
 
-mpv is spawned with `--no-config` and a per-PID unix socket (`--input-ipc-server=`), stdio captured so the TUI is not painted; the wrapper must keep `Command::new("mpv")`. The monitor window fits the visible screen at video aspect, and a second nile instance cannot share the socket. Guards: `scripts/standards-boundaries.sh`, `crates/nle-cli/src/mpv.rs` tests.
+mpv is spawned with `--no-config`, `--no-terminal` (stdio stays inherited, not captured; `--no-terminal` keeps mpv from painting over the TUI) and a per-PID unix socket (`--input-ipc-server=`); the wrapper must keep `Command::new("mpv")`. The monitor window fits the visible screen at video aspect, and a second nile instance cannot share the socket. Guards: `scripts/standards-boundaries.sh`, `crates/nle-cli/src/mpv.rs` tests.
 
 ## mpv states
 
-`--keep-open=always` holds near the probe duration; pool previews stop at the reachable source. State transitions (EOF/loading/error) are driven through the IPC client and must not leave a stale position; the monitor is behind the `Mpv` trait so routing tests use `FakeMpv`. Guards: `crates/nle-cli/src/preview/` tests, `crates/nle-cli/src/tui/tests/`.
+`--keep-open=always` holds near the probe duration; pool previews stop at the reachable source. State transitions (EOF/loading/error) are driven through the IPC client: `loadfile`/`end-file` clear per-file position/duration/eof; pending audio binds via the loadfile response `playlist_entry_id`, consumes on `file-loaded` for the `start-file` entry, and drops on `end-file` (`file-loaded` is absent for failed loads and only the final of back-to-back superseded loads); the monitor is behind the `Mpv` trait so routing tests use `FakeMpv`. Guards: `crates/nle-cli/src/mpv.rs` tests, `crates/nle-cli/src/preview/` tests, `crates/nle-cli/src/tui/tests/`.
 
 ## Preview proxy cache
 

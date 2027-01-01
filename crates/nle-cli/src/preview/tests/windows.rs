@@ -149,6 +149,65 @@ fn a_twenty_second_proxy_clip_is_six_second_windows() {
     );
 }
 
+// Text and adjustment proxies are sliced per window like clips: a 20 s title
+// must not become one unbounded ffmpeg render. Text windows re-trim the
+// segment length; an adjustment forces a composite span that also stays
+// bounded.
+#[test]
+fn a_long_text_and_adjustment_proxies_are_windowed() {
+    use nle_core::timeline::{AdjustmentSegment, TextSegment, TextStyle};
+
+    let want = vec![
+        (secs(0), secs(6)),
+        (secs(6), secs(12)),
+        (secs(12), secs(18)),
+        (secs(18), secs(20)),
+    ];
+
+    let mut p = video_project();
+    p.timeline.tracks[0].segments = vec![TimelineSegment::Text(TextSegment {
+        id: 1,
+        duration: secs(20),
+        text: "Title".into(),
+        style: TextStyle::default(),
+    })];
+    let units = plan(&p, secs(PROXY_WINDOW_SECS)).expect("plan");
+    let ranges: Vec<(Seconds, Seconds)> = units.iter().map(|u| (u.start, u.end)).collect();
+    assert_eq!(ranges, want, "a 20 s text splits into <=6 s windows");
+    assert!(units.iter().all(|u| u.needs_render()));
+    for unit in &units {
+        let UnitKind::Proxy {
+            seg: TimelineSegment::Text(t),
+            origin,
+        } = &unit.kind
+        else {
+            panic!("a text window is a trimmed text proxy");
+        };
+        assert_eq!(*origin, secs(0));
+        assert_eq!(t.duration, unit.length(), "each window keeps its length");
+    }
+    assert_eq!(
+        units.iter().fold(secs(0), |acc, u| acc + u.length()),
+        secs(20)
+    );
+
+    let mut q = video_project();
+    q.timeline.tracks[0].segments = vec![TimelineSegment::Adjustment(AdjustmentSegment {
+        id: 2,
+        duration: secs(20),
+        effects: vec![eq_effect()],
+    })];
+    let units = plan(&q, secs(PROXY_WINDOW_SECS)).expect("plan");
+    let ranges: Vec<(Seconds, Seconds)> = units.iter().map(|u| (u.start, u.end)).collect();
+    assert_eq!(ranges, want, "a 20 s adjustment span is windowed too");
+    assert!(
+        units
+            .iter()
+            .all(|u| matches!(u.kind, UnitKind::Span) && u.length() <= secs(PROXY_WINDOW_SECS)),
+        "every adjustment window is a bounded composite render"
+    );
+}
+
 // The focus window renders first, then the nearest remaining windows —
 // backward as well as forward, not merely left-to-right.
 #[test]
@@ -554,7 +613,11 @@ fn a_scoped_build_keeps_needs_proxy_for_a_far_effect() {
     )
     .expect("scoped build");
     assert!(build.needs_proxy, "the far effect needs a proxy");
-    assert_eq!(readies, vec![(secs(0), secs(1))], "the raw focus is ready");
+    assert_eq!(
+        readies,
+        vec![(secs(0), secs(10))],
+        "the raw focus and the touching gap are announced ready together"
+    );
 }
 
 // A raw unit's offset is in timeline seconds; the EDL start is source time.

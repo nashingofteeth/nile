@@ -726,7 +726,8 @@ impl App {
         self.dead = st.dead;
         // A one-frame still is always "at EOF"; that must not read as the
         // sequence's end (Space would restart at 0 instead of playing on).
-        self.eof = st.eof && !self.still_on_monitor;
+        // EOF only counts for a loaded file, not a stale flag across a load.
+        self.eof = st.eof && st.file_loaded && !self.still_on_monitor;
         // Pool at EOF: pin the asset clock to its last frame so the strip
         // marker and the status don't read a couple frames short of the
         // probe duration. The timeline cursor is untouched (and restored on

@@ -49,8 +49,9 @@ pub(super) enum UnitKind<'a> {
         /// Offset into `seg` (timeline time).
         offset: Seconds,
     },
-    /// A proxy-needed segment slice (owned: a clip is re-clipped per window,
-    /// its JSON is the proxy's cache key; a transition stays whole).
+    /// A proxy-needed segment slice (owned: clips, text and adjustments are
+    /// re-sliced per window, so their JSON is the proxy's cache key; a
+    /// transition stays whole).
     Proxy {
         seg: TimelineSegment,
         /// Where this unit starts inside the rendered proxy (timeline
@@ -147,8 +148,9 @@ pub(super) fn plan_focus(
                 }
                 // A transition is atomic: a partial crossfade isn't
                 // expressible, so it stays one (possibly longer) window.
+                // Text and adjustment proxies are sliced like clips.
                 let bounds = match &w.kind {
-                    WindowKind::Segment(seg, _) if !matches!(seg, TimelineSegment::Clip(_)) => {
+                    WindowKind::Segment(TimelineSegment::Transition(_), _) => {
                         vec![(w.start, w.end)]
                     }
                     // Only spans render other tracks, so their transitions are
@@ -159,12 +161,7 @@ pub(super) fn plan_focus(
                     let kind = match &w.kind {
                         WindowKind::Segment(seg, offset) => {
                             let offset = *offset + (start - w.start);
-                            if matches!(seg, TimelineSegment::Clip(_)) {
-                                UnitKind::Proxy {
-                                    seg: crate::proxy::trim_segment(seg, offset, end - start)?,
-                                    origin: Seconds::from_integer(0),
-                                }
-                            } else {
+                            match seg {
                                 // A window can be a slice of a transition when
                                 // another track cuts inside it (`composite_`
                                 // `windows` splits at every track's boundaries).
@@ -172,10 +169,14 @@ pub(super) fn plan_focus(
                                 // segment and seek into it — never trim a
                                 // transition (a partial crossfade can't render,
                                 // and the fallback would replay the head).
-                                UnitKind::Proxy {
+                                TimelineSegment::Transition(_) => UnitKind::Proxy {
                                     seg: (*seg).clone(),
                                     origin: offset,
-                                }
+                                },
+                                _ => UnitKind::Proxy {
+                                    seg: crate::proxy::trim_segment(seg, offset, end - start)?,
+                                    origin: Seconds::from_integer(0),
+                                },
                             }
                         }
                         // Only a proxy-needed segment reaches here.
@@ -351,21 +352,27 @@ pub(super) fn run(
 
     // `None` means "not rendered yet"; raw/gap units never need a render.
     let mut rendered: Vec<Option<Segment>> = vec![None; units.len()];
-    // A raw or gap unit at the focus is already playable: hand the EDL over
-    // before any render, so Play there uses it instead of the mid-clip stream.
-    if scope.is_some()
-        && let Some(unit) = units.iter().find(|u| focus >= u.start && focus < u.end)
-        && !unit.needs_render()
-    {
+    // Every raw or gap unit is already playable: announce all of them before
+    // any render, so Play at a raw focus uses the EDL instead of the mid-clip
+    // stream, and the TUI's ready union still covers raw/gap windows after
+    // Done. Merge touching units so a raw/gap run is one range.
+    let mut ready_ranges: Vec<(Seconds, Seconds)> = Vec::new();
+    for unit in units.iter().filter(|u| !u.needs_render()) {
+        match ready_ranges.last_mut() {
+            Some(last) if last.1 == unit.start => last.1 = unit.end,
+            _ => ready_ranges.push((unit.start, unit.end)),
+        }
+    }
+    if scope.is_some() && !ready_ranges.is_empty() {
         let segs = assemble(project, units, &rendered)?;
-        ready(
-            PreviewBuild {
-                url: super::edl_from_segments(project, project_path, &segs)?,
-                audio: audio.clone(),
-                needs_proxy,
-            },
-            (unit.start, unit.end),
-        );
+        let build = PreviewBuild {
+            url: super::edl_from_segments(project, project_path, &segs)?,
+            audio: audio.clone(),
+            needs_proxy,
+        };
+        for range in ready_ranges {
+            ready(build.clone(), range);
+        }
     }
     for (done, i) in order.into_iter().enumerate() {
         if cancel.is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Relaxed)) {

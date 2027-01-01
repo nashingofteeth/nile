@@ -420,6 +420,112 @@ fn the_warmed_scope_rebuilds_before_its_edge() {
     assert!(scope_needs_rebuild(scope, 1.9), "behind the warm range");
 }
 
+// A finished proxy build must leave the raw/gap windows ready too: they never
+// render, so if the worker omits their Ready ranges a paused playhead on a raw
+// clip looks uncovered and triggers a still/stream fallback.
+#[test]
+fn a_finished_proxy_build_leaves_raw_windows_ready() {
+    use super::super::jobs::{PreviewJob, PreviewMsg, still_target};
+    use nle_core::VideoSettings;
+    use nle_core::timeline::Effect;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let media = dir.path().join("raw-and-effect.mp4");
+    let status = std::process::Command::new("ffmpeg")
+        .args([
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=red:s=320x240:r=30:d=3",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-pix_fmt",
+            "yuv420p",
+            "-an",
+        ])
+        .arg(&media)
+        .status()
+        .expect("ffmpeg");
+    assert!(status.success(), "generate test media");
+
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    p.video = Some(VideoSettings {
+        width: 320,
+        height: 240,
+    });
+    let probe = nle_ffmpeg::probe(&media).expect("probe");
+    let (asset, _) = p.add_asset(media, probe).expect("asset");
+    let clip = |id, src_in: i64, src_out: i64, effects| {
+        TimelineSegment::Clip(nle_core::Clip {
+            id,
+            asset,
+            asset_in: Seconds::from_integer(src_in),
+            asset_out: Seconds::from_integer(src_out),
+            speed: Seconds::from_integer(1),
+            effects,
+            link: None,
+        })
+    };
+    p.timeline.tracks[0].segments = vec![
+        clip(1, 0, 1, Vec::new()),
+        clip(2, 1, 2, vec![Effect::eq(0.1, 1.0, 1.0)]),
+        TimelineSegment::Gap(TimelineGap {
+            duration: Seconds::from_integer(1),
+        }),
+    ];
+    let project_path = dir.path().join("nile.json");
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut app = App::new(p.clone(), project_path.clone());
+    app.preview = Some(PreviewJob::for_test(rx));
+    app.playhead = 1.5;
+
+    let ready_tx = tx.clone();
+    let mut ready = move |build: crate::preview::PreviewBuild, range: (Seconds, Seconds)| {
+        let _ = ready_tx.send(PreviewMsg::Ready {
+            build,
+            range: (secs_f64(&range.0), secs_f64(&range.1)),
+        });
+    };
+    let result = crate::preview::build_composite_preview_windowed_cancel(
+        &p,
+        &project_path,
+        Seconds::new(3, 2),
+        Some((Seconds::from_integer(0), Seconds::from_integer(3))),
+        None,
+        &mut |_, _, _| {},
+        &mut ready,
+    )
+    .map_err(|e| e.to_string());
+    tx.send(PreviewMsg::Done(result)).unwrap();
+
+    let fake = FakeMpv::new();
+    poll_preview(&mut app, &fake);
+    for at in [0.5, 1.5, 2.5] {
+        assert!(
+            app.preview_ready
+                .iter()
+                .any(|(start, end)| at >= *start && at < *end),
+            "raw, gap and rendered windows together cover {at}: {:?}",
+            app.preview_ready
+        );
+    }
+
+    app.playhead = 0.5;
+    app.paused = true;
+    app.stream_enabled = true;
+    assert!(!app.needs_stream(), "raw playback needs no mid-clip stream");
+    assert_eq!(still_target(&app), None, "a raw window is not a still gap");
+    app.playhead = 2.5;
+    assert!(!app.needs_stream(), "a gap window is covered too");
+    assert_eq!(still_target(&app), None, "a gap window needs no still");
+}
+
 #[test]
 fn play_streams_only_when_a_proxy_and_an_edl_exist() {
     let mut app = App::new(asset_project(), temp_project_path("stream-ready"));

@@ -106,9 +106,9 @@ pub(crate) fn slice_tracks(
     Ok(sliced)
 }
 
-/// The `[offset, offset + len)` part of `seg`, in span-relative time. Clips and
-/// gaps only: a span is widened to contain a transition whole, because a
-/// partial crossfade isn't expressible.
+/// The `[offset, offset + len)` part of `seg`, in span-relative time. Clips,
+/// text and adjustments are sliced; a span is widened to contain a transition
+/// whole, because a partial crossfade isn't expressible.
 pub(crate) fn trim_segment(
     seg: &Segment,
     offset: Seconds,
