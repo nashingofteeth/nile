@@ -74,7 +74,7 @@ fn a_transition_side_applies_the_neighbours_effects() {
         c.effects = vec![eq];
     }
     let mut h = nle_core::edit::History::default();
-    let batch = nle_core::edit::add_transition(
+    let batch = nle_core::edit::add_transition_on(
         &p,
         0,
         10.0,
@@ -355,7 +355,7 @@ fn a_transition_side_applies_a_matte_chain() {
         c.effects = vec![Effect::matte(25.0, 25.0, 50.0, 50.0, 0.0)];
     }
     let mut h = nle_core::edit::History::default();
-    let batch = nle_core::edit::add_transition(
+    let batch = nle_core::edit::add_transition_on(
         &p,
         0,
         10.0,
@@ -420,7 +420,7 @@ fn image_matte_tags_are_unique_across_clips_and_transition_sides() {
         c.effects = vec![Effect::image_matte("/masks/m.png".into())];
     }
     let mut h = nle_core::edit::History::default();
-    let batch = nle_core::edit::add_transition(
+    let batch = nle_core::edit::add_transition_on(
         &q,
         0,
         10.0,
@@ -468,7 +468,7 @@ fn an_image_matte_alpha_and_invert_compiles_to_tagged_subgraph() {
         )];
     }
     let mut h = nle_core::edit::History::default();
-    let batch = nle_core::edit::add_transition(
+    let batch = nle_core::edit::add_transition_on(
         &q,
         0,
         10.0,

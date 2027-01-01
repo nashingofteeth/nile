@@ -11,7 +11,7 @@ fn trimming_out_through_a_head_fade_needs_only_the_right_clip() {
     let asset = p.media[0].id;
     p.timeline.video_track_mut().unwrap().segments = vec![crate::testing::clip(1, asset, 0, 4)];
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         0.0,
@@ -52,7 +52,7 @@ fn trimming_in_through_a_tail_fade_needs_only_the_left_clip() {
     let asset = p.media[0].id;
     p.timeline.video_track_mut().unwrap().segments = vec![crate::testing::clip(1, asset, 0, 4)];
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         4.0,
@@ -95,7 +95,7 @@ fn trimming_in_through_a_gap_side_fade_needs_only_the_left_clip() {
         }),
     ];
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         3.0,
@@ -140,7 +140,7 @@ fn a_full_fade_refuses_a_trim_through_its_span() {
                 }),
                 clip,
             ];
-            let batch = add_transition(
+            let batch = add_transition_on(
                 &p,
                 0,
                 1.0,
@@ -155,7 +155,7 @@ fn a_full_fade_refuses_a_trim_through_its_span() {
             ));
         } else {
             p.timeline.video_track_mut().unwrap().segments = vec![clip];
-            let batch = add_transition(
+            let batch = add_transition_on(
                 &p,
                 0,
                 2.0,
@@ -193,7 +193,7 @@ fn a_full_fade_refuses_a_retime() {
     let mut p = clip_pair();
     let asset = p.media[0].id;
     p.timeline.video_track_mut().unwrap().segments = vec![crate::testing::clip(1, asset, 0, 2)];
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         2.0,
@@ -230,7 +230,7 @@ fn deleting_a_full_fade_restores_the_clip_it_consumed() {
         link: None,
     })];
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         2.0,
@@ -288,7 +288,7 @@ fn deleting_a_full_head_fade_restores_the_clip_after_the_gap() {
         crate::testing::clip(1, asset, 0, 2),
     ];
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         1.0,
@@ -325,7 +325,7 @@ fn a_clip_already_fading_at_its_far_edge_refuses_a_full_fade() {
     let asset = p.media[0].id;
     p.timeline.video_track_mut().unwrap().segments = vec![crate::testing::clip(1, asset, 0, 3)];
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         0.0,
@@ -335,7 +335,7 @@ fn a_clip_already_fading_at_its_far_edge_refuses_a_full_fade() {
     .unwrap();
     h.apply(&mut p, batch, 0).unwrap();
     assert!(matches!(
-        add_transition(
+        add_transition_on(
             &p,
             0,
             3.0,
@@ -349,7 +349,7 @@ fn a_clip_already_fading_at_its_far_edge_refuses_a_full_fade() {
     let mut p = clip_pair();
     p.timeline.video_track_mut().unwrap().segments = vec![crate::testing::clip(1, asset, 0, 3)];
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         3.0,
@@ -359,7 +359,7 @@ fn a_clip_already_fading_at_its_far_edge_refuses_a_full_fade() {
     .unwrap();
     h.apply(&mut p, batch, 0).unwrap();
     assert!(matches!(
-        add_transition(
+        add_transition_on(
             &p,
             0,
             0.0,
@@ -398,7 +398,7 @@ fn a_full_fade_keeps_effect_and_annotation_addressing() {
             0,
         )
         .unwrap();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         4.0,
@@ -489,7 +489,7 @@ fn static_effect_operations_reach_a_full_fade_side() {
         effects: vec![Effect::eq(0.2, 1.0, 1.0)],
         link: None,
     })];
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         2.0,
@@ -565,7 +565,7 @@ fn a_full_fade_beside_a_following_clip_is_valid() {
         crate::testing::clip(2, asset, 0, 2),
         crate::testing::clip(3, asset, 0, 2),
     ];
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         1.0,
@@ -594,7 +594,7 @@ fn a_full_fade_beside_a_following_clip_is_valid() {
             duration: Seconds::from_integer(1),
         }),
     ];
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         4.0,

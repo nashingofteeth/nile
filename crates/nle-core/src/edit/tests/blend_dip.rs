@@ -29,7 +29,7 @@ fn kind_after(p: &Project) -> TransitionKind {
 fn dip_on_clip_pair() -> (Project, History) {
     let mut p = clip_pair();
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         3.0,

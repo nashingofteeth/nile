@@ -52,7 +52,7 @@ fn lift_leaves_a_same_length_gap_at_start_middle_and_end() {
 fn lift_through_a_transition_leaves_a_clean_gap() {
     let mut p = clip_pair(); // [C1 0..3][C2 0..3]
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         3.0,

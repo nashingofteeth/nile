@@ -1,6 +1,6 @@
 use super::super::actions::{
     Anchor, AnchoredSegment, GapAnchor, MediaAnchor, clip_anchor, edit_anchor, edit_yank,
-    reanchor_playhead, run_action, trim_key,
+    reanchor_playhead, run_action,
 };
 use super::super::keys::handle_key;
 use super::*;
@@ -11,6 +11,18 @@ use nle_core::frame_of;
 use nle_core::time::Seconds;
 use nle_core::time::frame_to_secs;
 use nle_core::timeline::{Ease, Effect};
+
+/// The trim keys' routing, as the key handlers call it (tests drive the
+/// shared `edit::trim_at_on` through this shim).
+fn trim_key(
+    project: &Project,
+    ph: f64,
+    out: bool,
+    ripple: bool,
+    ti: usize,
+) -> Result<edit::Batch, edit::EditError> {
+    edit::trim_at_on(project, ti, ph, out, ripple)
+}
 
 // Post-action playhead placement, one row per rule a fresh app can exercise.
 // Each case starts fresh, seeks with `l`, presses the keys, and asserts where
@@ -379,7 +391,7 @@ fn playhead_lands_on_the_seam_a_deleted_transition_leaves() {
         }),
     ];
     let mut app = App::new(p, temp_project_path("t"));
-    let batch = edit::add_transition(
+    let batch = edit::add_transition_on(
         &app.project,
         0,
         3.0,

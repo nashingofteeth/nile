@@ -4,9 +4,10 @@
 use serde::{Deserialize, Serialize};
 
 use super::{
-    Clip, Effect, Gap, MAX_TIMELINE_SECONDS, Segment, TimelineError, TransitionSource, source_time,
+    Clip, Effect, Gap, MAX_TIMELINE_SECONDS, Segment, TimelineError, TransitionSource,
+    checked_source_time,
 };
-use crate::time::{Seconds, checked_add, format_seconds};
+use crate::time::{Seconds, checked_add, checked_sub, format_seconds};
 
 /// What a track carries: picture or sound.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -194,54 +195,60 @@ impl Timeline {
     /// be wholly inside the range. Every track is padded to the range length
     /// so an export of the slice has exactly `end - start` seconds.
     pub fn slice_range(&self, start: Seconds, end: Seconds) -> Result<Timeline, TimelineError> {
+        let corrupt = |what: &str| TimelineError::Corrupt(what.to_string());
         if end <= start {
-            return Err(TimelineError::Corrupt("empty slice range".into()));
+            return Err(corrupt("empty slice range"));
         }
-        let length = end - start;
+        let length = checked_sub(&end, &start).ok_or_else(|| corrupt("slice range overflows"))?;
         let mut tracks = Vec::with_capacity(self.tracks.len());
         for track in &self.tracks {
             let mut segments = Vec::new();
             let mut acc = Seconds::from_integer(0);
             for seg in &track.segments {
-                let seg_end = acc + seg.duration();
+                let seg_dur = seg
+                    .checked_duration()
+                    .ok_or_else(|| corrupt("slice segment duration overflows"))?;
+                let seg_end = checked_add(&acc, &seg_dur)
+                    .ok_or_else(|| corrupt("slice segment boundary overflows"))?;
                 let take_start = if start > acc { start } else { acc };
                 let take_end = if end < seg_end { end } else { seg_end };
                 if take_start < take_end {
+                    let take = checked_sub(&take_end, &take_start)
+                        .ok_or_else(|| corrupt("slice segment span overflows"))?;
                     match seg {
-                        Segment::Gap(_g) => segments.push(Segment::Gap(Gap {
-                            duration: take_end - take_start,
-                        })),
+                        Segment::Gap(_g) => segments.push(Segment::Gap(Gap { duration: take })),
                         Segment::Clip(c) => {
                             let mut c = c.clone();
                             // Both ends are measured from the original start.
                             let in0 = c.asset_in;
-                            c.asset_in = source_time(in0, c.speed, take_start - acc);
-                            c.asset_out = source_time(in0, c.speed, take_end - acc);
+                            let offset_in = checked_sub(&take_start, &acc)
+                                .ok_or_else(|| corrupt("slice clip offset overflows"))?;
+                            let offset_out = checked_sub(&take_end, &acc)
+                                .ok_or_else(|| corrupt("slice clip offset overflows"))?;
+                            c.asset_in = checked_source_time(in0, c.speed, offset_in)
+                                .ok_or_else(|| corrupt("slice source time overflows"))?;
+                            c.asset_out = checked_source_time(in0, c.speed, offset_out)
+                                .ok_or_else(|| corrupt("slice source time overflows"))?;
                             if c.asset_out > c.asset_in {
                                 segments.push(Segment::Clip(c));
                             }
                         }
                         Segment::Transition(tr) => {
                             if take_start != acc || take_end != seg_end {
-                                return Err(TimelineError::Corrupt(
-                                    "slice cuts through a transition".into(),
-                                ));
+                                return Err(corrupt("slice cuts through a transition"));
                             }
                             segments.push(Segment::Transition(tr.clone()));
                         }
                         Segment::Text(t) => {
                             let mut t = t.clone();
-                            t.duration = take_end - take_start;
+                            t.duration = take;
                             segments.push(Segment::Text(t));
                         }
                         Segment::Adjustment(a) => {
                             let mut a = a.clone();
-                            let offset = if take_start > acc {
-                                take_start - acc
-                            } else {
-                                Seconds::from_integer(0)
-                            };
-                            a.duration = take_end - take_start;
+                            let offset = checked_sub(&take_start, &acc)
+                                .ok_or_else(|| corrupt("slice adjustment offset overflows"))?;
+                            a.duration = take;
                             a.shift_key_origins(offset)
                                 .map_err(|e| TimelineError::Corrupt(e.to_string()))?;
                             segments.push(Segment::Adjustment(a));
@@ -250,11 +257,18 @@ impl Timeline {
                 }
                 acc = seg_end;
             }
-            let used: Seconds = segments.iter().map(Segment::duration).sum();
+            let mut used = Seconds::from_integer(0);
+            for seg in &segments {
+                let dur = seg
+                    .checked_duration()
+                    .ok_or_else(|| corrupt("slice segment duration overflows"))?;
+                used = checked_add(&used, &dur)
+                    .ok_or_else(|| corrupt("slice track length overflows"))?;
+            }
             if used < length {
-                segments.push(Segment::Gap(Gap {
-                    duration: length - used,
-                }));
+                let pad = checked_sub(&length, &used)
+                    .ok_or_else(|| corrupt("slice padding overflows"))?;
+                segments.push(Segment::Gap(Gap { duration: pad }));
             }
             tracks.push(Track {
                 kind: track.kind,

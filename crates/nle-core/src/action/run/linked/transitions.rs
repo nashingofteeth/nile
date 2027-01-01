@@ -306,7 +306,7 @@ pub(crate) fn add_transition_plan(
             *tt == track,
             member_link,
         )?;
-        let batch = edit::add_transition(&working, *tt, secs_f64(&seam.t), kind, dur)?;
+        let batch = edit::add_transition_on(&working, *tt, secs_f64(&seam.t), kind, dur)?;
         if i == 0 {
             desc = batch.desc.clone();
             let inserted = batch.ops.iter().any(|op| {
@@ -488,7 +488,7 @@ pub(crate) fn edit_transition_plan(
     kind: Option<TransitionKind>,
     dur: Option<Seconds>,
 ) -> Result<Option<LinkedPlan>, EditError> {
-    let Some((si, trans, start)) = edit::transition_at(project, track, at)? else {
+    let Some((si, trans, start)) = edit::transition_at_on(project, track, at)? else {
         return Ok(None);
     };
     let tr = project

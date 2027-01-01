@@ -463,7 +463,7 @@ fn plan_bounds_beside_a_2x_blend_scale_the_source_room() {
         })
     };
     p.timeline.tracks[0].segments = vec![clip(1), clip(2)];
-    let batch = edit::add_transition(
+    let batch = edit::add_transition_on(
         &p,
         0,
         2.0,

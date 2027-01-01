@@ -6,8 +6,6 @@ use std::collections::HashSet;
 
 use nle_core::action::Action;
 use nle_core::timeline::Segment as TimelineSegment;
-#[cfg(test)]
-use nle_core::{Batch, EditError, edit};
 use nle_core::{Clip, Project, Seconds, Target, clip_span, secs_f64};
 
 use crate::mpv::Mpv;
@@ -76,19 +74,6 @@ pub(crate) fn reanchor_playhead(app: &mut App, anchor: Option<Anchor>) {
 /// The playhead's position on the project's frame grid, as Seconds.
 pub(crate) fn grid_time(project: &Project, t: f64) -> Seconds {
     nle_core::grid_time(project.fps.as_ref(), t)
-}
-
-/// The trim keys' routing, as the key handlers call it (tests drive the
-/// shared [`edit::trim_at_on`] through this shim).
-#[cfg(test)]
-pub(crate) fn trim_key(
-    project: &Project,
-    ph: f64,
-    out: bool,
-    ripple: bool,
-    ti: usize,
-) -> Result<Batch, EditError> {
-    edit::trim_at_on(project, ti, ph, out, ripple)
 }
 
 /// Run one catalog action — the single path every edit takes, keybind or

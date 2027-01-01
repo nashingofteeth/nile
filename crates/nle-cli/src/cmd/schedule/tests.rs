@@ -506,6 +506,32 @@ fn widening_follows_a_chain_of_transitions_on_other_tracks() {
 }
 
 #[test]
+fn chunk_project_turns_a_hostile_slice_into_an_error_not_a_panic() {
+    let mut p = project();
+    let d = 5_000_000_000_000_000_000i64;
+    if let Segment::Clip(c) = &mut p.timeline.tracks[0].segments[0] {
+        c.asset_in = Seconds::new(1, d);
+        c.asset_out = Seconds::new(2, d);
+        c.speed = Seconds::new(1, d);
+    } else {
+        panic!("expected a clip");
+    }
+    p.timeline.tracks[0].segments.truncate(1);
+    let chunk = Chunk {
+        a: Seconds::new(1, 2),
+        b: Seconds::from_integer(1),
+        pre: Seconds::new(1, 2),
+        post: Seconds::from_integer(1),
+    };
+    let result = std::panic::catch_unwind(|| chunk_project(&p, &chunk));
+    assert!(
+        result.is_ok(),
+        "chunk_project panicked on hostile rationals"
+    );
+    assert!(result.unwrap().is_err());
+}
+
+#[test]
 fn chunks_include_the_whole_transition_around_a_midpoint_split() {
     let p = project();
     let cuts = vec![

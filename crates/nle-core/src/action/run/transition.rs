@@ -23,7 +23,7 @@ pub(super) fn run(
     from: f64,
 ) -> Result<Outcome, EditError> {
     let fps = project.fps.ok_or(EditError::NoFps)?;
-    let existing = edit::transition_at(project, track, at)?;
+    let existing = edit::transition_at_on(project, track, at)?;
     let Some((_, transition, _start)) = existing else {
         // No blend at the position: frames/dur add one; a rate can
         // only retime an existing blend. The saturating cast (a
@@ -55,7 +55,7 @@ pub(super) fn run(
             land_on_blend(project, track, blend_id, &mut out);
             return Ok(out);
         }
-        let batch = edit::add_transition(project, track, at, kind, dur)?;
+        let batch = edit::add_transition_on(project, track, at, kind, dur)?;
         let mut out = apply_synced(project, history, track, batch, from)?;
         land_on_blend(project, track, blend_id, &mut out);
         return Ok(out);

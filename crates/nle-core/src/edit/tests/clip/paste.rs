@@ -175,7 +175,7 @@ fn p_ripple_inserts_and_grows() {
 fn ripple_paste_over_a_transition_is_refused() {
     let mut p = fixture(); // [C1 0..2][gap 2..3][C2 3..5]
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         2.0,
@@ -518,7 +518,7 @@ fn overwrite_paste_inside_a_blend_extends_the_left_handle() {
         }),
     ];
     let mut h = History::default();
-    let blend = add_transition(
+    let blend = add_transition_on(
         &p,
         0,
         2.0,
@@ -588,7 +588,7 @@ fn overwrite_paste_ending_inside_a_blend_extends_the_right_handle() {
         }),
     ];
     let mut h = History::default();
-    let blend = add_transition(
+    let blend = add_transition_on(
         &p,
         0,
         2.0,
@@ -635,7 +635,7 @@ fn a_standalone_transition_overwrite_is_refused() {
     let asset = p.media[0].id;
     p.timeline.video_track_mut().unwrap().segments = vec![crate::testing::clip(1, asset, 0, 2)];
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         2.0,
@@ -659,7 +659,7 @@ fn overwrite_inside_a_head_fade_refuses_instead_of_injecting_black() {
     let asset = p.media[0].id;
     p.timeline.video_track_mut().unwrap().segments = vec![crate::testing::clip(1, asset, 0, 3)];
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         0.0,
@@ -706,7 +706,7 @@ fn overwrite_paste_ending_at_a_blend_start_keeps_the_blend() {
         }),
     ];
     let mut h = History::default();
-    let blend = add_transition(
+    let blend = add_transition_on(
         &p,
         0,
         2.0,
@@ -780,7 +780,7 @@ fn overwrite_paste_starting_at_a_blend_far_edge_reanchors_the_b() {
         }),
     ];
     let mut h = History::default();
-    let blend = add_transition(
+    let blend = add_transition_on(
         &p,
         0,
         2.0,
@@ -840,7 +840,7 @@ fn overwrite_gap_ending_at_a_blend_start_refuses() {
         })
     };
     p.timeline.video_track_mut().unwrap().segments = vec![clip(1, 0, 2), clip(2, 2, 4)];
-    let blend = add_transition(
+    let blend = add_transition_on(
         &p,
         0,
         2.0,
@@ -877,7 +877,7 @@ fn ripple_paste_at_a_blend_far_edge_reanchors_the_b() {
         })
     };
     p.timeline.video_track_mut().unwrap().segments = vec![clip(1, 0, 2), clip(2, 2, 4)];
-    let blend = add_transition(
+    let blend = add_transition_on(
         &p,
         0,
         2.0,

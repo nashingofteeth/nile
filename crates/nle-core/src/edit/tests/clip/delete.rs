@@ -242,7 +242,7 @@ fn d_on_clip_between_gaps_merges_the_gaps() {
 fn range_delete_restores_boundary_transition_handles() {
     let mut p = clip_pair(); // [C1 0..3][C2 0..3]
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         3.0,
@@ -277,7 +277,7 @@ fn range_delete_restores_boundary_transition_handles() {
 fn range_delete_of_only_a_transition_keeps_dd_semantics() {
     let mut p = clip_pair();
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         3.0,
@@ -305,7 +305,7 @@ fn range_delete_of_only_a_transition_keeps_dd_semantics() {
 fn range_delete_through_transition_and_neighbour_keeps_the_other_handle() {
     let mut p = clip_pair();
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         3.0,
@@ -328,7 +328,7 @@ fn range_delete_through_transition_and_neighbour_keeps_the_other_handle() {
 
 fn transitioned_pair() -> Project {
     let mut p = clip_pair();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         3.0,
@@ -362,7 +362,7 @@ fn transitioned_trio() -> Project {
     p.timeline.video_track_mut().unwrap().segments =
         vec![clip(1, 0, 3), clip(2, 0, 3), clip(3, 0, 3)];
     let mut h = History::default();
-    let first = add_transition(
+    let first = add_transition_on(
         &p,
         0,
         3.0,
@@ -371,7 +371,7 @@ fn transitioned_trio() -> Project {
     )
     .unwrap();
     h.apply(&mut p, first, 0).unwrap();
-    let second = add_transition(
+    let second = add_transition_on(
         &p,
         0,
         5.0,
@@ -505,7 +505,7 @@ fn deleting_a_gap_beside_a_transition_restores_the_clip_side() {
         }),
     ];
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         3.0,
@@ -597,7 +597,7 @@ fn a_lookup_at_the_end_of_a_clip_ending_timeline_finds_no_transition() {
         Seconds::from_integer(5)
     );
     assert!(
-        transition_at(&p, 0, 5.0).unwrap().is_none(),
+        transition_at_on(&p, 0, 5.0).unwrap().is_none(),
         "the last segment is a clip, so the timeline end is not inside a blend"
     );
 }
@@ -676,7 +676,7 @@ fn remove_span_refuses_a_transition_edge() {
         })
     };
     p.timeline.video_track_mut().unwrap().segments = vec![clip(1, 0, 2), clip(2, 2, 4)];
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         2.0,
@@ -709,7 +709,7 @@ fn remove_span_refuses_a_transition_edge() {
 fn deleting_the_clip_side_of_a_fade_joins_the_gap() {
     let mut p = fixture(); // [C1 0..2][gap 2..3][C2 3..5]
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         2.0,
@@ -740,7 +740,7 @@ fn deleting_a_clip_under_a_head_fade_joins_the_fade_to_the_gap() {
     let asset = p.media[0].id;
     p.timeline.video_track_mut().unwrap().segments = vec![crate::testing::clip(1, asset, 0, 4)];
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         0.0,
@@ -775,7 +775,7 @@ fn deleting_a_clip_under_a_tail_fade_joins_the_fade_to_the_gap() {
     let asset = p.media[0].id;
     p.timeline.video_track_mut().unwrap().segments = vec![crate::testing::clip(1, asset, 0, 4)];
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         4.0,

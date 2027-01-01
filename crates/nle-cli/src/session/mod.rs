@@ -15,6 +15,9 @@ use nle_store::prelude::*;
 pub mod playhead;
 
 mod edit;
+pub(crate) use edit::action_would_apply;
+#[cfg(feature = "tui")]
+pub(crate) use edit::project_after_batch;
 mod intent;
 #[cfg(feature = "tui")]
 mod jobs;

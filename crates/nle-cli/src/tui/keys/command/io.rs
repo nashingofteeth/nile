@@ -80,7 +80,7 @@ pub(crate) fn add_command(
         )?;
         // Preflight before saving: a paste the catalog refuses (a blend
         // boundary, say) must not persist the import.
-        crate::cmd::project::paste_would_apply(document, &action, at)
+        crate::session::action_would_apply(document, &action, at)
             .map_err(|e| format!("add failed: {e}"))?;
         Ok((action, imported))
     })();

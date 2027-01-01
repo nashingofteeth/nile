@@ -386,7 +386,8 @@ fn a_dip_color_round_trips_through_the_sidecar_and_undo() {
             b: 0x01,
         },
     };
-    let batch = nle_core::edit::add_transition(&p, 0, 2.0, kind, Seconds::from_integer(1)).unwrap();
+    let batch =
+        nle_core::edit::add_transition_on(&p, 0, 2.0, kind, Seconds::from_integer(1)).unwrap();
     let mut h = History::default();
     h.apply(&mut p, batch, 0).unwrap();
     let dir = tempfile::tempdir().unwrap();
@@ -440,7 +441,7 @@ fn a_v34_sidecar_is_refused_after_the_v35_bump() {
 #[test]
 fn a_full_fade_owner_survives_the_sidecar_and_redo() {
     let mut p = fixture();
-    let batch = nle_core::edit::add_transition(
+    let batch = nle_core::edit::add_transition_on(
         &p,
         0,
         2.0,

@@ -8,7 +8,7 @@ fn a_blend_boundary_has_no_bar() {
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
     let mut app = App::new(asset_project(), temp_project_path("t"));
-    let batch = edit::add_transition(
+    let batch = edit::add_transition_on(
         &app.project,
         0,
         3.0,
@@ -551,7 +551,7 @@ fn sync_off_tracks_are_marked_in_the_timeline_gutter() {
 #[test]
 fn a_blend_boundary_is_permeable() {
     let mut app = App::new(asset_project(), temp_project_path("blend-divider"));
-    let batch = edit::add_transition(
+    let batch = edit::add_transition_on(
         &app.project,
         0,
         3.0,

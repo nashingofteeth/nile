@@ -110,7 +110,7 @@ fn blend_pair() -> Project {
         })
     };
     p.timeline.tracks[0].segments = vec![clip(1, 3), clip(2, 3)];
-    let batch = edit::add_transition(
+    let batch = edit::add_transition_on(
         &p,
         0,
         3.0,

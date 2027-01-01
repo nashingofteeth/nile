@@ -465,7 +465,7 @@ fn split_speed_effects_and_transitions_refuse_a_text_typed() {
     ));
     // A transition at the text's far edge refuses instead of blending it.
     assert!(matches!(
-        edit::add_transition(
+        edit::add_transition_on(
             &p,
             0,
             2.0,

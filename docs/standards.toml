@@ -103,7 +103,7 @@ id = "AGENTS.15"
 statement = "Track-scoped edits take project and track arguments; plain names wrap the first video track; stale indices return TrackNotFound."
 kind = "enforced"
 doc = "AGENTS.md#model-invariants"
-enforced_by = ["test:crates/nle-core/src/action/tests/parse_track.rs::track_zero_is_refused_at_the_boundary_and_stale_indices_stay_not_found", "test:crates/nle-core/src/edit/tests/tracks.rs::split_on_edits_the_chosen_track"]
+enforced_by = ["test:crates/nle-core/src/action/tests/parse_track.rs::track_zero_is_refused_at_the_boundary_and_stale_indices_stay_not_found", "test:crates/nle-core/src/edit/tests/tracks.rs::split_on_edits_the_chosen_track", "test:crates/nle-core/src/edit/tests/tracks.rs::transition_ops_take_explicit_tracks_and_plain_names_wrap_the_first_video_track"]
 
 
 [[rule]]

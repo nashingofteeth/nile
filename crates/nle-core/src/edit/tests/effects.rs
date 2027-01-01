@@ -24,7 +24,7 @@ fn a_transition_side_follows_its_neighbours_effects() {
         }
     }
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         3.0,
@@ -482,7 +482,7 @@ fn a_keyed_crop_composes_with_other_effects() {
         Err(EditError::EffectKeysWouldBeLost("crop"))
     ));
     assert!(matches!(
-        add_transition(
+        add_transition_on(
             &p,
             0,
             3.0,

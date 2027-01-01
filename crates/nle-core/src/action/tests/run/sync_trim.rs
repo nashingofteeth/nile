@@ -238,7 +238,7 @@ fn a_trim_through_a_blend_edge_keeps_synced_tracks_aligned() {
         })
     };
     p.timeline.video_track_mut().unwrap().segments = vec![clip(1, 0, 3)];
-    let batch = edit::add_transition(
+    let batch = edit::add_transition_on(
         &p,
         0,
         0.0,
@@ -427,7 +427,7 @@ fn a_ripple_trim_beside_a_blend_syncs_the_trimmed_span() {
         })
     };
     p.timeline.video_track_mut().unwrap().segments = vec![clip(1, 0, 3), clip(2, 0, 3)];
-    let batch = edit::add_transition(
+    let batch = edit::add_transition_on(
         &p,
         0,
         3.0,

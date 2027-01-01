@@ -37,7 +37,7 @@ fn absorbing_a_clip_into_a_straddled_blend_keeps_the_side_valid() {
         clip(2, a, 0, 3),
     ];
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         3.0,
@@ -77,7 +77,7 @@ fn absorbing_a_clip_into_a_straddled_blend_refuses_a_dangling_side() {
     p.timeline.video_track_mut().unwrap().segments =
         vec![clip(1, a, 0, 3), clip(2, a, 0, 2), clip(3, a, 0, 2)];
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         5.0,
@@ -110,7 +110,7 @@ fn setup_owned_head_fade() -> Project {
         clip(3, a, 1, 3),
     ];
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         1.0,
@@ -133,7 +133,7 @@ fn setup_owned_tail_fade() -> Project {
         }),
     ];
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         4.0,
@@ -214,7 +214,7 @@ fn absorbing_a_clip_from_the_right_refuses_a_dangling_blend_side() {
     p.timeline.video_track_mut().unwrap().segments =
         vec![clip(1, a, 0, 2), clip(2, a, 0, 2), clip(3, a, 3, 5)];
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         2.0,
@@ -277,7 +277,7 @@ fn absorbing_a_gap_from_the_right_turns_the_straddled_side_black() {
         }),
     ];
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         2.0,
@@ -320,7 +320,7 @@ fn deleting_a_gap_beside_a_transition_merges_restored_clip_halves() {
         clip(2, a, 2, 4),
     ];
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         3.0,
@@ -358,7 +358,7 @@ fn deleting_a_live_clip_beside_an_owned_fade_restores_the_consumed_clip() {
             clip(3, a, 0, 2),
         ];
         let mut h = History::default();
-        let batch = add_transition(
+        let batch = add_transition_on(
             &p,
             0,
             1.0,
@@ -380,7 +380,7 @@ fn deleting_a_live_clip_beside_an_owned_fade_restores_the_consumed_clip() {
             }),
         ];
         let mut h = History::default();
-        let batch = add_transition(
+        let batch = add_transition_on(
             &p,
             0,
             4.0,
@@ -481,7 +481,7 @@ fn speed_change_on_a_live_neighbour_leaves_an_owned_fade_untouched() {
             }),
         ];
         let mut h = History::default();
-        let batch = add_transition(
+        let batch = add_transition_on(
             &p,
             0,
             4.0,
@@ -503,7 +503,7 @@ fn speed_change_on_a_live_neighbour_leaves_an_owned_fade_untouched() {
             clip(3, a, 2, 4),
         ];
         let mut h = History::default();
-        let batch = add_transition(
+        let batch = add_transition_on(
             &p,
             0,
             1.0,
@@ -547,7 +547,7 @@ fn effect_edit_on_a_live_neighbour_leaves_an_owned_fade_untouched() {
         }),
     ];
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         4.0,
@@ -587,7 +587,7 @@ fn saved_effect_side_is_kept_when_a_clip_is_absorbed_into_a_blend() {
     }
     p.timeline.video_track_mut().unwrap().segments = vec![first, second];
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         3.0,

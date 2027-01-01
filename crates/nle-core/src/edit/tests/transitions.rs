@@ -27,7 +27,7 @@ fn a_transition_needs_a_video_track() {
         )),
     ];
     assert!(matches!(
-        add_transition(
+        add_transition_on(
             &p,
             ai,
             2.0,
@@ -38,7 +38,7 @@ fn a_transition_needs_a_video_track() {
     ));
     // The video track is unaffected.
     assert!(
-        add_transition(
+        add_transition_on(
             &p,
             0,
             3.0,
@@ -71,7 +71,7 @@ fn add_transition_at_a_clip_clip_seam() {
     p.timeline.video_track_mut().unwrap().segments = vec![clip(1, 0, 3), clip(2, 0, 3)];
 
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         3.0,
@@ -128,7 +128,7 @@ fn add_transition_at_a_clip_gap_seam() {
     // 2.0 clip|gap cut.
     let mut p = fixture();
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         2.0,
@@ -184,7 +184,7 @@ fn retime_transition_keeps_each_sides_rate() {
     };
     p.timeline.video_track_mut().unwrap().segments = vec![clip(1, 0, 4), clip(2, 0, 4)];
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         4.0,
@@ -255,7 +255,7 @@ fn retime_a_fade_keeps_the_timeline_length() {
     // fixture(): [C1 src 1..3] [gap 1] [C2 src 0..2]; a 1 s fade at 2.0.
     let mut p = fixture();
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         2.0,
@@ -302,7 +302,8 @@ fn retime_a_trailing_fade_at_its_far_edge() {
         link: None,
     })];
     let mut h = History::default();
-    let batch = add_transition(&p, 0, 3.0, TransitionKind::FadeBlack, Seconds::new(1, 2)).unwrap();
+    let batch =
+        add_transition_on(&p, 0, 3.0, TransitionKind::FadeBlack, Seconds::new(1, 2)).unwrap();
     h.apply(&mut p, batch, 0).unwrap();
     assert_eq!(
         p.timeline.video_track().unwrap().end(),
@@ -315,7 +316,7 @@ fn retime_a_trailing_fade_at_its_far_edge() {
 
     // Both lookup and retime accept the far edge, and the lookup pins where
     // the blend starts (where the clip gave up 5/2 s).
-    let (_, _, start) = transition_at(&p, 0, 3.0)
+    let (_, _, start) = transition_at_on(&p, 0, 3.0)
         .unwrap()
         .expect("the far edge identifies the trailing blend");
     assert_eq!(start, Seconds::new(5, 2));
@@ -350,7 +351,7 @@ fn add_transition_refuses_bad_seams() {
     let p = fixture();
     // Mid-clip isn't a boundary.
     assert!(matches!(
-        add_transition(
+        add_transition_on(
             &p,
             0,
             1.5,
@@ -361,7 +362,7 @@ fn add_transition_refuses_bad_seams() {
     ));
     // Longer than the neighbours.
     assert!(matches!(
-        add_transition(
+        add_transition_on(
             &p,
             0,
             2.0,
@@ -380,7 +381,7 @@ fn add_transition_refuses_bad_seams() {
         }),
     );
     assert!(matches!(
-        add_transition(
+        add_transition_on(
             &q,
             0,
             0.0,
@@ -398,7 +399,7 @@ fn deleting_a_transition_restores_the_neighbours() {
     let mut p = clip_pair();
     let before = p.clone();
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         3.0,
@@ -431,7 +432,7 @@ fn deleting_a_clip_gap_transition_restores_the_clip() {
     let mut p = fixture();
     let before = p.clone();
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         2.0,
@@ -457,7 +458,7 @@ fn deleting_a_clip_gap_transition_restores_the_clip() {
 fn deleting_a_transition_leaves_a_stale_neighbour_alone() {
     let mut p = clip_pair();
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         3.0,
@@ -501,7 +502,7 @@ fn deleting_a_transition_leaves_a_stale_neighbour_alone() {
 fn deleting_a_transition_fuses_the_span_into_the_gaps() {
     let mut p = clip_pair(); // [C1 0..3][C2 3..6]
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         3.0,
@@ -539,7 +540,7 @@ fn deleting_a_transition_fuses_the_span_into_the_gaps() {
     // length, and the stale clip never moves.
     let mut p = clip_pair();
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         3.0,
@@ -607,7 +608,7 @@ fn a_hostile_rate_beside_a_blend_returns_too_long() {
     ];
     // 4 frames at 30 fps = 2/15 s; the right side's head is 2/15 × 2^62.
     let err =
-        add_transition(&p, 0, 3.0, TransitionKind::Dissolve, Seconds::new(4, 30)).unwrap_err();
+        add_transition_on(&p, 0, 3.0, TransitionKind::Dissolve, Seconds::new(4, 30)).unwrap_err();
     assert!(matches!(err, EditError::TooLong(_)), "{err:?}");
 }
 
@@ -689,7 +690,7 @@ fn a_full_clip_fade_is_a_transition_only_span() {
         link: None,
     })];
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         2.0,
@@ -757,7 +758,7 @@ fn a_full_head_fade_leaves_only_the_transition() {
         }),
     ];
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         1.0,
@@ -791,7 +792,7 @@ fn a_full_head_fade_leaves_only_the_transition() {
 fn a_full_clip_fade_against_another_clip_is_refused() {
     let p = clip_pair(); // [C1 src 0..3][C2 src 0..3]
     assert!(matches!(
-        add_transition(
+        add_transition_on(
             &p,
             0,
             3.0,
@@ -801,7 +802,7 @@ fn a_full_clip_fade_against_another_clip_is_refused() {
         Err(EditError::TooShort)
     ));
     // One frame of overlap is fine; the seam keeps the rest of both clips.
-    assert!(add_transition(&p, 0, 3.0, TransitionKind::Dissolve, Seconds::new(1, 30),).is_ok());
+    assert!(add_transition_on(&p, 0, 3.0, TransitionKind::Dissolve, Seconds::new(1, 30),).is_ok());
 }
 
 // A full fade on a retimed clip keeps the side at the clip's rate.
@@ -821,7 +822,7 @@ fn a_full_clip_fade_keeps_a_retimed_rate() {
         effects: Vec::new(),
         link: None,
     })];
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         2.0,
@@ -853,7 +854,7 @@ fn a_dip_keeps_its_color_through_add_retime_and_undo() {
             b: 0xff,
         },
     };
-    let batch = add_transition(&p, 0, 2.0, kind, Seconds::from_integer(1)).unwrap();
+    let batch = add_transition_on(&p, 0, 2.0, kind, Seconds::from_integer(1)).unwrap();
     assert!(batch.desc.contains("dip #12abff"), "{}", batch.desc);
     h.apply(&mut p, batch, 0).unwrap();
     let blend = |p: &Project| {
@@ -889,7 +890,7 @@ fn a_clip_clip_dip_shortens_the_timeline_and_keeps_both_sides() {
     let p = clip_pair(); // [C1 0..3][C2 0..3]
     let kind = TransitionKind::Dip { color: Rgb::BLACK };
     let mut q = p.clone();
-    let batch = add_transition(&p, 0, 3.0, kind, Seconds::from_integer(1)).unwrap();
+    let batch = add_transition_on(&p, 0, 3.0, kind, Seconds::from_integer(1)).unwrap();
     assert!(batch.desc.contains("dip #000000"), "{}", batch.desc);
     History::default().apply(&mut q, batch, 0).unwrap();
     let segs = &q.timeline.video_track().unwrap().segments;

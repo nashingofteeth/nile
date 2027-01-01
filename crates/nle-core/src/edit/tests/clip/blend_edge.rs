@@ -5,7 +5,7 @@ use super::*;
 fn trailing_fade_project() -> Project {
     let mut p = clip_pair(); // [clip1 0..3][clip2 0..3]
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         6.0,
@@ -105,7 +105,7 @@ fn insert_at_an_owned_trailing_fade_end_refuses() {
     p.timeline.video_track_mut().unwrap().segments = vec![crate::testing::clip(1, asset, 0, 2)];
     let payload = payload_clip(&p, 4, 5);
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         2.0,
@@ -126,7 +126,7 @@ fn insert_at_a_black_to_clip_fade_far_edge_reanchors_its_b_side() {
     let asset = p.media[0].id;
     p.timeline.video_track_mut().unwrap().segments = vec![crate::testing::clip(1, asset, 0, 4)];
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         0.0,
@@ -207,7 +207,7 @@ fn owned_black_to_clip_fade_project() -> Project {
         clip(3, 0, 2),
     ];
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         3.0,
@@ -267,7 +267,7 @@ fn owned_fade_start_edge_insert_refuses_keeping_owner() {
     };
     p.timeline.video_track_mut().unwrap().segments = vec![clip(2, 0, 2), clip(3, 0, 2)];
     let mut h = History::default();
-    let batch = add_transition(
+    let batch = add_transition_on(
         &p,
         0,
         0.0,
