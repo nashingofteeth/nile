@@ -137,6 +137,25 @@ const FORBIDDEN: &[(&str, &str)] = &[
     ("action::run_action", "direct action executor"),
 ];
 
+/// Core-root edit re-exports (`nle_core::delete_under`, `nle_core::run_action`,
+/// …) that must not be imported or called unqualified in the CLI.
+const FORBIDDEN_ROOT_ITEMS: &[&str] = &[
+    "add_transition",
+    "clamp_project",
+    "clamp_project_all",
+    "clamp_to_media",
+    "delete_ripple",
+    "delete_under",
+    "paste",
+    "paste_ripple",
+    "run_action",
+    "split",
+    "trim_in",
+    "trim_in_ripple",
+    "trim_out",
+    "trim_out_ripple",
+];
+
 fn is_ident(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'_'
 }
@@ -361,6 +380,24 @@ fn scan_token_boundary(code: &str, rel: &str, allowed_edit: &[&str]) -> Vec<Stri
     while i < tokens.len() {
         let tok = tokens[i].as_str();
         let next = tokens.get(i + 1).map(String::as_str);
+        if tok == "nle_core" && next == Some("::") {
+            match tokens.get(i + 2).map(String::as_str) {
+                Some("*") => violations.push(format!("{rel}: nle_core root glob import")),
+                Some("{") => {
+                    let (names, _) = brace_items(&tokens, i + 2);
+                    if names
+                        .iter()
+                        .any(|name| name == "*" || FORBIDDEN_ROOT_ITEMS.contains(&name.as_str()))
+                    {
+                        violations.push(format!("{rel}: nle_core root edit import"));
+                    }
+                }
+                Some(name) if FORBIDDEN_ROOT_ITEMS.contains(&name) => {
+                    violations.push(format!("{rel}: nle_core root {name}"));
+                }
+                _ => {}
+            }
+        }
         if tok == "edit" && next == Some("::") {
             match tokens.get(i + 2).map(String::as_str) {
                 Some("*") => {
@@ -718,6 +755,26 @@ fn the_session_boundary_guard_catches_direct_core_mutations_and_queries() {
         (
             "extern crate alias chain",
             "extern crate nle_core as nc; use nc::edit as e; fn f() { e.delete_under(&p, 0.0); }",
+        ),
+        (
+            "core root glob import",
+            "use nle_core::*; fn f() { delete_under(&p, 0.0); }",
+        ),
+        (
+            "core brace root glob",
+            "use nle_core::{*}; fn f() { delete_under(&p, 0.0); }",
+        ),
+        (
+            "core root edit item import",
+            "use nle_core::delete_under; fn f() { delete_under(&p, 0.0); }",
+        ),
+        (
+            "core root edit brace import",
+            "use nle_core::{delete_under, add_transition}; fn f() { delete_under(&p, 0.0); }",
+        ),
+        (
+            "core root run_action import",
+            "use nle_core::run_action; fn f() { run_action(&mut p, &mut h, &mut None, a, 0.0); }",
         ),
     ] {
         let violations = scan_sources(&[("cmd/fake.rs".to_string(), source.to_string())]);
