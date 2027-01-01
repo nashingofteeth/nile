@@ -290,6 +290,46 @@ fn empty_tracks_are_skipped() {
 }
 
 #[test]
+fn an_audio_only_document_builds_with_an_empty_base_video_track() {
+    let doc = parse(
+            r#"{ "OTIO_SCHEMA": "Timeline.1", "tracks": { "OTIO_SCHEMA": "Stack.1", "children": [
+              { "OTIO_SCHEMA": "Track.1", "kind": "Video", "name": "V1", "children": [] },
+              { "OTIO_SCHEMA": "Track.1", "kind": "Audio", "name": "A1", "children": [
+                { "OTIO_SCHEMA": "Clip.2", "name": "mic.wav",
+                  "source_range": { "OTIO_SCHEMA": "TimeRange.1",
+                    "start_time": { "OTIO_SCHEMA": "RationalTime.1", "rate": 30.0, "value": 0.0 },
+                    "duration":   { "OTIO_SCHEMA": "RationalTime.1", "rate": 30.0, "value": 60.0 } },
+                  "media_references": { "DEFAULT_MEDIA": { "OTIO_SCHEMA": "ExternalReference.1",
+                    "target_url": "/m/mic.wav" } } }
+              ] }
+            ] } }"#,
+        )
+        .unwrap();
+    assert_eq!(doc.tracks.len(), 1, "empty V1 skipped");
+    assert_eq!(doc.tracks[0].kind, TrackKind::Audio);
+    let timeline = build(&doc, &|_| Some(7)).unwrap();
+    assert_eq!(timeline.tracks.len(), 2, "empty base video + audio");
+    assert_eq!(timeline.tracks[0].kind, TrackKind::Video);
+    assert!(
+        timeline.tracks[0].segments.is_empty(),
+        "no invented picture"
+    );
+    assert_eq!(timeline.tracks[1].kind, TrackKind::Audio);
+    assert_eq!(timeline.tracks[1].segments.len(), 1);
+    assert_eq!(timeline.end(), Seconds::from_integer(2));
+    timeline.validate().expect("an empty video track is valid");
+}
+
+#[test]
+fn a_timeline_with_only_empty_tracks_is_refused() {
+    let empty = r#"{ "OTIO_SCHEMA": "Timeline.1", "tracks": { "OTIO_SCHEMA": "Stack.1", "children": [
+      { "OTIO_SCHEMA": "Track.1", "kind": "Video", "children": [] },
+      { "OTIO_SCHEMA": "Track.1", "kind": "Audio", "children": [] }
+    ] } }"#;
+    assert_eq!(parse(empty), Err(OtioError::NoTracks));
+}
+
+#[test]
 fn transitions_and_nesting_are_warned_not_silent() {
     let doc = parse(
             r#"{ "OTIO_SCHEMA": "Timeline.1", "tracks": { "OTIO_SCHEMA": "Stack.1", "children": [

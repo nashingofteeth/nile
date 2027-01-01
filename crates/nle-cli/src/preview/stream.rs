@@ -192,6 +192,7 @@ pub(crate) fn start(project: &Project, at: Seconds) -> Result<StreamJob, Preview
         audio: AudioCodec::Aac,
         gain_db: None,
         preview: true,
+        seek: true,
     };
     let cancel = Arc::new(AtomicBool::new(false));
     let failure = Arc::new(std::sync::Mutex::new(None));

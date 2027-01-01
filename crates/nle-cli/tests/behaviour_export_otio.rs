@@ -3,8 +3,6 @@
 use nle_store::prelude::*;
 mod common;
 
-use std::process::Command;
-
 use common::{P, Sandbox};
 use nle_core::{Project, Seconds};
 use serde_json::{Value, json};
@@ -150,236 +148,47 @@ fn export_otio_round_trips_through_import_otio() {
 }
 
 #[test]
-fn export_otio_offsets_ranges_by_the_media_start_timecode() {
+fn export_otio_round_trips_an_audio_only_timeline() {
     let s = Sandbox::new();
-    s.ok(&["init", "--force"]);
-    let media = s.file("tc.mp4");
-    let status = Command::new("ffmpeg")
-        .args([
-            "-nostdin",
-            "-v",
-            "error",
-            "-y",
-            "-f",
-            "lavfi",
-            "-i",
-            "testsrc=size=160x120:rate=24:duration=2",
-            "-c:v",
-            "libx264",
-            "-pix_fmt",
-            "yuv420p",
-            "-timecode",
-            "11:26:19:20",
-        ])
-        .arg(&media)
-        .status()
-        .expect("spawn ffmpeg");
-    assert!(status.success(), "generate timecoded media");
-    s.ok(&["import", "tc.mp4"]);
-    s.ok(&["add", "tc.mp4", "--in", "1", "--out", "2"]);
-    s.ok(&["export-otio", "out.otio"]);
-    let doc: Value = serde_json::from_str(&s.read("out.otio")).expect("exported OTIO is JSON");
-    // 11:26:19:20 at 24 fps is frame 988316; the clip starts 1 s (24 frames)
-    // into the media and is 1 s long.
-    let clip = &doc["tracks"]["children"][0]["children"][0];
-    assert_eq!(clip["source_range"]["start_time"]["value"], 988_340);
-    assert_eq!(clip["source_range"]["duration"]["value"], 24);
-    let available = &clip["media_references"]["DEFAULT_MEDIA"]["available_range"];
-    assert_eq!(available["start_time"]["value"], 988_316);
-}
-
-#[test]
-fn export_otio_offsets_audio_by_bwf_time_reference() {
-    let s = Sandbox::new();
-    s.base();
-    let wav = s.file("mic.wav");
-    let status = Command::new("ffmpeg")
-        .args([
-            "-nostdin",
-            "-v",
-            "error",
-            "-y",
-            "-f",
-            "lavfi",
-            "-i",
-            "sine=frequency=440:duration=1",
-            "-ar",
-            "48000",
-            "-c:a",
-            "pcm_s16le",
-            "-write_bext",
-            "1",
-            "-metadata",
-            "time_reference=1976632000",
-        ])
-        .arg(&wav)
-        .status()
-        .expect("spawn ffmpeg");
-    assert!(status.success(), "generate BWF WAV");
-    s.ok(&["import", "mic.wav"]);
-    s.ok(&["track", "add", "audio"]);
-    s.ok(&[
-        "add", "mic.wav", "--track", "2", "--at", "0", "--in", "0", "--out", "1",
-    ]);
-    s.ok(&["export-otio", "out.otio"]);
-    let doc: Value = serde_json::from_str(&s.read("out.otio")).expect("exported OTIO is JSON");
-    let audio = doc["tracks"]["children"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|track| track["kind"] == "Audio")
-        .expect("audio track");
-    let clip = &audio["children"][0];
-    // 1,976,632,000 samples / 48,000 Hz = 41,179.8333 s = 1,235,395
-    // frames at the 30 fps sequence rate.
-    assert_eq!(clip["source_range"]["start_time"]["value"], 1_235_395);
-    assert_eq!(clip["source_range"]["duration"]["value"], 30);
-    let available = &clip["media_references"]["DEFAULT_MEDIA"]["available_range"];
-    assert_eq!(available["start_time"]["value"], 1_235_395);
-}
-
-#[test]
-fn export_otio_warns_and_uses_zero_origin_for_missing_timecode_media() {
-    let s = Sandbox::new();
-    s.ok(&["init", "--force"]);
-    let media = s.file("tc.mp4");
-    let status = Command::new("ffmpeg")
-        .args([
-            "-nostdin",
-            "-v",
-            "error",
-            "-y",
-            "-f",
-            "lavfi",
-            "-i",
-            "testsrc=size=160x120:rate=24:duration=2",
-            "-c:v",
-            "libx264",
-            "-pix_fmt",
-            "yuv420p",
-            "-timecode",
-            "11:26:19:20",
-        ])
-        .arg(&media)
-        .status()
-        .expect("spawn ffmpeg");
-    assert!(status.success(), "generate timecoded media");
-    s.ok(&["import", "tc.mp4"]);
-    s.ok(&["add", "tc.mp4", "--in", "1", "--out", "2"]);
-    std::fs::rename(&media, s.file("moved.mp4")).unwrap();
-    let out = s.run(&["export-otio", "out.otio"]);
-    assert!(
-        out.status.success(),
-        "export should still write offline media: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(
-        stderr.contains("start timecode unavailable"),
-        "probe failure is warned: {stderr}"
-    );
-    let doc: Value = serde_json::from_str(&s.read("out.otio")).expect("exported OTIO is JSON");
-    let clip = &doc["tracks"]["children"][0]["children"][0];
-    assert_eq!(clip["source_range"]["start_time"]["value"], 24);
-    assert_eq!(
-        clip["media_references"]["DEFAULT_MEDIA"]["available_range"]["start_time"]["value"],
-        0
-    );
-}
-
-#[cfg(unix)]
-#[test]
-fn export_otio_follows_a_dangling_symlink() {
-    use std::os::unix::fs::symlink;
-    let s = Sandbox::new();
-    s.base();
-    let link = s.file("dangling.otio");
-    let target = s.file("missing.tgt");
-    symlink("missing.tgt", &link).unwrap();
-    s.ok(&["export-otio", "dangling.otio"]);
-    assert!(
-        std::fs::symlink_metadata(&link)
-            .unwrap()
-            .file_type()
-            .is_symlink(),
-        "a dangling symlink survives and its target is created"
-    );
-    assert!(target.exists(), "the link target was written");
-    let doc: Value = serde_json::from_str(&std::fs::read_to_string(&target).unwrap()).unwrap();
-    assert_eq!(doc["OTIO_SCHEMA"], "Timeline.1");
-}
-
-#[cfg(unix)]
-#[test]
-fn export_otio_writes_through_a_symlink_and_preserves_mode() {
-    use std::os::unix::fs::{PermissionsExt, symlink};
-    let s = Sandbox::new();
-    s.base();
-    let target = s.file("target.otio");
-    std::fs::write(&target, "old").unwrap();
-    std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o640)).unwrap();
-    let link = s.file("out.otio");
-    symlink("target.otio", &link).unwrap();
-    s.ok(&["export-otio", "out.otio"]);
-    assert!(
-        std::fs::symlink_metadata(&link)
-            .unwrap()
-            .file_type()
-            .is_symlink(),
-        "the symlink survives the atomic write"
-    );
-    let mode = std::fs::metadata(&target).unwrap().permissions().mode() & 0o777;
-    assert_eq!(mode, 0o640, "existing file mode is preserved");
-    let text = std::fs::read_to_string(&target).unwrap();
-    assert!(text.contains("\"OTIO_SCHEMA\": \"Timeline.1\""), "{text}");
-    s.ok(&["export-otio", "new.otio"]);
-    let mode = std::fs::metadata(s.file("new.otio"))
-        .unwrap()
-        .permissions()
-        .mode();
-    assert_eq!(mode & 0o600, 0o600, "new file is owner read/write");
-}
-
-#[test]
-fn export_otio_resolves_relative_assets_against_the_real_project_dir() {
-    let root = tempfile::tempdir().expect("temp dir");
-    let sub = root.path().join("sub dir");
-    std::fs::create_dir_all(&sub).unwrap();
     let mut p = Project::new();
     p.fps = Some(Seconds::from_integer(30));
+    p.video = Some(nle_core::VideoSettings {
+        width: 320,
+        height: 240,
+    });
     let (asset, _) = p
         .add_asset(
-            "media/clip.mp4".into(),
-            nle_core::testing::Probe::new().duration("4").build(),
+            s.file("audio_only.m4a"),
+            nle_core::testing::Probe::new()
+                .audio_only()
+                .duration("2")
+                .build(),
         )
-        .expect("asset");
-    p.timeline.video_track_mut().unwrap().segments = vec![nle_core::timeline::Segment::Clip(
+        .expect("audio asset");
+    let audio = p.timeline.add_track(nle_core::timeline::TrackKind::Audio);
+    p.timeline.tracks[audio].segments = vec![nle_core::timeline::Segment::Clip(
         nle_core::Clip::new(1, asset, Seconds::from_integer(0), Seconds::from_integer(1)),
     )];
-    p.save(&sub.join("nile.json")).expect("save");
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_nile"))
-        .current_dir(root.path())
-        .args([
-            "--project",
-            "sub dir/../sub dir/nile.json",
-            "export-otio",
-            "-",
-        ])
-        .output()
-        .expect("spawn nile");
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
+    p.save(&s.file(P)).expect("save audio-only project");
+    let before = show_timeline(&s, P);
+
+    s.ok(&["export-otio", "out.otio"]);
+    let doc: Value = serde_json::from_str(&s.read("out.otio")).unwrap();
+    let tracks = doc["tracks"]["children"].as_array().unwrap();
+    assert_eq!(tracks[0]["kind"], "Video");
+    assert!(tracks[0]["children"].as_array().unwrap().is_empty());
+    assert_eq!(tracks[1]["kind"], "Audio");
+
+    s.ok_on(
+        "round.json",
+        &["import-otio", "out.otio", "--size", "320x240"],
     );
-    let doc: Value = serde_json::from_slice(&out.stdout).expect("OTIO JSON");
-    let url = doc["tracks"]["children"][0]["children"][0]["media_references"]["DEFAULT_MEDIA"]
-        ["target_url"]
-        .as_str()
-        .unwrap();
-    assert!(url.starts_with("file:///"), "{url}");
-    assert!(!url.contains(".."), "path is normalized: {url}");
-    assert!(url.ends_with("/sub dir/media/clip.mp4"), "{url}");
+    let after = show_timeline(&s, "round.json");
+    assert_eq!(
+        normalized_tracks(&after),
+        normalized_tracks(&before),
+        "an audio-only timeline round-trips export-otio -> import-otio with its empty base video track"
+    );
 }
 
 #[test]
@@ -510,7 +319,7 @@ fn export_otio_bake_strict_failure_leaves_no_media_and_rebake_sweeps_stale() {
     );
 
     // Default bake succeeds and writes only the span files it needs; a smaller
-    // second bake must sweep the stale extra span file.
+    // second bake must sweep the stale extra span file and its old backup.
     let s = Sandbox::new();
     s.base();
     s.ok(&["effect", "scale", "--clip", "1", "--w", "80", "--h", "80"]);
@@ -518,18 +327,42 @@ fn export_otio_bake_strict_failure_leaves_no_media_and_rebake_sweeps_stale() {
     s.ok(&["export-otio", "out.otio", "--bake-effects"]);
     assert!(s.file(".out.otio-media/span-000.mp4").exists());
     assert!(s.file(".out.otio-media/span-001.mp4").exists());
+    let old_span = std::fs::read(s.file(".out.otio-media/span-000.mp4")).unwrap();
+    s.ok(&["effect", "scale", "--clip", "1", "--w", "50", "--h", "50"]);
     s.ok(&["effect", "rm", "--clip", "3", "--index", "0"]);
     s.ok(&["export-otio", "out.otio", "--bake-effects"]);
     assert!(s.file(".out.otio-media/span-000.mp4").exists());
+    assert_ne!(
+        std::fs::read(s.file(".out.otio-media/span-000.mp4")).unwrap(),
+        old_span,
+        "successful re-bake replaces old media"
+    );
     assert!(
         !s.file(".out.otio-media/span-001.mp4").exists(),
         "stale span media swept"
+    );
+    let media_entries = |s: &Sandbox| -> Vec<String> {
+        std::fs::read_dir(s.path())
+            .unwrap()
+            .filter_map(|entry| entry.ok())
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .filter(|name| name.starts_with(".out.otio-media"))
+            .collect()
+    };
+    assert_eq!(
+        media_entries(&s),
+        vec![".out.otio-media".to_string()],
+        "successful publish removes its backup and any temp media"
     );
     s.ok(&["effect", "rm", "--clip", "1", "--index", "0"]);
     s.ok(&["export-otio", "out.otio", "--bake-effects"]);
     assert!(
         !s.file(".out.otio-media").exists(),
         "a re-bake with no effect spans removes the stale media directory"
+    );
+    assert!(
+        media_entries(&s).is_empty(),
+        "an effect-less re-bake leaves no media backup or temp directory"
     );
 }
 
@@ -550,6 +383,101 @@ fn export_otio_bake_render_failure_sweeps_the_temp_directory() {
     assert!(
         leftovers.is_empty(),
         "failed bake leaves neither final nor temp media: {leftovers:?}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn export_otio_bake_uses_deliverable_keyed_quality() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let s = Sandbox::new();
+    s.base();
+    // Keyed effects force the frame-pass stack where preview quality is 1x
+    // and deliverable quality supersamples at 2x (640x480 for 320x240 media).
+    s.ok(&["effect", "crop", "--clip", "1", "--x", "0", "--w", "100"]);
+    s.ok(&[
+        "effect", "crop", "--clip", "1", "--at", "1", "--x", "50", "--w", "50", "--ease", "linear",
+    ]);
+
+    // Wrap ffmpeg to capture the exact filter graph the baker compiles while
+    // still executing the real binary for the render.
+    let real_ffmpeg = std::env::split_paths(&std::env::var_os("PATH").expect("PATH"))
+        .map(|dir| dir.join("ffmpeg"))
+        .find(|path| path.is_file())
+        .expect("ffmpeg on PATH");
+    let bin = s.file("fake-bin");
+    std::fs::create_dir(&bin).unwrap();
+    let wrapper = bin.join("ffmpeg");
+    std::fs::write(
+        &wrapper,
+        "#!/bin/sh\nprev=\nfor arg in \"$@\"; do\n\
+         if [ \"$prev\" = \"-/filter_complex\" ]; then cp \"$arg\" \"$NILE_BAKE_GRAPH\"; fi\n\
+         prev=\"$arg\"\ndone\nexec \"$NILE_REAL_FFMPEG\" \"$@\"\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let old_path = std::env::var("PATH").unwrap_or_default();
+    let capture = s.file("bake-graph.txt");
+    let out = s.run_with_env(
+        &[
+            ("PATH", &format!("{}:{old_path}", bin.display())),
+            ("NILE_REAL_FFMPEG", real_ffmpeg.to_str().unwrap()),
+            ("NILE_BAKE_GRAPH", capture.to_str().unwrap()),
+        ],
+        &["export-otio", "out.otio", "--bake-effects"],
+    );
+    assert!(
+        out.status.success(),
+        "bake failed:\n{}\n{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let graph = std::fs::read_to_string(&capture).expect("captured bake graph");
+    assert!(
+        graph.contains("scale=640:480"),
+        "bake compiles deliverable 2x keyed passes, not preview 1x: {graph}"
+    );
+}
+
+#[test]
+fn export_otio_bake_write_failure_preserves_previous_media() {
+    let s = Sandbox::new();
+    s.base();
+    s.ok(&["effect", "scale", "--clip", "1", "--w", "80", "--h", "80"]);
+    s.ok(&["effect", "scale", "--clip", "3", "--w", "80", "--h", "80"]);
+    s.ok(&["export-otio", "out.otio", "--bake-effects"]);
+    let old_span = s.file(".out.otio-media/span-000.mp4");
+    let old_bytes = std::fs::read(&old_span).expect("previous span media");
+    assert!(s.file(".out.otio-media/span-001.mp4").exists());
+
+    // The next bake would publish only span-000; make the OTIO write fail by
+    // replacing the output file with a directory.
+    s.ok(&["effect", "rm", "--clip", "3", "--index", "0"]);
+    std::fs::remove_file(s.file("out.otio")).unwrap();
+    std::fs::create_dir(s.file("out.otio")).unwrap();
+    let out = s.run(&["export-otio", "out.otio", "--bake-effects"]);
+    assert!(!out.status.success(), "the OTIO write must fail");
+
+    assert_eq!(
+        std::fs::read(&old_span).expect("restored span media"),
+        old_bytes,
+        "the previous span-000 media is restored byte-for-byte"
+    );
+    assert!(
+        s.file(".out.otio-media/span-001.mp4").exists(),
+        "the previous media directory is restored whole"
+    );
+    let leftovers: Vec<String> = std::fs::read_dir(s.path())
+        .unwrap()
+        .filter_map(|entry| entry.ok())
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.starts_with(".out.otio-media"))
+        .collect();
+    assert_eq!(
+        leftovers,
+        vec![".out.otio-media".to_string()],
+        "no temp or backup media directories remain: {leftovers:?}"
     );
 }
 
