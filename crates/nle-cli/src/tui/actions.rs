@@ -23,6 +23,23 @@ pub(crate) fn clip_under(project: &Project, t: f64, ti: usize) -> Option<&Clip> 
     track.clip_at(grid_time(project, t))
 }
 
+/// The clip under `t` together with its timeline span `(start, end)`.
+/// Carries the resolved segment span in the return value so callers do not
+/// re-query and unwrap a known-present track and index.
+pub(crate) fn clip_under_span(
+    project: &Project,
+    t: f64,
+    ti: usize,
+) -> Option<(&Clip, Seconds, Seconds)> {
+    let track = project.timeline.track(ti)?;
+    let si = track.index_at(grid_time(project, t))?;
+    let TimelineSegment::Clip(clip) = track.segments.get(si)? else {
+        return None;
+    };
+    let start = track.start_of(si);
+    Some((clip, start, start + clip.duration()))
+}
+
 /// The clip under `t` and the position of its head (start) or tail edge.
 /// Shared by the `<` / `>` handling in both modes.
 pub(crate) fn clip_edge_under(

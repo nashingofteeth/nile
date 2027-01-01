@@ -10,7 +10,7 @@ use super::super::motion::fmt_timecode;
 use nle_core::timeline::{Segment as TimelineSegment, Track};
 use nle_core::{Armed, track_label};
 
-use super::super::actions::{clip_under, grid_time};
+use super::super::actions::clip_under_span;
 use super::super::{App, ExtendState, Mode, gap_under, secs};
 pub(crate) fn render_info(f: &mut Frame, area: Rect, app: &App) {
     let t = app.playhead;
@@ -30,20 +30,14 @@ pub(crate) fn render_info(f: &mut Frame, area: Rect, app: &App) {
         format!("{tag} {body}")
     };
     fn clip_line(app: &App, t: f64) -> String {
-        clip_under(&app.project, t, app.active())
-            .map(|c| {
+        clip_under_span(&app.project, t, app.active())
+            .map(|(c, seg_start, seg_end)| {
                 let asset = app
                     .project
                     .asset(c.asset)
                     .map(|a| a.path.display().to_string())
                     .unwrap_or_else(|| "?".into());
                 let fps = app.project.fps.as_ref();
-                let (seg_start, seg_end) = {
-                    let track = app.track().unwrap();
-                    let si = track.index_at(grid_time(&app.project, t)).unwrap();
-                    let s = track.start_of(si);
-                    (s, s + track.segments[si].duration())
-                };
                 let clip_fps = app
                     .project
                     .asset(c.asset)
