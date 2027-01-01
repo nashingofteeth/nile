@@ -259,3 +259,51 @@ fn retime_transition_refuses_a_hostile_denominator_instead_of_panicking() {
         "an overflowing retime side offset must be a typed refusal"
     );
 }
+
+/// A clip<->clip transition retime must reach the incoming side and refuse a
+/// hostile right-clip denominator with a typed error; the old raw duration
+/// subtraction overflowed after both offsets succeeded.
+#[test]
+fn retime_incoming_side_refuses_a_hostile_denominator_instead_of_panicking() {
+    let q = 2_000_000_033i64;
+    let m = 1_000_000_007i64;
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (a, _) = p
+        .add_asset("/media/red.mp4".into(), probe_report("10"))
+        .expect("asset");
+    p.timeline.video_track_mut().unwrap().segments = vec![
+        Segment::Transition(Transition {
+            id: 1,
+            dur: Seconds::new(q - 1, q),
+            kind: TransitionKind::Dissolve,
+            a: TransitionSource::Black,
+            b: TransitionSource::Clip {
+                asset: a,
+                src_in: Seconds::new(1, q),
+                src_out: Seconds::from_integer(1),
+                effects: Vec::new(),
+                owner: None,
+            },
+        }),
+        Segment::Clip(Clip {
+            id: 2,
+            asset: a,
+            asset_in: Seconds::from_integer(1),
+            asset_out: Seconds::new(2 * m - 1, m),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+            link: None,
+        }),
+    ];
+    p.validate().expect("the hostile fixture passes validation");
+    p.invariants()
+        .expect("the hostile fixture passes invariants");
+    assert!(
+        matches!(
+            retime_transition_on(&p, 0, 0.0, Seconds::new(1, 30)),
+            Err(EditError::TooLong(_))
+        ),
+        "an overflowing incoming retime offset must be a typed refusal"
+    );
+}
