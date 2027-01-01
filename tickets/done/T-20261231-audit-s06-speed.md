@@ -20,7 +20,7 @@ TUI key (`R` reloads; `r` retimes).
       linked-audio and OTIO code, with a source guard.
 - [x] `Action::SetSpeed` and `docs/history.md` name the `r` speed key.
 - [x] Core/CLI focused suites, clippy, rustdoc, fmt, budgets, standards,
-      tickets and diff pass; quick gate pending primary.
+      tickets and diff pass; quick gate 5,146 passed.
 
 ## Plan
 
@@ -49,3 +49,4 @@ through `checked_offset_of_source`; fix key docs; add source scan guards.
 - Verification: `nle-core --lib` 1,147 passed; cased extend guard passed;
   clippy (all targets `-D warnings`), rustdoc, fmt, line/complexity/doc
   budgets, standards (434 rules), boundaries, tickets and diff pass.
+- Quick gate (`scripts/check.sh --quick`): 5,146 passed, 0 failed, 0 ignored.
