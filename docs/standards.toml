@@ -292,10 +292,10 @@ enforced_by = ["test:crates/nle-cli/src/tui/tests/render/timeline.rs::multi_trac
 
 [[rule]]
 id = "AGENTS.44"
-statement = "Normal edits follow the media frame (clip id+source); extend lands on edge; undo/redo restore pre-edit; deletes keep offset (seam/gap)."
+statement = "Normal edits follow the media frame; TUI armed extend lands on edge, serve/one-shot Extend anchors by media frame; undo/redo restore pre-edit; deletes keep offset or land on seam."
 kind = "enforced"
 doc = "AGENTS.md#playhead"
-enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs::deterministic_seeded_edits_preserve_invariants_and_undo_redo", "test:crates/nle-core/src/document/tests/invariant_cases.rs::transition_clip_side_between_gaps_is_not_satisfied_by_distant_clip", "test:crates/nle-cli/src/tui/tests/playhead.rs::deleting_a_gap_lands_on_the_seam_with_another_equal_gap"]
+enforced_by = ["test:crates/nle-core/src/document/tests/invariants.rs::deterministic_seeded_edits_preserve_invariants_and_undo_redo", "test:crates/nle-core/src/document/tests/invariant_cases.rs::transition_clip_side_between_gaps_is_not_satisfied_by_distant_clip", "test:crates/nle-cli/src/tui/tests/playhead.rs::deleting_a_gap_lands_on_the_seam_with_another_equal_gap", "test:crates/nle-cli/src/serve/tests/actions.rs::serve_applies_media_anchor_to_a_sole_extend", "test:crates/nle-cli/tests/behaviour_playhead_cli.rs::cli_extend_follows_the_media_frame_not_the_committed_edge"]
 
 [[rule]]
 id = "AGENTS.45"
