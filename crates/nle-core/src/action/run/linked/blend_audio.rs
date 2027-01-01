@@ -7,8 +7,10 @@ use std::collections::{BTreeMap, HashSet};
 
 use crate::edit::EditError;
 use crate::project::{LinkId, Project};
-use crate::time::{Seconds, checked_add, checked_mul, checked_sub, product_at_least_one};
-use crate::timeline::{Clip, Gap, Segment, TrackKind, Transition, TransitionSource};
+use crate::time::{Seconds, checked_add, checked_sub, product_at_least_one};
+use crate::timeline::{
+    Clip, Gap, Segment, TrackKind, Transition, TransitionSource, checked_source_span,
+};
 
 use super::transitions::{clip_index, layout};
 use super::{Member, members_of};
@@ -39,7 +41,8 @@ fn side_span(
     if !has_frame(project, rem) {
         return Err(EditError::TooShort);
     }
-    checked_mul(&dur, &clip.speed).ok_or(EditError::TooLong(crate::timeline::MAX_TIMELINE_SECONDS))
+    checked_source_span(dur, clip.speed)
+        .ok_or(EditError::TooLong(crate::timeline::MAX_TIMELINE_SECONDS))
 }
 
 pub(super) fn add_audio_track(
@@ -195,7 +198,7 @@ fn edit_side_clip(
     delta: Seconds,
     outgoing: bool,
 ) -> Result<Clip, EditError> {
-    let src_delta = checked_mul(&delta, &clip.speed)
+    let src_delta = checked_source_span(delta, clip.speed)
         .ok_or(EditError::TooLong(crate::timeline::MAX_TIMELINE_SECONDS))?;
     let after = if outgoing {
         let asset_out = checked_sub(&clip.asset_out, &src_delta)
@@ -542,7 +545,7 @@ fn restore_edge_clip(
     side: RestoreSide,
     dur: Seconds,
 ) -> Result<Clip, EditError> {
-    let src_delta = checked_mul(&dur, &clip.speed)
+    let src_delta = checked_source_span(dur, clip.speed)
         .ok_or(EditError::TooLong(crate::timeline::MAX_TIMELINE_SECONDS))?;
     match side {
         RestoreSide::LeftTail => {

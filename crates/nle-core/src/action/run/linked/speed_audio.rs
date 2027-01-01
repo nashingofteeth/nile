@@ -7,8 +7,8 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use crate::edit::EditError;
 use crate::project::{LinkId, Project};
-use crate::time::{Seconds, checked_add, checked_mul, checked_sub, product_at_least_one};
-use crate::timeline::{Clip, Segment, TrackKind, TransitionSource};
+use crate::time::{Seconds, checked_add, checked_sub, product_at_least_one};
+use crate::timeline::{Clip, Segment, TrackKind, TransitionSource, checked_source_span};
 
 use super::{Member, members_of};
 
@@ -343,9 +343,9 @@ fn collect_updates(
         for (track, member) in &left_audio {
             let old = &member.clip;
             let current = post_clip(post, *track, old.id, link)?;
-            let old_trim = checked_mul(&old_dur, &old.speed).ok_or_else(too_long)?;
+            let old_trim = checked_source_span(old_dur, old.speed).ok_or_else(too_long)?;
             let full_out = checked_add(&old.asset_out, &old_trim).ok_or_else(too_long)?;
-            let new_trim = checked_mul(new_dur, &current.speed).ok_or_else(too_long)?;
+            let new_trim = checked_source_span(*new_dur, current.speed).ok_or_else(too_long)?;
             let new_out = checked_sub(&full_out, &new_trim).ok_or_else(too_long)?;
             valid_update(project, &current, None, Some(new_out), link)?;
             merge_edge(
@@ -359,9 +359,9 @@ fn collect_updates(
         for (track, member) in &right_audio {
             let old = &member.clip;
             let current = post_clip(post, *track, old.id, link)?;
-            let old_trim = checked_mul(&old_dur, &old.speed).ok_or_else(too_long)?;
+            let old_trim = checked_source_span(old_dur, old.speed).ok_or_else(too_long)?;
             let full_in = checked_sub(&old.asset_in, &old_trim).ok_or_else(too_long)?;
-            let new_trim = checked_mul(new_dur, &current.speed).ok_or_else(too_long)?;
+            let new_trim = checked_source_span(*new_dur, current.speed).ok_or_else(too_long)?;
             let new_in = checked_add(&full_in, &new_trim).ok_or_else(too_long)?;
             valid_update(project, &current, Some(new_in), None, link)?;
             merge_edge(

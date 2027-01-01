@@ -212,3 +212,47 @@ fn a_hostile_speed_extend_with_coprime_gap_and_playhead_refuses_instead_of_panic
         "tail extend across a coprime-denominator delta must be refused"
     );
 }
+
+/// Speed boundaries are defined once: transition-side rates use
+/// `TransitionSource::checked_rate`, timeline→source spans use
+/// `checked_source_span`, and TUI extend planning uses
+/// `checked_offset_of_source` (covered in the TUI extend tests). This pins
+/// the source-level invariant that keeps the definitions from drifting.
+#[test]
+fn speed_crossings_route_through_the_named_helpers() {
+    let speed = include_str!("../speed.rs");
+    assert!(speed.contains(".checked_rate(old_dur)"));
+    assert!(!speed.contains("checked_div(\n                &checked_sub(src_out, src_in)"));
+    assert!(!speed.contains("checked_mul(&new_dur, &rate)"));
+    let clamp = include_str!("../clamp.rs");
+    assert!(clamp.contains(".checked_rate(old_dur)"));
+    let delete = include_str!("../clip/delete.rs");
+    assert!(delete.contains(".checked_rate(t.dur)"));
+    for (name, src) in [
+        (
+            "speed_audio.rs",
+            include_str!("../../action/run/linked/speed_audio.rs"),
+        ),
+        (
+            "blend_audio.rs",
+            include_str!("../../action/run/linked/blend_audio.rs"),
+        ),
+        ("otio.rs", include_str!("../../otio.rs")),
+    ] {
+        assert!(src.contains("checked_source_span("), "{name}");
+        for raw in [
+            "&clip.speed)",
+            "&old.speed)",
+            "&current.speed)",
+            "&left.speed)",
+            "&right.speed)",
+        ] {
+            assert!(
+                !src.contains(raw),
+                "{name} still has a raw speed crossing: {raw}"
+            );
+        }
+    }
+    let otio = include_str!("../../otio.rs");
+    assert!(!otio.contains("checked_mul(&dur, &speed)"));
+}

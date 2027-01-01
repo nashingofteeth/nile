@@ -4,7 +4,7 @@
 //! `trim::target`.
 
 use crate::project::Project;
-use crate::time::{Seconds, checked_add, checked_div, checked_sub};
+use crate::time::{Seconds, checked_add};
 use crate::timeline::{Clip, Gap, MAX_TIMELINE_SECONDS, Segment, Transition, TransitionSource};
 
 use super::super::transitions::transition_only_span;
@@ -409,6 +409,9 @@ fn consumed_clip(project: &Project, t: &Transition) -> Result<Option<Clip>, Edit
         | (TransitionSource::Black, side @ TransitionSource::Clip { .. }) => side,
         _ => return Ok(None),
     };
+    let speed = side
+        .checked_rate(t.dur)
+        .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
     let TransitionSource::Clip {
         asset,
         src_in,
@@ -419,8 +422,6 @@ fn consumed_clip(project: &Project, t: &Transition) -> Result<Option<Clip>, Edit
     else {
         return Ok(None);
     };
-    let span = checked_sub(src_out, src_in).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
-    let speed = checked_div(&span, &t.dur).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
     Ok(Some(Clip {
         id: match owner {
             Some(id) => *id,

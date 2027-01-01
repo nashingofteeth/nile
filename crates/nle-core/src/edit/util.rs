@@ -6,10 +6,13 @@ use std::collections::HashSet;
 
 use crate::project::Project;
 use crate::time::{
-    Seconds, checked_add, checked_frames_to_seconds, checked_mul, checked_sub, format_seconds,
+    Seconds, checked_add, checked_frames_to_seconds, checked_sub, format_seconds,
     product_at_least_one,
 };
-use crate::timeline::{Clip, Gap, MAX_TIMELINE_SECONDS, Segment, TimelineError, Track, TrackKind};
+use crate::timeline::{
+    Clip, Gap, MAX_TIMELINE_SECONDS, Segment, TimelineError, Track, TrackKind,
+    checked_source_span as checked_span_of,
+};
 
 use super::{Batch, EditError, EditOp};
 
@@ -171,7 +174,7 @@ pub(super) fn gap_region_at(
 /// with `TooLong` instead of letting `Ratio` panic in debug (or wrap in
 /// release).
 pub(super) fn checked_source_span(c: &Clip, timeline: Seconds) -> Option<Seconds> {
-    checked_mul(&timeline, &c.speed)
+    checked_span_of(timeline, c.speed)
 }
 
 /// A clip edge crossed from `base` by `timeline × speed`, checked on both the

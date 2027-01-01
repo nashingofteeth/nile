@@ -4,7 +4,9 @@
 
 use crate::project::Project;
 use crate::time::{Seconds, checked_add, checked_div, checked_mul, checked_sub, format_seconds};
-use crate::timeline::{Clip, MAX_TIMELINE_SECONDS, Segment, Track, TransitionSource};
+use crate::timeline::{
+    Clip, MAX_TIMELINE_SECONDS, Segment, Track, TransitionSource, checked_source_span,
+};
 
 use super::effects::{AdjacentTransition, adjacent_transitions};
 use super::util::{at_least_a_frame, track_at, video_track_index};
@@ -116,7 +118,8 @@ fn retime_transition_side(
     };
     let mut t = t.clone();
     let old_dur = t.dur;
-    let scaled = checked_mul(&new_dur, &speed).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+    let scaled =
+        checked_source_span(new_dur, speed).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
     // The retimed clip's own side: keep its outer cut fixed and play the
     // new duration at the clip's new rate.
     if a.outgoing {
@@ -142,20 +145,21 @@ fn retime_transition_side(
     // it reclaims at its visible edge — so the two spans stay contiguous.
     let mut reclaimed = false;
     if a.outgoing {
-        if let TransitionSource::Clip {
-            asset,
-            src_in,
-            src_out,
-            ..
-        } = &mut t.b
-        {
-            let rate = checked_div(
-                &checked_sub(src_out, src_in).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?,
-                &old_dur,
-            )
-            .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
-            let extended =
-                checked_mul(&new_dur, &rate).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+        if matches!(t.b, TransitionSource::Clip { .. }) {
+            let rate =
+                t.b.checked_rate(old_dur)
+                    .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+            let extended = checked_source_span(new_dur, rate)
+                .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+            let TransitionSource::Clip {
+                asset,
+                src_in,
+                src_out,
+                ..
+            } = &mut t.b
+            else {
+                unreachable!("checked clip side above")
+            };
             let new_out =
                 checked_add(src_in, &extended).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
             if let Some(Segment::Clip(right)) =
@@ -176,20 +180,21 @@ fn retime_transition_side(
             }
             *src_out = new_out;
         }
-    } else if let TransitionSource::Clip {
-        asset,
-        src_in,
-        src_out,
-        ..
-    } = &mut t.a
-    {
-        let rate = checked_div(
-            &checked_sub(src_out, src_in).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?,
-            &old_dur,
-        )
-        .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+    } else if matches!(t.a, TransitionSource::Clip { .. }) {
+        let rate =
+            t.a.checked_rate(old_dur)
+                .ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
         let extended =
-            checked_mul(&new_dur, &rate).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+            checked_source_span(new_dur, rate).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
+        let TransitionSource::Clip {
+            asset,
+            src_in,
+            src_out,
+            ..
+        } = &mut t.a
+        else {
+            unreachable!("checked clip side above")
+        };
         let new_in =
             checked_sub(src_out, &extended).ok_or(EditError::TooLong(MAX_TIMELINE_SECONDS))?;
         if let Some(Segment::Clip(left)) = a.index.checked_sub(1).and_then(|i| tr.segments.get(i))

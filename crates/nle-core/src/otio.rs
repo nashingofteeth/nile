@@ -28,10 +28,10 @@ use serde_json::Value;
 use thiserror::Error;
 
 use crate::time::{Seconds, checked_add, checked_div, checked_mul, checked_sub};
-use crate::timeline::checked_source_time;
 use crate::timeline::{
     Clip, Gap, Segment, Timeline, Track, TrackKind, Transition, TransitionKind, TransitionSource,
 };
+use crate::timeline::{checked_source_span, checked_source_time};
 
 /// Why an OTIO document could not be parsed.
 #[derive(Debug, Error, PartialEq)]
@@ -573,7 +573,7 @@ fn parse_clip(ch: &Value) -> Result<OtioClip, OtioError> {
     // `source_range.duration` is the timeline span; speed sets how much media
     // it reads. Scaling the duration by `speed` keeps the clip's timeline
     // duration at `dur` for conform, timewarp and both together.
-    let media_span = checked_mul(&dur, &speed).ok_or_else(bad)?;
+    let media_span = checked_source_span(dur, speed).ok_or_else(bad)?;
     let asset_out = checked_add(&asset_in, &media_span).ok_or_else(bad)?;
 
     let (path, raw_path) = url_path_variants(&url);
@@ -698,11 +698,11 @@ fn clip_visible_range(
 ) -> Option<(Seconds, Seconds)> {
     let zero = Seconds::from_integer(0);
     let head = match prev {
-        Some(tr) => checked_mul(&tr.out_offset, &clip.speed)?,
+        Some(tr) => checked_source_span(tr.out_offset, clip.speed)?,
         None => zero,
     };
     let tail = match next {
-        Some(tr) => checked_mul(&tr.in_offset, &clip.speed)?,
+        Some(tr) => checked_source_span(tr.in_offset, clip.speed)?,
         None => zero,
     };
     let start = checked_add(&clip.asset_in, &head)?;
@@ -723,22 +723,22 @@ fn map_dissolve(
     if dur <= zero {
         return Err("non-positive duration");
     }
-    let in_left = checked_mul(&tr.in_offset, &left.speed).ok_or("overflow")?;
+    let in_left = checked_source_span(tr.in_offset, left.speed).ok_or("overflow")?;
     let left_out = checked_sub(&left.asset_out, &in_left).ok_or("overflow")?;
     if left.asset_in < left_avail_in || left_out < left_avail_in {
         return Err("left side before available range");
     }
-    let a_span = checked_mul(&dur, &left.speed).ok_or("overflow")?;
+    let a_span = checked_source_span(dur, left.speed).ok_or("overflow")?;
     let a_src_out = checked_add(&left_out, &a_span).ok_or("overflow")?;
     if a_src_out > left_avail_out {
         return Err("left side past available range");
     }
-    let out_right = checked_mul(&tr.out_offset, &right.speed).ok_or("overflow")?;
+    let out_right = checked_source_span(tr.out_offset, right.speed).ok_or("overflow")?;
     let right_in = checked_add(&right.asset_in, &out_right).ok_or("overflow")?;
     if right_in > right_avail_out || right.asset_out > right_avail_out {
         return Err("right side past available range");
     }
-    let b_span = checked_mul(&dur, &right.speed).ok_or("overflow")?;
+    let b_span = checked_source_span(dur, right.speed).ok_or("overflow")?;
     let b_src_in = checked_sub(&right_in, &b_span).ok_or("overflow")?;
     if b_src_in < zero || b_src_in < right_avail_in {
         return Err("right side before available range");
@@ -766,8 +766,8 @@ fn dissolve_parts(
     let (_, left_out) = clip_visible_range(left, prev, Some(tr))?;
     let (right_in, _) = clip_visible_range(right, Some(tr), after)?;
     let dur = checked_add(&tr.in_offset, &tr.out_offset)?;
-    let a_span = checked_mul(&dur, &left.speed)?;
-    let b_span = checked_mul(&dur, &right.speed)?;
+    let a_span = checked_source_span(dur, left.speed)?;
+    let b_span = checked_source_span(dur, right.speed)?;
     Some(DissolveBuild {
         dur,
         a_src_in: left_out,
