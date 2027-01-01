@@ -30,6 +30,25 @@ fn validate_relative(path: &str) -> Result<(), IntentError> {
     Ok(())
 }
 
+fn validate_policy_entry(
+    policy: &ApprovalPolicy,
+    wanted: &str,
+    expert: &str,
+) -> Result<(), IntentError> {
+    let entry = policy
+        .policies
+        .iter()
+        .find(|entry| entry.id == wanted)
+        .ok_or_else(|| IntentError::Invalid(format!("policy {wanted:?} is not configured")))?;
+    if entry.expert != expert {
+        return Err(IntentError::Invalid(format!(
+            "policy {wanted:?} is for expert {:?}, not {:?}",
+            entry.expert, expert
+        )));
+    }
+    Ok(())
+}
+
 impl Intent {
     /// Build a proposed intent; the store assigns the id.
     pub fn proposed(
@@ -168,8 +187,9 @@ impl Intent {
         Ok(())
     }
 
-    /// Skip approval under the policy. A human may always skip when the
-    /// policy allows it; a policy actor must name a matching entry.
+    /// Skip approval under the policy. A human may skip when the policy
+    /// allows it; any supplied policy id must name a configured entry for
+    /// this expert. A policy actor must name a matching entry.
     pub fn skip(
         &mut self,
         actor: &Actor,
@@ -185,7 +205,11 @@ impl Intent {
         }
         policy.validate()?;
         match actor {
-            Actor::Human if policy.skip_by.iter().any(|who| who == "human") => {}
+            Actor::Human if policy.skip_by.iter().any(|who| who == "human") => {
+                if let Some(wanted) = policy_id {
+                    validate_policy_entry(policy, wanted, &self.expert)?;
+                }
+            }
             Actor::Policy(id) if policy.skip_by.iter().any(|who| who == "policy") => {
                 let wanted = policy_id.unwrap_or(id.as_str());
                 if wanted != id {
@@ -194,19 +218,7 @@ impl Intent {
                         "skip under a different policy",
                     ));
                 }
-                let entry = policy
-                    .policies
-                    .iter()
-                    .find(|entry| entry.id == wanted)
-                    .ok_or_else(|| {
-                        IntentError::Invalid(format!("policy {wanted:?} is not configured"))
-                    })?;
-                if entry.expert != self.expert {
-                    return Err(IntentError::Invalid(format!(
-                        "policy {wanted:?} is for expert {:?}, not {:?}",
-                        entry.expert, self.expert
-                    )));
-                }
+                validate_policy_entry(policy, wanted, &self.expert)?;
             }
             _ => return Err(IntentError::Refused(actor.clone(), "skip")),
         }

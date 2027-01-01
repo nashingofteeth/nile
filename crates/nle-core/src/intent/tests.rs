@@ -87,6 +87,49 @@ fn skip_requires_the_policy_to_match() {
 }
 
 #[test]
+fn human_skip_with_an_unconfigured_policy_is_refused() {
+    let policy = ApprovalPolicy {
+        policies: vec![PolicyEntry {
+            id: "nightly".into(),
+            expert: "course".into(),
+            reason: "read-only".into(),
+            created_by: Actor::Human,
+            created_at: 0,
+        }],
+        ..ApprovalPolicy::default()
+    };
+    let mut intent = proposed();
+
+    let error = intent
+        .skip(&Actor::Human, &policy, Some("missing"), "reviewed")
+        .expect_err("an unknown policy id must not be recorded");
+    assert!(matches!(error, IntentError::Invalid(_)), "{error:?}");
+    assert_eq!(intent.state, IntentState::Proposed);
+    assert!(intent.approval.policy.is_none());
+
+    let error = intent
+        .skip(&Actor::Human, &policy, Some("nightly"), "reviewed")
+        .expect_err("a policy for another expert must not be recorded");
+    assert!(error.to_string().contains("nightly"), "{error}");
+    assert_eq!(intent.state, IntentState::Proposed);
+    assert!(intent.approval.policy.is_none());
+
+    let mut matching = proposed();
+    matching.expert = "course".into();
+    matching
+        .skip(&Actor::Human, &policy, Some("nightly"), "reviewed")
+        .unwrap();
+    assert_eq!(matching.approval.policy.as_deref(), Some("nightly"));
+    assert_eq!(matching.approval.by, Actor::Human);
+
+    let mut plain = proposed();
+    plain
+        .skip(&Actor::Human, &policy, None, "reviewed")
+        .unwrap();
+    assert!(plain.approval.policy.is_none());
+}
+
+#[test]
 fn expectations_must_be_timeline_anchored() {
     let mut intent = proposed();
     intent.expectations = vec![IntentExpectation {
