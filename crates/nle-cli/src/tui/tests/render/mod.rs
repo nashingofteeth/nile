@@ -23,6 +23,18 @@ use nle_core::{Armed, Document, Project, track_label};
 use ratatui::layout::Rect;
 use ratatui::style::Color;
 
+/// The full captured grid of a TestBackend buffer, for AGENTS.48 failures.
+fn grid(buf: &ratatui::buffer::Buffer) -> String {
+    (0..buf.area.height)
+        .map(|y| {
+            (0..buf.area.width)
+                .map(|x| buf[(x, y)].symbol().chars().next().unwrap_or(' '))
+                .collect::<String>()
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 mod dump;
 mod filmstrip;
 mod fx;
@@ -31,4 +43,5 @@ mod info;
 mod layout;
 mod pool;
 mod timeline;
+mod timeline_modes;
 mod waveform;
