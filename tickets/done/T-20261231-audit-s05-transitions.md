@@ -74,5 +74,4 @@ The 2026-12-31 S05 audit of transitions found two issues:
   `version-check` self-test/live, `tickets.sh` self-test, `doc-budget`/
   `standards`/`complexity-budget` self-tests, `bash -n scripts/*.sh`,
   `tickets.sh check` and `git diff --check` pass.
-- Not done: quick gate (`scripts/check.sh --quick`) was not run per the slice
-  instruction; it is pending the primary session after merge.
+- Quick gate (`scripts/check.sh --quick`): 5,145 passed, 0 failed, 0 ignored.
