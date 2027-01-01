@@ -35,7 +35,8 @@ The 2026-12-31 S20 audit of durable jobs found four issues:
 - [x] Hidden temp/stage cleanup runs on panic unwind too;
       `a_panicking_renderer_leaves_no_render_temp` proves no temp survives.
 - [x] Focused tests, jobs/serve/render/normalize suites, clippy, fmt, line/
-      complexity/doc/standards/tickets and diff checks pass; quick gate passes.
+      complexity/doc/standards/tickets and diff checks pass; quick gate rerun
+      pending primary after review fixes.
 
 ## Plan
 - Restore residual docs and add maintenance contract tests; fix core module
@@ -77,4 +78,31 @@ The 2026-12-31 S20 audit of durable jobs found four issues:
   rationale), `standards-boundaries` self-test and check, `docs-paths`,
   `tickets.sh check`, python `scripts/tests` 93 tests and `git diff --check`
   pass.
-- Quick gate (`scripts/check.sh --quick`): 5,134 passed, 0 failed, 0 ignored.
+- Quick gate (`scripts/check.sh --quick`): pre-review run 5,134 passed, 0
+  failed, 0 ignored; not rerun after the review fixes (primary reruns).
+- Review fixes (commit `a98c884f`, plus this ticket note):
+  - F01: removed the stale `graph/normalize.rs` spawn budget and made
+    `scripts/standards-boundaries.sh` check exact spawn-allowlist equality for
+    ffmpeg/ffprobe and mpv (stale, over-budget and unlisted budgets fail);
+    self-test mutations and
+    `test_expected_spawn_allowlist_matches_actual_spawn_counts` pin it.
+  - F02: stderr capture now reads raw bytes line-by-line and decodes each line
+    lossily (`read_until` + `from_utf8_lossy`), so non-UTF-8 metadata before
+    loudnorm JSON cannot truncate the measurement; guard
+    `a_measurement_with_non_utf8_metadata_still_parses_gain`.
+  - F03: measurement and encode progress map onto one monotonic output-seconds
+    timeline (measurement fills the first 10%, encode the rest), with a
+    job-layer non-decreasing frame guard; guard
+    `normalize_measurement_progress_does_not_regress_job_progress`.
+  - F04: `docs/pitfalls/mpv-ffmpeg.md` and `PITFALLS.mpv-ffmpeg.045` now scope
+    measurement progress/cancel to callback-aware deliverable/job callers and
+    state plain export/export_quiet stays blocking; guard
+    `test_mpv_ffmpeg_doc_scopes_measurement_progress_to_callback_callers`.
+  - Review-fix verification observed: `nle-ffmpeg` 161 passed (including the
+    two new guards); `nle-core` 1,143; `nle-store` jobs 24; `nile` jobs::tests
+    36, serve::tests 41, headless startup 5; integration jobs 13;
+    `behaviour_export` normalize 2, `cmd::export` 3, `cmd::schedule` 19;
+    default and headless clippy, rustdoc, fmt, line/complexity/doc budgets,
+    standards (434 rules), boundaries self-test and check, docs-paths,
+    tickets check, python `scripts/tests` 95 tests and `git diff --check`
+    pass. Quick gate not run per instruction.
