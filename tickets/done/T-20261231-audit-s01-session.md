@@ -115,5 +115,5 @@ The 2026-12-31 S01 audit found five session/model coupling and safety issues:
   allowlisted files for forbidden needles/non-allowlisted `edit::` items
   instead of skipping them; mutated fixtures pin wildcard/brace/module/spaced
   and allowlisted-file bypasses.
-- Quick gate (`scripts/check.sh --quick`): 5,xxx pending primary rerun after
-  review fix.
+- Quick gate (`scripts/check.sh --quick`): 5,171 passed, 0 failed, 0 ignored
+  (pre-review and post-review-fix rerun).
