@@ -45,7 +45,7 @@ guard citations found eight issues:
 - [x] F13.6–F13.8: registry `enforced_by` citations name real existing tests
       per S21 syntax, pinned by contract tests; `standards.sh` passes.
 - [x] Focused CLI/core tests, clippy/fmt/line/complexity/doc/standards/
-      tickets/docs-paths/diff checks pass; quick gate left to primary.
+      tickets/docs-paths/diff checks pass; quick gate 5,156 passed.
 
 ## Plan
 - Use `symlink_metadata` in `cmd_init` and add unit coverage for dangling and
@@ -104,5 +104,4 @@ guard citations found eight issues:
   (20 entries), `doc-budget` (31 docs, 4,682 lines), `standards` (434 rules:
   408 enforced, 0 enforceable, 0 code-shape, 26 rationale), `docs-paths`,
   `tickets.sh check` and `git diff --check` pass.
-- Not done: quick gate (`scripts/check.sh --quick`) left to the primary
-  session after merge.
+- Quick gate (`scripts/check.sh --quick`): 5,156 passed, 0 failed, 0 ignored.
