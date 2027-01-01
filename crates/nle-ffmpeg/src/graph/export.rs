@@ -103,9 +103,10 @@ pub struct ExportSpec {
     /// instead of dynamic normalization. `None` follows `audio.normalize`.
     pub gain_db: Option<f64>,
     /// Preview quality: the keyed crop renders at 1x the source instead of the
-    /// export's 2x supersample. Proxies, the stream and stills set this; a
-    /// deliverable (including baked OTIO media) never does. Quality only:
-    /// input seeking is [`ExportSpec::seek`].
+    /// export's 2x supersample, and previews skip the programme-wide normalize
+    /// measurement (`should_measure_normalize`). Proxies, the stream and
+    /// stills set this; a deliverable (including baked OTIO media) never does.
+    /// Input seeking is orthogonal: see [`ExportSpec::seek`].
     pub preview: bool,
     /// Input seeking: seek each input to its earliest source time (`-ss`
     /// before `-i` with `-copyts`) instead of decoding from zero. Independent
