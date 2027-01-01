@@ -128,9 +128,10 @@ mpv blocks `lavfi://` inside EDL (hence black-file cache).
   transition ids are also unique across every track of a sequence
   (`ProjectError::SegmentDuplicate`), because `next_clip_id` and `--clip`
   address one sequence-wide space.
-- **Playhead anchoring:** normal edits follow the *media frame*; extend
-  commits land on the *edge*; undo restores the *pre-edit* position; delete
-  lands at the seam (ripple) or the same offset in the resulting gap (plain).
+- **Playhead anchoring:** normal edits follow the *media frame*; TUI armed
+  extend commits land on the *edge* while serve/one-shot Extend anchors by the
+  shared media frame; undo restores the *pre-edit* position; delete lands at
+  the seam (ripple) or the same offset in the resulting gap (plain).
 - **Frames are 0-based** everywhere (`f…`, timecode `:FF`).
 
 ## Keymap
@@ -144,6 +145,7 @@ editing (`i/o`, `I/O`, `s`, `_`, `dd/D`, `yy/p/P`, `u`), and extend
 ## Open / deferred
 
 - **Open backlog:** nested sequences, GPU offload, GUI and two merge tickets; standards rationale owners; all in `tickets/`. The verifiable edit loop (`T-20261217-verifiable-edit-loop`) is closed: certification reports (`nile.expert-certification/1`, `clipgen inspect`/`certify`), `scripts/benchmark.py` and read-only `nile-mcp` live in kit/experts/scripts; nile never reads manifests or runs experts.
+- **Deferred wording:** `T-20261231-agents-playhead-extend-wording` aligns `AGENTS.md:119`/`AGENTS.44` extend wording to TUI-only edge landing vs serve/one-shot media frame; needs user approval.
 - The gate guard covers a live `nile serve` (and any TUI attached to it) via
   `serve.lock`; a standalone local TUI now takes the same lock, so it is
   detected too (a remote TUI still uses its server's lock).

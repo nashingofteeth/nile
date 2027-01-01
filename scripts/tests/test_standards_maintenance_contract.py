@@ -243,6 +243,50 @@ class StandardsMaintenanceContract(unittest.TestCase):
         self.assertIn("no filesystem I/O", doc)
         self.assertIn("nle_store::jobs", doc)
 
+    def test_playhead_008_cites_pool_and_classification_guards(self):
+        rule = next(r for r in rules() if r["id"] == "PITFALLS.playhead.008")
+        refs = rule["enforced_by"]
+        for expected in (
+            "test:crates/nle-cli/src/tui/tests/pool.rs::"
+            "toggling_the_pool_leaves_the_timeline_playhead_put",
+            "test:crates/nle-cli/src/session/playhead.rs::"
+            "non_media_actions_do_not_reanchor",
+        ):
+            self.assertIn(expected, refs)
+        guards = read("docs/pitfalls/playhead.md").split("Guards:", 1)[1].split("\n", 1)[0]
+        self.assertIn("`crates/nle-cli/src/tui/tests/pool.rs`", guards)
+        self.assertIn("`crates/nle-cli/src/session/playhead.rs`", guards)
+
+    def test_playhead_doc_scopes_extend_edge_landing_to_tui(self):
+        doc = read("docs/pitfalls/playhead.md")
+        rule = next(r for r in rules() if r["id"] == "PITFALLS.playhead.003")
+        self.assertIn("TUI extend commit lands on the edge", rule["statement"])
+        self.assertIn("shared media frame", rule["statement"])
+        self.assertNotIn(
+            "Normal edits follow the media frame (clip id + source); "
+            "extend commits land on the edge",
+            doc,
+        )
+        self.assertIn(
+            "TUI armed extend commits land on the edge, serve/one-shot Extend "
+            "follows the shared media anchor (source frame), and undo returns "
+            "to the caller's `from`",
+            doc,
+        )
+        for expected in (
+            "test:crates/nle-cli/src/serve/tests/actions.rs::"
+            "serve_applies_media_anchor_to_a_sole_extend",
+            "test:crates/nle-cli/tests/behaviour_playhead_cli.rs::"
+            "cli_extend_follows_the_media_frame_not_the_committed_edge",
+        ):
+            self.assertIn(expected, rule["enforced_by"])
+        plan = " ".join(read("PLAN.md").split())
+        self.assertIn(
+            "TUI armed extend commits land on the *edge* while "
+            "serve/one-shot Extend anchors by the shared media frame",
+            plan,
+        )
+
     def test_atem_doc_guards_resolve_to_atem_tests(self):
         doc = read("docs/pitfalls/atem.md")
         self.assertIn("Guards:", doc)
