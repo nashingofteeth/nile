@@ -322,55 +322,241 @@ fn the_readme_paragraph_matches_the_cli_and_tui() {
     }
 }
 
+#[cfg(feature = "tui")]
+fn skip_rust_string(bytes: &[u8], mut i: usize) -> Result<usize, String> {
+    assert_eq!(bytes[i], b'"');
+    i += 1;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'\\' => i += 2,
+            b'"' => return Ok(i + 1),
+            _ => i += 1,
+        }
+    }
+    Err("unterminated string in parse_verb".into())
+}
+
+#[cfg(feature = "tui")]
+fn skip_rust_comment(bytes: &[u8], i: usize) -> Result<usize, String> {
+    if bytes[i..].starts_with(b"//") {
+        let mut i = i + 2;
+        while i < bytes.len() && bytes[i] != b'\n' {
+            i += 1;
+        }
+        Ok(i)
+    } else {
+        let mut i = i + 2;
+        while i + 1 < bytes.len() {
+            if bytes[i..].starts_with(b"*/") {
+                return Ok(i + 2);
+            }
+            i += 1;
+        }
+        Err("unterminated block comment in parse_verb".into())
+    }
+}
+
+/// Skip a `{ ... }` match-arm body, ignoring nested braces and literals.
+#[cfg(feature = "tui")]
+fn skip_rust_block(bytes: &[u8], mut i: usize) -> Result<usize, String> {
+    assert_eq!(bytes[i], b'{');
+    let mut depth = 0usize;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'"' => i = skip_rust_string(bytes, i)?,
+            b'/' if bytes[i..].starts_with(b"//") || bytes[i..].starts_with(b"/*") => {
+                i = skip_rust_comment(bytes, i)?;
+            }
+            b'{' => {
+                depth += 1;
+                i += 1;
+            }
+            b'}' => {
+                depth -= 1;
+                i += 1;
+                if depth == 0 {
+                    return Ok(i);
+                }
+            }
+            _ => i += 1,
+        }
+    }
+    Err("unterminated block in parse_verb".into())
+}
+
+/// Skip an expression arm up to its top-level `,`.
+#[cfg(feature = "tui")]
+fn skip_rust_expression(bytes: &[u8], mut i: usize) -> Result<usize, String> {
+    let mut depth = 0usize;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'"' => i = skip_rust_string(bytes, i)?,
+            b'/' if bytes[i..].starts_with(b"//") || bytes[i..].starts_with(b"/*") => {
+                i = skip_rust_comment(bytes, i)?;
+            }
+            b'(' | b'[' | b'{' => {
+                depth += 1;
+                i += 1;
+            }
+            b')' | b']' | b'}' if depth > 0 => {
+                depth -= 1;
+                i += 1;
+            }
+            b')' | b']' | b'}' => break,
+            b',' if depth == 0 => return Ok(i + 1),
+            _ => i += 1,
+        }
+    }
+    Ok(i)
+}
+
+/// Split one match arm's pattern into its string literals; `other` is the
+/// catch-all fallback, while any other non-string pattern is an error.
+#[cfg(feature = "tui")]
+fn parse_verb_pattern(lhs: &str) -> Result<Option<Vec<String>>, String> {
+    let lhs = lhs.trim();
+    if lhs == "other" {
+        return Ok(None);
+    }
+    let mut names = Vec::new();
+    let mut rest = lhs;
+    loop {
+        rest = rest.trim_start();
+        if rest.is_empty() {
+            break;
+        }
+        if !rest.starts_with('"') {
+            return Err(format!("expected quoted verb pattern, got {rest:?}"));
+        }
+        let after = &rest[1..];
+        let Some(close) = after.find('"') else {
+            return Err(format!("unterminated verb literal in {lhs:?}"));
+        };
+        let name = &after[..close];
+        if name.is_empty() {
+            return Err(format!("empty verb literal in {lhs:?}"));
+        }
+        names.push(name.to_string());
+        rest = after[close + 1..].trim_start();
+        if rest.is_empty() {
+            break;
+        }
+        let Some(after_bar) = rest.strip_prefix('|') else {
+            return Err(format!("expected `|` between verb patterns, got {rest:?}"));
+        };
+        rest = after_bar;
+    }
+    if names.is_empty() {
+        return Err(format!("parse_verb arm has no verb literal: {lhs:?}"));
+    }
+    Ok(Some(names))
+}
+
+/// Each `parse_verb` match arm's string spellings. Only the first is the
+/// canonical command name; the rest are accepted aliases. Multi-line arms and
+/// block/expression bodies (including nested matches) are handled; unexpected
+/// arm shapes fail instead of being skipped.
+#[cfg(feature = "tui")]
+fn parse_verb_clauses_from_src(src: &str) -> Result<Vec<Vec<String>>, String> {
+    let after_fn = src
+        .split_once("fn parse_verb(")
+        .ok_or("parse_verb not found")?
+        .1;
+    let after_match = after_fn
+        .split_once("match verb")
+        .ok_or("parse_verb match not found")?
+        .1;
+    let open = after_match
+        .find('{')
+        .ok_or("parse_verb match body missing")?;
+    let body = &after_match[open + 1..];
+    let bytes = body.as_bytes();
+    let mut clauses = Vec::new();
+    let mut i = 0;
+    let mut seen_fallback = false;
+    loop {
+        while i < bytes.len() && (bytes[i].is_ascii_whitespace() || bytes[i] == b',') {
+            i += 1;
+        }
+        if i >= bytes.len() || bytes[i] == b'}' {
+            break;
+        }
+        if seen_fallback {
+            return Err(format!(
+                "parse_verb has an arm after `other`: {:?}",
+                &body[i..]
+            ));
+        }
+        let start = i;
+        let arrow = loop {
+            if i >= bytes.len() {
+                return Err("parse_verb arm missing `=>`".into());
+            }
+            match bytes[i] {
+                b'"' => i = skip_rust_string(bytes, i)?,
+                b'/' if bytes[i..].starts_with(b"//") || bytes[i..].starts_with(b"/*") => {
+                    i = skip_rust_comment(bytes, i)?;
+                }
+                b'=' if i + 1 < bytes.len() && bytes[i + 1] == b'>' => break i,
+                b'{' | b'(' | b'[' | b'}' => {
+                    return Err(format!(
+                        "unexpected `{}` in parse_verb pattern: {:?}",
+                        bytes[i] as char,
+                        &body[start..i]
+                    ));
+                }
+                _ => i += 1,
+            }
+        };
+        let patterns = parse_verb_pattern(&body[start..arrow])?;
+        i = arrow + 2;
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if i < bytes.len() && bytes[i] == b'{' {
+            i = skip_rust_block(bytes, i)?;
+            while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+                i += 1;
+            }
+            if i < bytes.len() && bytes[i] == b',' {
+                i += 1;
+            }
+        } else {
+            i = skip_rust_expression(bytes, i)?;
+        }
+        match patterns {
+            Some(names) => clauses.push(names),
+            None => seen_fallback = true,
+        }
+    }
+    if !seen_fallback {
+        return Err("parse_verb has no `other` fallback arm".into());
+    }
+    Ok(clauses)
+}
+
+#[cfg(feature = "tui")]
+fn parse_verb_clauses() -> Vec<Vec<String>> {
+    let src = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../nle-core/src/action/parse/mod.rs"
+    ));
+    parse_verb_clauses_from_src(src).expect("parse_verb arms")
+}
+
 #[test]
 #[cfg(feature = "tui")]
 fn every_parse_verb_is_listed_in_command_help() {
     // Internal pure-model spelling (hidden in clap too), so `:help` omits it.
     const HIDDEN_PARSE_VERBS: &[&str] = &["add-linked"];
 
-    /// Each `parse_verb` match arm's string spellings. Only the first is the
-    /// canonical command name; the rest are accepted aliases.
-    fn parse_verb_clauses() -> Vec<Vec<String>> {
-        let src = include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../nle-core/src/action/parse/mod.rs"
-        ));
-        let body = src
-            .split_once("fn parse_verb(")
-            .expect("parse_verb in action/parse/mod.rs")
-            .1;
-        let arms = body
-            .split_once("other =>")
-            .expect("parse_verb fallback arm")
-            .0;
-        let mut clauses = Vec::new();
-        for line in arms.lines() {
-            let line = line.trim_start();
-            let Some((lhs, _)) = line.split_once("=>") else {
-                continue;
-            };
-            if !lhs.trim_start().starts_with('"') {
-                continue;
-            }
-            let mut names = Vec::new();
-            let mut rest = lhs;
-            while let Some(open) = rest.find('"') {
-                let after = &rest[open + 1..];
-                let Some(close) = after.find('"') else {
-                    break;
-                };
-                names.push(after[..close].to_string());
-                rest = &after[close + 1..];
-            }
-            assert!(!names.is_empty(), "unparsed parse_verb arm: {line:?}");
-            clauses.push(names);
-        }
-        clauses
-    }
-
     let clauses = parse_verb_clauses();
     let verbs: BTreeSet<String> = clauses.iter().map(|names| names[0].clone()).collect();
-    assert!(verbs.len() > 20, "parse_verb scan found only {verbs:?}");
+    assert!(
+        verbs.len() >= 24,
+        "parse_verb scan found only {} verbs: {verbs:?}",
+        verbs.len()
+    );
     assert!(
         verbs.contains("link") && verbs.contains("unlink"),
         "parse_verb scan missed link/unlink: {verbs:?}"
@@ -410,6 +596,66 @@ fn every_parse_verb_is_listed_in_command_help() {
             );
         }
     }
+}
+
+#[test]
+#[cfg(feature = "tui")]
+fn parse_verb_clauses_handles_multiline_arms() {
+    let src = r#"
+fn parse_verb(verb: &str, f: &mut Flags, d: &ParseDefaults) -> Result<Action, ParseError> {
+    match verb {
+        "trim-in"
+        | "trimmed" => trim::trim_in(f, d),
+        "block" => {
+            match something {
+                "inner" => Ok(Action::Undo),
+                _ => Err(ParseError::Invalid("inner".to_string())),
+            }
+        }
+        "last" => {
+            if flag {
+                return Err(ParseError::Invalid("last".to_string()));
+            }
+            Ok(Action::Redo)
+        }
+        other => Err(ParseError::Unknown(other.to_string())),
+    }
+}
+"#;
+    let clauses = parse_verb_clauses_from_src(src).expect("synthetic parse_verb");
+    assert_eq!(
+        clauses,
+        vec![
+            vec!["trim-in".to_string(), "trimmed".to_string()],
+            vec!["block".to_string()],
+            vec!["last".to_string()],
+        ]
+    );
+}
+
+#[test]
+#[cfg(feature = "tui")]
+fn parse_verb_clauses_rejects_unexpected_arm_shapes() {
+    let non_quoted = r#"
+fn parse_verb(verb: &str) -> Result<Action, ParseError> {
+    match verb {
+        "ok" => Ok(Action::Undo),
+        legacy => Ok(Action::Redo),
+        other => Err(ParseError::Unknown(other.to_string())),
+    }
+}
+"#;
+    let err = parse_verb_clauses_from_src(non_quoted).expect_err("non-quoted arm");
+    assert!(err.contains("quoted verb pattern"), "{err}");
+
+    let missing_fallback = r#"
+fn parse_verb(verb: &str) -> Result<Action, ParseError> {
+    match verb {
+        "ok" => Ok(Action::Undo),
+    }
+}
+"#;
+    assert!(parse_verb_clauses_from_src(missing_fallback).is_err());
 }
 
 #[test]
