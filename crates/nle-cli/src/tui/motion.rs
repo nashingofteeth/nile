@@ -436,7 +436,7 @@ pub(super) fn split_at_col(text: &str, off: usize) -> (String, String) {
         let end = col + gw;
         if end <= off {
             before.push_str(g.symbol);
-        } else if col >= off + 1 {
+        } else if col > off {
             after.push_str(g.symbol);
         } else {
             before.extend(std::iter::repeat_n(' ', off.saturating_sub(col)));
