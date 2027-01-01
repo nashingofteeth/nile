@@ -764,6 +764,50 @@ fn run_record_mut_cannot_change_identity() {
 }
 
 #[test]
+fn kit_docs_list_every_intent_draft_builder() {
+    let source = include_str!("../src/intent.rs");
+    let docs = include_str!("../../../docs/experts.md");
+    let start = source.find("impl IntentDraft {").expect("IntentDraft impl");
+    let end = start + source[start..].find("\n}").expect("impl end");
+    let mut builders = Vec::new();
+    let mut rest = &source[start..end];
+    while let Some(at) = rest.find("pub fn ") {
+        rest = &rest[at + "pub fn ".len()..];
+        let name_end = rest.find('(').expect("builder name");
+        let sig_end = rest.find('{').expect("builder body");
+        if rest[..sig_end].contains("mut self") {
+            builders.push(&rest[..name_end]);
+        }
+        rest = &rest[sig_end..];
+    }
+    for required in [
+        "alternate",
+        "brief",
+        "scope",
+        "sequence_plan",
+        "payload",
+        "action",
+        "actions",
+        "expectation",
+        "expectations",
+        "artifact",
+        "artifacts",
+        "base_revision",
+    ] {
+        assert!(
+            builders.contains(&required),
+            "builder scan missed {required}: {builders:?}"
+        );
+    }
+    for builder in builders {
+        assert!(
+            docs.contains(&format!("`{builder}`")),
+            "docs/experts.md omits IntentDraft::{builder}"
+        );
+    }
+}
+
+#[test]
 fn expert_kit_docs_do_not_describe_an_approval_gate() {
     for (name, text) in [
         ("lib.rs", include_str!("../src/lib.rs")),
