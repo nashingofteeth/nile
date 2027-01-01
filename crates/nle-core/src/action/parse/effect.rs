@@ -39,8 +39,9 @@ pub fn parse_ease(name: &str) -> Result<Ease, ParseError> {
 }
 
 /// The parameters of an effect call, before the kind picks which of them
-/// apply. Shared by the `:cmd` grammar and the CLI so a new kind can't drift
-/// between them.
+/// apply. Built by the shared `:cmd` parser (the CLI routes catalog verbs here
+/// after clap parses only its surface) and by the TUI effect forms; all call
+/// [`effect_from_args`], so a new kind can't drift between them.
 #[derive(Debug, Clone, Default)]
 pub struct EffectArgs {
     /// crop/scale: width/height as percentages of the source (crop window

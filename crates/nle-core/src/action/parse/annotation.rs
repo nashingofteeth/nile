@@ -1,8 +1,9 @@
 //! The `annotation` verb and the `--expect` flags it carries.
 //!
 //! `:annotation` addresses either a source time or a timeline span; the
-//! `--expect` form builds a typed Expectation through the same flag table the
-//! CLI uses, so the two spellings cannot drift.
+//! `--expect` form builds a typed Expectation through this shared parser, which
+//! both the TUI `:` line and the CLI (after clap parses only its argv surface)
+//! route into, so the two spellings cannot drift.
 
 use crate::annotation::{Anchor, AnnotationKind, SourceRef};
 use crate::expect::Expectation;
@@ -12,12 +13,12 @@ use super::super::Action;
 use super::values::{opt_f64, opt_i64, opt_time, opt_u32, parse_exact, parse_json, parse_track};
 use super::{Flags, ParseDefaults, ParseError};
 
-/// The typed inputs of `annotation add`, after a front-end parsed its flags.
+/// The typed inputs of `annotation add`, built by this shared `:cmd` parser.
 ///
-/// Clap and `:cmd` spell the flags differently but decide the same thing:
-/// which note/marker/expectation form was asked for, and which combinations
-/// are refused. Both build this struct and call [`annotation_add`], so the
-/// rules and their messages cannot drift.
+/// The parser decides which note/marker/expectation form was asked for and
+/// builds this struct; [`annotation_add`] applies the shared rules and
+/// messages. Clap only parses the CLI's argv surface, then routes catalog
+/// verbs into this same parser, so the front-ends cannot drift.
 #[derive(Debug, Clone, Default)]
 pub struct AnnotationAddArgs {
     /// Note text, or `None` with `--expect`/`--marker`.
@@ -143,8 +144,9 @@ fn invalid(message: impl Into<String>) -> ParseError {
 }
 
 /// The parameters of an `--expect` call, before the check kind picks which of
-/// them apply. Shared by the CLI and the `:cmd` grammar so a new flag cannot
-/// drift between the two.
+/// them apply. Filled by the shared `:cmd` parser (the CLI routes catalog
+/// verbs here after clap parses only its surface) and validated by
+/// [`expect_from_args`], so a new flag cannot drift between the front-ends.
 #[derive(Debug, Clone, Default)]
 pub struct ExpectArgs {
     /// The check name, either spelling (`crop-stable` or `crop_stable`).
@@ -161,7 +163,9 @@ pub struct ExpectArgs {
     pub no_hold_size: bool,
     /// Required margin around a subject box, as a percentage.
     pub margin_pct: Option<f64>,
-    /// Minimum fraction of the frame a subject box must cover.
+    /// Minimum coverage for `words_complete`: with a transcript, the fraction
+    /// of relevant words that must be whole; without one, the fraction of
+    /// checked frames that must carry audio. Owned by `words_complete` only.
     pub min_coverage: Option<f64>,
     /// Named transcript the words check reads.
     pub transcript: Option<String>,
@@ -322,8 +326,9 @@ pub fn expect_from_args(a: ExpectArgs) -> Result<Expectation, ParseError> {
     })
 }
 
-/// The `--expect` flags, one spelling for the CLI and `:cmd`. A check only
-/// owns some of them; `expect_from_args` refuses the rest.
+/// The `--expect` flags in the shared `:cmd` grammar (which the CLI routes
+/// catalog verbs into after clap parses the surface). A check only owns some
+/// of them; `expect_from_args` refuses the rest.
 const ANNOTATION_EXPECT_USAGE: &str = "usage: :annotation add --expect cam|crop-stable|work-in-frame|subject-in-frame|words-complete|absent|no-sliver \
      --timeline [--at T] [--to T] [--track N] [--asset N | --group N] \
      [--tolerance-frames N] [--max-move P] [--no-hold-size] [--margin P] \

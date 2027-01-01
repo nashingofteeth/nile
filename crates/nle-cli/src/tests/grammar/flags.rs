@@ -417,6 +417,35 @@ fn every_action_verb_flag_is_pinned_on_its_own_verb() {
     }
 }
 
+fn parse_dir() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../nle-core/src/action/parse")
+}
+
+/// Every Rust source in `action/parse`, read from disk so a new verb module
+/// joins the reverse flag scan without a second hand-maintained list.
+fn parse_sources() -> Vec<(String, String)> {
+    let dir = parse_dir();
+    let mut sources = Vec::new();
+    for entry in std::fs::read_dir(&dir).expect("read action/parse") {
+        let path = entry.expect("parse entry").path();
+        if path.extension().and_then(|ext| ext.to_str()) != Some("rs") {
+            continue;
+        }
+        let name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .expect("parser file name")
+            .to_string();
+        sources.push((
+            format!("parse/{name}"),
+            std::fs::read_to_string(&path).expect("read parser source"),
+        ));
+    }
+    sources.sort();
+    assert!(!sources.is_empty(), "action/parse scan found no sources");
+    sources
+}
+
 /// The reverse of the footprint test: a flag the shared parser reads must be a
 /// flag some clap action verb declares. The parser is procedural, so this
 /// scans its sources for the flag literals passed to the readers; a
@@ -426,60 +455,6 @@ fn the_shared_parser_reads_only_flags_clap_declares() {
     use clap::CommandFactory as _;
     use std::collections::BTreeSet;
 
-    const PARSER: &[(&str, &str)] = &[
-        (
-            "parse/mod.rs",
-            include_str!("../../../../nle-core/src/action/parse/mod.rs"),
-        ),
-        (
-            "parse/values.rs",
-            include_str!("../../../../nle-core/src/action/parse/values.rs"),
-        ),
-        (
-            "parse/trim.rs",
-            include_str!("../../../../nle-core/src/action/parse/trim.rs"),
-        ),
-        (
-            "parse/gap.rs",
-            include_str!("../../../../nle-core/src/action/parse/gap.rs"),
-        ),
-        (
-            "parse/transition.rs",
-            include_str!("../../../../nle-core/src/action/parse/transition.rs"),
-        ),
-        (
-            "parse/effect.rs",
-            include_str!("../../../../nle-core/src/action/parse/effect.rs"),
-        ),
-        (
-            "parse/sequence.rs",
-            include_str!("../../../../nle-core/src/action/parse/sequence.rs"),
-        ),
-        (
-            "parse/media.rs",
-            include_str!("../../../../nle-core/src/action/parse/media.rs"),
-        ),
-        (
-            "parse/linked.rs",
-            include_str!("../../../../nle-core/src/action/parse/linked.rs"),
-        ),
-        (
-            "parse/annotation.rs",
-            include_str!("../../../../nle-core/src/action/parse/annotation.rs"),
-        ),
-        (
-            "parse/adjustment.rs",
-            include_str!("../../../../nle-core/src/action/parse/adjustment.rs"),
-        ),
-        (
-            "parse/text.rs",
-            include_str!("../../../../nle-core/src/action/parse/text.rs"),
-        ),
-        (
-            "parse/replace.rs",
-            include_str!("../../../../nle-core/src/action/parse/replace.rs"),
-        ),
-    ];
     const READERS: &[&str] = &[
         "take(",
         "take_opt(",
@@ -493,9 +468,9 @@ fn the_shared_parser_reads_only_flags_clap_declares() {
         "opt_time(",
     ];
 
-    fn parser_flags() -> BTreeSet<String> {
+    fn parser_flags(sources: &[(String, String)]) -> BTreeSet<String> {
         let mut out = BTreeSet::new();
-        for (file, src) in PARSER {
+        for (file, src) in sources {
             for reader in READERS {
                 let mut from = 0;
                 while let Some(at) = src[from..].find(reader) {
@@ -548,7 +523,7 @@ fn the_shared_parser_reads_only_flags_clap_declares() {
     // `:speed --rate` is the TUI spelling of clap's positional `speed RATE`.
     const PARSER_ONLY: &[&str] = &["rate"];
     let declared = clap_flags();
-    let parser = parser_flags();
+    let parser = parser_flags(&parse_sources());
     let missing: Vec<&String> = parser
         .iter()
         .filter(|f| !declared.contains(*f) && !PARSER_ONLY.contains(&f.as_str()))
@@ -559,4 +534,28 @@ fn the_shared_parser_reads_only_flags_clap_declares() {
     );
     // `BOOL_FLAGS` also covers TUI/process-only flags (`dump` on `edit`), so
     // its clap membership is checked by the forward test in the default build.
+}
+
+/// The flag reverse scan reads every `.rs` in `action/parse`; pin that set to
+/// the module declarations in `parse/mod.rs` so a new verb module cannot be
+/// omitted from the scan (and a dead undeclared file cannot hide there).
+#[test]
+fn the_shared_parser_scan_covers_every_parse_module() {
+    let mod_src = std::fs::read_to_string(parse_dir().join("mod.rs")).expect("read parse/mod.rs");
+    let mut declared = vec!["parse/mod.rs".to_string()];
+    for line in mod_src.lines() {
+        let line = line.trim();
+        let rest = line
+            .strip_prefix("mod ")
+            .or_else(|| line.strip_prefix("pub mod "));
+        if let Some(name) = rest.and_then(|rest| rest.strip_suffix(';')) {
+            declared.push(format!("parse/{}.rs", name.trim()));
+        }
+    }
+    declared.sort();
+    let scanned: Vec<String> = parse_sources().into_iter().map(|(file, _)| file).collect();
+    assert_eq!(
+        scanned, declared,
+        "parse source scan drifted from parse/mod.rs module declarations"
+    );
 }
