@@ -1,4 +1,4 @@
-#[cfg(all(test, feature = "tui"))]
+#[cfg(feature = "tui")]
 use nle_core::Batch;
 use nle_core::edit::EditError;
 #[cfg(all(test, feature = "tui"))]
@@ -13,7 +13,45 @@ use super::playhead;
 use super::remote::{remote_action_outcome, remote_edit_error};
 use super::{Backend, Session, SessionError};
 
+/// Check that `action` would apply to `doc` on a throwaway clone, without
+/// touching the caller's pool, settings or history. Shared preflight for
+/// `nile add` and the TUI's `:add`.
+pub(crate) fn action_would_apply(
+    doc: &Document,
+    action: &Action,
+    from: f64,
+) -> Result<(), EditError> {
+    let mut project = (**doc).clone();
+    let mut history = nle_core::edit::History::default();
+    nle_core::action::run_action(&mut project, &mut history, &mut None, action, from).map(|_| ())
+}
+
+/// Apply a planned batch to a throwaway copy and validate it. Preview callers
+/// stay out of raw `EditOp::apply`; a plan that leaves an invalid timeline or
+/// overflows is an error, not a panic.
+#[cfg(feature = "tui")]
+pub(crate) fn project_after_batch(project: &Project, batch: &Batch) -> Result<Project, EditError> {
+    let mut probe = project.clone();
+    for op in &batch.ops {
+        op.apply(&mut probe)?;
+    }
+    probe.validate()?;
+    Ok(probe)
+}
+
 impl Session {
+    /// The blend at the playhead on `track`: its segment index, transition
+    /// and start. A read-only query the TUI menu reaches through the session
+    /// boundary instead of calling edit internals.
+    #[cfg(feature = "tui")]
+    pub(crate) fn transition_at(
+        &self,
+        track: usize,
+        at: f64,
+    ) -> Result<Option<(usize, nle_core::Transition, Seconds)>, EditError> {
+        nle_core::edit::transition_at_on(self.project(), track, at)
+    }
+
     /// Run one catalog action, recording it in the session's history and
     /// register. The caller decides whether to save.
     pub fn apply_action(&mut self, action: &Action, from: f64) -> Result<ActionOutcome, EditError> {

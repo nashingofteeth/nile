@@ -315,12 +315,9 @@ pub(crate) fn projected_total(app: &App, st: &ExtendState) -> f64 {
     ) else {
         return fallback;
     };
-    let mut probe = app.project.clone();
-    for op in &batch.ops {
-        if op.apply(&mut probe).is_err() || probe.validate().is_err() {
-            return fallback;
-        }
-    }
+    let Ok(probe) = crate::session::project_after_batch(&app.project, &batch) else {
+        return fallback;
+    };
     secs(&probe.timeline.end())
 }
 

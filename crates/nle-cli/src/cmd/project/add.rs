@@ -66,7 +66,7 @@ pub(crate) fn cmd_add(
             video,
             audio,
         };
-        paste_would_apply(&doc, &action, secs_f64(&append_at))
+        crate::session::action_would_apply(&doc, &action, secs_f64(&append_at))
             .map_err(|e| anyhow::anyhow!("{e}"))?;
         let imported = imported_v || imported_a;
         if imported
@@ -103,7 +103,8 @@ pub(crate) fn cmd_add(
     // Preflight the insert before any pool/settings write lands. `stage_clip`
     // imported into the in-memory document; a refused paste must not persist
     // that asset as an unused phantom.
-    paste_would_apply(&doc, &action, secs_f64(&append_at)).map_err(|e| anyhow::anyhow!("{e}"))?;
+    crate::session::action_would_apply(&doc, &action, secs_f64(&append_at))
+        .map_err(|e| anyhow::anyhow!("{e}"))?;
     if imported
         && let Some(Segment::Clip(c)) = match &action {
             Action::Paste { segment, .. } => segment.as_ref(),
@@ -122,20 +123,6 @@ pub(crate) fn cmd_add(
         save_with_guard(&mut doc, project_path, &mut guard)?;
     }
     run_cli_action(project_path, &action)
-}
-
-/// Check that a staged paste would apply, against a clone: the caller has
-/// already imported into the in-memory document but not saved. Running the
-/// catalog on a throwaway project keeps a refused insert from leaving pool
-/// state behind.
-pub(crate) fn paste_would_apply(
-    doc: &Document,
-    action: &Action,
-    from: f64,
-) -> Result<(), nle_core::edit::EditError> {
-    let mut project = (**doc).clone();
-    let mut history = nle_core::edit::History::default();
-    nle_core::action::run_action(&mut project, &mut history, &mut None, action, from).map(|_| ())
 }
 
 /// Probe `file` into the pool if it is new, validate the source range,
