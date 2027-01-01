@@ -261,9 +261,21 @@ class ChangedModeContract(unittest.TestCase):
         self.commit("docs")
         self.assertEqual(self.mode(), "docs")
 
+    def test_untracked_docs_only_change_selects_docs_gate(self):
+        (self.repo / "newdoc.md").write_text("new\n")
+        self.assertEqual(self.mode(), "docs")
+
     def test_code_change_selects_quick_gate(self):
         (self.repo / "src").mkdir()
         (self.repo / "src" / "main.rs").write_text("fn main() {}\n")
+        self.assertEqual(self.mode(), "quick")
+
+    def test_large_mixed_diff_selects_quick_gate(self):
+        (self.repo / "a.txt").write_text("code\n")
+        docs = self.repo / "docs"
+        docs.mkdir()
+        for i in range(300):
+            (docs / f"{i:04d}-{'a' * 210}.md").write_text("")
         self.assertEqual(self.mode(), "quick")
 
     def test_mixed_change_selects_quick_gate(self):

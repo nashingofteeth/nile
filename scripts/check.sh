@@ -89,21 +89,29 @@ changed_base() {
 }
 
 changed_mode() {
-  local base paths untracked
+  local base paths untracked path
   if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     return 2
   fi
   base=$(changed_base) || return 2
   paths=$(git diff --name-only --no-renames "$base" --) || return 2
   untracked=$(git ls-files --others --exclude-standard) || return 2
-  paths=$(printf '%s\n%s\n' "$paths" "$untracked")
+  if [ -n "$untracked" ]; then
+    paths="${paths:+$paths$'\n'}$untracked"
+  fi
   if [ -z "$paths" ]; then
     printf 'empty'
-  elif printf '%s\n' "$paths" | grep -qv '\.md$'; then
-    printf 'quick'
-  else
-    printf 'docs'
+    return 0
   fi
+  while IFS= read -r path; do
+    case $path in
+      '' | *.md) ;;
+      *)
+        printf 'quick'
+        return 0 ;;
+    esac
+  done < <(printf '%s\n' "$paths")
+  printf 'docs'
 }
 
 if [ "$print_mode" = 1 ]; then

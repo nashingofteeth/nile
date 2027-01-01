@@ -56,6 +56,12 @@ branch and origin/main-base cases.
 Gate: `scripts/check.sh --docs` passed (including cargo doc); local shellcheck
 skipped (CI runs it).
 
+Review fixes: `changed_mode` filters blank lines and walks paths without a
+`grep -q` SIGPIPE pipeline, so untracked-only docs changes select the docs
+gate and large mixed diffs select `--quick`; contract tests cover both.
+Shellcheck (v0.10.0) is clean on the touched scripts and `scripts/check.sh
+--docs` was rerun after the fix.
+
 Deviations/residual risk: the base prefers `origin/main` when the ref exists,
 so a stale local `origin/main` can include unrelated non-Markdown changes and
 pick `--quick`; `--print-mode` is a dry-run helper; `--changed` rejects
