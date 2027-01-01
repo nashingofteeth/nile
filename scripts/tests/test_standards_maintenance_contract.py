@@ -220,6 +220,29 @@ class StandardsMaintenanceContract(unittest.TestCase):
         jobs = read("crates/nle-cli/src/jobs/render.rs")
         self.assertIn('"job #{} report not written: {e}"', jobs)
 
+    def test_protocol_jobs_docs_publish_and_cancel_race_residuals(self):
+        cli = read("docs/cli.md")
+        self.assertIn(
+            "Publish, CAS, cancel-race and retention edge cases are specified in\n"
+            "`docs/pitfalls/protocol.md`.",
+            cli,
+        )
+        doc = read("docs/pitfalls/protocol.md")
+        jobs = doc.split("## Jobs", 1)[1].split("## Time", 1)[0]
+        self.assertIn("publishes by atomic hard link", jobs)
+        self.assertIn("concurrent creator between the check and rename", jobs)
+        self.assertIn("no no-replace rename", jobs)
+        self.assertIn("cancel racing that final commit/rename", jobs)
+        self.assertIn("may land `done`", jobs)
+
+    def test_core_jobs_module_doc_claims_no_io(self):
+        source = read("crates/nle-core/src/jobs/mod.rs")
+        doc = source.split("\nuse ", 1)[0]
+        self.assertNotIn("pure data and file I/O", doc)
+        self.assertIn("pure data and model", doc)
+        self.assertIn("no filesystem I/O", doc)
+        self.assertIn("nle_store::jobs", doc)
+
     def test_atem_doc_guards_resolve_to_atem_tests(self):
         doc = read("docs/pitfalls/atem.md")
         self.assertIn("Guards:", doc)
@@ -480,6 +503,66 @@ class StandardsMaintenanceContract(unittest.TestCase):
                 )
                 result = run_standards(repo)
                 self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_expected_spawn_allowlist_matches_actual_spawn_counts(self):
+        baseline = run_boundaries(ROOT)
+        self.assertEqual(baseline.returncode, 0, baseline.stderr)
+        script = read("scripts/standards-boundaries.sh")
+        self.assertNotIn('"crates/nle-ffmpeg/src/graph/normalize.rs": 1', script)
+        entry = '    "crates/nle-ffmpeg/src/trim.rs": 1,\n'
+        self.assertIn(entry, script)
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td) / "repo"
+            copy_repo(repo)
+            guard = repo / "scripts" / "standards-boundaries.sh"
+            original = guard.read_text()
+            # A stale budget for a file with zero actual spawns (the former
+            # normalize.rs entry) may not pass.
+            guard.write_text(
+                original.replace(
+                    entry,
+                    entry + '    "crates/nle-ffmpeg/src/graph/normalize.rs": 1,\n',
+                    1,
+                )
+            )
+            result = run_boundaries(repo)
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertIn("stale ffmpeg/ffprobe spawn allowlist entry", result.stderr)
+            self.assertIn("crates/nle-ffmpeg/src/graph/normalize.rs", result.stderr)
+            # An actual spawn over budget also fails.
+            guard.write_text(
+                original.replace(entry, '    "crates/nle-ffmpeg/src/trim.rs": 0,\n', 1)
+            )
+            result = run_boundaries(repo)
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertIn("unexpected ffmpeg/ffprobe spawn site(s)", result.stderr)
+            # Removing a needed budget row fails as an unlisted site.
+            guard.write_text(original.replace(entry, "", 1))
+            result = run_boundaries(repo)
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertIn(
+                "new production ffmpeg/ffprobe spawn site is not in the checked invocation allowlist",
+                result.stderr,
+            )
+
+    def test_mpv_ffmpeg_doc_scopes_measurement_progress_to_callback_callers(self):
+        doc = read("docs/pitfalls/mpv-ffmpeg.md")
+        self.assertIn("callback-aware deliverable/job exports", doc)
+        self.assertIn(
+            "normalize measurement reports progress and honours cancel only when "
+            "the caller supplies a progress callback/cancel flag",
+            doc,
+        )
+        self.assertIn("plain export/export_quiet keep the blocking no-progress measurement", doc)
+        self.assertNotIn(
+            "deliverable/job measurement reports progress and honours cancel);",
+            doc,
+        )
+        rule = next(r for r in rules() if r["id"] == "PITFALLS.mpv-ffmpeg.045")
+        self.assertEqual(
+            rule["statement"],
+            "Proxy previews never measure; audio master and callback-aware deliverable/job exports do, threading progress/cancel into normalize measurement while plain export stays blocking.",
+        )
 
     def test_boundary_guard_checks_mpv_spawn_args_not_test_code(self):
         with tempfile.TemporaryDirectory() as td:

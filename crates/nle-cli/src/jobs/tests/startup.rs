@@ -634,3 +634,111 @@ fn second_failed_finish_preserves_both_pending_records() {
         "retried finishes are announced in id order: {events:?}"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn a_cancelled_normalize_job_does_not_wait_for_measurement() {
+    use nle_core::timeline::{Clip, Segment};
+    use nle_core::{AudioSettings, Seconds, VideoSettings};
+    use std::time::{Duration, Instant};
+
+    let (dir, path) = seeded();
+    let fifo = dir.path().join("blocked-measure.mp4");
+    let status = std::process::Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .expect("run mkfifo");
+    assert!(status.success(), "mkfifo {fifo:?} failed");
+
+    // A FIFO blocks ffmpeg's measurement open forever until it is cancelled
+    // (or a writer appears): the test fails rather than hangs if the cancel
+    // flag is ignored.
+    let store = JobStore::at(&path);
+    let mut project = Project::load(&path).unwrap();
+    project.video = Some(VideoSettings {
+        width: 320,
+        height: 180,
+    });
+    project.audio = AudioSettings {
+        normalize: true,
+        ..AudioSettings::default()
+    };
+    let probe = nle_core::testing::Probe::new()
+        .duration("120")
+        .audio()
+        .stereo_layout()
+        .build();
+    let (asset, _) = project.add_asset(fifo.clone(), probe).expect("asset");
+    project.timeline.video_track_mut().unwrap().segments = vec![Segment::Clip(Clip::new(
+        1,
+        asset,
+        Seconds::from_integer(0),
+        Seconds::from_integer(120),
+    ))];
+    let out = dir.path().join("normalize-job.mp4");
+    let job = store
+        .create(&project, 1, out.clone(), JobExport::default())
+        .unwrap();
+
+    let cancel = Arc::new(AtomicBool::new(false));
+    let worker_cancel = Arc::clone(&cancel);
+    let worker_job = job.clone();
+    let worker_store = JobStore::at(&path);
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut progress = |_done: u64, _total: u64| {};
+        let result = run_export_job(&worker_store, &worker_job, &worker_cancel, &mut progress);
+        let _ = tx.send(result);
+    });
+    std::thread::sleep(Duration::from_millis(150));
+    let started = Instant::now();
+    cancel.store(true, Ordering::Relaxed);
+    let result = match rx.recv_timeout(Duration::from_secs(5)) {
+        Ok(result) => result,
+        Err(_) => {
+            // Unblock the stalled measurement before failing so a regression
+            // does not leak an ffmpeg child or a worker thread.
+            let _ = std::fs::OpenOptions::new().write(true).open(&fifo);
+            panic!("cancelled normalize job waited for measurement");
+        }
+    };
+    assert!(matches!(result, Err(JobRunError::Cancelled)), "{result:?}");
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "cancel did not interrupt measurement promptly: {:?}",
+        started.elapsed()
+    );
+    assert!(!partial_path(&out, job.id).exists(), "no temp left behind");
+    assert!(!out.exists(), "no deliverable after cancel");
+}
+
+#[test]
+fn a_panicking_renderer_leaves_no_render_temp() {
+    let (dir, path) = seeded();
+    let store = JobStore::at(&path);
+    let project = Project::load(&path).unwrap();
+    let out = dir.path().join("panicked.mp4");
+    let job = store
+        .create(&project, 1, out.clone(), JobExport::default())
+        .unwrap();
+    let run: Arc<JobRunner> = Arc::new(|_store, job, _cancel, _progress| {
+        let temp = partial_path(&job.output, job.id);
+        std::fs::write(&temp, b"partial render").expect("write render temp");
+        panic!("renderer panicked after creating its temp");
+    });
+    let queue = JobQueue::start_with(&path, run).expect("queue");
+    let failed = wait_done(&queue, job.id);
+    assert_eq!(failed.state, JobState::Failed);
+    assert!(
+        failed
+            .error
+            .as_deref()
+            .is_some_and(|error| error.contains("panicked")),
+        "{failed:?}"
+    );
+    assert!(
+        !partial_path(&out, job.id).exists(),
+        "a panicking renderer leaves no hidden temp"
+    );
+    assert!(!copy_path(&out, job.id).exists(), "no staging copy left");
+}

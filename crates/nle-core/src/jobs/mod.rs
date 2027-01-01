@@ -7,9 +7,10 @@
 //! are written through a temp file and renamed into place, so a crash leaves
 //! either the old complete file or none — never a half-written one.
 //!
-//! This module is pure data and file I/O: no processes, no renderer. The
-//! queue that runs jobs lives in `nle-cli`; the wire types reuse these
-//! structs so a job has one spelling on disk and on the wire.
+//! This module is pure data and model: no filesystem I/O, no processes, no
+//! renderer. Durable file I/O lives in `nle_store::jobs`; the queue that runs
+//! jobs lives in `nle-cli`; the wire types reuse these structs so a job has
+//! one spelling on disk and on the wire.
 //!
 //! ## States
 //!

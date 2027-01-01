@@ -13,7 +13,7 @@ use crate::serve::EventBus;
 use crate::serve::new_bus;
 
 use super::queue::{ActiveJob, JobQueue, QueueError, QueueState};
-use super::render::{JobRunError, JobRunner, run_export_job, total_frames};
+use super::render::{JobRunError, JobRunner, RenderTempGuard, run_export_job, total_frames};
 
 impl JobQueue {
     /// Open the durable store, recover it, and start the dispatcher. The
@@ -297,6 +297,7 @@ impl JobQueue {
                     // A buggy renderer panic becomes a failed job, not a dead
                     // queue; the store is the source of truth.
                     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        let _cleanup = RenderTempGuard::new(&job.output, id);
                         (run)(&self.store, &job, &cancel, &mut progress)
                     }))
                     .unwrap_or_else(|_| Err(JobRunError::Failed("render worker panicked".into())))
