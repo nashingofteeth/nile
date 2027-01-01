@@ -450,9 +450,9 @@ fn odd_media() {
 /// A project saved while its media was valid can be reopened after that file
 /// becomes 0 bytes (a truncated recording, a failed copy). Emptying the saved
 /// path rather than repointing `media[0]` keeps the asset's identity, cache
-/// and anchoring in play; `show` and `seek` still read the model, but `export`
-/// must refuse and leave no render — the add/import probe is not the only path
-/// to a zero-byte asset.
+/// and anchoring in play; `show` and `seek` still read the model, but render
+/// and evidence commands (`export`, `still`, `frames`) must refuse and leave
+/// no output — the add/import probe is not the only path to a zero-byte asset.
 #[test]
 fn a_saved_project_with_zero_byte_media_is_refused_cleanly() {
     let s = Sandbox::new();
@@ -475,16 +475,25 @@ fn a_saved_project_with_zero_byte_media_is_refused_cleanly() {
         );
     }
 
-    let export = s.run(&["export", "-o", "z.mp4"]);
-    let text = merged(&export);
-    assert!(!text.contains("panicked"), "export panicked:\n{text}");
-    assert_eq!(
-        export.status.code(),
-        Some(1),
-        "export refuses zero-byte media:\n{text}"
-    );
-    assert!(!s.file("z.mp4").exists(), "the failed export left a file");
-    s.assert_loads("zero-byte media", &text);
+    for (argv, out) in [
+        (&["export", "-o", "z.mp4"][..], "z.mp4"),
+        (&["still", "--at", "0.5", "--out", "z.png"][..], "z.png"),
+        (
+            &["frames", "--asset", "1", "--out", "zframes"][..],
+            "zframes",
+        ),
+    ] {
+        let run = s.run(argv);
+        let text = merged(&run);
+        assert!(!text.contains("panicked"), "{argv:?} panicked:\n{text}");
+        assert_eq!(
+            run.status.code(),
+            Some(1),
+            "{argv:?} refuses zero-byte media:\n{text}"
+        );
+        assert!(!s.file(out).exists(), "{argv:?} left output {out}");
+        s.assert_loads("zero-byte media", &text);
+    }
 }
 
 #[test]
