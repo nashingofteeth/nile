@@ -16,7 +16,7 @@ tables/claims to the key handlers.
 - [x] README TUI key tables and key claims are guarded against key dispatch
       and live handler behavior.
 - [x] Focused tests, clippy, fmt, budgets, standards, tickets and diff pass;
-      quick gate recorded.
+      quick gate 5,147 passed recorded.
 
 ## Plan
 
@@ -35,4 +35,6 @@ claims in the TUI tests, plus a docs_grammar guard for `split` help.
   undo/redo and insert gap.
 - Focused `docs_keys` 2 passed, `docs_grammar` 9 passed; clippy, rustdoc, fmt,
   line/complexity/doc budgets, standards, tickets check and diff check pass.
-- Quick gate pending primary.
+- Updated `scripts/parity/cli-help*.txt` snapshots for both the full and
+  headless help trees; `tests/help.rs` passes on both feature sets.
+- Quick gate (`scripts/check.sh --quick`): 5,147 passed, 0 failed, 0 ignored.

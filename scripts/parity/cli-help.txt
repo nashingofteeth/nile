@@ -15,7 +15,7 @@ Commands:
   speed          Change a clip's playback speed (the track ripples to fit)
   trim-in        Move a segment's in-edge to a position (TUI `i`; `--ripple` = `I`)
   trim-out       Move a segment's out-edge to a position (TUI `o` / `O`)
-  split          Split the segment under a position (TUI `s`)
+  split          Split the segment under a position (TUI `c`)
   split-all      Cut every track's clip under a position (TUI `C`)
   gap            Insert a gap at a position (TUI `_`)
   replace-range  Replace a timeline interval with explicit segments (world-writable form for tracked segment kinds; prefer `nile action apply` for keyed plans)
@@ -1480,7 +1480,7 @@ Options:
       --track <TRACK>   Track number (1-based; default 1) [default: 1]
   -h, --help            Print help
 ########## nile split ##########
-Split the segment under a position (TUI `s`)
+Split the segment under a position (TUI `c`)
 
 Usage: nile split [OPTIONS] --at <TIME>
 
