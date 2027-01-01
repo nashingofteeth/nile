@@ -673,7 +673,7 @@ id = "PITFALLS.analysis.033"
 statement = "The hidden analysis-analyzer subcommand proves the sidecar contract and external-task wire before ML."
 kind = "enforced"
 doc = "docs/pitfalls/analysis.md#out-of-process-analyzer-boundary"
-enforced_by = ["test:crates/nle-cli/tests/behaviour_analysis.rs::analysis_import_stores_a_transcript_and_words_complete_uses_it"]
+enforced_by = ["test:crates/nle-cli/tests/hostile_analysis.rs::the_analysis_analyzer_enforces_handshake_order_and_increasing_ids", "test:crates/nle-cli/tests/serve_analysis_run.rs::analysis_run_stores_an_allowlisted_external_product", "test:crates/nle-cli/tests/serve_analysis_run.rs::a_sidecar_speaking_protocol_3_is_refused_by_the_v4_host", "test:crates/nle-cli/src/analysis/tests/protocol.rs::an_external_task_names_the_advertised_capability_and_opaque_params", "test:crates/nle-cli/src/analysis/tests/protocol.rs::the_wire_request_names_the_mode_and_its_fields", "test:crates/nle-cli/src/analysis/tests/analyzer.rs::the_analyzer_answers_an_external_task_with_an_echo_payload"]
 
 [[rule]]
 id = "PITFALLS.analysis.034"
@@ -939,7 +939,7 @@ id = "PITFALLS.analysis.071"
 statement = "Malformed/oversized lines, relative path and escaping stage are typed errors; mismatched mode/fields are bad_request."
 kind = "enforced"
 doc = "docs/pitfalls/analysis.md#test-plan"
-enforced_by = ["test:crates/nle-cli/tests/hostile_io.rs::the_analysis_analyzer_survives_malformed_and_oversized_lines"]
+enforced_by = ["test:crates/nle-cli/tests/hostile_io.rs::the_analysis_analyzer_survives_malformed_and_oversized_lines", "test:crates/nle-cli/src/analysis/tests/protocol.rs::a_malformed_line_is_a_typed_bad_request", "test:crates/nle-cli/src/analysis/tests/protocol.rs::an_oversized_line_is_refused_without_truncation", "test:crates/nle-cli/src/analysis/tests/protocol.rs::a_relative_input_or_stage_path_is_refused", "test:crates/nle-cli/src/analysis/tests/protocol.rs::a_request_kind_must_agree_with_its_mode", "test:crates/nle-cli/src/analysis/tests/protocol.rs::the_analyzer_parses_grid_and_index_requests", "test:crates/nle-cli/src/analysis/tests/cache.rs::the_stage_file_name_is_one_plain_component"]
 
 [[rule]]
 id = "PITFALLS.analysis.072"
@@ -2612,7 +2612,7 @@ id = "PITFALLS.sequences.011"
 statement = "Segment ids are unique within a sequence, across every track: clips and transitions share the space (next_clip_id spans tracks) and gaps have none."
 kind = "enforced"
 doc = "docs/pitfalls/sequences.md#save-and-validation-span-sequences"
-enforced_by = ["test:crates/nle-core/src/project/tests/sequence.rs::a_new_project_has_one_root_sequence", "test:crates/nle-core/src/document/tests/invariants.rs::deterministic_seeded_edits_preserve_invariants_and_undo_redo", "test:crates/nle-core/src/project/tests/id.rs::clip_ids_are_fresh_across_inserts"]
+enforced_by = ["test:crates/nle-core/src/project/tests/validate.rs::validate_rejects_a_segment_id_shared_across_tracks", "test:crates/nle-core/src/project/tests/validate.rs::validate_rejects_a_clip_and_transition_sharing_an_id", "test:crates/nle-core/src/project/tests/validate.rs::validate_rejects_a_clip_and_transition_sharing_an_id_across_tracks", "test:crates/nle-core/src/project/tests/validate.rs::validate_rejects_a_transition_id_shared_across_tracks", "test:crates/nle-core/src/project/tests/validate.rs::validate_accepts_unique_segment_ids_across_tracks"]
 
 [[rule]]
 id = "PITFALLS.sequences.012"

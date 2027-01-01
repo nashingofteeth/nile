@@ -154,6 +154,58 @@ class StandardsMaintenanceContract(unittest.TestCase):
                 f"AGENTS.23 still cites unrelated test {unrelated}",
             )
 
+    def test_s13_registry_citations_name_real_guards(self):
+        by_id = {r["id"]: r for r in rules()}
+        expected = {
+            "PITFALLS.sequences.011": [
+                "test:crates/nle-core/src/project/tests/validate.rs::validate_rejects_a_segment_id_shared_across_tracks",
+                "test:crates/nle-core/src/project/tests/validate.rs::validate_rejects_a_clip_and_transition_sharing_an_id",
+                "test:crates/nle-core/src/project/tests/validate.rs::validate_rejects_a_clip_and_transition_sharing_an_id_across_tracks",
+                "test:crates/nle-core/src/project/tests/validate.rs::validate_rejects_a_transition_id_shared_across_tracks",
+                "test:crates/nle-core/src/project/tests/validate.rs::validate_accepts_unique_segment_ids_across_tracks",
+            ],
+            "PITFALLS.analysis.071": [
+                "test:crates/nle-cli/tests/hostile_io.rs::the_analysis_analyzer_survives_malformed_and_oversized_lines",
+                "test:crates/nle-cli/src/analysis/tests/protocol.rs::a_malformed_line_is_a_typed_bad_request",
+                "test:crates/nle-cli/src/analysis/tests/protocol.rs::an_oversized_line_is_refused_without_truncation",
+                "test:crates/nle-cli/src/analysis/tests/protocol.rs::a_relative_input_or_stage_path_is_refused",
+                "test:crates/nle-cli/src/analysis/tests/protocol.rs::a_request_kind_must_agree_with_its_mode",
+                "test:crates/nle-cli/src/analysis/tests/protocol.rs::the_analyzer_parses_grid_and_index_requests",
+                "test:crates/nle-cli/src/analysis/tests/cache.rs::the_stage_file_name_is_one_plain_component",
+            ],
+            "PITFALLS.analysis.033": [
+                "test:crates/nle-cli/tests/hostile_analysis.rs::the_analysis_analyzer_enforces_handshake_order_and_increasing_ids",
+                "test:crates/nle-cli/tests/serve_analysis_run.rs::analysis_run_stores_an_allowlisted_external_product",
+                "test:crates/nle-cli/tests/serve_analysis_run.rs::a_sidecar_speaking_protocol_3_is_refused_by_the_v4_host",
+                "test:crates/nle-cli/src/analysis/tests/protocol.rs::an_external_task_names_the_advertised_capability_and_opaque_params",
+                "test:crates/nle-cli/src/analysis/tests/protocol.rs::the_wire_request_names_the_mode_and_its_fields",
+                "test:crates/nle-cli/src/analysis/tests/analyzer.rs::the_analyzer_answers_an_external_task_with_an_echo_payload",
+            ],
+        }
+        for rule_id, refs in expected.items():
+            for ref in refs:
+                self.assertIn(
+                    ref,
+                    by_id[rule_id]["enforced_by"],
+                    f"{rule_id} must cite {ref}",
+                )
+        stale = {
+            "PITFALLS.sequences.011": [
+                "project/tests/sequence.rs::a_new_project_has_one_root_sequence",
+                "document/tests/invariants.rs::deterministic_seeded_edits_preserve_invariants_and_undo_redo",
+                "project/tests/id.rs::clip_ids_are_fresh_across_inserts",
+            ],
+            "PITFALLS.analysis.033": [
+                "behaviour_analysis.rs::analysis_import_stores_a_transcript_and_words_complete_uses_it",
+            ],
+        }
+        for rule_id, refs in stale.items():
+            for ref in refs:
+                self.assertFalse(
+                    any(ref in candidate for candidate in by_id[rule_id]["enforced_by"]),
+                    f"{rule_id} still cites stale {ref}",
+                )
+
     def test_annotations_doc_matches_work_in_frame_rule(self):
         doc = read("docs/pitfalls/annotations.md")
         self.assertNotIn("for cover centring", doc)
