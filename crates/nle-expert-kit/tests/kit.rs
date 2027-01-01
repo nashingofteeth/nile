@@ -359,6 +359,26 @@ fn the_case_registry_round_trips() {
     assert!(store.list().is_err(), "a file must not lie about its id");
 }
 
+#[cfg(unix)]
+#[test]
+fn case_list_refuses_a_symlinked_case_file() {
+    let dir = TempDir::new();
+    let outside = TempDir::new();
+    let store = CaseStore::open(dir.path()).expect("case store");
+    let target = outside.path().join("evil.json");
+    fs::write(
+        &target,
+        serde_json::to_vec(&json!({"id": "evil", "title": "linked"})).expect("json"),
+    )
+    .expect("write target");
+    std::os::unix::fs::symlink(&target, dir.path().join("cases/evil.json")).expect("symlink");
+    let error = store
+        .list()
+        .expect_err("a symlinked case must refuse instead of disappearing");
+    assert!(matches!(error, StoreError::Invalid(_)), "{error:?}");
+    assert!(error.to_string().contains("evil.json"), "{error}");
+}
+
 #[test]
 fn a_certification_report_round_trips_and_explains_failures() {
     let dir = TempDir::new();

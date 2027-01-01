@@ -167,7 +167,7 @@ contain `..`, and may not escape through a symlinked directory or final file.
 ```
 
 `state` is `open`, `addressed`, `unresolved` or `dismissed`; `data` is opaque
-expert JSON. `list` is sorted by id; `add` refuses an existing id and assigns
+expert JSON. `list` is sorted by id and refuses non-regular entries; `add` refuses an existing id and assigns
 timestamps; `update` preserves the creation time. Case ids are letters,
 digits, `-` and `_`, so the registry uses the same path and atomic-write
 rules as artifacts.
