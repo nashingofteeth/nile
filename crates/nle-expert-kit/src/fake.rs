@@ -146,7 +146,14 @@ impl Handler for FakeNile {
             }
             Call::IntentGet { id } => Ok(Reply::Intent(Self::find(&state, *id)?.clone())),
             Call::IntentPreview { id } => {
-                Self::find(&state, *id)?;
+                let baseline = Self::find(&state, *id)?.base_revision;
+                if baseline != state.revision {
+                    return Err(RpcError::revision_conflict_for(
+                        *id,
+                        baseline,
+                        state.revision,
+                    ));
+                }
                 Ok(Reply::Preview(Preview {
                     outcome: Outcome {
                         revision: state.revision,

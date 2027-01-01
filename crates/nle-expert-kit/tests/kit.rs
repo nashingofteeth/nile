@@ -212,6 +212,43 @@ fn a_stale_revision_refuses_apply_until_a_fresh_proposal() {
 }
 
 #[test]
+fn fake_preview_refuses_a_stale_baseline() {
+    let dir = TempDir::new();
+    let fake = FakeNile::new(7);
+    let mut context =
+        ExpertContext::from_handler(manifest(&["intent.*"]), dir.path(), fake.clone())
+            .expect("context");
+    let intent = context
+        .propose(context.draft(1, "stale preview"))
+        .expect("propose");
+    assert!(
+        context
+            .preview_intent(intent.id)
+            .expect("fresh preview")
+            .outcome
+            .changed
+    );
+
+    fake.bump();
+    let stale = conflict(&context.preview_intent(intent.id).expect_err("stale preview"));
+    assert_eq!(stale.expected, 7);
+    assert_eq!(stale.actual, 8);
+    assert_eq!(stale.intent, Some(intent.id));
+
+    assert_eq!(context.refresh().expect("refresh").revision, 8);
+    let fresh = context
+        .propose(context.draft(1, "fresh preview"))
+        .expect("fresh proposal");
+    assert!(
+        context
+            .preview_intent(fresh.id)
+            .expect("fresh preview")
+            .outcome
+            .changed
+    );
+}
+
+#[test]
 fn artifacts_are_written_atomically_and_fingerprinted() {
     let dir = TempDir::new();
     let store = ArtifactStore::open(dir.path()).expect("artifact store");
