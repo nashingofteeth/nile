@@ -32,7 +32,7 @@ The 2026-12-31 S12 audit of playhead anchoring found two drift issues:
       `PLAN.md` wording align; maintenance contract test pins the wording.
 - [x] Focused pool/playhead/session/CLI/serve tests, maintenance contract
       tests, clippy, fmt, line/complexity/doc/standards/docs-paths/tickets and
-      diff checks pass; quick gate left to primary. `AGENTS.md` residual noted.
+      diff checks pass; quick gate 5,146 passed. `AGENTS.md` residual noted.
 
 ## Plan
 - Cite the existing pool and session classification guards in
@@ -88,4 +88,7 @@ The 2026-12-31 S12 audit of playhead anchoring found two drift issues:
   rules: 408 enforced, 0 enforceable, 0 code-shape, 26 rationale),
   `standards-boundaries`, `docs-paths`, `tickets.sh check` and
   `git diff --check` pass.
-- Quick gate (`scripts/check.sh --quick`) not run, left to primary per request.
+- Quick gate (`scripts/check.sh --quick`): 5,146 passed, 0 failed, 0 ignored.
+- Review follow-up `0bc1f055`: filed proposed ticket
+  `tickets/T-20261231-agents-playhead-extend-wording.md` and PLAN deferral for
+  the AGENTS.md:119 / AGENTS.44 wording approval slice.
