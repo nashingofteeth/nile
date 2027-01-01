@@ -35,8 +35,7 @@ The 2026-12-31 S20 audit of durable jobs found four issues:
 - [x] Hidden temp/stage cleanup runs on panic unwind too;
       `a_panicking_renderer_leaves_no_render_temp` proves no temp survives.
 - [x] Focused tests, jobs/serve/render/normalize suites, clippy, fmt, line/
-      complexity/doc/standards/tickets and diff checks pass; quick gate left to
-      primary.
+      complexity/doc/standards/tickets and diff checks pass; quick gate passes.
 
 ## Plan
 - Restore residual docs and add maintenance contract tests; fix core module
@@ -77,5 +76,5 @@ The 2026-12-31 S20 audit of durable jobs found four issues:
   `standards` (434 rules: 408 enforced, 0 enforceable, 0 code-shape, 26
   rationale), `standards-boundaries` self-test and check, `docs-paths`,
   `tickets.sh check`, python `scripts/tests` 93 tests and `git diff --check`
-  pass. Quick gate (`scripts/check.sh --quick`) not run per instruction;
-  pending primary.
+  pass.
+- Quick gate (`scripts/check.sh --quick`): 5,134 passed, 0 failed, 0 ignored.
