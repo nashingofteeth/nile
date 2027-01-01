@@ -32,7 +32,7 @@ nile show --json        # active sequence, revision, tracks, clips and ids
 nile show               # compact timeline: [i] segments, #n clip ids
 nile sequence ls        # timelines; the active one is marked *
 nile edl                # composite preview URL (read-only)
-nile --help <verb>      # exact flags; the installed binary is authoritative
+nile <verb> --help      # exact flags; the installed binary is authoritative
 ```
 
 Project file resolution: `--project FILE` (or `-p FILE`) wins; otherwise the
@@ -61,15 +61,15 @@ is no project yet, `nile init` creates one (or run with an explicit `-p`).
   **0-based**. Clip ids (`#n`) are stable and come from `show`; `--clip N`
   finds the clip's own track. `--seg N` is a segment index, not an id.
 - Frames are **0-based**. Times accept seconds (`12.5`) or timecode
-  (`0:01:23.500`). `--at` defaults to the playhead in the TUI; the CLI has no
-  live playhead, so pass positions explicitly.
+  (`0:01:23.500`). `--at` defaults to the playhead in the TUI; the CLI does
+  not follow a live playhead, so pass positions explicitly.
 - The first video track is the master: length-changing edits there shift every
   synced track. Other tracks opt out with `nile track sync N off`; linked clips
   edit together. Base edits vs overlays/audio are explained in
   `references/rules.md`.
-- Effects compose in list order and every effect kind can be keyed with
-  repeated `--at TIME` (plus `--ease`). Transitions are opaque, video-only
-  blends between contiguous neighbours.
+- Effects compose in list order and every effect kind can be keyed by calling
+  it again with `--at TIME` (one key per call; `--ease` shapes that key).
+  Transitions are opaque, video-only blends between contiguous neighbours.
 
 ## Refusals
 

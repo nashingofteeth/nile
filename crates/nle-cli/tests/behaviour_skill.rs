@@ -59,6 +59,12 @@ fn assert_installed(root: &Path, files: &[(String, String)]) {
         let got = std::fs::read_to_string(&path)
             .unwrap_or_else(|e| panic!("missing {}: {e}", path.display()));
         assert_eq!(&got, body, "{} differs", path.display());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o644, "{} mode", path.display());
+        }
     }
 }
 
@@ -125,4 +131,25 @@ fn skill_refuses_project_flag() {
     assert!(!out.status.success());
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(stderr.contains("--project is not used"), "{stderr}");
+}
+
+#[test]
+fn install_ignores_relative_xdg_config_home() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    stdout_ok(run(
+        &["skill", "install"],
+        dir.path(),
+        &[
+            ("XDG_CONFIG_HOME", Some(Path::new("relative"))),
+            ("HOME", Some(&home)),
+        ],
+    ));
+    let files = disk_files();
+    assert_installed(&home.join(".config/opencode/skills/nile"), &files);
+    assert!(
+        !dir.path().join("relative").exists(),
+        "relative XDG_CONFIG_HOME must be ignored, not written under cwd"
+    );
 }

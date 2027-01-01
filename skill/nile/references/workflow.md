@@ -2,7 +2,7 @@
 
 All commands are read/write through the installed `nile`. Pass `-p FILE` when
 the project is not the current directory's `nile.json`/default. Run
-`nile --help <verb>` before using a flag not shown here.
+`nile <verb> --help` before using a flag not shown here.
 
 ## Project and media
 
@@ -55,7 +55,7 @@ nile effect crop --clip 3 --x 10 --y 5 --w 80 --h 90
 nile effect scale --clip 3 --w 50 --h 50
 nile effect offset --clip 3 --x 10 --y -5
 nile effect eq --clip 3 --brightness -0.2 --contrast 1.1
-nile effect eq --clip 3 --at 2 --brightness 0.1 --temperature 5000
+nile effect eq --clip 3 --at 2 --brightness 0.1 --temperature 5000  # one key per call
 nile effect lut --clip 3 --path grade.cube
 nile effect rm --clip 3 --index 0
 nile effect clear --clip 3

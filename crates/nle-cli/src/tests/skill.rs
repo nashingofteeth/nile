@@ -10,11 +10,10 @@ use clap::CommandFactory as _;
 
 const TUI_GATED: &[&str] = &["edit"];
 
-/// Every `nile <verb>` whose verb starts lowercase in code fences and inline
-/// code spans. Prose words after "nile" are not commands, so only code regions
-/// are scanned.
-fn documented_verbs(text: &str) -> BTreeSet<String> {
-    let mut regions: Vec<&str> = Vec::new();
+/// Code fences and inline code spans: prose words after "nile" are not
+/// commands, so only code regions are scanned.
+fn code_regions(text: &str) -> Vec<&str> {
+    let mut regions = Vec::new();
     let mut fenced = false;
     for line in text.lines() {
         if line.trim_start().starts_with("```") {
@@ -36,22 +35,37 @@ fn documented_verbs(text: &str) -> BTreeSet<String> {
             }
         }
     }
-    let mut out = BTreeSet::new();
-    for region in regions {
-        let mut rest = region;
-        while let Some(at) = rest.find("nile ") {
-            let before = rest[..at].chars().next_back();
-            if !before.is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '-') {
-                let after = &rest[at + 5..];
-                let verb: String = after
-                    .chars()
-                    .take_while(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == '-')
-                    .collect();
-                if verb.chars().next().is_some_and(|c| c.is_ascii_lowercase()) {
-                    out.insert(verb);
-                }
+    regions
+}
+
+/// The command word after each `nile ` in a code region.
+fn nile_commands(region: &str) -> Vec<(&str, String)> {
+    let mut out = Vec::new();
+    let mut rest = region;
+    while let Some(at) = rest.find("nile ") {
+        let before = rest[..at].chars().next_back();
+        if !before.is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '-') {
+            let after = &rest[at + 5..];
+            let verb: String = after
+                .chars()
+                .take_while(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == '-')
+                .collect();
+            if verb.chars().next().is_some_and(|c| c.is_ascii_lowercase()) {
+                out.push((after, verb));
             }
-            rest = &rest[at + 5..];
+        }
+        rest = &rest[at + 5..];
+    }
+    out
+}
+
+/// Every `nile <verb>` whose verb starts lowercase in code fences and inline
+/// code spans.
+fn documented_verbs(text: &str) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    for region in code_regions(text) {
+        for (_, verb) in nile_commands(region) {
+            out.insert(verb);
         }
     }
     out
@@ -83,6 +97,70 @@ fn skill_commands_are_real_subcommands() {
                 visible.contains(&verb),
                 "{name}: `nile {verb}` is not a visible subcommand"
             );
+        }
+    }
+}
+
+#[test]
+fn skill_documented_subcommands_are_real() {
+    let root = Cli::command();
+    for (name, body) in crate::cmd::skill::FILES {
+        for region in code_regions(body) {
+            for (after, verb) in nile_commands(region) {
+                let Some(cmd) = root.get_subcommands().find(|sub| sub.get_name() == verb) else {
+                    continue;
+                };
+                if cmd.get_subcommands().next().is_none() {
+                    continue;
+                }
+                let rest = after[verb.len()..].trim_start();
+                let sub: String = rest
+                    .chars()
+                    .take_while(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == '-')
+                    .collect();
+                if sub.is_empty() {
+                    continue;
+                }
+                let known = cmd.get_subcommands().any(|child| {
+                    child.get_name() == sub || child.get_all_aliases().any(|alias| alias == sub)
+                });
+                assert!(
+                    known,
+                    "{name}: `nile {verb} {sub}` names no subcommand of `{verb}`"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn skill_help_guidance_uses_valid_clap_form() {
+    for (name, body) in crate::cmd::skill::FILES {
+        assert!(
+            !body.contains("nile --help "),
+            "{name}: `nile --help <verb>` prints root help; use `nile <verb> --help`"
+        );
+        assert!(
+            !body.contains("--help <verb>"),
+            "{name}: `--help <verb>` is not a clap spelling; use `nile <verb> --help`"
+        );
+    }
+}
+
+#[test]
+fn skill_effect_keying_is_one_key_per_call() {
+    for (name, body) in crate::cmd::skill::FILES {
+        assert!(
+            !body.contains("repeated `--at"),
+            "{name}: effect keying takes one --at per invocation, not a repeated flag"
+        );
+        for region in code_regions(body) {
+            for line in region.lines() {
+                let command = line.split('#').next().unwrap_or("");
+                if command.contains("nile ") && command.matches("--at").count() > 1 {
+                    panic!("{name}: one command line repeats --at: {line}");
+                }
+            }
         }
     }
 }

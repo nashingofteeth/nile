@@ -37,11 +37,13 @@ pub(crate) const FILES: &[(&str, &str)] = &[
 
 /// Default host skill directory: OpenCode's native global layer.
 pub(crate) fn default_install_dir() -> Result<PathBuf> {
+    // Per the XDG spec a relative XDG_CONFIG_HOME is invalid: ignore it and
+    // fall back to ~/.config instead of writing under the caller's cwd.
     if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()) {
-        return Ok(PathBuf::from(xdg)
-            .join("opencode")
-            .join("skills")
-            .join(SKILL_NAME));
+        let path = PathBuf::from(xdg);
+        if path.is_absolute() {
+            return Ok(path.join("opencode").join("skills").join(SKILL_NAME));
+        }
     }
     let home = std::env::var_os("HOME").filter(|v| !v.is_empty()).context(
         "cannot locate the OpenCode skill directory: set XDG_CONFIG_HOME or HOME, or pass --dir",
@@ -63,6 +65,15 @@ fn install_file(root: &Path, relative: &str, content: &str) -> Result<()> {
     std::fs::create_dir_all(parent).with_context(|| format!("creating {}", parent.display()))?;
     let mut tmp = tempfile::NamedTempFile::new_in(parent)
         .with_context(|| format!("creating a temp file beside {}", path.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        // NamedTempFile is 0600; installed skill files are ordinary readable
+        // docs (0644 like the repository copies), even for a shared --dir.
+        tmp.as_file()
+            .set_permissions(std::fs::Permissions::from_mode(0o644))
+            .with_context(|| format!("setting permissions on {}", path.display()))?;
+    }
     tmp.write_all(content.as_bytes())
         .with_context(|| format!("writing {}", path.display()))?;
     tmp.persist(&path)

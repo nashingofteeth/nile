@@ -85,8 +85,8 @@ beside an animated effect; text/adjustments refuse split, speed, extend or
 same-track transitions; effect kinds differ in which flags they accept.
 
 Do: remove/clear or retime the conflicting effect (`nile effect rm`), move the
-boundary, or edit the appropriate segment kind. Check `nile --help effect` and
-`nile effect catalog` for valid options before retrying.
+boundary, or edit the appropriate segment kind. Check `nile effect --help` (or
+`nile action catalog --json` for batch examples) before retrying.
 
 ## Linked clip or speed refusal
 
@@ -118,7 +118,7 @@ assets with `nile media` to fake a relink.
 Symptom: ffmpeg/ffprobe refusal, missing encoder, unsupported format, an
 out-of-range time, or missing Python/ML sidecar.
 
-Do: read the underlying error; check `nile --help <verb>` flags, choose a
+Do: read the underlying error; check `nile <verb> --help` flags, choose a
 supported output extension, and ensure `--at` is inside the timeline. For
 transcription/CV, report the missing sidecar/dependency instead of calling
 ffmpeg yourself. Prefer a cheap `nile still`/`--preset preview` check before a
@@ -128,7 +128,7 @@ full export.
 
 Symptom: clap says unexpected argument, or a `:cmd` spelling differs.
 
-Do: run `nile --help` / `nile --help <verb>`. CLI spellings differ from TUI
+Do: run `nile --help` or `nile <verb> --help`. CLI spellings differ from TUI
 `:` spellings for a few verbs (`remove ID` vs `:delete --clip ID`,
 `speed CLIP PERCENT`), and some options are CLI-only. Use the catalog verb
 documented by `--help`; do not guess flags.
