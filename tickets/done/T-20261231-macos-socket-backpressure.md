@@ -26,3 +26,5 @@ Moved `set_read_timeout` before spawning the flood writer so macOS never calls
 `SO_RCVTIMEO` on a peer-shut-down socket. Focused
 `cargo test -p nile --test serve_socket_backpressure` passed (1 passed, 0
 failed, 0 ignored); fmt and diff check pass.
+- Quick gate (`scripts/check.sh --quick`, includes clippy):
+  5,182 passed, 0 failed, 0 ignored (EXIT 0).
