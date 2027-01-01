@@ -244,10 +244,9 @@ nile import-edl sequence.edl --media ~/footage
 # Cuts only: dissolves/wipes/keys become cuts (each reported); black becomes
 # a gap; zero-length events are skipped. --fps/--src-offset/--map/--size/--force.
 nile import-edl extra.edl --media ~/footage --append
-# --append adds after the current sequence end instead of replacing the
-# project; --track N picks another video track, keeping its mute state. An
-# EDL with only audio channels imports as an empty video track plus audio
-# (no invented picture) and needs --size WxH for export's black canvas.
+# --append adds after the current sequence end instead of replacing the project;
+# --track N picks another video track, keeping its mute state. An EDL with only audio
+# channels imports as an empty video track plus audio and needs --size WxH for export's black canvas.
 nile import-otio sequence.otio
 # OpenTimelineIO e.g. a Kdenlive export; media paths come from the file;
 # --media/--remap/--fps/--size (audio-only OTIO needs --size WxH like an audio-only EDL).
@@ -267,43 +266,37 @@ nile export-otio out.otio --strict       # refuse if anything is lossy
 # (effects dropped, same-length gaps); --strict refuses before writing and leaves existing output untouched.
 nile import-atem show.jsonl --media ~/footage
 nile import-atem 261123_Amaranth.drp      # ATEM live-edit .drp log (same JSON lines)
-# An ATEM switcher-state log (JSON lines; manifest or header videoMode supplies
-# the fps when --fps is omitted). Camera cuts become one video track,
-# long recordings become numbered parts on one show timeline, and each camera
-# gets one media group. --manifest (or <log dir>/.clipgen/manifest.json)
-# supplies ISOs/part lengths; --map NAME=PATH overrides a source. Audio: the
-# log dir's Audio Source Files MIC 1 parts (01, 02, ...; not MIC 10 or copies)
-# land back to back on the audio track (none = video only); --audio FILE overrides, --no-audio skips.
+# An ATEM switcher-state log (JSON lines; manifest or header videoMode supplies the fps
+# when --fps is omitted). Camera cuts become one video track, long recordings numbered
+# parts on one show timeline, each camera one media group. --manifest (or <log dir>/.clipgen/manifest.json)
+# supplies ISOs/part lengths; --map NAME=PATH overrides a source. Audio: the log dir's
+# Audio Source Files MIC 1 parts (01, 02, ...; not MIC 10 or copies) land back to back
+# on the audio track (none = video only); --audio FILE overrides, --no-audio skips.
 # --append/--track/--size as above (append keeps --size/fps, conflicts refused; without video, --size is the canvas).
 nile detect-edits edit.mov [--list]
 nile detect-edits edit.mov --append --track 2
-# One clip per detected shot; black spans become gaps. Tune with
-# --threshold/--min-shot/--black-min/--no-gaps/--video-only/--fps/--force.
+# One clip per detected shot; black spans become gaps. Tune with --threshold/--min-shot/--black-min/--no-gaps/--video-only/--fps/--force.
 nile export -o final.mp4                   # the active sequence's stored preset
                                           #   (balanced by default)
 nile export --sequence 2 -o vertical.mp4   # that timeline's own preset
 nile export -o fast.mp4 --preset preview   # explicit flag wins; hardware 6M
 nile export -o master.mp4 --preset max     # x265 medium CRF 20
-# Each sequence stores a default tier (`nile sequence preset ID TIER`);
-# `--preset` overrides it for this export only.
+# Each sequence stores a default tier (`nile sequence preset ID TIER`); `--preset` overrides it for this export only.
 nile report final.mp4                      # frame map written beside the export
 nile report final.mp4 --json               # the full report sidecar
-# Preview uses VideoToolbox on macOS and the first /dev/dri/renderD* on
-# Linux (override with NLE_VAAPI_DEVICE); a hardware failure retries on CPU.
-# Explicit overrides: --encoder cpu|vaapi|qsv|videotoolbox|x265|svt-av1,
-# --crf N, --encoder-preset P, --bitrate B.
+# Preview uses VideoToolbox on macOS and the first /dev/dri/renderD* on Linux
+# (override with NLE_VAAPI_DEVICE); hardware failure retries on CPU. Explicit
+# overrides: --encoder cpu|vaapi|qsv|videotoolbox|x265|svt-av1, --crf N,
+# --encoder-preset P, --bitrate B.
 
 nile export -o final.mp4 --parallel 2      # chunked export, opt-in
-# Chunks split at cut points and transition midpoints, render independently,
-# stream-copy the video and encode the audio once at the final mux. Cached in
-# .nile/<project-id>/cache/export; a repeat export reuses completed chunks. It falls
-# back to one encoder unless segment durations and source cuts are on the frame
-# grid. If a hardware chunk fails, the whole run retries on the CPU rather than
-# mixing encoder heads in one stream-copied file. Auto mode stays single-worker:
-# local tests showed no gain.
-# A sequence with audio post (normalize/fades) also chunks: chunks are plain
-# PCM and the final mux applies the chain once over the joined programme,
-# before its single AAC encode.
+# Chunks split at cut points/transition midpoints, render independently, stream-copy
+# video and encode audio once at the mux; cached in .nile/<project-id>/cache/export
+# (repeat exports reuse chunks) and falls back to one encoder unless segment durations
+# and source cuts are on the frame grid. A failed hardware chunk retries the run on
+# CPU; auto mode stays single-worker (local tests showed no gain). A sequence with
+# audio post (normalize/fades) also chunks as plain PCM, the final mux applying the
+# chain once over the joined programme before its single AAC encode.
 
 nile bench [--runs N] [--preset preview|balanced|max] [--parallel N]
 # Renders to a temp file and reports wall time and effective fps.
@@ -390,7 +383,14 @@ nile edl                                  # composite URL the monitor plays
 nile edl --track N                        # one track (debugging)
 
 NLE_LOG=/tmp/nle.log nile edit            # timestamped diagnostics
+
+nile skill print                          # bundled operator SKILL.md (no project)
+nile skill install [--dir DIR]            # OpenCode global skill dir, or DIR
 ```
+
+`nile skill` is the embedded, self-contained operator guide for host agents; it
+refuses `--project`. `install` atomically writes `SKILL.md` and `references/`
+to `${XDG_CONFIG_HOME:-$HOME/.config}/opencode/skills/nile` (or `--dir`).
 
 ## History and diagnostics
 

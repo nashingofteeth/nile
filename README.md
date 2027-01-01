@@ -2,9 +2,8 @@
 
 a terminal-native NLE
 
-A TUI dashboard, an mpv monitor, vim-style keys, and FFmpeg underneath. The
-Rust process stays light while ffmpeg and mpv do the decoding, rendering, and
-playback.
+A TUI dashboard, an mpv monitor, vim-style keys, and FFmpeg underneath. The Rust
+process stays light while ffmpeg and mpv do the decoding, rendering, and playback.
 
 The project and command are **nile**; **`nle` remains as a symlink alias**.
 
@@ -30,6 +29,8 @@ The project and command are **nile**; **`nle` remains as a symlink alias**.
 - **Benchmark and MCP bridge** — `python3 scripts/benchmark.py` scores the
   2-cam fixture on invariants + perception; `nile-mcp` attaches read-only to a
   live server and exposes proposals, evidence, perception and checks over MCP.
+- **Agent skill** — `nile skill install` installs a self-contained host-agent
+  operator guide under `~/.config/opencode/skills/nile`.
 
 Roadmap and milestone history: [PLAN.md](PLAN.md).
 
@@ -380,10 +381,9 @@ merges the batch once the gate passes. Details:
 
 ## Compatibility
 
-Early software: project and history formats may change. Old files are rejected
-with a clear error rather than silently misread; rebuild them with
-`./demo.sh`. Project files are local state, not a distributed interchange
-format.
+Early software: old project/history files are rejected with a clear error
+rather than silently misread; rebuild them with `./demo.sh`. Project files are
+local state, not a distributed interchange format.
 
 ## License
 
