@@ -86,6 +86,5 @@ between the still, monitor proxy and export pixels.
   `scripts/standards.sh` (434 rules: 408 enforced, 0 enforceable, 0 code-shape,
   26 rationale), `scripts/standards-boundaries.sh`, `scripts/docs-paths.sh`,
   `scripts/tickets.sh check` and `git diff --check` all passed.
-- Quick gate (`scripts/check.sh --quick`): not run per instruction; pending
-  primary.
+- Quick gate (`scripts/check.sh --quick`): 5,137 passed, 0 failed, 0 ignored.
 - Not done: none; no push/merge or `main` edits.
