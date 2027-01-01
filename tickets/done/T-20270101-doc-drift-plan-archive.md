@@ -93,6 +93,11 @@ merged nested-sequences schema v38/history v41; intake claim `ab0fc9b2`).
   docs_` tests (13 passed) and `behaviour_project::version_names_the_product_and_schema`;
   `CHECK_SKIP_INSTALL=1 scripts/check.sh --quick` reported 5,207 passed, 0
   failed, 0 ignored (shellcheck unavailable locally; CI runs it).
+- Review fix: restored the three archive paragraphs after the moved-history
+  heading (an initial conflict resolution left only the heading), added
+  `docs_grammar::history_archive_keeps_moved_plan_summaries`, trimmed a history
+  paragraph to keep the archive within the lowered ceiling (history 1080), and
+  restored the PLAN Open / deferred pointer.
 
 Residual risk: semantic prose drift outside guarded docs/keys still needs
 review; `0.4.0` is an untagged workspace version until the release tag.

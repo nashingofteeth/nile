@@ -659,6 +659,45 @@ fn parse_verb(verb: &str) -> Result<Action, ParseError> {
 }
 
 #[test]
+fn history_archive_keeps_moved_plan_summaries() {
+    let history = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../docs/history.md"
+    ));
+    let start = history
+        .find("## Verifiable edit loop and linked edit hardening")
+        .expect("docs/history.md has the moved PLAN archive section");
+    let rest = &history[start..];
+    let body: String = rest
+        .lines()
+        .skip(1)
+        .take_while(|line| !line.starts_with("## "))
+        .collect();
+    assert!(body.trim().len() > 1000, "archive section body was lost");
+    for id in [
+        "T-20261217-verifiable-edit-loop",
+        "T-20261223-verifiable-evidence-bundle",
+        "T-20261223-verifiable-review-queue",
+        "T-20261223-verifiable-perception-catalog",
+        "T-20261223-verifiable-flagship-certification",
+        "T-20261223-verifiable-benchmark-mcp",
+        "T-20261225-structure-audit-remediation",
+        "T-20261210-text-based-editing",
+        "T-20261210-select-mode-drag",
+        "T-20261227-matte-cv-coverage",
+        "T-20261227-linked-transitions",
+        "T-20261227-linked-gap-trims",
+        "T-20261227-linked-speed-gap",
+        "T-20261227-linked-right-audio-gap",
+        "T-20261227-unlinked-speed-linked-transition",
+        "T-20261228-unlinked-multicam-speed",
+        "T-20261228-blend-edge-insert",
+    ] {
+        assert!(rest.contains(id), "docs/history.md lost moved ref {id}");
+    }
+}
+
+#[test]
 #[cfg(feature = "tui")]
 fn split_help_names_the_tui_cut_key() {
     let root = Cli::command();

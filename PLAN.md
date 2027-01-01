@@ -10,7 +10,7 @@ the build refuses); sidecar v41 (history v41). The schema pair
 **Next up:** work the claimed and proposed slices in `tickets/`
 (`scripts/tickets.sh list`); the open set spans GPU offload, GUI, the two merge
 tickets, standards rationale owners and the 2026-12-31/2027-01-01 proposals.
-Landed history is in `docs/history.md`.
+Landed history is in `docs/history.md`; details stay under “Open / deferred”.
 
 The fresh 16-slice audit remediation landed as `T-20261211-audit-remediation-2`
 (merged `504be4c8`), with the sequence-aware visual-cache follow-ups in

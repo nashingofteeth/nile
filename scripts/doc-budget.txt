@@ -11,7 +11,7 @@ docs/experts/clip.md 650
 docs/experts/course.md 241
 docs/experts/jev.md 76
 docs/fast-lane.md 82
-docs/history.md 1083
+docs/history.md 1080
 docs/pitfalls/analysis.md 47
 docs/pitfalls/annotations.md 17
 docs/pitfalls/atem.md 7
