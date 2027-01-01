@@ -7,15 +7,10 @@ milestone history is in `docs/history.md`; this file is the forward roadmap.
 the build refuses); sidecar v41 (history v41). The schema pair
 (project v38 / history v41) is recorded in `docs/history.md`.
 
-**Next up:** the 2026-12-22 audit ledger (S00–S21), the 2026-12-23 verifiable edit loop plan (`T-20261217-verifiable-edit-loop`), the 2026-12-30 audit ledger (89 findings, nine remediation slices) and the fresh 2026-12-31 audit ledger (85 findings, 13 fix slices plus CI follow-ups) are closed with 0 open findings and green CI on `026bbc95`; Stages 0–4 (`T-20261223-verifiable-evidence-bundle`, `T-20261223-verifiable-review-queue`, `T-20261223-verifiable-perception-catalog`, `T-20261223-verifiable-flagship-certification`, `T-20261223-verifiable-benchmark-mcp`) landed evidence bundles, the TUI review queue, bounded look/listen + expectation catalog, clip certification and the public 2-cam benchmark + read-only `nile-mcp` bridge. Framing, selection tightening and judge sheet policy landed; the 2026-12-25 structure audit remediation (`T-20261225-structure-audit-remediation`) split stores into `nle-store`, made the MCP split explicit, pinned macOS CI, split hotspots and fixed fixture/benchmark defaults; text-based transcript editing (`T-20261210-text-based-editing`) and visual select-mode mouse drag (`T-20261210-select-mode-drag`) landed; linked A/V and multi-cam pairs (`T-20261213-linked-av-pairs`) landed in project v34/history v37; mattes (`T-20261210-mattes`) landed in project v35/history v38; image/bitmap mattes (`T-20261227-image-matte`) landed in project v36/history v39; matte coverage in CV checks (`T-20261227-matte-cv-coverage`) landed with tracked ellipse masks, keyed matte checks and unverifiable image mattes. Linked transitions/blends (`T-20261227-linked-transitions`) landed with link-mapped add/edit across video members, audio gap compensation, linked effect fanout and blend-aware delete/range restoration. Linked gap-layout trims (`T-20261227-linked-gap-trims`) landed with per-member gap preflight, common snapped edge trims and mismatch refusal; image-matte channel/invert options (`T-20261227-image-matte-options`) landed in project v37/history v40. Linked speed audio-gap reconciliation (`T-20261227-linked-speed-gap`) landed with transition-duration-derived audio trims, gap deltas and reclaimed-neighbour repair. Right-only linked audio transition gap alignment (`T-20261227-linked-right-audio-gap`) landed with clip-left seams reusing a covering gap so the right clip stays on the video seam (missing/short gaps refuse), black-left fades growing the gap, and speed/retime keeping trims and gaps aligned. Unlinked-clip speed beside a linked transition (`T-20261227-unlinked-speed-linked-transition`) landed with linked audio trims/gaps reconciled for unlinked left/right clip retimes, right-only gaps following the transition end, and mismatched/peer layouts refusing. Multi-cam unlinked speed (`T-20261228-unlinked-multicam-speed`) landed with linked video peer transitions retimed to the addressed span while linked audio reconciles. Blend far-edge insert hardening (`T-20261228-blend-edge-insert`) landed with trailing clip-to-black fade inserts re-anchoring the b side to the clip pre-roll (typed refusal without pre-roll, owned fade refusal) instead of hitting invariant panics; nested sequences (`T-20261210-nested-sequences`) landed in project v38/history v41 with representability, validation, children-first clamping, edit/undo, typed render/export refusal and OTIO deliberate warnings.
-`T-20261213-full-fade-clip-identity` landed in project v32/history v35: a consumed clip's id stays on the full-fade transition side as `owner`, so effects, annotations and `dd` keep addressing it.
-The text tool,
-keyed-effect stack, clip-expert canvas-space reframe, preview stream,
-static/linear audio normalization, `nile project migrate` and the macOS Rex
-monitor pane are complete: every effect kind carries optional keyframes/origin,
-crop composes as a canvas-space stack effect with fit-aware placement in clip
-plans, and the checks resolve keyed stacks and cover fits per frame. Details
-under “Open / deferred”.
+**Next up:** work the claimed and proposed slices in `tickets/`
+(`scripts/tickets.sh list`); the open set spans GPU offload, GUI, the two merge
+tickets, standards rationale owners and the 2026-12-31/2027-01-01 proposals.
+Landed history is in `docs/history.md`; details stay under “Open / deferred”.
 
 The fresh 16-slice audit remediation landed as `T-20261211-audit-remediation-2`
 (merged `504be4c8`), with the sequence-aware visual-cache follow-ups in
@@ -65,9 +60,8 @@ and range Lift. Its residual cleanups: the structural `track_shift` plan
 (`T-20261213-agentic-protocol-hardening`) landed on protocol v6: the stdio
 lock, stale-writer CAS, structured apply/error kinds, and `hello`
 ownership/poison state. Open backlog in `tickets/` (`scripts/tickets.sh list`):
-GPU offload, GUI, two merge tickets and standards rationale
-owners; the
-verifiable edit loop is the direction plan. Tickets hold detail; course
+GPU offload, GUI, two merge tickets, standards rationale owners and the
+2026-12-31/2027-01-01 proposals. Tickets hold detail; course
 `init`/`transcribe` are inputs, `--no-steps` is `steps-run`, not expert gaps;
 ingest/EDL/OTIO and rendering are engine features.
 
@@ -139,12 +133,12 @@ mpv blocks `lavfi://` inside EDL (hence black-file cache).
 Canonical keymap lives in **README.md** (the user manual); keep it there
 and update it in place. Summary only, for orientation: transport/motion
 (`space`, `h/l/H/L`, `f/F`, `j/k`, `w/b`, `n/N`, `gg/G/0/$`, `< >`, counts),
-editing (`i/o`, `I/O`, `s`, `_`, `dd/D`, `yy/p/P`, `u`), and extend
+editing (`i/o`, `I/O`, `c/C`, `_`, `dd/D`, `yy/p/P`, `u`), and extend
 (`e/E`, `[ ]`, `< >`).
 
 ## Open / deferred
 
-- **Open backlog:** GPU offload, GUI and two merge tickets; standards rationale owners; all in `tickets/`. The verifiable edit loop (`T-20261217-verifiable-edit-loop`) is closed: certification reports (`nile.expert-certification/1`, `clipgen inspect`/`certify`), `scripts/benchmark.py` and read-only `nile-mcp` live in kit/experts/scripts; nile never reads manifests or runs experts.
+- **Open backlog:** all open/active items live in `tickets/` (`scripts/tickets.sh list`), spanning GPU offload, GUI, two merge tickets, standards rationale owners and the 2026-12-31/2027-01-01 proposals. The verifiable edit loop (`T-20261217-verifiable-edit-loop`) is closed: certification reports (`nile.expert-certification/1`, `clipgen inspect`/`certify`), `scripts/benchmark.py` and read-only `nile-mcp` live in kit/experts/scripts; nile never reads manifests or runs experts.
 - The gate guard covers a live `nile serve` (and any TUI attached to it) via
   `serve.lock`; a standalone local TUI now takes the same lock, so it is
   detected too (a remote TUI still uses its server's lock).

@@ -32,7 +32,7 @@ The project and command are **nile**; **`nle` remains as a symlink alias**.
 - **Agent skill** — `nile skill install` installs a self-contained host-agent
   operator guide under `~/.config/opencode/skills/nile`.
 
-Roadmap and milestone history: [PLAN.md](PLAN.md).
+Roadmap: [PLAN.md](PLAN.md); milestone history: [docs/history.md](docs/history.md).
 
 ## Requirements
 
@@ -70,7 +70,7 @@ If `nile` is not found after installing, `cargo install` put it in
 a binary can be matched to a project file without opening it:
 
 ```text
-nile 0.3.0 (project v38, history v41, protocol v6, render 17, evidence 2)
+nile 0.4.0 (project v38, history v41, protocol v6, render 17, evidence 2)
 ```
 
 Releases are git tags `vX.Y.Z` on `main`. The product follows SemVer `0.x`:
@@ -363,7 +363,7 @@ Every timeline edit is one `Action` in `nle-core`, executed by one runner:
 
 | Front-end | For | Example |
 |---|---|---|
-| TUI keys | frequent actions | `s`, `dd`, `p`, `e`/`E`, `u` |
+| TUI keys | frequent actions | `c`, `dd`, `p`, `e`/`E`, `u` |
 | TUI `:` line | every action | `:delete --at 3 --ripple` |
 | CLI | every action | `nile delete --at 3 --ripple` |
 | Protocol server | agents and scripts | `action.apply` with `{"actions":[{"action":"split",…}]}` |

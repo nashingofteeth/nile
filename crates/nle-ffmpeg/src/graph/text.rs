@@ -108,8 +108,7 @@ pub(crate) fn filter_value(value: &str) -> String {
 
 /// Compile one text segment into the filter chain producing `out_label`, and
 /// record its text/font payload so the exporter can substitute the tokens.
-/// `preview` currently only affects nothing in drawtext (the same chain serves
-/// export, proxy and stills).
+/// The same chain serves export, proxy and stills.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn text_chain(
     t: &TextSegment,

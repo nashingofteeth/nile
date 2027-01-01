@@ -3,7 +3,7 @@
 Milestone-by-milestone record, moved out of `PLAN.md` on 2026-12-09. The forward roadmap is `PLAN.md`; this file keeps the measurements and the acceptance notes that should not be lost.
 
 ## Releases
-Release tags start at `v0.2.0` (2026-12-14), cut from the audit-remediation and close-out merge with project v27/history v30/protocol v6. Tags live on `main` and are immutable. SemVer `0.x`: minor for schema/protocol/CLI breaks, patch for fixes; `nile --version` prints product plus independent schema versions. Release v0.3.0 (2026-12-21) ships project v32/history v35/protocol v6, render 15 and evidence 2.
+Release tags start at `v0.2.0` (2026-12-14), cut from the audit-remediation and close-out merge with project v27/history v30/protocol v6. Tags live on `main` and are immutable. SemVer `0.x`: minor for schema/protocol/CLI breaks, patch for fixes; `nile --version` prints product plus independent schema versions. Release v0.3.0 (2026-12-21) ships project v32/history v35/protocol v6, render 15 and evidence 2. The post-v0.3.0 tree is workspace 0.4.0 (project v38/history v41, protocol v6, render 17, evidence 2) pending its release tag.
 
 ## Full-fade clip identity (2026-12-20)
 `T-20261213-full-fade-clip-identity` keeps a consumed clip's id on the full-fade `TransitionSource::Clip` side as `owner` (project v32 / history v35), retiring the id while the span lives so effects, annotations and `dd` keep the same addressing; `nile project migrate` converts v25/v26/v28/v29/v30/v31→v32 (old full-fade spans gain fresh owner ids) and resets pre-v35 history.
@@ -20,10 +20,8 @@ Release tags start at `v0.2.0` (2026-12-14), cut from the audit-remediation and 
 
 ### Clip-expert canvas-space reframe (2026-12-15)
 
-`T-20261215-clip-expert-reframe` adapted the clip planner and CV checks to canvas-space crop. Each planned span keeps its authored `Crop` and compiles fit-aware `Offset`/`Scale` after it (`cover` centres a target-aspect viewport with source-pixel headroom; `stretch` is a full non-uniform canvas), omitting identity placement; keyed derived parameters are frame-lattice sampled and tolerance-simplified, a negative origin keeps the crop's static base placement, and landscape reframes over `contain`/over-cap stretch derive `cover`. `clipgen audit` reads the authored window; keyed `scale`/`offset`
-geometry and `cover` `subject-in-frame` are modeled (blends stay
-unverifiable). Old keyed-crop plans need re-planning/re-rendering; pixel
-fixtures cover panned portrait and vertical landscape renders.
+`T-20261215-clip-expert-reframe` adapted the clip planner and CV checks to canvas-space crop. Each planned span keeps its authored `Crop` and compiles fit-aware `Offset`/`Scale` after it (`cover` centres a target-aspect viewport with source-pixel headroom; `stretch` is a full non-uniform canvas), omitting identity placement; keyed derived parameters are frame-lattice sampled and tolerance-simplified, a negative origin keeps the crop's static base placement, and landscape reframes over `contain`/over-cap stretch derive `cover`. `clipgen audit` reads the authored window; keyed `scale`/`offset` geometry and `cover` `subject-in-frame` are modeled
+(blends stay unverifiable). Old keyed-crop plans need re-planning/re-rendering; pixel fixtures cover panned portrait and vertical landscape renders.
 
 ## Agentic protocol hardening (2026-12-14)
 
@@ -39,18 +37,12 @@ passed (2940 default + 700 headless), plus release/install/demo.
 
 ## Timeline NLE alignment (2026-12-12)
 
-Five read-only probes (trim/gaps, insert/delete/range, transitions/speed,
-multi-track/undo/playhead and the agentic protocol) emulated human and
-automation users, including erratic sequences. The refinement fixed unsnapped
-positional targeting, the one-frame trim clamp (a trim never deletes a clip),
-stable `--clip`/`--seg` trims, transition-sync and edge-fade/range-paste/
-standalone-transition integrity, far-edge insert and in-blend overwrite black
-frames, zero-speed paste panics and the clamp-dropped phantom history entry.
-New semantics: a full-clip fade is a transition-only span, a retime consumes
-handles and may shrink a blend to one frame, and range `--lift` leaves a
-same-length gap while Extract stays the default. The base-track master and
-end-aligned transitions remain deliberate. The integration gate reported 3549
-passed (2888 default + 664 headless), with the release build, install and demo.
+Five read-only probes (trim/gaps, insert/delete/range, transitions/speed, multi-track/undo/playhead and the agentic protocol) emulated human and
+automation users, including erratic sequences. The refinement fixed unsnapped positional targeting, the one-frame trim clamp (a trim never deletes a clip),
+stable `--clip`/`--seg` trims, transition-sync and edge-fade/range-paste/standalone-transition integrity, far-edge insert and in-blend overwrite black
+frames, zero-speed paste panics and the clamp-dropped phantom history entry. New semantics: a full-clip fade is a transition-only span, a retime consumes
+handles and may shrink a blend to one frame, and range `--lift` leaves a same-length gap while Extract stays the default. The base-track master and
+end-aligned transitions remain deliberate. The integration gate reported 3549 passed (2888 default + 664 headless), with the release build, install and demo.
 
 ## Track sync toggle (2026-12-13)
 
@@ -200,15 +192,11 @@ demo included.
 
 ## Bounded preview warmup (2026-12-09)
 
-The monitor no longer warms an entire active sequence. It renders a 6 s
-behind / 30 s ahead scope around the playhead, cuts the six-second chunk
-containing the playhead into 1 s chunks for a fast first picture, and starts a
-new focused build when playback reaches the warmed edge; the old EDL keeps
-playing until the new playhead window is ready. Scoped builds skip the
-whole-timeline audio master, which on an 84-minute 8-camera show dominated
-startup; the full build still computes it. Every preview proxy now caps its
-long edge at 1280 px (720p for a 16:9 show), including sequences under 30 s,
-so a 28 s 1080p camera clip no longer renders at full canvas.
+The monitor no longer warms an entire active sequence. It renders a 6 s behind / 30 s ahead scope around the playhead,
+cuts the six-second chunk containing the playhead into 1 s chunks for a fast first picture, and starts a new focused build
+when playback reaches the warmed edge; the old EDL keeps playing until the new playhead window is ready. Scoped builds
+skip the whole-timeline audio master, which on an 84-minute 8-camera show dominated startup; the full build still computes
+it. Every preview proxy now caps its long edge at 1280 px (720p for a 16:9 show), including sequences under 30 s, so a 28 s 1080p camera clip no longer renders at full canvas.
 
 ## Marker mode and sequence markers (2026-12-09)
 
@@ -1085,3 +1073,8 @@ renders in `fixtures/`.
 
 ## Image/bitmap matte (2026-12-27)
 `T-20261227-image-matte` adds `Effect::ImageMatte` (project v36 / history v39): a keyed discrete luma mask image path rendered through a tagged `movie`/`gray`/`scale` + `split`/`alphaextract`/`blend=multiply`/`alphamerge` subgraph that preserves prior alpha and YUV colour, forces the multi-track black-base path, takes the proxy cache with path/mtime hashing, is CLI-only in the TUI like LUT, and appears as lossy OTIO `image-matte`; `nile project migrate` rewrites v25/v26/v28/v29/v30/v31/v32/v33/v34/v35→v36 and resets pre-v39 history. `T-20261227-image-matte-options` adds `ImageMatteChannel` (`luma` default/`alpha`) and `invert` to `Effect::ImageMatte` and its discrete keys (project v37 / history v40): `nile effect image-matte --path FILE [--channel luma|alpha] [--invert]` (also keyed `--at`) reads alpha via `format=rgba,alphaextract` or luma via `format=gray`, applies `negate` when inverted, preserves prior-alpha composition, and TUI key forms edit path/channel/invert while static add/edit stays CLI-only; `nile project migrate` rewrites v25/v26/v28/v29/v30/v31/v32/v33/v34/v35/v36→v37 (v36 image mattes gain luma/non-inverted defaults) and resets pre-v40 history. `T-20261210-nested-sequences` adds `Segment::Sequence(NestedSequence)` (project v38 / history v41): a segment references another sequence id with an exact trim window in the parent segment id space; validation rejects self/missing/cyclic targets and out-of-child windows, clamping spans the sequence table children-first, existing trim/split/ripple/delete/yank/paste/undo paths carry `Atom::Sequence`, rendering/export/preview/proxy refuse typed (`CompileError::NestedSequence`, `PreviewError::NestedSequence`, `ProxyError::NestedSequence`), reports skip it, TUI draws a blue nested band, OTIO import deliberately warns on nested Track/Stack, OTIO export emits a lossy gap warning (strict refuses); `nile project migrate` rewrites v25/v26/v28/v29/v30/v31/v32/v33/v34/v35/v36/v37→v38 and resets pre-v41 history.
+
+## Verifiable edit loop and linked edit hardening (2026-12-23–2026-12-31)
+The 2026-12-22 audit ledger (S00–S21), the 2026-12-23 `T-20261217-verifiable-edit-loop` plan (Stages 0–4: `T-20261223-verifiable-evidence-bundle`, `T-20261223-verifiable-review-queue`, `T-20261223-verifiable-perception-catalog`, `T-20261223-verifiable-flagship-certification`, `T-20261223-verifiable-benchmark-mcp`), the 2026-12-30 ledger (89 findings, nine remediation slices) and the fresh 2026-12-31 ledger (85 findings, 13 fix slices plus CI follow-ups) are closed with 0 open findings and green CI on `026bbc95`; Stages 0–4 landed evidence bundles, the TUI review queue, bounded look/listen + expectation catalog, clip certification and the public 2-cam benchmark + read-only `nile-mcp` bridge, while framing, selection tightening and judge sheet policy landed.
+The 2026-12-25 structure audit remediation (`T-20261225-structure-audit-remediation`) split stores into `nle-store`, made the MCP split explicit, pinned macOS CI, split hotspots and fixed fixture/benchmark defaults; text-based transcript editing (`T-20261210-text-based-editing`) and visual select-mode mouse drag (`T-20261210-select-mode-drag`) landed; matte CV coverage (`T-20261227-matte-cv-coverage`) added tracked ellipse masks, keyed matte checks and unverifiable image mattes. Also complete: the text tool, keyed-effect stack, clip-expert canvas-space reframe, preview stream, static/linear audio normalization, `nile project migrate` and the macOS Rex monitor pane (every effect kind carries optional keyframes/origin; crop composes as a canvas-space stack effect with fit-aware placement in clip plans; checks resolve keyed stacks and cover fits per frame).
+Linked transitions/blends (`T-20261227-linked-transitions`) added link-mapped add/edit across video members, audio gap compensation, linked effect fanout and blend-aware delete/range restoration; linked gap-layout trims (`T-20261227-linked-gap-trims`) added per-member gap preflight, common snapped edge trims and mismatch refusal; linked speed audio-gap reconciliation (`T-20261227-linked-speed-gap`) added transition-duration-derived audio trims, gap deltas and reclaimed-neighbour repair; right-only linked audio transition gap alignment (`T-20261227-linked-right-audio-gap`) reused covering clip-left seams without shifting the clip, grew black-left fade gaps, and kept speed/retime trims and gaps aligned; unlinked-clip speed beside a linked transition (`T-20261227-unlinked-speed-linked-transition`) reconciled linked audio trims/gaps and right-only gaps while mismatched layouts refuse; multi-cam unlinked speed (`T-20261228-unlinked-multicam-speed`) retimed linked video peer transitions while linked audio reconciles; blend far-edge insert hardening (`T-20261228-blend-edge-insert`) re-anchored trailing clip-to-black fade inserts to clip pre-roll (typed refusal without pre-roll, owned fade refusal) instead of invariant panics.

@@ -9,12 +9,12 @@ use super::super::util::{
 };
 use super::super::{Batch, EditError};
 
-/// `s` — split the clip under the playhead on the first video track.
+/// `c` — split the clip under the playhead on the first video track.
 pub fn split(project: &Project, playhead: f64) -> Result<Batch, EditError> {
     split_on(project, video_track_index(project)?, playhead)
 }
 
-/// `s` — split the clip under the playhead into two clips.
+/// `c` — split the clip under the playhead into two clips.
 pub fn split_on(project: &Project, track: usize, playhead: f64) -> Result<Batch, EditError> {
     let t = snap(project, playhead)?;
     let ti = track;

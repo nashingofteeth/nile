@@ -2,16 +2,16 @@
 # Ratchet only downward with `scripts/doc-budget.sh --update`; new docs get an
 # explicit entry. Keep this list in the same order as the files when adding.
 README.md 390
-PLAN.md 205
+PLAN.md 198
 docs/cli.md 486
 docs/clipgen-port.md 368
 docs/demo.md 36
 docs/experts.md 188
-docs/experts/clip.md 651
+docs/experts/clip.md 650
 docs/experts/course.md 241
 docs/experts/jev.md 76
 docs/fast-lane.md 82
-docs/history.md 1087
+docs/history.md 1080
 docs/pitfalls/analysis.md 47
 docs/pitfalls/annotations.md 17
 docs/pitfalls/atem.md 7
@@ -26,7 +26,7 @@ docs/pitfalls/protocol.md 69
 docs/pitfalls/render-report.md 11
 docs/pitfalls/sequences.md 41
 docs/pitfalls/text.md 9
-docs/pitfalls/transitions.md 7
+docs/pitfalls/transitions.md 6
 docs/review-loop.md 80
 docs/rust-notes.md 50
 docs/text-edit.md 92
