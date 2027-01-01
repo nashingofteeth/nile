@@ -332,6 +332,19 @@ class StandardsMaintenanceContract(unittest.TestCase):
             "cli_extend_follows_the_media_frame_not_the_committed_edge",
         ):
             self.assertIn(expected, rule["enforced_by"])
+        agents = " ".join(read("AGENTS.md").split())
+        self.assertIn(
+            "TUI armed extend lands on the edge while serve/one-shot Extend "
+            "anchors by the media frame",
+            agents,
+        )
+        self.assertNotIn("extend lands on the edge; undo/redo restore pre-edit", agents)
+        agents_rule = next(r for r in rules() if r["id"] == "AGENTS.44")
+        self.assertIn("TUI armed extend lands on edge", agents_rule["statement"])
+        self.assertIn(
+            "serve/one-shot Extend anchors by media frame",
+            agents_rule["statement"],
+        )
         plan = " ".join(read("PLAN.md").split())
         self.assertIn(
             "TUI armed extend commits land on the *edge* while "

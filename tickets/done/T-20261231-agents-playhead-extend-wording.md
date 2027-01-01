@@ -1,7 +1,7 @@
 kind: ticket
-status: proposed
+status: done
 area: tooling
-branch:
+branch: fix/agents-playhead-extend-wording
 parent:
 blocked-by:
 
@@ -19,12 +19,12 @@ carry the unqualified "extend lands on the edge" wording:
 `AGENTS.md` changes require explicit user approval, so S12 could not edit it.
 
 ## Acceptance
-- [ ] With user approval, `AGENTS.md:119` qualifies extend landing: TUI armed
+- [x] With user approval, `AGENTS.md:119` qualifies extend landing: TUI armed
       extend commits land on the edge; serve/one-shot `Extend` anchors by the
       shared media/source frame; undo returns to the caller's `from`.
-- [ ] `docs/standards.toml` `AGENTS.44` statement matches the approved
+- [x] `docs/standards.toml` `AGENTS.44` statement matches the approved
       `AGENTS.md` wording, and standards/maintenance contract checks pass.
-- [ ] Focused docs/ticket/standards/diff checks pass; no unrelated `AGENTS.md`
+- [x] Focused docs/ticket/standards/diff checks pass; no unrelated `AGENTS.md`
       edits.
 
 ## Plan
@@ -33,3 +33,11 @@ carry the unqualified "extend lands on the edge" wording:
   raising it).
 - Update `AGENTS.44` in the same commit and extend the playhead maintenance
   contract test if useful to pin the approved wording.
+
+## Outcome
+
+User approved the wording change. `AGENTS.md:119` and `docs/standards.toml`
+`AGENTS.44` now state TUI armed extend lands on the edge while serve/one-shot
+Extend anchors by the media frame; the playhead maintenance contract test pins
+both statements, and the PLAN deferral was removed. Focused contract test,
+standards, doc/line budgets, tickets check and diff check pass.

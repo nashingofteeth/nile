@@ -145,7 +145,6 @@ editing (`i/o`, `I/O`, `s`, `_`, `dd/D`, `yy/p/P`, `u`), and extend
 ## Open / deferred
 
 - **Open backlog:** nested sequences, GPU offload, GUI and two merge tickets; standards rationale owners; all in `tickets/`. The verifiable edit loop (`T-20261217-verifiable-edit-loop`) is closed: certification reports (`nile.expert-certification/1`, `clipgen inspect`/`certify`), `scripts/benchmark.py` and read-only `nile-mcp` live in kit/experts/scripts; nile never reads manifests or runs experts.
-- **Deferred wording:** `T-20261231-agents-playhead-extend-wording` aligns `AGENTS.md:119`/`AGENTS.44` extend wording to TUI-only edge landing vs serve/one-shot media frame; needs user approval.
 - The gate guard covers a live `nile serve` (and any TUI attached to it) via
   `serve.lock`; a standalone local TUI now takes the same lock, so it is
   detected too (a remote TUI still uses its server's lock).

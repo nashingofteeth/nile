@@ -116,7 +116,7 @@ shell out; probe on worker). Timeline panel sizes for every track (`panel_height
 
 ## Playhead
 
-Normal edits follow the media frame; extend lands on the edge; undo/redo restore pre-edit; deletes keep offset or land
+Normal edits follow the media frame; TUI armed extend lands on the edge while serve/one-shot Extend anchors by the media frame; undo/redo restore pre-edit; deletes keep offset or land
 on the seam; a no-op never moves it; anchors survive while the segment does; each sequence keeps its `SequenceCursor`;
 writes clamp to `last_frame`, never `end`; track/pool changes leave it. Guards: `docs/pitfalls/playhead.md`,
 `Project::invariants`, `crates/nle-cli/src/tui/tests/playhead.rs` (`AGENTS.44`–`AGENTS.45`).
