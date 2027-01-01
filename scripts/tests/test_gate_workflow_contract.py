@@ -4,6 +4,9 @@
 from __future__ import annotations
 
 import re
+import shutil
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -75,12 +78,14 @@ class GateWorkflowContract(unittest.TestCase):
 
     def test_docs_mode_runs_doc_tests_without_the_full_gate(self):
         text = read("scripts/check.sh")
-        self.assertIn('echo "usage: $0 [--quick|--docs]"', text)
+        self.assertIn("scripts/check.sh [--quick|--docs|--changed]", text)
         self.assertIn("CHECK_REQUIRE_SHELLCHECK", text)
         docs_exit = text.index("check.sh --docs: docs gate complete")
         for command in self.STATIC_COMMANDS:
             self.assertLess(text.index(command), docs_exit, command)
         for command in [
+            "git diff --check",
+            'RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps',
             "python3 -m unittest discover -s scripts/tests -p 'test_*.py'",
             'run_docs_tests "nile docs grammar"',
             "cargo test --locked -p nile --bin nile tests::docs_grammar",
@@ -207,6 +212,97 @@ class GateWorkflowContract(unittest.TestCase):
             self.assertNotIn("xargs -r", line)
         self.assertIn("git ls-files -z -- crates", text)
         self.assertIn('"${files[@]}"', text)
+
+
+class ChangedModeContract(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.repo = Path(tmp.name)
+        (self.repo / "scripts").mkdir()
+        shutil.copy(ROOT / "scripts" / "check.sh", self.repo / "scripts" / "check.sh")
+        self.git("init", "-q")
+        self.git("symbolic-ref", "HEAD", "refs/heads/main")
+        (self.repo / "README.md").write_text("hi\n")
+        self.commit("base")
+
+    def git(self, *args):
+        subprocess.run(
+            ["git", *args], cwd=self.repo, check=True, capture_output=True, text=True
+        )
+
+    def commit(self, message):
+        self.git("add", "-A")
+        self.git(
+            "-c", "user.name=test", "-c", "user.email=test@example.com",
+            "commit", "-q", "-m", message,
+        )
+
+    def run_changed(self, *args):
+        return subprocess.run(
+            [str(self.repo / "scripts" / "check.sh"), *args],
+            cwd=self.repo,
+            capture_output=True,
+            text=True,
+        )
+
+    def mode(self):
+        proc = self.run_changed("--changed", "--print-mode")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        return proc.stdout.strip()
+
+    def test_docs_only_change_selects_docs_gate(self):
+        (self.repo / "README.md").write_text("hi\nmore\n")
+        self.assertEqual(self.mode(), "docs")
+
+    def test_committed_docs_only_change_selects_docs_gate(self):
+        self.git("checkout", "-q", "-b", "feat/docs")
+        (self.repo / "README.md").write_text("hi\ncommitted\n")
+        self.commit("docs")
+        self.assertEqual(self.mode(), "docs")
+
+    def test_untracked_docs_only_change_selects_docs_gate(self):
+        (self.repo / "newdoc.md").write_text("new\n")
+        self.assertEqual(self.mode(), "docs")
+
+    def test_code_change_selects_quick_gate(self):
+        (self.repo / "src").mkdir()
+        (self.repo / "src" / "main.rs").write_text("fn main() {}\n")
+        self.assertEqual(self.mode(), "quick")
+
+    def test_large_mixed_diff_selects_quick_gate(self):
+        (self.repo / "a.txt").write_text("code\n")
+        docs = self.repo / "docs"
+        docs.mkdir()
+        for i in range(300):
+            (docs / f"{i:04d}-{'a' * 210}.md").write_text("")
+        self.assertEqual(self.mode(), "quick")
+
+    def test_mixed_change_selects_quick_gate(self):
+        (self.repo / "README.md").write_text("hi\nmore\n")
+        (self.repo / "src").mkdir()
+        (self.repo / "src" / "main.rs").write_text("fn main() {}\n")
+        self.assertEqual(self.mode(), "quick")
+
+    def test_empty_diff_is_reported_deterministically(self):
+        self.assertEqual(self.mode(), "empty")
+        proc = self.run_changed("--changed")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("no changes against main", proc.stderr)
+
+    def test_help_documents_changed_mode(self):
+        proc = self.run_changed("--help")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("--changed", proc.stdout)
+        self.assertIn("--print-mode", proc.stdout)
+
+    def test_changed_uses_origin_main_when_present(self):
+        (self.repo / "src").mkdir()
+        (self.repo / "src" / "main.rs").write_text("fn main() {}\n")
+        self.commit("code on main")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        (self.repo / "README.md").write_text("hi\ndocs only\n")
+        self.assertEqual(self.mode(), "docs")
 
 
 if __name__ == "__main__":

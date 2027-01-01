@@ -2,7 +2,7 @@
 # The verify-before-every-commit sequence (see AGENTS.md "Verify before every
 # commit"). Run from anywhere: it enters the repo root first.
 #
-# Usage: scripts/check.sh [--quick|--docs]
+# Usage: scripts/check.sh [--quick|--docs|--changed] [--print-mode]
 #
 #   (default)  The merge gate: everything below plus the release build,
 #              `scripts/install.sh` and `demo.sh` (CHECK_SKIP_INSTALL=1 skips
@@ -11,8 +11,16 @@
 #              release build, install and demo. Run the full gate on `main`
 #              before a merge.
 #   --docs     The markdown-only CI gate: budgets, standards, docs paths,
-#              version/ticket checks, scripts contract tests and the cargo
-#              tests that read Markdown docs, without shellcheck/clippy/demo.
+#              version/ticket checks, `git diff --check`, `cargo doc -D
+#              warnings`, scripts contract tests and the cargo tests that
+#              read Markdown docs, without shellcheck/clippy/demo.
+#   --changed  Pick the gate from the diff against `origin/main` when that ref
+#              exists, else `main`, else `HEAD`: every changed path (committed,
+#              staged, working tree and untracked non-ignored files) ending in
+#              `.md` runs the docs gate, any other path runs `--quick`, and an
+#              empty diff prints a clear "no changes" line and exits 0.
+#   --print-mode  Print the selected mode (`full`, `quick`, `docs` or `empty`)
+#              and exit without running anything (for dry runs and tests).
 #
 # `CHECK_REQUIRE_SHELLCHECK=1` makes a missing shellcheck a failure (CI);
 # local runs warn and skip. CI invokes this script directly so its commands
@@ -29,21 +37,113 @@ cd "$(dirname "$0")/.."
 # the gate; capture is only reachable through scripts/parity.sh.
 unset UPDATE_PARITY PARITY_CAPTURE
 
+usage() {
+  cat <<'EOF'
+usage: scripts/check.sh [--quick|--docs|--changed] [--print-mode]
+  (default)      full merge gate (release build, install and demo)
+  --quick        per-slice gate without the release build, install and demo
+  --docs         markdown-only gate (includes git diff --check and cargo doc -D warnings)
+  --changed      choose --docs when every changed path against origin/main
+                 (else main, else HEAD) is Markdown, otherwise --quick;
+                 an empty diff prints "no changes" and exits 0
+  --print-mode   print the selected mode and exit without running the gate
+  --help         show this help
+EOF
+}
+
+bad_usage() {
+  usage >&2
+  exit 2
+}
+
 quick=0
 docs=0
+mode=''
+print_mode=0
 for arg in "$@"; do
   case "$arg" in
-    --quick) quick=1 ;;
-    --docs) docs=1 ;;
-    *)
-      echo "usage: $0 [--quick|--docs]" >&2
-      exit 2
-      ;;
+    --quick)
+      [ -z "$mode" ] || bad_usage
+      mode=quick ;;
+    --docs)
+      [ -z "$mode" ] || bad_usage
+      mode=docs ;;
+    --changed)
+      [ -z "$mode" ] || bad_usage
+      mode=changed ;;
+    --print-mode) print_mode=1 ;;
+    --help|-h) usage; exit 0 ;;
+    *) bad_usage ;;
   esac
 done
-if [ "$quick" = 1 ] && [ "$docs" = 1 ]; then
-  echo "usage: $0 [--quick|--docs]" >&2
-  exit 2
+
+changed_base() {
+  local ref
+  for ref in origin/main main HEAD; do
+    if git rev-parse --verify --quiet "$ref" >/dev/null 2>&1; then
+      printf '%s' "$ref"
+      return 0
+    fi
+  done
+  return 1
+}
+
+changed_mode() {
+  local base paths untracked path
+  if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    return 2
+  fi
+  base=$(changed_base) || return 2
+  paths=$(git diff --name-only --no-renames "$base" --) || return 2
+  untracked=$(git ls-files --others --exclude-standard) || return 2
+  if [ -n "$untracked" ]; then
+    paths="${paths:+$paths$'\n'}$untracked"
+  fi
+  if [ -z "$paths" ]; then
+    printf 'empty'
+    return 0
+  fi
+  while IFS= read -r path; do
+    case $path in
+      '' | *.md) ;;
+      *)
+        printf 'quick'
+        return 0 ;;
+    esac
+  done < <(printf '%s\n' "$paths")
+  printf 'docs'
+}
+
+if [ "$print_mode" = 1 ]; then
+  case $mode in
+    changed)
+      if ! resolved=$(changed_mode); then
+        echo "check.sh: --changed needs a git work tree with origin/main, main or HEAD" >&2
+        exit 2
+      fi
+      printf '%s\n' "$resolved" ;;
+    quick | docs) printf '%s\n' "$mode" ;;
+    '') printf 'full\n' ;;
+  esac
+  exit 0
+fi
+
+if [ "$mode" = changed ]; then
+  if ! resolved=$(changed_mode); then
+    echo "check.sh: --changed needs a git work tree with origin/main, main or HEAD" >&2
+    exit 2
+  fi
+  case $resolved in
+    docs) docs=1 ;;
+    quick) quick=1 ;;
+    empty)
+      printf 'check.sh: --changed: no changes against %s\n' "$(changed_base)" >&2
+      exit 0 ;;
+  esac
+elif [ "$mode" = quick ]; then
+  quick=1
+elif [ "$mode" = docs ]; then
+  docs=1
 fi
 
 if [ "$docs" = 0 ]; then
@@ -88,6 +188,8 @@ run_docs_tests() {
 if [ "$docs" = 1 ]; then
   # Markdown-only pushes skip check.yml: these tests read the docs, review
   # prompts and skill/README files compiled or parsed by the code.
+  git diff --check
+  RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps
   python3 -m unittest discover -s scripts/tests -p 'test_*.py'
   run_docs_tests "nile docs grammar" \
     cargo test --locked -p nile --bin nile tests::docs_grammar
