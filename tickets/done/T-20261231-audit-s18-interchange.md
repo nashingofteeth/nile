@@ -45,8 +45,7 @@ The S18 interchange audit (ATEM, OTIO, EDL and detection) found four issues:
       and the maintenance contract suite verifies those doc guard paths
       resolve and reference ATEM tests.
 - [x] Focused tests, core/ffmpeg/CLI suites, clippy, fmt, line/complexity,
-      doc, standards, tickets and diff checks pass; quick gate not run (left
-      for the primary session after merge).
+      doc, standards, tickets and diff checks pass; quick gate passes.
 
 ## Plan
 - Change OTIO parse to accept a document whose remaining non-empty tracks are
@@ -118,5 +117,4 @@ The S18 interchange audit (ATEM, OTIO, EDL and detection) found four issues:
   code-shape, 26 rationale), `scripts/standards-boundaries.sh`,
   `python3 -m unittest discover -s scripts/tests -p 'test_*.py'` (91 tests)
   and `git diff --check` pass.
-- Not done: quick gate (`scripts/check.sh --quick`) was not run per the slice
-  instruction; it is pending the primary session after merge.
+- Quick gate (`scripts/check.sh --quick`): 5,123 passed, 0 failed, 0 ignored.
