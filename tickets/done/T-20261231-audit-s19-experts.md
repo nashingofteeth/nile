@@ -105,5 +105,4 @@ refuse through `safe_target`; and F19.4 `docs/experts.md` omits the public
   (434 rules: 408 enforced, 0 enforceable, 0 code-shape, 26 rationale),
   `scripts/standards-boundaries.sh`, `scripts/tickets.sh check`,
   `scripts/docs-paths.sh` and `git diff --check` all passed.
-- Quick gate (`scripts/check.sh --quick`): not run (left to primary per the
-  slice instructions).
+- Quick gate (`scripts/check.sh --quick`): 5,124 passed, 0 failed, 0 ignored.
