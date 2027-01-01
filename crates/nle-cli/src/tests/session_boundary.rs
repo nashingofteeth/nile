@@ -256,160 +256,216 @@ fn apply_receivers(code: &str) -> Vec<String> {
     receivers
 }
 
-/// Every item named after `edit::`, including brace imports and wildcards.
-fn referenced_edit_items(code: &str) -> Vec<String> {
-    let bytes = code.as_bytes();
-    let mut items = Vec::new();
-    let mut i = 0;
-    while let Some(pos) = code[i..].find("edit::") {
-        let at = i + pos;
-        if at > 0 && is_ident(bytes[at - 1]) {
-            i = at + "edit::".len();
-            continue;
-        }
-        let mut j = at + "edit::".len();
-        while j < bytes.len() && bytes[j].is_ascii_whitespace() {
-            j += 1;
-        }
-        if bytes.get(j) == Some(&b'{') {
-            let start = j + 1;
-            let end = code[j..].find('}').map(|off| j + off).unwrap_or(code.len());
-            for item in code[start..end].split(',') {
-                let item = item.trim();
-                if !item.is_empty() {
-                    let name = item.rsplit("::").next().unwrap_or(item).trim();
-                    items.push(name.to_string());
-                }
-            }
-            i = end.saturating_add(1);
-        } else if bytes.get(j) == Some(&b'*') {
-            items.push("*".to_string());
-            i = j + 1;
-        } else {
-            let start = j;
-            while j < bytes.len() && is_ident(bytes[j]) {
-                j += 1;
-            }
-            if j > start {
-                items.push(code[start..j].to_string());
-            }
-            i = j.max(at + "edit::".len());
-        }
-    }
-    items
-}
-
 /// Whitespace-free view of stripped code so `document . apply(` and
 /// `action :: run_action` match the same needles as the canonical spelling.
 fn squash(code: &str) -> String {
     code.chars().filter(|c| !c.is_ascii_whitespace()).collect()
 }
 
-/// Module-qualified calls after `use nle_core::edit;`: `edit.delete_under`.
-fn referenced_edit_module_items(code: &str) -> Vec<String> {
+fn source_tokens(code: &str) -> Vec<String> {
     let bytes = code.as_bytes();
-    let mut items = Vec::new();
+    let mut out = Vec::new();
     let mut i = 0;
-    while let Some(pos) = code[i..].find("edit.") {
-        let at = i + pos;
-        if at > 0 && is_ident(bytes[at - 1]) {
-            i = at + "edit.".len();
-            continue;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b.is_ascii_whitespace() {
+            i += 1;
+        } else if is_ident(b) {
+            let start = i;
+            while i < bytes.len() && is_ident(bytes[i]) {
+                i += 1;
+            }
+            out.push(code[start..i].to_string());
+        } else if b == b':' && bytes.get(i + 1) == Some(&b':') {
+            out.push("::".to_string());
+            i += 2;
+        } else {
+            let ch = code[i..].chars().next().expect("char boundary");
+            out.push(ch.to_string());
+            i += ch.len_utf8();
         }
-        let mut j = at + "edit.".len();
-        let start = j;
-        while j < bytes.len() && is_ident(bytes[j]) {
-            j += 1;
-        }
-        if j > start {
-            items.push(code[start..j].to_string());
-        }
-        i = j.max(at + "edit.".len());
     }
-    items
+    out
 }
 
-/// Any direct import or call of `action::run_action`, including brace imports
-/// and wildcards; returns a label when found.
-fn direct_run_action(code: &str) -> bool {
-    let bytes = code.as_bytes();
-    let mut i = 0;
-    while let Some(pos) = code[i..].find("action::") {
-        let at = i + pos;
-        if at > 0 && is_ident(bytes[at - 1]) {
-            i = at + "action::".len();
+/// The last identifier of one brace-list item before any `as` alias.
+fn item_name(item: &[String]) -> Option<String> {
+    let mut name = None;
+    for token in item {
+        if token == "as" {
+            break;
+        }
+        if token == "::" || token == "{" || token == "}" || token == "*" {
             continue;
         }
-        let mut j = at + "action::".len();
-        while j < bytes.len() && bytes[j].is_ascii_whitespace() {
-            j += 1;
+        if token.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+            name = Some(token.clone());
         }
-        if bytes.get(j) == Some(&b'{') {
-            let end = code[j..].find('}').map(|off| j + off).unwrap_or(code.len());
-            for item in code[j + 1..end].split(',') {
-                let name = item.split_whitespace().next().unwrap_or("");
-                if name == "run_action" || name.starts_with("run_action") {
-                    return true;
+    }
+    name
+}
+
+/// Names in a `{ ... }` import group starting at `open`; returns `(names, close)`.
+fn brace_items(tokens: &[String], open: usize) -> (Vec<String>, usize) {
+    let mut names = Vec::new();
+    let mut depth = 0usize;
+    let mut close = tokens.len().saturating_sub(1);
+    let mut start = open + 1;
+    let mut j = open;
+    while j < tokens.len() {
+        match tokens[j].as_str() {
+            "{" => depth += 1,
+            "}" => {
+                depth -= 1;
+                if depth == 0 {
+                    if let Some(name) = item_name(&tokens[start..j]) {
+                        names.push(name);
+                    }
+                    close = j;
+                    break;
                 }
             }
-            i = end.saturating_add(1);
-        } else if bytes.get(j) == Some(&b'*') {
-            return true;
-        } else {
-            let start = j;
-            while j < bytes.len() && is_ident(bytes[j]) {
-                j += 1;
+            "," if depth == 1 => {
+                if let Some(name) = item_name(&tokens[start..j]) {
+                    names.push(name);
+                }
+                start = j + 1;
             }
-            if &code[start..j] == "run_action" {
-                return true;
-            }
-            i = j.max(at + "action::".len());
+            _ => {}
         }
+        j += 1;
     }
-    false
+    (names, close)
 }
 
-/// Aliased imports of the core edit/action modules or `Document`/`EditOp`
-/// bind a new name that hides the boundary call from literal scans.
-fn aliased_core_imports(code: &str) -> Vec<String> {
-    let mut aliases = Vec::new();
-    for (token, label) in [
-        ("edit", "edit"),
-        ("action", "action"),
-        ("Document", "Document"),
-        ("EditOp", "EditOp"),
-    ] {
-        let direct = format!("use nle_core::{token} as");
-        if code.contains(&direct) {
-            aliases.push(label.to_string());
+/// Import/call tokens that cross the core edit/action boundary or alias a core
+/// type/module to hide such a call. Works on a token stream so whitespace,
+/// newlines, `::` spacing and brace-group/self aliases cannot bypass it.
+fn scan_token_boundary(code: &str, rel: &str, allowed_edit: &[&str]) -> Vec<String> {
+    let tokens = source_tokens(code);
+    let mut violations = Vec::new();
+    let check_edit = |name: &str, violations: &mut Vec<String>| {
+        if !ALLOWED_EDIT_ITEMS
+            .iter()
+            .any(|(allowed, _)| *allowed == name)
+            && !allowed_edit.contains(&name)
+        {
+            violations.push(format!("{rel}: direct edit::{name}"));
         }
+    };
+    let mut i = 0;
+    while i < tokens.len() {
+        let tok = tokens[i].as_str();
+        let next = tokens.get(i + 1).map(String::as_str);
+        if tok == "edit" && next == Some("::") {
+            match tokens.get(i + 2).map(String::as_str) {
+                Some("*") => {
+                    violations.push(format!("{rel}: direct edit::*"));
+                    i += 3;
+                    continue;
+                }
+                Some("{") => {
+                    let (names, close) = brace_items(&tokens, i + 2);
+                    for name in names {
+                        if name != "self" {
+                            check_edit(&name, &mut violations);
+                        }
+                    }
+                    i = close.saturating_add(1);
+                    continue;
+                }
+                Some(name) if name != "self" => check_edit(name, &mut violations),
+                _ => {}
+            }
+            i += 3;
+            continue;
+        }
+        if tok == "edit"
+            && next == Some(".")
+            && tokens.get(i + 3).map(String::as_str) == Some("(")
+            && let Some(name) = tokens.get(i + 2)
+        {
+            check_edit(name, &mut violations);
+            i += 3;
+            continue;
+        }
+        if tok == "action" && next == Some("::") {
+            match tokens.get(i + 2).map(String::as_str) {
+                Some("*") => {
+                    violations.push(format!("{rel}: direct action::run_action"));
+                    i += 3;
+                    continue;
+                }
+                Some("{") => {
+                    let (names, close) = brace_items(&tokens, i + 2);
+                    if names.iter().any(|name| name == "run_action") {
+                        violations.push(format!("{rel}: direct action::run_action"));
+                    }
+                    i = close.saturating_add(1);
+                    continue;
+                }
+                Some("run_action") => {
+                    violations.push(format!("{rel}: direct action::run_action"));
+                }
+                _ => {}
+            }
+            i += 3;
+            continue;
+        }
+        if tok == "action"
+            && next == Some(".")
+            && tokens.get(i + 2).map(String::as_str) == Some("run_action")
+        {
+            violations.push(format!("{rel}: direct action::run_action"));
+            i += 3;
+            continue;
+        }
+        i += 1;
     }
-    let mut rest = code;
-    while let Some(at) = rest.find("use nle_core::{") {
-        let start = at + "use nle_core::{".len();
-        let end = rest[start..]
-            .find('}')
-            .map(|off| start + off)
-            .unwrap_or(rest.len());
-        for item in rest[start..end].split(',') {
-            let mut words = item.split_whitespace();
-            let head = words.next().unwrap_or("");
-            if words.next() == Some("as") {
-                for (token, label) in [
-                    ("edit", "edit"),
-                    ("action", "action"),
-                    ("Document", "Document"),
-                    ("EditOp", "EditOp"),
-                ] {
-                    if head == token {
-                        aliases.push(label.to_string());
+    // `use` statements: any alias of the core crate/modules/types that could
+    // hide one of the calls above.
+    let forbidden_aliases = ["edit", "action", "Document", "EditOp", "nle_core"];
+    let mut at = 0;
+    while at < tokens.len() {
+        if tokens[at] == "use" {
+            let mut end = at + 1;
+            while end < tokens.len() && tokens[end] != ";" {
+                end += 1;
+            }
+            let stmt = &tokens[at..end];
+            if stmt.iter().any(|token| token == "nle_core") {
+                for (pos, token) in stmt.iter().enumerate() {
+                    if token != "as" {
+                        continue;
+                    }
+                    let prev = pos.checked_sub(1).and_then(|p| stmt.get(p));
+                    let target = if prev.map(String::as_str) == Some("self") {
+                        let mut found = None;
+                        let mut k = pos;
+                        while k > 0 {
+                            if stmt[k - 1] == "::" {
+                                found = k.checked_sub(2).and_then(|p| stmt.get(p));
+                                break;
+                            }
+                            k -= 1;
+                        }
+                        found
+                    } else {
+                        prev
+                    };
+                    if let Some(target) = target
+                        && forbidden_aliases.contains(&target.as_str())
+                    {
+                        violations.push(format!("{rel}: aliased core import ({target})"));
                     }
                 }
             }
+            at = end.saturating_add(1);
+        } else {
+            at += 1;
         }
-        rest = &rest[end..];
     }
-    aliases
+    violations
 }
 
 fn production_sources(dir: &Path, root: &Path, out: &mut Vec<(String, String)>) {
@@ -453,33 +509,13 @@ fn scan_sources(sources: &[(String, String)]) -> Vec<String> {
                 violations.push(format!("{rel}: raw .apply on `{receiver}`"));
             }
         }
-        for item in referenced_edit_items(&compact)
-            .into_iter()
-            .chain(referenced_edit_module_items(&compact))
-        {
-            if !ALLOWED_EDIT_ITEMS.iter().any(|(name, _)| *name == item)
-                && !allowed_edit.contains(&item.as_str())
+        for violation in scan_token_boundary(&code, rel, allowed_edit) {
+            if violation.contains("action::run_action")
+                && allowed_forbidden.contains(&"action::run_action")
             {
-                violations.push(format!("{rel}: direct edit::{item}"));
+                continue;
             }
-        }
-        if (direct_run_action(&compact) || compact.contains("action.run_action"))
-            && !allowed_forbidden.contains(&"action::run_action")
-        {
-            violations.push(format!("{rel}: direct action::run_action"));
-        }
-        for alias in aliased_core_imports(&code) {
-            violations.push(format!("{rel}: aliased core import ({alias})"));
-        }
-        for (token, label) in [
-            ("edit", "edit"),
-            ("action", "action"),
-            ("Document", "Document"),
-            ("EditOp", "EditOp"),
-        ] {
-            if compact.contains(&format!("usenle_core::{token}as")) {
-                violations.push(format!("{rel}: aliased core import ({label})"));
-            }
+            violations.push(violation);
         }
     }
     violations
@@ -538,6 +574,10 @@ fn the_session_boundary_guard_catches_direct_core_mutations_and_queries() {
         ("comment", "// edit::transition_at and Document::apply\n"),
         ("string", "const X: &str = \"edit::delete_under\";"),
         ("error type", "fn f(e: &edit::EditError) {}"),
+        (
+            "allowed aliased edit item",
+            "use nle_core::edit::{EditError as E}; fn f(e: E) {}",
+        ),
         ("clamp", "fn f(p: &mut Project) { edit::clamp_project(p); }"),
     ] {
         let violations = scan_sources(&[("cmd/fake.rs".to_string(), source.to_string())]);
@@ -623,6 +663,26 @@ fn the_session_boundary_guard_catches_direct_core_mutations_and_queries() {
         (
             "aliased EditOp",
             "use nle_core::EditOp as E; fn f() { E::Replace; }",
+        ),
+        (
+            "spaced brace group edit alias",
+            "use nle_core :: { edit as e }; fn f() { e.delete_under(&p, 0.0); }",
+        ),
+        (
+            "multiline brace group edit alias",
+            "use\nnle_core::{edit as e}; fn f() { e.delete_under(&p, 0.0); }",
+        ),
+        (
+            "action self alias",
+            "use nle_core::action::{self as a}; fn f() { a::run_action(&mut p, &mut h, &mut None, a, 0.0); }",
+        ),
+        (
+            "action self alias dot call",
+            "use nle_core::action::{self as a}; fn f() { a.run_action(&mut p, &mut h, &mut None, a, 0.0); }",
+        ),
+        (
+            "nle_core crate alias",
+            "use nle_core as nc; fn f() { nc::action::run_action(&mut p, &mut h, &mut None, a, 0.0); }",
         ),
     ] {
         let violations = scan_sources(&[("cmd/fake.rs".to_string(), source.to_string())]);
