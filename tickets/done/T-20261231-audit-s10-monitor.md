@@ -41,8 +41,7 @@ relies on `--no-terminal` instead.
 - [x] F1.5: `docs/pitfalls/mpv-ffmpeg.md` accurately names `--no-terminal`
       and the inherited stdio; `spawn_args_ignore_user_config` pins it.
 - [x] Focused and preview/mpv/tui suites, clippy/fmt/line/complexity/doc/
-      standards/tickets/diff checks pass; quick gate is left for the primary
-      session.
+      standards/tickets/diff checks pass; quick gate passes.
 
 ## Plan
 - Only transitions stay atomic in `plan_focus`; split Text and Adjustment
@@ -117,5 +116,5 @@ relies on `--no-terminal` instead.
   `scripts/line-budget.sh`, `scripts/complexity-budget.sh`,
   `scripts/doc-budget.sh`, `scripts/standards.sh`,
   `scripts/standards-boundaries.sh`, `scripts/tickets.sh check` and
-  `git diff --check` all passed. Quick gate (`scripts/check.sh --quick`)
-  was not run per slice instruction; primary session runs it before merge.
+  `git diff --check` all passed.
+- Quick gate (`scripts/check.sh --quick`): 5,116 passed, 0 failed, 0 ignored.
