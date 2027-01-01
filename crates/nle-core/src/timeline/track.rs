@@ -317,8 +317,8 @@ impl Timeline {
         self.tracks.len() - 1
     }
 
-    /// The first video track. Editing still assumes a single video track
-    /// until the ops take an explicit index (M4 step 2).
+    /// The first video track (the master; explicit-track edits use the `_on`
+    /// APIs).
     pub fn video_track(&self) -> Option<&Track> {
         self.video_tracks().next()
     }

@@ -350,7 +350,7 @@ pub enum Action {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         target: Option<TrimTarget>,
     },
-    /// Cut at `at` (`s`).
+    /// Cut at `at` (`c`).
     Split {
         /// 0-based track index.
         track: usize,

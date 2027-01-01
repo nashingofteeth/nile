@@ -220,7 +220,7 @@ checksum = "1c133bc6a41be0d194c306b5506d15e6feeea7b1d6604bd3f8310dfb2ca96486"
 
 [[package]]
 name = "clip-expert"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "clap",
  "nle-core",
@@ -264,7 +264,7 @@ dependencies = [
 
 [[package]]
 name = "course-expert"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "nle-core",
  "nle-expert-kit",
@@ -789,7 +789,7 @@ dependencies = [
 
 [[package]]
 name = "nile"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -807,7 +807,7 @@ dependencies = [
 
 [[package]]
 name = "nile-mcp"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "nle-core",
@@ -845,7 +845,7 @@ dependencies = [
 
 [[package]]
 name = "nle-core"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "num-rational",
  "serde",
@@ -856,7 +856,7 @@ dependencies = [
 
 [[package]]
 name = "nle-expert-kit"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "nle-core",
  "nle-protocol",
@@ -867,7 +867,7 @@ dependencies = [
 
 [[package]]
 name = "nle-ffmpeg"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "nle-core",
  "serde",
@@ -878,7 +878,7 @@ dependencies = [
 
 [[package]]
 name = "nle-protocol"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "nle-core",
  "serde",
@@ -888,7 +888,7 @@ dependencies = [
 
 [[package]]
 name = "nle-store"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "nle-core",
  "serde",

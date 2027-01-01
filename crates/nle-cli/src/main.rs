@@ -1,8 +1,7 @@
 //! nile (alias nle) — a terminal-native NLE.
 //!
-//! M2 status: interactive editor — TUI dashboard, mpv monitor, vim keys,
-//! instant EDL preview. Project file, media pool, timeline, and export
-//! landed in M0/M1.
+//! A TUI dashboard, mpv monitor, vim keys, CLI, protocol server and MCP
+//! bridges over one action catalog; FFmpeg handles decode, render and export.
 
 mod log;
 #[cfg(feature = "tui")]
@@ -43,8 +42,8 @@ mod cli;
 mod dispatch;
 
 /// Print a line, tolerating a closed consumer (`nile show | head`). Rust
-/// ignores `SIGPIPE`, so `say!` *panics* on the broken pipe; a Unix
-/// tool should just stop talking. Same syntax as `say!` — all CLI
+/// ignores `SIGPIPE`, so `println!` *panics* on the broken pipe; a Unix
+/// tool should just stop talking. Same syntax as `println!` — all CLI
 /// output goes through here. (A genuine write failure, e.g. a full disk,
 /// is swallowed too: the exit status stays the command's, not the
 /// terminal's.)

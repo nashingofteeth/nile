@@ -533,7 +533,7 @@ fn edits_preserve_per_clip_effects() {
     };
     let only = vec![eff.clone()];
 
-    // `s` — both halves of the split keep the effect.
+    // `c` — both halves of the split keep the effect.
     let mut p = fixture();
     set_effects(&mut p);
     let q = applied(&p, split(&p, 1.0).unwrap());

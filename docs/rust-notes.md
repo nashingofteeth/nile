@@ -27,8 +27,8 @@ list, read when the compiler or clippy pushes back.
   keeps the rest — but it still moves/clones the whole struct, so it is not a
   cheap patch.
 - A `macro_rules!` is only visible to modules declared **after** it in the
-  file; declare `mod cmd;` below the macros (and `pub(crate) use` the ones
-  siblings call).
+  file; either declare modules below the macros or `pub(crate) use` the macro
+  for path imports (as `say!`/`say_err!` do in `main.rs`).
 - A `#[cfg(test)]` helper's imports must be `#[cfg(test)]` too or `-D warnings` fails.
 - Validated newtypes (`TrackNo`, `SegmentId`, `SpeedPercent`, `SequenceCursor`) keep zero/reserved/percentage states off edit paths; construct via checked `new`/`parse`, convert via `index`/`get`/`rate`.
 - Two glob imports (`super::*` and `super::super::*`) make a same-named helper

@@ -47,9 +47,9 @@ expert starts and refuses a capability mismatch.
     "state": "experts/clip"
   },
   "inputs": ["brief", "project", "constraints", "taste"],
-  "outputs": ["intents", "cases", "runs", "artifacts"],
+  "outputs": ["intents", "cases", "runs", "artifacts", "certifications"],
   "models": { "miner": "configured", "judge": "configured" },
-  "acceptance": ["fixtures/show.edl", "experts/clip/fixtures/transcript.json"],
+  "acceptance": ["fixtures/show.edl", "experts/clip/fixtures/transcript.json", "experts/clip/tests/certify.rs"],
   "tests": ["cargo test -p clip-expert"]
 }
 ```
