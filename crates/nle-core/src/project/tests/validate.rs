@@ -190,6 +190,89 @@ fn validate_accepts_unique_segment_ids_across_tracks() {
     assert!(p.validate().is_ok(), "{:?}", p.validate());
 }
 
+/// A valid trailing fade on a track whose only clip ends at 1 s: side `a`
+/// matches the clip, side `b` is black at the timeline edge.
+fn fade_after_clip(id: u32, asset: u32) -> Segment {
+    Segment::Transition(Transition {
+        id,
+        dur: Seconds::from_integer(1),
+        kind: TransitionKind::Dissolve,
+        a: TransitionSource::Clip {
+            asset,
+            src_in: Seconds::from_integer(1),
+            src_out: Seconds::from_integer(2),
+            effects: Vec::new(),
+            owner: None,
+        },
+        b: TransitionSource::Black,
+    })
+}
+
+#[test]
+fn validate_rejects_a_clip_and_transition_sharing_an_id_across_tracks() {
+    let mut p = sample_project();
+    let asset = p.media[0].id;
+    p.timeline.tracks[0].segments = vec![Segment::Clip(Clip::new(
+        1,
+        asset,
+        Seconds::from_integer(0),
+        Seconds::from_integer(1),
+    ))];
+    p.timeline.tracks.push(Track::with_segments(
+        TrackKind::Video,
+        vec![
+            Segment::Clip(Clip::new(
+                5,
+                asset,
+                Seconds::from_integer(0),
+                Seconds::from_integer(1),
+            )),
+            fade_after_clip(1, asset),
+        ],
+    ));
+    assert!(matches!(
+        p.validate(),
+        Err(ProjectError::SegmentDuplicate(1, 1))
+    ));
+
+    // Unique ids satisfy validation and the full edit invariants: only the
+    // cross-track clip/transition collision is refused.
+    if let Segment::Transition(tr) = &mut p.timeline.tracks[1].segments[1] {
+        tr.id = 6;
+    }
+    assert!(p.validate().is_ok(), "{:?}", p.validate());
+    assert!(p.invariants().is_ok(), "{:?}", p.invariants());
+}
+
+#[test]
+fn validate_rejects_a_transition_id_shared_across_tracks() {
+    let mut p = sample_project();
+    let asset = p.media[0].id;
+    let clip = |id| {
+        Segment::Clip(Clip::new(
+            id,
+            asset,
+            Seconds::from_integer(0),
+            Seconds::from_integer(1),
+        ))
+    };
+    p.timeline.tracks[0].segments = vec![clip(1), fade_after_clip(2, asset)];
+    p.timeline.tracks.push(Track::with_segments(
+        TrackKind::Video,
+        vec![clip(3), fade_after_clip(2, asset)],
+    ));
+    assert!(matches!(
+        p.validate(),
+        Err(ProjectError::SegmentDuplicate(1, 2))
+    ));
+
+    if let Segment::Transition(tr) = &mut p.timeline.tracks[1].segments[1] {
+        tr.id = 4;
+    }
+    assert!(p.validate().is_ok(), "{:?}", p.validate());
+    assert!(p.invariants().is_ok(), "{:?}", p.invariants());
+}
+
 #[test]
 fn validate_refuses_a_negative_playhead() {
     // The stored playhead serializes as a rational string that `parse_rate`
