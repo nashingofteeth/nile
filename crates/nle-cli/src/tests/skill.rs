@@ -111,6 +111,9 @@ fn skill_documented_subcommands_are_real() {
                     continue;
                 };
                 if cmd.get_subcommands().next().is_none() {
+                    if matches!(verb.as_str(), "effect" | "transition") {
+                        check_positional_kind(name, &verb, after[verb.len()..].trim_start());
+                    }
                     continue;
                 }
                 let rest = after[verb.len()..].trim_start();
@@ -131,6 +134,40 @@ fn skill_documented_subcommands_are_real() {
             }
         }
     }
+}
+
+/// Positional-kind verbs (`effect crop`, `transition dissolve`) have no clap
+/// subcommands, so validate their kind through the same `:cmd` parser the
+/// CLI uses: a removed or invented kind must fail this guard.
+fn check_positional_kind(name: &str, verb: &str, rest: &str) {
+    if rest.starts_with('-') {
+        return;
+    }
+    let token: String = rest
+        .chars()
+        .take_while(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == '-')
+        .collect();
+    if token.is_empty() {
+        return;
+    }
+    let defaults = nle_core::action::ParseDefaults::default();
+    let parse = |extra: &[&str]| {
+        let mut args = vec![token.clone(), "--clip".to_string(), "1".to_string()];
+        if verb == "transition" {
+            args = vec![token.clone(), "--at".to_string(), "1".to_string()];
+        }
+        args.extend(extra.iter().map(|s| (*s).to_string()));
+        nle_core::action::parse_tokens(verb, args, &defaults).is_ok()
+    };
+    let valid = match verb {
+        "effect" => parse(&[]) || parse(&["--path", "mask.png"]),
+        "transition" => parse(&[]),
+        _ => true,
+    };
+    assert!(
+        valid,
+        "{name}: `nile {verb} {token}` is not a valid {verb} kind"
+    );
 }
 
 #[test]

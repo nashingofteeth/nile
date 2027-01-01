@@ -81,7 +81,9 @@ ignored (XDG spec; shell installer matches), and installed files set to 0644.
 Guards: `tests::skill::{skill_help_guidance_uses_valid_clap_form,
 skill_documented_subcommands_are_real, skill_effect_keying_is_one_key_per_call}`
 and `behaviour_skill::install_ignores_relative_xdg_config_home` plus mode
-asserts. Residual: shellcheck is not installed locally (CI runs it), the skill
+asserts; a review follow-up tightened the guard to validate positional kinds
+(`effect`, `transition`) through the `:cmd` parser and made the 0644 chmod
+best-effort on non-POSIX filesystems (`tolerate_chmod` test). Residual: shellcheck is not installed locally (CI runs it), the skill
 text is guarded for verb/reference/help/keying validity but not full semantic
 drift with future flag changes, and reinstall does not prune obsolete files
 from an existing skill directory. No project/history/protocol schema change.

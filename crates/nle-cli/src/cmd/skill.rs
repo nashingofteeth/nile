@@ -55,6 +55,26 @@ pub(crate) fn default_install_dir() -> Result<PathBuf> {
         .join(SKILL_NAME))
 }
 
+/// Chmod may be unsupported on exFAT/FAT/SMB mounts; keep the install working
+/// there instead of failing on a permission change the filesystem cannot do.
+#[cfg(unix)]
+fn tolerate_chmod(result: std::io::Result<()>, path: &Path) -> Result<()> {
+    match result {
+        Ok(()) => Ok(()),
+        Err(error)
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::Unsupported | std::io::ErrorKind::PermissionDenied
+            ) =>
+        {
+            Ok(())
+        }
+        Err(error) => {
+            Err(error).with_context(|| format!("setting permissions on {}", path.display()))
+        }
+    }
+}
+
 /// Write one bundled file through a sibling temp file and rename, creating
 /// parents. Re-running replaces the file atomically and is idempotent.
 fn install_file(root: &Path, relative: &str, content: &str) -> Result<()> {
@@ -70,9 +90,13 @@ fn install_file(root: &Path, relative: &str, content: &str) -> Result<()> {
         use std::os::unix::fs::PermissionsExt as _;
         // NamedTempFile is 0600; installed skill files are ordinary readable
         // docs (0644 like the repository copies), even for a shared --dir.
-        tmp.as_file()
-            .set_permissions(std::fs::Permissions::from_mode(0o644))
-            .with_context(|| format!("setting permissions on {}", path.display()))?;
+        // Filesystems without POSIX permissions may refuse chmod; that is
+        // best-effort like the state directory (`create_private_dir`).
+        tolerate_chmod(
+            tmp.as_file()
+                .set_permissions(std::fs::Permissions::from_mode(0o644)),
+            &path,
+        )?;
     }
     tmp.write_all(content.as_bytes())
         .with_context(|| format!("writing {}", path.display()))?;
@@ -159,6 +183,28 @@ mod tests {
                 "{name}: embedded skill text differs from disk"
             );
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn chmod_failures_on_non_posix_filesystems_are_tolerated() {
+        let path = Path::new("/tmp/skill");
+        for kind in [
+            std::io::ErrorKind::Unsupported,
+            std::io::ErrorKind::PermissionDenied,
+        ] {
+            tolerate_chmod(Err(std::io::Error::new(kind, "no chmod")), path)
+                .unwrap_or_else(|e| panic!("{kind:?} must be tolerated: {e}"));
+        }
+        let other = tolerate_chmod(
+            Err(std::io::Error::new(
+                std::io::ErrorKind::StorageFull,
+                "disk full",
+            )),
+            path,
+        )
+        .expect_err("real errors still propagate");
+        assert!(format!("{other:#}").contains("disk full"), "{other:#}");
     }
 
     #[test]
