@@ -2164,7 +2164,7 @@ id = "PITFALLS.otio.008"
 statement = "OTIO ranges are timecode-absolute and resolve against the sequence rate."
 kind = "enforced"
 doc = "docs/pitfalls/otio.md#export-resolve"
-enforced_by = ["test:crates/nle-core/src/otio_export/tests.rs::relative_asset_paths_resolve_against_media_base", "test:crates/nle-ffmpeg/src/probe.rs::reads_an_embedded_video_start_timecode", "test:crates/nle-cli/tests/behaviour_export_otio.rs::export_otio_offsets_ranges_by_the_media_start_timecode", "test:crates/nle-core/src/otio/tests.rs::refuses_a_zero_media_rate"]
+enforced_by = ["test:crates/nle-core/src/otio_export/tests.rs::relative_asset_paths_resolve_against_media_base", "test:crates/nle-ffmpeg/src/probe.rs::reads_an_embedded_video_start_timecode", "test:crates/nle-cli/tests/behaviour_export_otio_paths.rs::export_otio_offsets_ranges_by_the_media_start_timecode", "test:crates/nle-core/src/otio/tests.rs::refuses_a_zero_media_rate"]
 
 [[rule]]
 id = "PITFALLS.otio.009"

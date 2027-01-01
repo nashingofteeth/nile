@@ -209,6 +209,24 @@ class StandardsMaintenanceContract(unittest.TestCase):
         jobs = read("crates/nle-cli/src/jobs/render.rs")
         self.assertIn('"job #{} report not written: {e}"', jobs)
 
+    def test_atem_doc_guards_resolve_to_atem_tests(self):
+        doc = read("docs/pitfalls/atem.md")
+        self.assertIn("Guards:", doc)
+        guards = doc.split("Guards:", 1)[1]
+        refs = re.findall(r"`([^`]+)`", guards)
+        paths = [ref for ref in refs if ref.endswith(".rs") or "*" in ref]
+        self.assertTrue(paths, "atem.md must cite guard files")
+        for rel in paths:
+            self.assertNotIn("*", rel, f"atem.md guard must name real files: {rel}")
+            target = ROOT / rel
+            self.assertTrue(target.is_file(), f"atem.md guard {rel} does not exist")
+            text = target.read_text()
+            self.assertTrue(
+                "atem" in rel.lower() or re.search(r"atem", text, re.I),
+                f"atem.md guard {rel} is not an ATEM test file",
+            )
+            self.assertIn("#[test]", text, f"atem.md guard {rel} has no tests")
+
     def test_text_doc_matches_trim_and_validation_rules(self):
         doc = read("docs/pitfalls/text.md")
         self.assertNotIn("trim clamps to one frame and ripples", doc)
