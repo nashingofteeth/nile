@@ -9,9 +9,10 @@ blocked-by:
 
 ## Context
 The S10 audit of the monitor/composite/proxy-window path found five gaps:
-F1.1 long proxy-required Text (and Adjustment) segments were treated atomically
-by the window planner guard `!matches!(seg, Clip(_))`, so a 20 s title became
-one unbounded proxy render even though `trim_segment` slices both; F1.2 `run`
+F1.1 long proxy-required Text segments were treated atomically by the window
+planner guard `!matches!(seg, Clip(_))`, so a 20 s title became one unbounded
+proxy render even though `trim_segment` slices text (Adjustment already became
+a Mix span and was split as a composite span; the guard now covers both); F1.2 `run`
 only announced Ready for focus raw/gap or rendered proxy units, leaving raw/gap
 units away from focus out of `preview_ready` after Done so `still_target` /
 `needs_stream` treated paused raw playback as uncovered; F1.3 the mpv IPC
@@ -23,11 +24,11 @@ the second master and the second no `audio-add`; and F1.5
 relies on `--no-terminal` instead.
 
 ## Acceptance
-- [x] F1.1: long proxy-required Text/Adjustment segments split into bounded
-      windows through `split_for`/`trim_segment`; guard
-      `a_long_text_and_adjustment_proxies_are_windowed` in
+- [x] F1.1: long proxy-required Text segments split into bounded windows
+      through `split_for`/`trim_segment` (Adjustment Mix spans were already
+      windowed); guard `a_long_text_and_adjustment_proxies_are_windowed` in
       `crates/nle-cli/src/preview/tests/windows.rs` shows 20 s text becomes
-      multiple <=6 s windows.
+      multiple <=6 s windows and confirms the adjustment span too.
 - [x] F1.2: every raw/gap unit is announced ready alongside rendered ranges
       and `preview_ready` covers raw windows after Done; guard
       `a_finished_proxy_build_leaves_raw_windows_ready` in
@@ -44,11 +45,12 @@ relies on `--no-terminal` instead.
       standards/tickets/diff checks pass; quick gate passes.
 
 ## Plan
-- Only transitions stay atomic in `plan_focus`; split Text and Adjustment
-  through `split_for` and build their window segments with `trim_segment` like
-  clips. Rust concept: replace a negative `!matches!(Clip)` guard with an
-  explicit `Transition` arm so new segment variants default to the sliced
-  path rather than silently becoming unbounded renders.
+- Only transitions stay atomic in `plan_focus`; split Text segment windows
+  through `split_for`/`trim_segment` like clips (Adjustment already arrives as
+  a Mix span and splits through `split_for`). Rust concept: replace a negative
+  `!matches!(Clip)` guard with an explicit `Transition` arm so new segment
+  variants default to the sliced path rather than silently becoming unbounded
+  renders.
 - In `windows::run`, assemble the placeholder EDL once and emit Ready for
   every render-free raw/gap unit range before the render loop, then emit
   rendered ranges as each window finishes. Keep focus raw early handover and
@@ -74,13 +76,13 @@ relies on `--no-terminal` instead.
   `d03dec64` (cargo fmt), `bcfef58a` (keep unscoped composite builds off
   the placeholder EDL), plus this ticket-close commit.
 - F1.1: `plan_focus` now keeps only `Segment::Transition` atomic; proxy
-  Text and Adjustment windows are split with `split_for` and sliced with
-  `trim_segment` like clips. Rust concept: an explicit Transition match
-  arm replaces the negative `!matches!(Clip)` guard so new segment
+  Text segment windows are split with `split_for` and sliced with
+  `trim_segment` like clips. Adjustment already forced a Mix span and split
+  through `split_for` before this change; the guard confirms both still
+  produce [0,6),[6,12),[12,18),[18,20). Rust concept: an explicit Transition
+  match arm replaces the negative `!matches!(Clip)` guard so new segment
   variants default to bounded windows. Guard:
-  `preview/tests/windows.rs::a_long_text_and_adjustment_proxies_are_windowed`
-  (20 s text yields [0,6),[6,12),[12,18),[18,20) and a 20 s adjustment
-  span splits the same way).
+  `preview/tests/windows.rs::a_long_text_and_adjustment_proxies_are_windowed`.
 - F1.2: scoped `windows::run` assembles the placeholder EDL once, merges
   touching render-free units and announces them Ready before rendering,
   then announces each rendered window; after Done `preview_ready` covers
@@ -118,3 +120,36 @@ relies on `--no-terminal` instead.
   `scripts/standards-boundaries.sh`, `scripts/tickets.sh check` and
   `git diff --check` all passed.
 - Quick gate (`scripts/check.sh --quick`): 5,116 passed, 0 failed, 0 ignored.
+
+### Review follow-ups
+- F01.1 (bug): real mpv v0.42 emits no `file-loaded` for a failed load and
+  only one `file-loaded` for back-to-back superseded loadfiles, so popping the
+  audio FIFO only on `file-loaded` left stale entries for the next successful
+  load. `loadfile` now carries a `request_id`; the success response's
+  `playlist_entry_id` binds the pending master, `start-file` tracks the
+  current entry, `file-loaded` consumes it, and `end-file` drops a failed or
+  superseded entry (unattached entries are cleared on `file-loaded`/start).
+  Reader/parser/load state moved to `crates/nle-cli/src/mpv/ipc.rs` to keep
+  `mpv.rs` under its 800-code-line budget. Updated guard:
+  `mpv.rs::tests::a_failed_or_superseded_load_does_not_misalign_the_audio_queue`
+  covers failed (no `file-loaded`), plain `None` after a failed load, backing
+  up unattached entries, rapid superseded loads, and the next load; existing
+  `a_second_load_before_file_loaded_keeps_its_audio` now uses realistic
+  response/start/file-loaded events. `docs/pitfalls/mpv-ffmpeg.md` corrects
+  the file-loaded premise.
+- F02 (drift): `docs/pitfalls/text.md` now says card/base text splits into
+  bounded <=6 s proxy windows like clips.
+- F03 (drift): `docs/standards.toml` PITFALLS.mpv-ffmpeg.001 names
+  `--no-terminal` and cites `spawn_args_ignore_user_config`; .005 statement
+  and `enforced_by` cover state reset plus pending-audio guards; .015 and
+  PITFALLS.text.007 cite `a_long_text_and_adjustment_proxies_are_windowed`.
+- Review verification observed: `mpv::tests` 11 passed, `preview::tests` 48
+  passed, `tui::tests` 508 passed; `cargo clippy -p nile --all-targets -- -D
+  warnings`, `cargo check --no-default-features`, `RUSTDOCFLAGS="-D warnings"
+  cargo doc -p nile --no-deps`, `cargo fmt --all -- --check`,
+  `scripts/line-budget.sh` (mpv.rs 799, mpv/ipc.rs 185),
+  `scripts/complexity-budget.sh`, `scripts/doc-budget.sh`,
+  `scripts/standards.sh`, `scripts/standards-boundaries.sh`,
+  `scripts/tickets.sh check`, `git diff --check` and the 41-test standards
+  maintenance contract all passed. Quick gate (`scripts/check.sh --quick`)
+  was not rerun per follow-up instruction; primary reruns it.
