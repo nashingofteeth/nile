@@ -119,6 +119,8 @@ The 2026-12-31 S01 audit found five session/model coupling and safety issues:
   aliases and aliased `Document`/`EditOp`; the import/action scan is now
   token-based on a `source_tokens` stream (whitespace/newline/`::`-spacing and
   brace-group `self as` aliases included), with fixtures for each and a
-  negative fixture for allowed `EditError as E`.
+  negative fixture for allowed `EditError as E`; further pass handles braced
+  wildcard imports, module function-item references/parenthesized calls, and
+  `extern crate nle_core as` alias chains.
 - Quick gate (`scripts/check.sh --quick`): 5,171 passed, 0 failed, 0 ignored
   (pre-review and post-review-fix rerun).

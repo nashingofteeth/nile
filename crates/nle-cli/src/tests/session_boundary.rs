@@ -318,7 +318,9 @@ fn brace_items(tokens: &[String], open: usize) -> (Vec<String>, usize) {
             "}" => {
                 depth -= 1;
                 if depth == 0 {
-                    if let Some(name) = item_name(&tokens[start..j]) {
+                    if tokens[start..j].iter().any(|token| token == "*") {
+                        names.push("*".to_string());
+                    } else if let Some(name) = item_name(&tokens[start..j]) {
                         names.push(name);
                     }
                     close = j;
@@ -326,7 +328,9 @@ fn brace_items(tokens: &[String], open: usize) -> (Vec<String>, usize) {
                 }
             }
             "," if depth == 1 => {
-                if let Some(name) = item_name(&tokens[start..j]) {
+                if tokens[start..j].iter().any(|token| token == "*") {
+                    names.push("*".to_string());
+                } else if let Some(name) = item_name(&tokens[start..j]) {
                     names.push(name);
                 }
                 start = j + 1;
@@ -367,7 +371,9 @@ fn scan_token_boundary(code: &str, rel: &str, allowed_edit: &[&str]) -> Vec<Stri
                 Some("{") => {
                     let (names, close) = brace_items(&tokens, i + 2);
                     for name in names {
-                        if name != "self" {
+                        if name == "*" {
+                            violations.push(format!("{rel}: direct edit::*"));
+                        } else if name != "self" {
                             check_edit(&name, &mut violations);
                         }
                     }
@@ -382,7 +388,10 @@ fn scan_token_boundary(code: &str, rel: &str, allowed_edit: &[&str]) -> Vec<Stri
         }
         if tok == "edit"
             && next == Some(".")
-            && tokens.get(i + 3).map(String::as_str) == Some("(")
+            && i.checked_sub(1)
+                .and_then(|prev| tokens.get(prev))
+                .map(String::as_str)
+                != Some(".")
             && let Some(name) = tokens.get(i + 2)
         {
             check_edit(name, &mut violations);
@@ -398,7 +407,7 @@ fn scan_token_boundary(code: &str, rel: &str, allowed_edit: &[&str]) -> Vec<Stri
                 }
                 Some("{") => {
                     let (names, close) = brace_items(&tokens, i + 2);
-                    if names.iter().any(|name| name == "run_action") {
+                    if names.iter().any(|name| name == "run_action" || name == "*") {
                         violations.push(format!("{rel}: direct action::run_action"));
                     }
                     i = close.saturating_add(1);
@@ -427,6 +436,12 @@ fn scan_token_boundary(code: &str, rel: &str, allowed_edit: &[&str]) -> Vec<Stri
     let forbidden_aliases = ["edit", "action", "Document", "EditOp", "nle_core"];
     let mut at = 0;
     while at < tokens.len() {
+        if tokens[at] == "extern"
+            && tokens.get(at + 1).map(String::as_str) == Some("crate")
+            && tokens.get(at + 2).map(String::as_str) == Some("nle_core")
+        {
+            violations.push(format!("{rel}: aliased core import (nle_core)"));
+        }
         if tokens[at] == "use" {
             let mut end = at + 1;
             while end < tokens.len() && tokens[end] != ";" {
@@ -683,6 +698,26 @@ fn the_session_boundary_guard_catches_direct_core_mutations_and_queries() {
         (
             "nle_core crate alias",
             "use nle_core as nc; fn f() { nc::action::run_action(&mut p, &mut h, &mut None, a, 0.0); }",
+        ),
+        (
+            "braced wildcard edit import",
+            "use nle_core::edit::{*}; fn f() { delete_under(&p, 0.0); }",
+        ),
+        (
+            "braced wildcard action import",
+            "use nle_core::action::{*}; fn f() { run_action(&mut p, &mut h, &mut None, a, 0.0); }",
+        ),
+        (
+            "edit function item reference",
+            "use nle_core::edit; fn f() { let g = edit.delete_under; }",
+        ),
+        (
+            "parenthesized edit module call",
+            "use nle_core::edit; fn f() { (edit.delete_under)(&p, 0.0); }",
+        ),
+        (
+            "extern crate alias chain",
+            "extern crate nle_core as nc; use nc::edit as e; fn f() { e.delete_under(&p, 0.0); }",
         ),
     ] {
         let violations = scan_sources(&[("cmd/fake.rs".to_string(), source.to_string())]);
