@@ -35,6 +35,49 @@ fn refused_on_load(p: &Project, needle: &str) {
     );
 }
 
+fn assert_segment_duplicate_on_load(p: &Project, id: u32) {
+    let refused = |p: &Project| {
+        matches!(
+            p.validate(),
+            Err(ProjectError::SegmentDuplicate(1, seg)) if seg == id
+        )
+    };
+    assert!(refused(p), "validate: {:?}", p.validate());
+    let loaded: Project = serde_json::from_str(&serde_json::to_string(p).unwrap()).unwrap();
+    assert!(refused(&loaded), "round-trip: {:?}", loaded.validate());
+}
+
+#[test]
+fn a_text_sharing_a_segment_id_is_refused_on_load() {
+    let mut with_clip = sample_project();
+    with_clip
+        .timeline
+        .video_track_mut()
+        .unwrap()
+        .segments
+        .push(Segment::Text(TextSegment {
+            id: 1,
+            duration: Seconds::from_integer(1),
+            text: "Hi".into(),
+            style: TextStyle::default(),
+        }));
+    assert_segment_duplicate_on_load(&with_clip, 1);
+
+    let mut with_text = text_project(TextStyle::default(), "A", Seconds::from_integer(1));
+    with_text
+        .timeline
+        .video_track_mut()
+        .unwrap()
+        .segments
+        .push(Segment::Text(TextSegment {
+            id: 1,
+            duration: Seconds::from_integer(1),
+            text: "B".into(),
+            style: TextStyle::default(),
+        }));
+    assert_segment_duplicate_on_load(&with_text, 1);
+}
+
 #[test]
 fn invalid_text_segments_are_refused_on_load() {
     let style = || TextStyle {
