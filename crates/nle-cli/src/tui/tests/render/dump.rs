@@ -250,3 +250,31 @@ fn the_dump_refuses_a_corrupt_history_sidecar() {
     let err = dump(Project::load(&path).unwrap(), path, (40, 8), "").unwrap_err();
     assert!(format!("{err:#}").contains("loading history"), "{err:#}");
 }
+
+#[test]
+fn the_dump_starts_at_the_stored_playhead() {
+    let path = temp_project_path("dump-playhead");
+    let mut p = asset_project();
+    p.playhead = Seconds::new(3, 2); // 1.5 s, frame 45 at 30 fps
+    p.save(&path).unwrap();
+
+    let out = dump(Project::load(&path).unwrap(), path, (40, 8), "").unwrap();
+    assert!(
+        out.contains("playhead: 1.5 s (f45)"),
+        "the dump reports the stored cursor:\n{out}"
+    );
+    // The timeline marker row (one track, no gutter) draws the playhead at
+    // the same quantized column as the live loop.
+    let x = 1 + marker_col(1.5, 7.0, 38) as usize;
+    let grid: Vec<&str> = out
+        .lines()
+        .skip_while(|line| *line != "=== grid 40x8 ===")
+        .skip(4)
+        .take(8)
+        .collect();
+    let marker = grid.iter().any(|line| line.chars().nth(4 + x) == Some('▏'));
+    assert!(
+        marker,
+        "the rendered grid marks the stored playhead at x={x}:\n{out}"
+    );
+}

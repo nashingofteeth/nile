@@ -1,7 +1,7 @@
 use super::super::motion::{
-    TimelineView, Viewport, cut_points, fmt_timecode, marker_col, next_clip_start, next_cut,
-    next_gap_start, on_boundary, prev_clip_start, prev_cut, prev_gap_start, snap_to_cut,
-    truncate_label,
+    TimelineView, Viewport, cut_points, display_width, fmt_timecode, marker_col, next_clip_start,
+    next_cut, next_gap_start, on_boundary, prev_clip_start, prev_cut, prev_gap_start, snap_to_cut,
+    split_at_col, truncate_label,
 };
 use super::super::panels::timeline::{TRACK_GUTTER_W, render_timeline};
 use super::super::view_state;
@@ -535,4 +535,41 @@ fn label_truncation_and_padding() {
     assert_eq!(truncate_label("red.mp4", 10), " red.mp4  ");
     assert_eq!(truncate_label("very-long-name.mp4", 8), "very-lon");
     assert_eq!(truncate_label("ab", 2), "ab");
+    // Wide glyphs occupy two cells and are never cut in half.
+    assert_eq!(truncate_label("日本", 6), " 日本 ");
+    assert_eq!(truncate_label("日", 2), "日");
+    assert_eq!(truncate_label("日本語", 5), "日本 ");
+    assert_eq!(display_width("日本語"), 6);
+}
+
+#[test]
+fn split_at_col_over_a_wide_glyph_preserves_cells() {
+    // off inside the first and second cell of a two-cell glyph.
+    assert_eq!(
+        split_at_col("日本語", 2),
+        ("日".to_string(), " 語".to_string())
+    );
+    assert_eq!(
+        split_at_col("日本語", 3),
+        ("日 ".to_string(), "語".to_string())
+    );
+    // Every offset keeps the exact cell counts on both sides of the marker.
+    for off in 0..6 {
+        let (before, after) = split_at_col("日本語", off);
+        assert_eq!(display_width(&before), off, "before off={off}: {before:?}");
+        assert_eq!(display_width(&after), 5 - off, "after off={off}: {after:?}");
+    }
+    // Row start and beyond-the-end offsets leave no phantom cells.
+    assert_eq!(
+        split_at_col("日本語", 0),
+        (String::new(), " 本語".to_string())
+    );
+    assert_eq!(
+        split_at_col("日本語", 6),
+        ("日本語".to_string(), String::new())
+    );
+    assert_eq!(
+        split_at_col("日本語", 9),
+        ("日本語".to_string(), String::new())
+    );
 }

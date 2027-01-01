@@ -177,6 +177,9 @@ pub(crate) fn dump_with_dir(
         .save(&copy)
         .with_context(|| format!("saving the dump copy at {}", copy.display()))?;
     let mut app = App::new(copy_project, copy);
+    // Open where `nile seek` (or the last session) left the playhead, just
+    // like the live loop; restored viewport state must not hide its marker.
+    app.playhead = secs(&app.project.playhead);
     // Bring the session state along (undo depth, the register) so the dump
     // shows the same thing. Read the source sidecars directly — not
     // `Histories::load_project`, whose legacy migration would write — and let

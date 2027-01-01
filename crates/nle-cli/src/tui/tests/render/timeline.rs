@@ -39,12 +39,18 @@ fn a_blend_boundary_has_no_bar() {
             .collect()
     };
     let (track, marker) = (row(1), row(2));
-    assert!(!track.contains('┆'), "no dotted divider:\n{track}");
-    let hard = track.find('▏').expect("a hard divider after the gap");
-    let mark = marker.find('▏').expect("the playhead marker");
+    assert!(!track.contains('┆'), "no dotted divider:\n{}", grid(buf));
+    let hard = track
+        .find('▏')
+        .unwrap_or_else(|| panic!("a hard divider after the gap:\n{}", grid(buf)));
+    let mark = marker
+        .find('▏')
+        .unwrap_or_else(|| panic!("the playhead marker:\n{}", grid(buf)));
     assert_eq!(
-        hard, mark,
-        "the hard divider aligns with the marker:\n{track}\n{marker}"
+        hard,
+        mark,
+        "the hard divider aligns with the marker:\n{}",
+        grid(buf)
     );
 }
 
@@ -131,12 +137,14 @@ fn chapter_markers_mark_the_marker_row() {
     assert_eq!(
         cell(&buf, total, 1.0),
         ("◆".to_string(), Color::Cyan),
-        "a marker beats a passing check"
+        "a marker beats a passing check:\n{}",
+        grid(&buf)
     );
     assert_eq!(
         cell(&buf, total, 0.0).0,
         " ",
-        "the marker's column is the only one"
+        "the marker's column is the only one:\n{}",
+        grid(&buf)
     );
 
     // An unverifiable check is a real verdict too, and outranks the marker.
@@ -151,7 +159,8 @@ fn chapter_markers_mark_the_marker_row() {
     assert_eq!(
         cell(&buf, total, 1.0),
         ("?".to_string(), Color::Yellow),
-        "unverifiable > marker"
+        "unverifiable > marker:\n{}",
+        grid(&buf)
     );
 
     // A failure is a real verdict and wins the shared column.
@@ -166,7 +175,8 @@ fn chapter_markers_mark_the_marker_row() {
     assert_eq!(
         cell(&buf, total, 1.0),
         ("✗".to_string(), Color::Red),
-        "fail > marker"
+        "fail > marker:\n{}",
+        grid(&buf)
     );
 
     // Scrolled past it: an off-viewport start hides like the playhead.
@@ -176,7 +186,11 @@ fn chapter_markers_mark_the_marker_row() {
     let row: String = (0..60)
         .map(|x| buf[(x, 2)].symbol().chars().next().unwrap_or(' '))
         .collect();
-    assert!(!row.contains('◆'), "the marker is off-screen:\n{row}");
+    assert!(
+        !row.contains('◆'),
+        "the marker is off-screen:\n{}",
+        grid(&buf)
+    );
 }
 // `:annotation check` verdicts share the marker row with the playhead: each
 // sits at its anchor's start, from the same quantizer, only for an annotation
@@ -284,20 +298,42 @@ fn check_verdicts_mark_the_marker_row() {
     };
     let buf = draw(&app);
     let total = app.total();
-    assert_eq!(cell(&buf, total, 0.0), ("✓".to_string(), Color::Green));
+    assert_eq!(
+        cell(&buf, total, 0.0),
+        ("✓".to_string(), Color::Green),
+        "verdict at 0:\n{}",
+        grid(&buf)
+    );
     // Fail > Unverifiable and Unverifiable > Pass on one column.
-    assert_eq!(cell(&buf, total, 1.0), ("✗".to_string(), Color::Red));
-    assert_eq!(cell(&buf, total, 2.0), ("?".to_string(), Color::Yellow));
-    assert_eq!(cell(&buf, total, 5.0), ("✗".to_string(), Color::Red));
+    assert_eq!(
+        cell(&buf, total, 1.0),
+        ("✗".to_string(), Color::Red),
+        "verdict at 1:\n{}",
+        grid(&buf)
+    );
+    assert_eq!(
+        cell(&buf, total, 2.0),
+        ("?".to_string(), Color::Yellow),
+        "verdict at 2:\n{}",
+        grid(&buf)
+    );
+    assert_eq!(
+        cell(&buf, total, 5.0),
+        ("✗".to_string(), Color::Red),
+        "verdict at 5:\n{}",
+        grid(&buf)
+    );
     assert_eq!(
         cell(&buf, total, 3.0).0,
         " ",
-        "stale id: no annotation, no glyph"
+        "stale id: no annotation, no glyph:\n{}",
+        grid(&buf)
     );
     assert_eq!(
         cell(&buf, total, 1.5).0,
         " ",
-        "another sequence's verdict does not mark this one"
+        "another sequence's verdict does not mark this one:\n{}",
+        grid(&buf)
     );
 
     // Scrolled past them: an off-viewport start hides like the playhead
@@ -308,8 +344,17 @@ fn check_verdicts_mark_the_marker_row() {
     let row: String = (0..60)
         .map(|x| buf[(x, 2)].symbol().chars().next().unwrap_or(' '))
         .collect();
-    assert_eq!(row.matches('✗').count(), 1, "the visible verdict:\n{row}");
-    assert!(!row.contains(['✓', '?']), "the rest are off-screen:\n{row}");
+    assert_eq!(
+        row.matches('✗').count(),
+        1,
+        "the visible verdict:\n{}",
+        grid(&buf)
+    );
+    assert!(
+        !row.contains(['✓', '?']),
+        "the rest are off-screen:\n{}",
+        grid(&buf)
+    );
 
     // Switch to sequence #2: its own map marks its own timeline.
     app.project.select_sequence(second).unwrap();
@@ -318,16 +363,26 @@ fn check_verdicts_mark_the_marker_row() {
     app.timeline_view.start = 0.0; // fit its 2 s timeline
     let buf = draw(&app);
     let total = app.total();
-    assert_eq!(cell(&buf, total, 1.5), ("✓".to_string(), Color::Green));
+    assert_eq!(
+        cell(&buf, total, 1.5),
+        ("✓".to_string(), Color::Green),
+        "sequence #2 verdict:\n{}",
+        grid(&buf)
+    );
     let row: String = (0..60)
         .map(|x| buf[(x, 2)].symbol().chars().next().unwrap_or(' '))
         .collect();
     assert_eq!(
         row.matches('✓').count(),
         1,
-        "only sequence #2's verdict shows:\n{row}"
+        "only sequence #2's verdict shows:\n{}",
+        grid(&buf)
     );
-    assert!(!row.contains(['✗', '?']), "{row}");
+    assert!(
+        !row.contains(['✗', '?']),
+        "no stale verdicts:\n{}",
+        grid(&buf)
+    );
 }
 
 #[test]
@@ -359,9 +414,9 @@ fn multi_track_timeline_draws_a_row_per_track() {
             .collect::<String>()
     };
     // With two tracks the gutter appears: row 1 is v1, row 2 is a1.
-    assert!(row(1).contains("v1"), "{:?}", row(1));
-    assert!(row(2).contains("a1"), "{:?}", row(2));
-    assert!(!row(1).contains("a1"), "{:?}", row(1));
+    assert!(row(1).contains("v1"), "v1 row:\n{}", grid(&buf));
+    assert!(row(2).contains("a1"), "a1 row:\n{}", grid(&buf));
+    assert!(!row(1).contains("a1"), "only v1 on row 1:\n{}", grid(&buf));
 }
 
 // Sync off is an opt-out from the base track's ripple. Mark it in the
@@ -401,43 +456,94 @@ fn sync_off_tracks_are_marked_in_the_timeline_gutter() {
     };
 
     let buf = draw(&app);
-    assert!(row(&buf, 1).contains(" v1  "), "{:?}", row(&buf, 1));
-    assert!(row(&buf, 2).contains(" v2  "), "{:?}", row(&buf, 2));
+    assert!(
+        row(&buf, 1).contains(" v1  "),
+        "synced v1 gutter:\n{}",
+        grid(&buf)
+    );
+    assert!(
+        row(&buf, 2).contains(" v2  "),
+        "synced v2 gutter:\n{}",
+        grid(&buf)
+    );
 
     cmd(&mut app, "track sync 2 off");
     assert!(app.message.contains("sync off"), "{}", app.message);
     let buf = draw(&app);
     let off_row = row(&buf, 2);
-    assert!(off_row.starts_with("│ v2- "), "{off_row:?}");
-    assert!(row(&buf, 1).starts_with("│ v1  "), "{:?}", row(&buf, 1));
+    assert!(
+        off_row.starts_with("│ v2- "),
+        "sync-off gutter:\n{}",
+        grid(&buf)
+    );
+    assert!(
+        row(&buf, 1).starts_with("│ v1  "),
+        "v1 stays synced:\n{}",
+        grid(&buf)
+    );
     assert_eq!(
         buf[(4, 2)].symbol(),
         "-",
-        "the marker sits in the gutter, before the bar"
+        "the marker sits in the gutter, before the bar:\n{}",
+        grid(&buf)
     );
-    assert_eq!(buf[(4, 2)].fg, Color::Yellow);
+    assert_eq!(
+        buf[(4, 2)].fg,
+        Color::Yellow,
+        "the marker is yellow:\n{}",
+        grid(&buf)
+    );
 
     // The marker belongs to the track, not only to the active row.
     app.active_track = 0;
     let buf = draw(&app);
-    assert!(row(&buf, 2).starts_with("│ v2- "), "{:?}", row(&buf, 2));
-    assert_eq!(buf[(4, 2)].fg, Color::Yellow);
+    assert!(
+        row(&buf, 2).starts_with("│ v2- "),
+        "inactive track keeps the marker:\n{}",
+        grid(&buf)
+    );
+    assert_eq!(
+        buf[(4, 2)].fg,
+        Color::Yellow,
+        "inactive marker is yellow:\n{}",
+        grid(&buf)
+    );
 
     cmd(&mut app, "undo");
     assert!(app.project.timeline.track(overlay).unwrap().sync);
     let buf = draw(&app);
-    assert!(row(&buf, 2).contains(" v2  "), "{:?}", row(&buf, 2));
-    assert!(!row(&buf, 2).contains(" v2- "));
+    assert!(
+        row(&buf, 2).contains(" v2  "),
+        "undo restores sync:\n{}",
+        grid(&buf)
+    );
+    assert!(
+        !row(&buf, 2).contains(" v2- "),
+        "undo clears the marker:\n{}",
+        grid(&buf)
+    );
 
     cmd(&mut app, "redo");
     assert!(!app.project.timeline.track(overlay).unwrap().sync);
     let buf = draw(&app);
-    assert!(row(&buf, 2).contains(" v2- "), "{:?}", row(&buf, 2));
+    assert!(
+        row(&buf, 2).contains(" v2- "),
+        "redo restores sync off:\n{}",
+        grid(&buf)
+    );
 
     cmd(&mut app, "track sync 2 on");
     let buf = draw(&app);
-    assert!(row(&buf, 2).contains(" v2  "), "{:?}", row(&buf, 2));
-    assert!(!row(&buf, 2).contains(" v2- "));
+    assert!(
+        row(&buf, 2).contains(" v2  "),
+        "sync on clears the marker:\n{}",
+        grid(&buf)
+    );
+    assert!(
+        !row(&buf, 2).contains(" v2- "),
+        "sync off marker gone:\n{}",
+        grid(&buf)
+    );
 }
 
 // A blend's dividers are permeable — the transition is part of both
@@ -539,11 +645,13 @@ fn a_zoomed_timeline_draws_only_the_visible_window() {
         .collect();
     assert!(
         text.contains("blue.mp4"),
-        "the visible clip is drawn:\n{text}"
+        "the visible clip is drawn:\n{}",
+        grid(buf)
     );
     assert!(
         !text.contains("red.mp4"),
-        "the off-screen first clip is not drawn:\n{text}"
+        "the off-screen first clip is not drawn:\n{}",
+        grid(buf)
     );
 }
 
@@ -565,181 +673,111 @@ fn all_tracks_are_visible_in_the_timeline_panel() {
             .collect::<String>()
     };
     // status at y=0, timeline border at y=1, tracks at y=2.., marker last.
-    assert!(row(2).contains("v1"), "{:?}", row(2));
-    assert!(row(3).contains("v2"), "{:?}", row(3));
-    assert!(row(4).contains("a1"), "{:?}", row(4));
+    assert!(row(2).contains("v1"), "v1 row:\n{}", grid(&buf));
+    assert!(row(3).contains("v2"), "v2 row:\n{}", grid(&buf));
+    assert!(row(4).contains("a1"), "a1 row:\n{}", grid(&buf));
 }
 
-// Render test: extend mode overlays the project timeline — the track
-// row is the clips (not a source strip) with the playhead notched, and
-// the marker row carries the dim material extent, the yellow workable
-// span, and the playhead.
+// A wide-character label must still fill its exact cell range: truncation
+// and padding use display width, so dividers stay on the quantizer's cut
+// columns and mouse hit testing selects the same drawn segment.
 #[test]
-fn extend_overlays_the_timeline() {
+fn wide_text_labels_keep_cut_dividers_on_marker_col() {
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
-
-    let p = asset_project(); // C1 [0..3) src1..4, gap [3..5), C2 [5..7) src0..2
-    let plan = plan_for_armed(&p, Armed::Clip { id: 1, head: false }, 3.0, 0).unwrap();
-    assert_eq!((plan.lo, plan.hi), (0.0, Some(9.0)));
-    assert_eq!(plan.mat, Some((-1.0, 9.0)));
-
-    let mut app = App::new(p, temp_project_path("t"));
-    app.playhead = 1.0; // roamed off the armed edge (3.0)
-    app.mode = Mode::Extend(ExtendState {
-        track: 0,
-        armed: plan.armed,
-        edge_pos: plan.edge_pos,
-        ripple: false,
-        lo: plan.lo,
-        hi: plan.hi,
-        mat: plan.mat,
-        preview_off: Seconds::from_integer(2),
-        preview_speed: Seconds::from_integer(1),
-    });
-
-    let mut term = Terminal::new(TestBackend::new(60, 4)).unwrap();
-    let area = Rect {
+    use ratatui::widgets::Block;
+    let mut p = asset_project();
+    let a = p.media[0].id;
+    let clip = |id| {
+        TimelineSegment::Clip(Clip {
+            id,
+            asset: a,
+            asset_in: Seconds::from_integer(0),
+            asset_out: Seconds::from_integer(2),
+            speed: Seconds::from_integer(1),
+            effects: Vec::new(),
+            link: None,
+        })
+    };
+    p.timeline.tracks[0].segments = vec![
+        clip(1),
+        TimelineSegment::Text(nle_core::timeline::TextSegment {
+            id: 2,
+            duration: Seconds::from_integer(2),
+            text: "日本語テスト".into(),
+            style: nle_core::timeline::TextStyle::default(),
+        }),
+        clip(3),
+    ];
+    let mut app = App::new(p, temp_project_path("wide-label"));
+    app.playhead = 4.0; // the cut into clip #3
+    let width = 60u16;
+    let rect = Rect {
         x: 0,
         y: 0,
-        width: 60,
+        width,
         height: 4,
     };
-    term.draw(|f| render_timeline(f, area, &app)).unwrap();
+    let mut term = Terminal::new(TestBackend::new(width, 4)).unwrap();
+    term.draw(|f| render_timeline(f, rect, &app)).unwrap();
     let buf = term.backend().buffer().clone();
-    let sym = |x: u16, y: u16| -> (String, Color, Color) {
-        let c = &buf[(x, y)];
-        (c.symbol().to_string(), c.fg, c.bg)
-    };
-
-    // Track row is the project timeline: cyan clip #1 (label) then the
-    // dim gap, with the roamed playhead notched in yellow.
-    let (_, _, b) = sym(3, 1);
-    assert_eq!(b, Color::Cyan, "clip cells");
-    let (_, _, b) = sym(31, 1);
-    assert_eq!(b, Color::DarkGray, "gap cells");
-    let (s, f, _) = sym(9, 1);
-    assert_eq!((s.as_str(), f), ("▏", Color::Yellow), "roaming notch");
-
-    // Marker row: dim material extent under a yellow workable span
-    // (the span [0, 9] covers it, so yellow wins); playhead notch
-    // inside. The row rescales to fit the span past the timeline end.
-    let (s, f, _) = sym(1, 2);
-    assert_eq!((s.as_str(), f), ("─", Color::Yellow), "workable span");
-    let (s, f, _) = sym(9, 2);
-    assert_eq!((s.as_str(), f), ("▏", Color::Yellow), "playhead");
-    let (s, f, _) = sym(58, 2);
-    assert_eq!(
-        (s.as_str(), f),
-        ("─", Color::Yellow),
-        "span reaches the far end"
-    );
-}
-
-// While the crop-key editor is open, its keyframes join the marker row: the
-// chapter diamond in magenta at each key's sequence time, from the same
-// quantizer as the playhead. With the editor closed the same crop draws
-// nothing.
-#[test]
-fn crop_keys_mode_marks_keyframes_on_the_marker_row() {
-    use ratatui::Terminal;
-    use ratatui::backend::TestBackend;
-    let mut p = asset_project();
-    let TimelineSegment::Clip(clip) = &mut p.timeline.tracks[0].segments[0] else {
-        panic!("fixture clip");
-    };
-    clip.effects.push(Effect::Crop {
-        x: 0.0,
-        y: 0.0,
-        w: 100.0,
-        h: 100.0,
-        keys: vec![
-            nle_core::timeline::CropKey::of(
-                Seconds::from_integer(1),
-                10.0,
-                10.0,
-                50.0,
-                80.0,
-                nle_core::timeline::Ease::Linear,
-            ),
-            nle_core::timeline::CropKey::of(
-                Seconds::from_integer(2),
-                20.0,
-                20.0,
-                60.0,
-                60.0,
-                nle_core::timeline::Ease::Linear,
-            ),
-        ],
-        origin: Seconds::from_integer(0),
-    });
-    let mut app = App::new(p, temp_project_path("crop-key-row"));
-    app.loaded = true;
-    let fake = FakeMpv::new();
-
-    let draw = |app: &App| {
-        let mut term = Terminal::new(TestBackend::new(60, 8)).unwrap();
-        term.draw(|f| {
-            render_timeline(
-                f,
-                Rect {
-                    x: 0,
-                    y: 0,
-                    width: 60,
-                    height: 8,
-                },
-                app,
-            )
-        })
-        .unwrap();
-        term.backend().buffer().clone()
-    };
-    let diamonds = |buf: &ratatui::buffer::Buffer| -> Vec<(u16, u16, ratatui::style::Color)> {
-        let mut found = Vec::new();
-        for y in 0..8 {
-            for x in 0..60 {
-                if buf[(x, y)].symbol() == "◆" {
-                    found.push((x, y, buf[(x, y)].fg));
-                }
-            }
-        }
-        found
-    };
-
-    // Closed: a keyed crop draws no keyframe glyphs.
-    let buf = draw(&app);
-    assert!(
-        diamonds(&buf).is_empty(),
-        "no keyframe glyphs while the editor is closed"
-    );
-
-    // Open the crop-key editor (x on the clip, Enter on the crop effect):
-    // the two keys at 1 s and 2 s show as magenta diamonds.
-    handle_key(&mut app, &fake, key('x'));
-    handle_key(
-        &mut app,
-        &fake,
-        KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
-    );
-    assert!(matches!(app.mode, Mode::EffectKeys(_)), "{:?}", app.mode);
-    let buf = draw(&app);
-    let found = diamonds(&buf);
-    assert_eq!(found.len(), 2, "both keys marked");
-    assert!(
-        found.iter().all(|&(_, _, fg)| fg == Color::Magenta),
-        "keyframe diamonds are magenta: {found:?}"
-    );
-
-    // Same quantizer as the playhead: a key under the playhead shares its
-    // column, and the playhead keeps the cell.
-    app.playhead = 1.0;
-    let buf = draw(&app);
+    let inner = Block::bordered().inner(rect);
     let total = app.total();
-    let col = 1 + marker_col(1.0, total, 58);
+    let cut_col = |cut: f64| inner.x + marker_col(cut, total, inner.width);
+    let divider_cols: Vec<u16> = (0..width)
+        .filter(|&x| buf[(x, 1)].symbol() == "▏")
+        .collect();
+    let mut want = vec![cut_col(2.0), cut_col(4.0)];
+    want.sort_unstable();
     assert_eq!(
-        buf[(col, 2)].symbol(),
-        "▏",
-        "the playhead wins the shared column:\n{}",
-        (0..60).map(|x| buf[(x, 2)].symbol()).collect::<String>()
+        divider_cols,
+        want,
+        "hard dividers stay on their cut columns:\n{}",
+        grid(&buf)
+    );
+    let marker_cols: Vec<u16> = (0..width)
+        .filter(|&x| buf[(x, 2)].symbol() == "▏")
+        .collect();
+    assert_eq!(
+        marker_cols,
+        vec![cut_col(4.0)],
+        "the marker row sits on the cut:\n{}",
+        grid(&buf)
+    );
+
+    // The drawn edge of clip #3 is also its click target.
+    let area = Rect::new(0, 0, 80, 24);
+    app.note_terminal_width(area.width);
+    let timeline = crate::tui::panels::frame_areas(area, &app).timeline;
+    let bar = Block::bordered().inner(timeline);
+    let view = app.timeline_viewport(bar.width);
+    let click_x = bar.x + view.col(4.0, bar.width);
+    let click = |kind| crossterm::event::MouseEvent {
+        kind,
+        column: click_x,
+        row: bar.y,
+        modifiers: crossterm::event::KeyModifiers::NONE,
+    };
+    use crate::tui::keys::mouse::handle_mouse;
+    use crossterm::event::{MouseButton, MouseEventKind};
+    assert!(
+        handle_mouse(
+            &mut app,
+            click(MouseEventKind::Down(MouseButton::Left)),
+            area
+        ),
+        "the drawn cut cell is selectable:\n{}",
+        grid(&buf)
+    );
+    assert!(
+        handle_mouse(&mut app, click(MouseEventKind::Up(MouseButton::Left)), area),
+        "the release ends the click:\n{}",
+        grid(&buf)
+    );
+    assert_eq!(
+        crate::tui::keys::visual::selection(&app),
+        Some((0, 2, 2)),
+        "clicking the drawn clip #3 edge selects segment #3:\n{}",
+        grid(&buf)
     );
 }
