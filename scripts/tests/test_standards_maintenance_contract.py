@@ -24,6 +24,17 @@ def rules() -> list[dict]:
     return data["rule"]
 
 
+ATEM_TOKEN = re.compile(r"(?<![A-Za-z])atem(?![A-Za-z])", re.I)
+
+
+def is_atem_guard(root: Path, rel: str) -> bool:
+    target = root / rel
+    if not target.is_file():
+        return False
+    text = target.read_text()
+    return "#[test]" in text and bool(ATEM_TOKEN.search(rel) or ATEM_TOKEN.search(text))
+
+
 class StandardsMaintenanceContract(unittest.TestCase):
     def test_agents_names_the_guard_or_ticket_rule(self):
         text = " ".join(read("AGENTS.md").lower().split())
@@ -218,14 +229,25 @@ class StandardsMaintenanceContract(unittest.TestCase):
         self.assertTrue(paths, "atem.md must cite guard files")
         for rel in paths:
             self.assertNotIn("*", rel, f"atem.md guard must name real files: {rel}")
-            target = ROOT / rel
-            self.assertTrue(target.is_file(), f"atem.md guard {rel} does not exist")
-            text = target.read_text()
+            self.assertTrue((ROOT / rel).is_file(), f"atem.md guard {rel} does not exist")
             self.assertTrue(
-                "atem" in rel.lower() or re.search(r"atem", text, re.I),
+                is_atem_guard(ROOT, rel),
                 f"atem.md guard {rel} is not an ATEM test file",
             )
-            self.assertIn("#[test]", text, f"atem.md guard {rel} has no tests")
+
+        # An unrelated file mentioning ffmpeg `atempo` (or even named atempo.rs)
+        # is not an ATEM guard: require a real `atem` token, not a substring.
+        with tempfile.TemporaryDirectory() as td:
+            fixture = Path(td)
+            effects = fixture / "crates/nle-ffmpeg/src/graph/effects.rs"
+            effects.parent.mkdir(parents=True)
+            effects.write_text("#[test]\nfn audio_atempo() {}\n")
+            self.assertFalse(
+                is_atem_guard(fixture, "crates/nle-ffmpeg/src/graph/effects.rs")
+            )
+            atempo = fixture / "crates/nle-ffmpeg/src/atempo.rs"
+            atempo.write_text("#[test]\nfn unrelated() {}\n")
+            self.assertFalse(is_atem_guard(fixture, "crates/nle-ffmpeg/src/atempo.rs"))
 
     def test_text_doc_matches_trim_and_validation_rules(self):
         doc = read("docs/pitfalls/text.md")

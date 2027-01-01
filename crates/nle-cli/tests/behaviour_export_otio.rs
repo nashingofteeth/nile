@@ -319,7 +319,7 @@ fn export_otio_bake_strict_failure_leaves_no_media_and_rebake_sweeps_stale() {
     );
 
     // Default bake succeeds and writes only the span files it needs; a smaller
-    // second bake must sweep the stale extra span file.
+    // second bake must sweep the stale extra span file and its old backup.
     let s = Sandbox::new();
     s.base();
     s.ok(&["effect", "scale", "--clip", "1", "--w", "80", "--h", "80"]);
@@ -327,18 +327,42 @@ fn export_otio_bake_strict_failure_leaves_no_media_and_rebake_sweeps_stale() {
     s.ok(&["export-otio", "out.otio", "--bake-effects"]);
     assert!(s.file(".out.otio-media/span-000.mp4").exists());
     assert!(s.file(".out.otio-media/span-001.mp4").exists());
+    let old_span = std::fs::read(s.file(".out.otio-media/span-000.mp4")).unwrap();
+    s.ok(&["effect", "scale", "--clip", "1", "--w", "50", "--h", "50"]);
     s.ok(&["effect", "rm", "--clip", "3", "--index", "0"]);
     s.ok(&["export-otio", "out.otio", "--bake-effects"]);
     assert!(s.file(".out.otio-media/span-000.mp4").exists());
+    assert_ne!(
+        std::fs::read(s.file(".out.otio-media/span-000.mp4")).unwrap(),
+        old_span,
+        "successful re-bake replaces old media"
+    );
     assert!(
         !s.file(".out.otio-media/span-001.mp4").exists(),
         "stale span media swept"
+    );
+    let media_entries = |s: &Sandbox| -> Vec<String> {
+        std::fs::read_dir(s.path())
+            .unwrap()
+            .filter_map(|entry| entry.ok())
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .filter(|name| name.starts_with(".out.otio-media"))
+            .collect()
+    };
+    assert_eq!(
+        media_entries(&s),
+        vec![".out.otio-media".to_string()],
+        "successful publish removes its backup and any temp media"
     );
     s.ok(&["effect", "rm", "--clip", "1", "--index", "0"]);
     s.ok(&["export-otio", "out.otio", "--bake-effects"]);
     assert!(
         !s.file(".out.otio-media").exists(),
         "a re-bake with no effect spans removes the stale media directory"
+    );
+    assert!(
+        media_entries(&s).is_empty(),
+        "an effect-less re-bake leaves no media backup or temp directory"
     );
 }
 

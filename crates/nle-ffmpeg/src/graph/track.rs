@@ -36,10 +36,11 @@ use emit::{emit_clip_segment, emit_transition_segment};
 
 /// Distinct input files with the earliest source time each is used at.
 ///
-/// A preview render seeks each input there (`-ss` + `-copyts`) instead of
-/// decoding from 0: a 6 s window at 25 min into an 83 min source was ~50 s of
-/// decode per window. Deliverables keep the old argv (see `run_export`), so
-/// their bytes do not change.
+/// A seeking render (`ExportSpec::seek`) seeks each input there (`-ss` +
+/// `-copyts`) instead of decoding from 0: a 6 s window at 25 min into an 83 min
+/// source was ~50 s of decode per window. Plain deliverables keep the old argv
+/// (see `run_export`), so their bytes do not change; baked spans can seek while
+/// compiling deliverable keyed quality.
 struct Inputs {
     paths: Vec<PathBuf>,
     starts: Vec<Seconds>,

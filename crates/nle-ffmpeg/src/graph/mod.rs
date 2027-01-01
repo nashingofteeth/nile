@@ -196,8 +196,10 @@ pub struct ExportPlan {
     /// Distinct input files, in the order their `-i` args must appear.
     pub inputs: Vec<PathBuf>,
     /// The earliest source time each input is used at, parallel to `inputs`.
-    /// A preview render seeks here (`-ss` + `-copyts`); a deliverable ignores
-    /// it, so its argv (and bytes) stay as they were.
+    /// A seeking render (`ExportSpec::seek`) seeks here (`-ss` + `-copyts`);
+    /// a plain deliverable ignores it, so its argv (and bytes) stay as they
+    /// were. Seeking is orthogonal to preview keyed quality, so a deliverable
+    /// bake can seek without lowering quality.
     pub input_starts: Vec<nle_core::Seconds>,
     /// Whether each input is a still image, parallel to `inputs`. The graph
     /// loops it (`-loop 1`) so a clip of any length produces frames.
