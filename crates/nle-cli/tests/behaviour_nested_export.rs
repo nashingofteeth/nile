@@ -134,6 +134,101 @@ fn a_nested_window_trim_exports_byte_identically_to_its_flat_slice() {
 }
 
 #[test]
+fn a_nested_export_report_maps_frames_to_the_child_source() {
+    let s = Sandbox::new();
+    s.base();
+    let path = s.file(P);
+    let mut project = Project::load(&path).expect("load base");
+    let fps = project.fps;
+    let video = project.video.clone();
+    let child = project
+        .add_sequence("Child", fps, video)
+        .expect("child sequence");
+    project.sequence_mut(child).unwrap().timeline.tracks = project.timeline.tracks.clone();
+    nest_root(&mut project, child, secs(0), secs(6));
+    project.save(&path).expect("save nested project");
+
+    s.ok(&["export", "-o", "mapped-nested.mp4"]);
+    s.ok(&[
+        "export",
+        "--sequence",
+        &child.to_string(),
+        "-o",
+        "mapped-flat.mp4",
+    ]);
+    let nested = nle_core::RenderReport::load(&nle_core::RenderReport::sidecar_path(
+        &s.file("mapped-nested.mp4"),
+    ))
+    .expect("nested report");
+    let flat = nle_core::RenderReport::load(&nle_core::RenderReport::sidecar_path(
+        &s.file("mapped-flat.mp4"),
+    ))
+    .expect("flat report");
+    assert_eq!(
+        nested.frame_map, flat.frame_map,
+        "nested report frame map matches the equivalent flat child map"
+    );
+    assert!(!nested.frame_map.is_empty(), "nested map has spans");
+    assert!(
+        nested
+            .frame_map
+            .iter()
+            .all(|span| !matches!(span.source, nle_core::report::FrameSource::Black)),
+        "nested export report must map to child sources, not Black: {:?}",
+        nested.frame_map
+    );
+    assert!(
+        matches!(
+            nested.locate(15),
+            Some(nle_core::FrameLocation::Clip {
+                clip: 1,
+                asset: 1,
+                source,
+                ..
+            }) if source == Seconds::new(1, 2)
+        ),
+        "frame 15 maps into the child red clip at 0.5 s: {:?}",
+        nested.locate(15)
+    );
+}
+
+#[test]
+fn parallel_nested_export_skips_chunking_and_matches_single() {
+    let s = Sandbox::new();
+    s.base();
+    let path = s.file(P);
+    let mut project = Project::load(&path).expect("load base");
+    let fps = project.fps;
+    let video = project.video.clone();
+    let child = project
+        .add_sequence("Child", fps, video)
+        .expect("child sequence");
+    project.sequence_mut(child).unwrap().timeline.tracks = project.timeline.tracks.clone();
+    nest_root(&mut project, child, secs(0), secs(6));
+    project.save(&path).expect("save nested project");
+
+    let single = s.export_report("single.mp4");
+    assert!(
+        !single.contains("single ("),
+        "the default export does not enter the chunk scheduler: {single}"
+    );
+    let parallel = s.ok(&["export", "--parallel", "2", "-o", "parallel.mp4"]);
+    assert!(
+        parallel.contains("single (nested sequences render in one pass)"),
+        "parallel nested export takes the documented single-pass fallback: {parallel}"
+    );
+    assert!(
+        !parallel.contains("2-way"),
+        "no chunk scheduler ran: {parallel}"
+    );
+    assert_eq!(
+        std::fs::read(s.file("single.mp4")).expect("single output"),
+        std::fs::read(s.file("parallel.mp4")).expect("parallel output"),
+        "single-pass nested export matches the plain export byte-for-byte"
+    );
+}
+
+#[test]
 fn nested_settings_mismatch_refuses_export_with_a_named_field() {
     let s = Sandbox::new();
     s.base();

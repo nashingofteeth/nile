@@ -81,14 +81,19 @@ fn audio_post_is_skipped_without_an_audio_stream() {
 
 #[test]
 fn audio_post_filter_is_none_by_default_and_strips_the_concat_comma() {
-    assert_eq!(audio_post_filter(&project_with_two_clips()), None);
+    assert_eq!(
+        audio_post_filter(&project_with_two_clips()).expect("flatten"),
+        None
+    );
     let mut p = project_with_two_clips();
     p.audio = AudioSettings {
         normalize: true,
         fade_in: Seconds::new(1, 2),
         fade_out: Seconds::new(1, 4),
     };
-    let filter = audio_post_filter(&p).expect("the sequence opted in");
+    let filter = audio_post_filter(&p)
+        .expect("flatten")
+        .expect("the sequence opted in");
     assert!(filter.starts_with(LOUDNORM_FILTER), "{filter}");
     assert!(filter.contains(",aresample=48000"), "{filter}");
     assert!(filter.contains("aeval=exprs="), "{filter}");
@@ -136,7 +141,9 @@ fn audio_post_is_empty_by_default_and_clamps_long_fades() {
 fn an_explicit_gain_uses_a_static_volume_and_limiter() {
     let mut p = project_with_two_clips();
     p.audio.normalize = true;
-    let filtered = audio_post_filter_with_gain(&p, Some(25.0)).expect("audio post");
+    let filtered = audio_post_filter_with_gain(&p, Some(25.0))
+        .expect("flatten")
+        .expect("audio post");
     assert!(filtered.contains("volume=25dB"), "{filtered}");
     assert!(
         filtered.contains("alimiter=limit=0.7:level=false"),

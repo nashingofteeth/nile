@@ -197,16 +197,54 @@ fn nested_overlays_text_adjustment_and_audio_match_flat_and_audio_only() {
     let flat_audio = compile_audio_only(&flat, None).expect("flat audio master");
     assert_same_plan(&nested_audio, &flat_audio);
     assert_eq!(
-        super::super::filter::audio_post_filter(&p),
-        super::super::filter::audio_post_filter(&flat),
+        super::super::filter::audio_post_filter(&p).expect("flatten"),
+        super::super::filter::audio_post_filter(&flat).expect("flatten"),
         "audio post sees the flattened timeline's audio material"
     );
     assert!(
         super::super::filter::audio_post_filter(&p)
+            .expect("flatten")
             .expect("fade chain")
             .contains("afade=t=in"),
         "the sequence fade survives flattening"
     );
+}
+
+#[test]
+fn nested_audio_post_does_not_silently_drop_flatten_errors() {
+    let mut p = project_with_two_clips();
+    let a0 = p.media[0].id;
+    let video = p.video.clone();
+    let child = p
+        .add_sequence("Child", Some(secs(24)), video)
+        .expect("child sequence");
+    p.sequence_mut(child).unwrap().timeline.tracks = vec![video_track(vec![clip(1, a0, 0, 2)])];
+    p.audio.normalize = true;
+    p.sequence_mut(child).unwrap().audio.normalize = true;
+    nested_only(&mut p, child, 0, 2);
+
+    let post = super::super::filter::audio_post_filter(&p).expect_err("audio post must refuse");
+    assert!(
+        matches!(
+            post,
+            nle_core::FlattenError::SettingsMismatch {
+                sequence,
+                field: "fps",
+            } if sequence == child
+        ),
+        "{post:?}"
+    );
+    let post_gain = super::super::filter::audio_post_filter_with_gain(&p, Some(3.0))
+        .expect_err("gained audio post must refuse");
+    assert!(matches!(
+        post_gain,
+        nle_core::FlattenError::SettingsMismatch { sequence, .. } if sequence == child
+    ));
+    let measured = super::super::measure_normalize_gain(&p).expect_err("measurement must refuse");
+    assert!(matches!(
+        measured,
+        nle_core::FlattenError::SettingsMismatch { sequence, .. } if sequence == child
+    ));
 }
 
 #[test]

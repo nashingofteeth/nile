@@ -4,7 +4,7 @@
 
 use std::sync::atomic::AtomicBool;
 
-use nle_core::Project;
+use nle_core::{FlattenError, Project};
 
 use crate::trim::run_ffmpeg_capture;
 
@@ -19,26 +19,37 @@ const TARGET_LUFS: f64 = -16.0;
 /// peaks, so a quiet, peaky source still gets a constant lift instead of
 /// loudnorm's dynamic pumping.
 ///
-/// `None` when the sequence does not normalize, has no usable audio, or the
-/// measurement fails — the caller then keeps the dynamic fallback.
-pub fn measure_normalize_gain(project: &Project) -> Option<f64> {
+/// `Ok(None)` when the sequence does not normalize, has no usable audio, or
+/// the measurement fails — the caller then keeps the dynamic fallback. A
+/// nested flatten refusal is returned typed, never collapsed into `Ok(None)`.
+pub fn measure_normalize_gain(project: &Project) -> Result<Option<f64>, FlattenError> {
     measure_normalize_gain_with(project, None, None)
 }
 
 /// [`measure_normalize_gain`] for a deliverable export or job: the same
 /// measurement pass, but with progress reporting and cancellation so a long
 /// decode does not block the job worker or leave `job watch` without events.
-/// A cancelled or failed measurement returns `None`; the caller's cancel flag
-/// remains set, so the export returns `Cancelled` without spawning.
+/// A cancelled or failed measurement returns `Ok(None)`; the caller's cancel
+/// flag remains set, so the export returns `Cancelled` without spawning.
 pub(crate) fn measure_normalize_gain_with(
     project: &Project,
     progress: Option<&mut dyn FnMut(f64)>,
     cancel: Option<&AtomicBool>,
+) -> Result<Option<f64>, FlattenError> {
+    let Some(plan) = measurement_plan(project)? else {
+        return Ok(None);
+    };
+    Ok(measure_plan(&plan, progress, cancel))
+}
+
+fn measure_plan(
+    plan: &ExportPlan,
+    progress: Option<&mut dyn FnMut(f64)>,
+    cancel: Option<&AtomicBool>,
 ) -> Option<f64> {
-    let plan = measurement_plan(project)?;
     let script = tempfile::NamedTempFile::new().ok()?;
-    let args = measurement_args(&plan, script.path());
-    let mut graph = plan.graph;
+    let args = measurement_args(plan, script.path());
+    let mut graph = plan.graph.clone();
     // The video branch is unconnected: give it a sink, or ffmpeg refuses the
     // graph. Only the audio measurement is mapped.
     graph.push_str(";\n[vout]nullsink\n");
@@ -64,19 +75,23 @@ pub(crate) fn measure_normalize_gain_with(
 /// Plan the measurement pass only when every input path can reach ffmpeg
 /// losslessly. The export path returns a typed `NonUtf8Input` after planning;
 /// the measurement must not spawn ffmpeg with a lossy `local_path_arg` first.
-fn measurement_plan(project: &Project) -> Option<ExportPlan> {
+fn measurement_plan(project: &Project) -> Result<Option<ExportPlan>, FlattenError> {
     if !project.audio.normalize {
-        return None;
+        return Ok(None);
     }
     // Measure the plain mix plus the sequence fades, not the normalize stage.
     // Flatten before clearing normalize so nested child settings still match.
-    let mut measure = super::flattened_project(project).ok()?.into_owned();
+    let mut measure = super::flattened_project(project)?.into_owned();
     measure.audio.normalize = false;
-    let plan = compile_audio_only(&measure, None).ok()?;
-    plan.inputs
-        .iter()
-        .all(|path| path.to_str().is_some())
-        .then_some(plan)
+    let plan = match compile_audio_only(&measure, None) {
+        Ok(plan) => plan,
+        Err(super::CompileError::Flatten(error)) => return Err(error),
+        Err(_) => return Ok(None),
+    };
+    if !plan.inputs.iter().all(|path| path.to_str().is_some()) {
+        return Ok(None);
+    }
+    Ok(Some(plan))
 }
 
 /// The loudnorm measurement argv: guarded inputs, the filter script, the
@@ -170,7 +185,9 @@ mod tests {
     fn a_quiet_programme_gets_one_static_lift() {
         let dir = tempfile::tempdir().unwrap();
         let p = measured_project(dir.path(), "0.05");
-        let gain = measure_normalize_gain(&p).expect("a measurable programme");
+        let gain = measure_normalize_gain(&p)
+            .expect("flatten")
+            .expect("a measurable programme");
         assert!(
             (5.0..=30.0).contains(&gain),
             "quiet speech lifts by one static gain, got {gain:.1} dB"
@@ -181,7 +198,9 @@ mod tests {
     fn a_loud_programme_is_attenuated_statically() {
         let dir = tempfile::tempdir().unwrap();
         let p = measured_project(dir.path(), "8.0");
-        let gain = measure_normalize_gain(&p).expect("a measurable programme");
+        let gain = measure_normalize_gain(&p)
+            .expect("flatten")
+            .expect("a measurable programme");
         assert!(
             gain < 0.0,
             "a loud programme is attenuated, got {gain:.1} dB"
@@ -193,7 +212,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut p = measured_project(dir.path(), "0.05");
         p.audio.normalize = false;
-        assert_eq!(measure_normalize_gain(&p), None);
+        assert_eq!(measure_normalize_gain(&p).expect("flatten"), None);
     }
 
     #[test]
@@ -204,6 +223,7 @@ mod tests {
         let mut seen = Vec::new();
         let mut progress = |seconds: f64| seen.push(seconds);
         let gain = measure_normalize_gain_with(&p, Some(&mut progress), Some(&cancel))
+            .expect("flatten")
             .expect("a measurable programme");
         assert!((5.0..=30.0).contains(&gain));
         assert!(
@@ -250,6 +270,7 @@ mod tests {
         assert!(status.success(), "generate non-UTF-8 metadata fixture");
         let p = project_for_media(&media);
         let gain = measure_normalize_gain(&p)
+            .expect("flatten")
             .expect("non-UTF-8 metadata before loudnorm JSON must not truncate stderr");
         assert!(
             (5.0..=30.0).contains(&gain),
@@ -289,7 +310,7 @@ mod tests {
             nle_core::Seconds::from_integer(0),
             nle_core::Seconds::from_integer(2),
         ))];
-        assert!(measurement_plan(&p).is_none());
-        assert_eq!(measure_normalize_gain(&p), None);
+        assert!(measurement_plan(&p).expect("flatten").is_none());
+        assert_eq!(measure_normalize_gain(&p).expect("flatten"), None);
     }
 }

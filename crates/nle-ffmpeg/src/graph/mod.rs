@@ -145,7 +145,7 @@ fn has_nested_segment(project: &Project) -> bool {
 /// A project view for graph compilation: the active sequence's nested windows
 /// resolved through the pure flatten resolver, or the borrowed project
 /// untouched when it has no nested segments (keeping flat graphs byte-identical).
-pub(super) fn flattened_project(project: &Project) -> Result<Cow<'_, Project>, CompileError> {
+pub(super) fn flattened_project(project: &Project) -> Result<Cow<'_, Project>, FlattenError> {
     if !has_nested_segment(project) {
         return Ok(Cow::Borrowed(project));
     }

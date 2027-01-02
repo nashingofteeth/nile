@@ -340,7 +340,7 @@ pub(super) fn run(
                 .iter()
                 .any(|u| u.needs_render() || matches!(u.kind, UnitKind::Gap)));
     let audio = if needs_audio {
-        ensure_audio_master(project, project_path)
+        ensure_audio_master(project, project_path)?
     } else {
         None
     };

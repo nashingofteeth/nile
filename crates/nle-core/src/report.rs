@@ -5,6 +5,7 @@
 //! hour-long deliverable stays small. Source anchors and
 //! expectation checks read this instead of probing the video.
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -80,17 +81,37 @@ pub struct RenderReport {
 
 impl RenderReport {
     /// Build a report for the active sequence and an already-exported file.
+    /// Nested windows are flattened first so the frame map matches the child
+    /// sources the export rendered; flat projects are borrowed untouched.
     /// `frame_count` is probed from the output; the frame map is derived from
     /// the project, so it never needs a second render.
+    ///
+    /// Panics only when a nested plan cannot be flattened; production export
+    /// paths use [`RenderReport::try_build`] to report that refusal instead.
     pub fn build(
         project: &Project,
         output: &Path,
         frame_count: i64,
         encoder: Option<String>,
     ) -> Self {
+        Self::try_build(project, output, frame_count, encoder)
+            .expect("render report needs a flattenable active sequence")
+    }
+
+    /// Fallible [`RenderReport::build`] for export paths: flattens the active
+    /// sequence through the pure resolver and returns its typed error when the
+    /// nested windows cannot be rendered.
+    pub fn try_build(
+        project: &Project,
+        output: &Path,
+        frame_count: i64,
+        encoder: Option<String>,
+    ) -> Result<Self, crate::FlattenError> {
+        let flat = flattened_report_project(project)?;
+        let project = flat.as_ref();
         let fps = project.fps.unwrap_or_else(|| Seconds::from_integer(30));
         let duration = project.timeline.end();
-        Self {
+        Ok(Self {
             version: REPORT_VERSION,
             sequence: project.active_id(),
             revision: project.revision,
@@ -106,7 +127,7 @@ impl RenderReport {
                 encoder,
             }],
             frame_map: build_frame_map(project, fps),
-        }
+        })
     }
 
     /// The output-relative sidecar path (`out.mp4` → `out.mp4.report.json`).
@@ -333,6 +354,22 @@ pub enum FrameLocation {
         /// Timeline time of the output frame.
         timeline: Seconds,
     },
+}
+
+/// A report view of the active sequence: flattened when it holds nested
+/// windows, borrowed untouched otherwise (flat reports stay byte-identical).
+fn flattened_report_project(project: &Project) -> Result<Cow<'_, Project>, crate::FlattenError> {
+    let has_nested = project.timeline.tracks.iter().any(|track| {
+        track
+            .segments
+            .iter()
+            .any(|segment| matches!(segment, Segment::Sequence(_)))
+    });
+    if !has_nested {
+        return Ok(Cow::Borrowed(project));
+    }
+    let flat = crate::flatten_sequence(project, project.active_id(), None)?;
+    Ok(Cow::Owned(project.with_active_timeline(flat.timeline)))
 }
 
 fn build_frame_map(project: &Project, fps: Seconds) -> Vec<FrameSpan> {

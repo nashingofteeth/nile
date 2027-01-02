@@ -136,7 +136,8 @@ pub fn export_audio_quiet(project: &Project, output: &Path) -> Result<ExportPlan
     // Measure once for a constant master; without it `loudnorm` would pump on
     // quiet speech and the monitor would hear the level move. Audio-only keeps
     // the keyed-crop video work out of the master entirely.
-    let plan = compile_audio_only(project, measure_normalize_gain(project))?;
+    let gain = measure_normalize_gain(project).map_err(CompileError::from)?;
+    let plan = compile_audio_only(project, gain)?;
     require_utf8_inputs(&plan)?;
     let mut graph = plan.graph.clone();
     graph.push_str(";\n[vout]nullsink\n");
@@ -219,7 +220,9 @@ pub(super) fn still_command(
 ) -> Result<StillCommand, ExportError> {
     // Flatten first so the child settings still match the root during the
     // resolver's compatibility check; then clear the post on the flat view.
-    let mut p = super::flattened_project(project)?.into_owned();
+    let mut p = super::flattened_project(project)
+        .map_err(CompileError::from)?
+        .into_owned();
     // A still is silent and discarded its audio branch: clear the whole post,
     // matching `still_hash`, rather than only normalize.
     p.audio = nle_core::AudioSettings::default();
@@ -418,17 +421,18 @@ fn static_gain(
     project: &Project,
     progress: Option<&mut dyn FnMut(f64)>,
     cancel: Option<&std::sync::atomic::AtomicBool>,
-) -> Option<f64> {
+) -> Result<Option<f64>, CompileError> {
     if let Some(gain) = spec.gain_db {
-        return Some(gain);
+        return Ok(Some(gain));
     }
     if !should_measure_normalize(spec) {
-        return None;
+        return Ok(None);
     }
-    match (progress, cancel) {
+    let measured = match (progress, cancel) {
         (None, None) => measure_normalize_gain(project),
         (progress, cancel) => measure_normalize_gain_with(project, progress, cancel),
-    }
+    };
+    measured.map_err(CompileError::from)
 }
 
 /// Fraction of the programme's output timeline reserved for the static
@@ -578,12 +582,12 @@ fn run_export(
                 measured = true;
                 phased.emit(seconds);
             };
-            static_gain(spec, project, Some(&mut measurement), cancel)
+            static_gain(spec, project, Some(&mut measurement), cancel)?
         } else {
-            static_gain(spec, project, None, cancel)
+            static_gain(spec, project, None, cancel)?
         }
     } else {
-        static_gain(spec, project, None, cancel)
+        static_gain(spec, project, None, cancel)?
     };
     if cancel.is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Relaxed)) {
         return Err(ExportError::Ffmpeg(FfmpegError::Cancelled));
