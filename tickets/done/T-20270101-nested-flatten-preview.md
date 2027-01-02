@@ -83,3 +83,30 @@ Quick gate (`scripts/check.sh --quick`) was not run per instruction.
 Not done: nested export chunk scheduling remains single-pass (chunk planner
 cache keys are export-only and out of slice 3); slice 4 nested report
 provenance/OTIO output remains in `tickets/T-20270101-nested-flatten-report-otio.md`.
+
+Review fixes (commit `9bc41606`; docs/standards/ticket follow-up commit):
+- F1.1 `FlattenedTimeline` now carries `root_tracks` (original root track
+  index → flattened base index); `preview::segments` uses it so `nile edl
+  --track N` addresses root track N's base content and validates against the
+  original root track count while child extras remain in composite planning.
+  Guards: `flatten::tests::root_tracks_map_original_track_numbers_to_flattened_base_tracks`,
+  `preview::tests::nested::nested_segments_address_original_root_tracks`,
+  `behaviour_nested_preview::nested_edl_track_number_keeps_root_track_targets`
+  (root video nested child video+audio plus root audio: `--track 2` plays root
+  audio, `--track 3` refuses).
+- F1.2 direct bare `Segment::Sequence` proxy keys now hash child flattened leaf
+  asset path/mtime/probe and LUT/matte/text font file mtimes (recursive within
+  the child window; raw-child fallback if flatten fails), reusing the shared
+  `hash_asset`/`segment_assets` helpers while preserving flat key byte order.
+  Guard: `proxy::tests::nested::nested_direct_proxy_key_hashes_child_leaf_assets_and_filters`.
+- F1.3 `Segment::Sequence` docs now describe flatten-based export/preview/proxy/
+  still/stream/audio-master resolution with typed flatten refusals.
+
+Verification after review fixes: focused core flatten, preview/proxy nested,
+CLI nested preview and headless/workspace suites passed; full
+`cargo test --locked` workspace 4,199 passed / 0 failed / 0 ignored; headless
+`cargo test --locked -p nile --no-default-features` 1,102 passed / 0 failed /
+0 ignored; clippy default + headless `-D warnings`, rustdoc `-D warnings`,
+fmt, line/doc/complexity budgets, standards (437; 411 enforced, 26 rationale),
+boundaries, docs-paths, tickets, contract tests and `git diff --check` passed.
+Quick gate not run per instruction.
