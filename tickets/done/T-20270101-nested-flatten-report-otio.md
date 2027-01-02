@@ -77,3 +77,35 @@ headless `cargo test --locked -p nile --no-default-features` 1,105 passed /
 docs-paths, version-check, tickets, scripts contract tests (112 passed) and
 `git diff --check` passed. Quick gate was not run per instructions (pending
 primary).
+
+Review fixes (commit `9d7cf018`):
+- F01.1: `Timeline::slice_range` rebases keyed clip effect origins on a
+  trimmed head via `Clip::rebase_crop_keys` (all Effect kinds, authored keys
+  kept, static effects unchanged), matching trim-in and proxy `trim_segment`;
+  flattened nested windows, chunk slices and preview/proxy slices now render
+  frame 0 on the same authored key CV geometry resolves without double
+  rebasing. Guard:
+  `expect::tests::nested::work_in_frame_matches_flattened_trimmed_clip_keyframes`
+  plus `timeline::tests::model::slice_range_rebases_keyed_clip_origins_like_a_trim_in`.
+- F02.2: `no_sliver` `RunId` is narrowed to owning leaf sequence + clip/blend/
+  text id instead of the full nested chain, so adjacent sibling windows of
+  one leaf clip merge as a continuous run while root/child id collisions stay
+  split; `Run` retains first-span provenance for crop lookup. Guard:
+  `expect::tests::nested::no_sliver_merges_adjacent_sibling_windows_of_one_leaf_clip`
+  (colliding-id split guard retained).
+- F03.3: `docs/pitfalls/sequences.md` guard list now names the slice-4 guard
+  files (`flatten/tests/provenance.rs`, `report/nested_tests.rs`,
+  `expect/tests/nested.rs`, `cli/tests/project.rs`,
+  `tui/tests/settings_panel.rs`, `tui/tests/render/timeline.rs`,
+  `protocol/tests/wire_call.rs`) within its 41-line ceiling; standards guards
+  cite the new tests and `docs/history.md`/`render-report.md` updated.
+
+Verification after review fixes: focused flatten/report/expect/timeline/OTIO,
+proxy slice, schedule and CLI nested/export-otio suites passed; full
+`cargo test --locked --workspace` 4,216 passed / 0 failed / 0 ignored;
+headless `cargo test --locked -p nile --no-default-features` 1,105 passed /
+0 failed / 0 ignored; clippy default + headless `-D warnings`, rustdoc
+`-D warnings`, fmt, line/complexity/doc budgets, standards (437; 411
+enforced, 26 rationale), boundaries, docs-paths, version-check, tickets,
+scripts contract tests (112 passed) and `git diff --check` passed. Quick gate
+was not run per instructions (pending primary).
