@@ -68,7 +68,8 @@ fn write_media(
 ) -> std::path::PathBuf {
     use std::process::Command;
     let path = dir.join(name);
-    let source = format!("color=c={color}:s=320x240:d={seconds}:r=30");
+    let source = format!("testsrc2=s=320x240:d={seconds}:r=30");
+    let hue = if color == "green" { 120 } else { 0 };
     let mut cmd = Command::new("ffmpeg");
     cmd.args(["-v", "error", "-y", "-f", "lavfi", "-i", &source]);
     if audio {
@@ -79,6 +80,7 @@ fn write_media(
             &format!("sine=frequency=440:duration={seconds}"),
         ]);
     }
+    cmd.args(["-vf", &format!("hue=h={hue}")]);
     cmd.args([
         "-c:v",
         "libx264",
@@ -113,6 +115,140 @@ fn media_project(dir: &Path) -> (Project, u32, u32, std::path::PathBuf) {
     (p, a, b, dir.join("nile.json"))
 }
 
+/// Maximum absolute difference between two decoded s16le PCM streams.
+fn pcm_max_diff(left: &[u8], right: &[u8]) -> u16 {
+    assert_eq!(left.len(), right.len(), "PCM length differs");
+    assert_eq!(left.len() % 2, 0, "s16le stream has an odd byte count");
+    let (left, _) = left.as_chunks::<2>();
+    let (right, _) = right.as_chunks::<2>();
+    left.iter()
+        .zip(right)
+        .map(|(a, b)| i16::from_le_bytes(*a).abs_diff(i16::from_le_bytes(*b)))
+        .max()
+        .unwrap_or(0)
+}
+
+/// Compare decoded video/audio and timing metadata of two proxies. Hardware
+/// encoders (VideoToolbox on macOS) are not byte-deterministic across separate
+/// runs, so parity is checked on frame count, PSNR, timing metadata and decoded
+/// PCM instead of container bytes.
+fn assert_same_video(left: &Path, right: &Path, label: &str) {
+    use std::process::Command;
+    let run = |cmd: &mut Command| -> Vec<u8> {
+        let out = cmd.output().expect("run ffmpeg/ffprobe");
+        assert!(
+            out.status.success(),
+            "{} failed: {}",
+            label,
+            String::from_utf8_lossy(&out.stderr)
+        );
+        out.stdout
+    };
+    let frames = |path: &Path| -> u64 {
+        let mut cmd = Command::new("ffprobe");
+        cmd.args([
+            "-v",
+            "error",
+            "-count_frames",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "stream=nb_read_frames",
+            "-of",
+            "default=nw=1:nk=1",
+        ]);
+        String::from_utf8_lossy(&run(cmd.arg(path)))
+            .trim()
+            .parse()
+            .expect("frame count")
+    };
+    let timing = |path: &Path| -> String {
+        let mut cmd = Command::new("ffprobe");
+        cmd.args([
+            "-v",
+            "error",
+            "-show_entries",
+            "format=start_time,duration:stream=codec_type,avg_frame_rate",
+            "-of",
+            "default=nw=1",
+        ]);
+        String::from_utf8_lossy(&run(cmd.arg(path))).into_owned()
+    };
+    assert_eq!(frames(left), frames(right), "{label}: frame count differs");
+    assert_eq!(
+        timing(left),
+        timing(right),
+        "{label}: timing/stream metadata differs"
+    );
+    // `-f null -` writes the PSNR summary to stderr.
+    let psnr_out = Command::new("ffmpeg")
+        .args(["-v", "info", "-i"])
+        .arg(left)
+        .arg("-i")
+        .arg(right)
+        .args(["-lavfi", "[0:v][1:v]psnr", "-f", "null", "-"])
+        .output()
+        .expect("run ffmpeg psnr");
+    let stderr = String::from_utf8_lossy(&psnr_out.stderr);
+    assert!(
+        psnr_out.status.success(),
+        "{label}: ffmpeg psnr failed: {stderr}"
+    );
+    let average = stderr
+        .lines()
+        .rev()
+        .find_map(|line| line.split("average:").nth(1))
+        .and_then(|rest| rest.split_whitespace().next())
+        .unwrap_or_else(|| panic!("no PSNR average in: {stderr}"));
+    if average != "inf" {
+        let psnr: f64 = average.parse().expect("psnr value");
+        assert!(
+            psnr >= 45.0,
+            "{label}: dropped below parity (average {psnr:.2} dB)"
+        );
+    }
+    let pcm = |path: &Path| -> Vec<u8> {
+        let mut probe = Command::new("ffprobe");
+        probe.args([
+            "-v",
+            "error",
+            "-select_streams",
+            "a",
+            "-show_entries",
+            "stream=index",
+            "-of",
+            "csv=p=0",
+        ]);
+        let has_audio = !String::from_utf8_lossy(&run(probe.arg(path)))
+            .trim()
+            .is_empty();
+        if !has_audio {
+            return Vec::new();
+        }
+        let mut cmd = Command::new("ffmpeg");
+        cmd.args(["-v", "error", "-i"]).arg(path).args([
+            "-map", "0:a:0", "-ac", "1", "-ar", "16000", "-f", "s16le", "-",
+        ]);
+        run(&mut cmd)
+    };
+    let left_pcm = pcm(left);
+    let right_pcm = pcm(right);
+    assert_eq!(
+        left_pcm.is_empty(),
+        right_pcm.is_empty(),
+        "{label}: audio presence differs"
+    );
+    assert_eq!(
+        left_pcm.len(),
+        right_pcm.len(),
+        "{label}: audio length differs"
+    );
+    if !left_pcm.is_empty() {
+        let max_diff = pcm_max_diff(&left_pcm, &right_pcm);
+        assert!(max_diff <= 4, "{label}: audio samples differ by {max_diff}");
+    }
+}
+
 #[test]
 fn nested_proxy_render_matches_the_flat_equivalent() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -133,17 +269,22 @@ fn nested_proxy_render_matches_the_flat_equivalent() {
     let child = make_child(&mut p, "Child", tracks.clone());
     p.timeline.tracks[0].segments = vec![nested(1, child, secs(0), secs(2))];
     let flat = p.with_active_timeline(nle_core::Timeline { tracks });
+    let red_source = p.asset(red).expect("red asset").path.clone();
+    let green_source = p.asset(green).expect("green asset").path.clone();
+    assert_ne!(
+        std::fs::read(&red_source).expect("red bytes"),
+        std::fs::read(&green_source).expect("green bytes"),
+        "fixture assets must be visually distinct so overlay order/omission is caught"
+    );
 
     let nested_path = composite_proxy_with(&p, secs(0), secs(2), &mut |_| {}, &project_path)
         .expect("nested composite proxy");
     let flat_path = composite_proxy_with(&flat, secs(0), secs(2), &mut |_| {}, &project_path)
         .expect("flat composite proxy");
-    let nested = std::fs::read(&nested_path).expect("nested bytes");
-    let flat = std::fs::read(&flat_path).expect("flat bytes");
-    assert!(!nested.is_empty());
-    assert_eq!(
-        nested, flat,
-        "flattened nested proxy renders byte-identically to the flat timeline"
+    assert_same_video(
+        &nested_path,
+        &flat_path,
+        "flattened nested proxy matches the flat timeline",
     );
     assert_ne!(
         nested_path, flat_path,
@@ -155,10 +296,10 @@ fn nested_proxy_render_matches_the_flat_equivalent() {
     let nested_seg = p.timeline.tracks[0].segments[0].clone();
     let direct_path =
         proxy_for_with(&p, &nested_seg, &mut |_| {}, &project_path).expect("direct nested proxy");
-    assert_eq!(
-        std::fs::read(&direct_path).expect("direct nested bytes"),
-        flat,
-        "the direct nested segment proxy matches the flat composite"
+    assert_same_video(
+        &direct_path,
+        &flat_path,
+        "the direct nested segment proxy matches the flat composite",
     );
 }
 
@@ -179,11 +320,10 @@ fn trimmed_and_recursive_nested_proxy_matches_the_flat_slice() {
         proxy_for_with(&p, &trimmed, &mut |_| {}, &project_path).expect("nested window proxy");
     let flat_path =
         proxy_for_with(&flat, &flat_seg, &mut |_| {}, &project_path).expect("flat slice proxy");
-    let flat_bytes = std::fs::read(&flat_path).expect("flat bytes");
-    assert_eq!(
-        std::fs::read(&nested_path).expect("nested bytes"),
-        flat_bytes,
-        "the trimmed nested window proxy matches its flat slice"
+    assert_same_video(
+        &nested_path,
+        &flat_path,
+        "the trimmed nested window proxy matches its flat slice",
     );
 
     // Recursive nesting (root -> mid -> leaf) also collapses to the leaf clip.
@@ -198,10 +338,10 @@ fn trimmed_and_recursive_nested_proxy_matches_the_flat_slice() {
     r.timeline.tracks[0].segments = vec![root_nested.clone()];
     let recursive_path = proxy_for_with(&r, &root_nested, &mut |_| {}, &project_path)
         .expect("recursive nested proxy");
-    assert_eq!(
-        std::fs::read(&recursive_path).expect("recursive bytes"),
-        flat_bytes,
-        "recursive nesting renders the same trimmed leaf frames"
+    assert_same_video(
+        &recursive_path,
+        &flat_path,
+        "recursive nesting renders the same trimmed leaf frames",
     );
 }
 
@@ -472,4 +612,21 @@ fn nested_direct_proxy_key_hashes_child_leaf_assets_and_filters() {
         before,
         "child leaf asset probe is part of the direct nested key"
     );
+}
+
+#[test]
+fn assert_same_video_compares_s16_samples() {
+    let sample = |v: i16| v.to_le_bytes();
+    let max_diff = |left: &[i16], right: &[i16]| {
+        let left: Vec<u8> = left.iter().flat_map(|v| sample(*v)).collect();
+        let right: Vec<u8> = right.iter().flat_map(|v| sample(*v)).collect();
+        pcm_max_diff(&left, &right)
+    };
+    assert_eq!(
+        max_diff(&[-1, 0], &[0, 0]),
+        1,
+        "sign crossing is one sample"
+    );
+    assert_eq!(max_diff(&[255, 0], &[1019, 0]), 764, "byte carry is not 4");
+    assert_eq!(max_diff(&[0], &[0]), 0);
 }
