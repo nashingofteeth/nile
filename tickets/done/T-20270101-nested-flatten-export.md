@@ -48,11 +48,25 @@ Code/docs commits: `3e3ffd91` (export graph + unit tests) and `888128f3`
 updated to 437 rules (411 enforced, 26 rationale). `docs/pitfalls/sequences.md`
 stays within its 41-line ceiling.
 
-Verification: focused suites passed (nle-core flatten 16, nle-ffmpeg graph 76,
-nile `behaviour_export` + `behaviour_nested_export` 27); full
-`cargo test --locked` workspace 4,178 passed / 0 failed / 0 ignored; headless
-`cargo test --locked -p nile --no-default-features` 1,085 passed / 0 failed /
+Verification: focused suites passed (nle-core flatten, nle-ffmpeg graph 77,
+nested export/CLI/proxy/preview tests); full `cargo test --locked` workspace
+4,183 passed / 0 failed / 0 ignored; headless
+`cargo test --locked -p nile --no-default-features` 1,089 passed / 0 failed /
 0 ignored; clippy default + headless `-D warnings`, rustdoc `-D warnings`,
 fmt, line/doc/complexity budgets, standards, boundaries, docs-paths, tickets,
-standards maintenance contract and `git diff --check` all passed. Quick gate
-pending primary (not run by this slice per instruction).
+contract tests and `git diff --check` all passed. Quick gate pending primary
+(not run by this slice per instruction).
+
+Review fixes (commit `5556bd6c`):
+- F1.1 `RenderReport::try_build` flattens the active nested view so export/job
+  reports map frames to child sources (flat timelines stay borrowed);
+  `write_report`/job paths handle the typed refusal as a report warning.
+- F1.2 documented and tested the nested chunk-scheduler single-pass fallback
+  (`--parallel 2` reports the skip reason and matches single-pass bytes).
+- F1.3 `audio_post_filter(_with_gain)` and `measure_normalize_gain(_with)` now
+  return `Result<_, FlattenError>`, updating scheduler/export/still callers so
+  invalid nested plans never collapse into `Ok(None)`.
+- F1.4 `proxy_for_with` refuses nested segments typed (`ProxyError::NestedSequence`)
+  before cache lookup and `ensure_audio_master` refuses nested timelines typed
+  until slice 3 adds child-content hashing/cache invalidation; docs note the
+  slice-3 boundary and `PITFALLS.sequences.047` cites the new guards.
