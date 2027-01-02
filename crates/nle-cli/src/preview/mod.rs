@@ -183,7 +183,9 @@ pub enum Segment {
 
 /// Flatten track `ti` into ordered preview segments. A track shorter than
 /// the timeline is padded with a trailing gap, so the monitor spans the
-/// whole timeline instead of stopping at the track's own end.
+/// whole timeline instead of stopping at the track's own end. `ti` is the
+/// original root track index; nested child extras are not addressable by
+/// root track number.
 pub fn segments(
     project: &Project,
     ti: usize,
@@ -191,11 +193,15 @@ pub fn segments(
 ) -> Result<Vec<Segment>, PreviewError> {
     // Flatten before picking the track so nested base/extra tracks are laid
     // out like a flat timeline and child raw leaves can still use `edl://`.
-    let flat = crate::proxy::flatten_active(project)?;
-    let project = flat.as_ref();
+    // Root track numbers keep addressing the original root track's base
+    // track; child extra tracks stay in the flattened timeline for composite
+    // planning but never shift `--track N`.
+    let flat = crate::proxy::flatten_active_mapped(project)?;
+    let flat_ti = *flat.root_tracks.get(ti).ok_or(PreviewError::NoVideoTrack)?;
+    let project = flat.project.as_ref();
     let track = project
         .timeline
-        .track(ti)
+        .track(flat_ti)
         .ok_or(PreviewError::NoVideoTrack)?;
     let total = project.timeline.end();
     if track.segments.is_empty() {

@@ -445,3 +445,49 @@ fn nested_flatten_refusals_are_typed_preview_errors() {
             if path == vec![second, third, second]
     ));
 }
+
+#[test]
+fn nested_segments_address_original_root_tracks() {
+    let mut p = video_project("/media/child-video.mp4", probe_report("10"));
+    let _ = p
+        .add_asset("/media/child-audio.mp4".into(), probe_report("10"))
+        .expect("child audio asset");
+    let _ = p
+        .add_asset("/media/root-audio.mp4".into(), probe_report("10"))
+        .expect("root audio asset");
+    let child = child(
+        &mut p,
+        "Child",
+        vec![
+            video_track(vec![clip(1, 1, 0, 2)]),
+            audio_track(vec![clip(2, 2, 0, 2)]),
+        ],
+    );
+    p.timeline.tracks = vec![
+        video_track(vec![nested(1, child, secs(0), secs(2))]),
+        audio_track(vec![clip(2, 3, 0, 2)]),
+    ];
+    let path = Path::new("/tmp/nile-nested-preview-tracks.json");
+    assert_eq!(
+        segments(&p, 0, path).unwrap(),
+        vec![Segment::Clip {
+            path: "/media/child-video.mp4".into(),
+            start: secs(0),
+            length: secs(2),
+        }],
+        "root video track plays the child base video"
+    );
+    assert_eq!(
+        segments(&p, 1, path).unwrap(),
+        vec![Segment::Clip {
+            path: "/media/root-audio.mp4".into(),
+            start: secs(0),
+            length: secs(2),
+        }],
+        "root track 2 keeps addressing root audio past the child audio extra"
+    );
+    assert!(matches!(
+        segments(&p, 2, path),
+        Err(PreviewError::NoVideoTrack)
+    ));
+}

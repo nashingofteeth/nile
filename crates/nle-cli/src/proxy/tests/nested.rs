@@ -383,3 +383,93 @@ fn nested_proxy_flatten_refusals_are_typed_and_write_no_cache() {
         Err(ProxyError::Flatten(FlattenError::SelfReference { .. }))
     ));
 }
+
+#[test]
+fn nested_direct_proxy_key_hashes_child_leaf_assets_and_filters() {
+    use nle_core::timeline::{TextSegment, TextStyle};
+    use std::time::{Duration, SystemTime};
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let a = dir.path().join("child-a.mp4");
+    let b = dir.path().join("child-b.mp4");
+    let lut = dir.path().join("grade.cube");
+    let font = dir.path().join("font.ttf");
+    for (path, bytes) in [
+        (&a, b"a".as_slice()),
+        (&b, b"b".as_slice()),
+        (&lut, b"LUT_3D_SIZE 2\n"),
+        (&font, b"font"),
+    ] {
+        std::fs::write(path, bytes).expect("fixture file");
+    }
+    let mut p = video_project();
+    p.media[0].path = a.clone();
+    let mut clip = Clip::new(1, 1, secs(0), secs(2));
+    clip.effects = vec![Effect::lut(lut.to_string_lossy().into_owned())];
+    let child = make_child(
+        &mut p,
+        "Child",
+        vec![
+            video_track(vec![Segment::Clip(clip)]),
+            video_track(vec![Segment::Text(TextSegment {
+                id: 2,
+                duration: secs(2),
+                text: "Nested".into(),
+                style: TextStyle {
+                    font: Some(font.to_string_lossy().into_owned()),
+                    ..Default::default()
+                },
+            })]),
+        ],
+    );
+    // The bare nested segment is not on the active root timeline: direct
+    // proxy hashing must still inspect the child's flattened leaf inputs.
+    let seg = nested(4, child, secs(0), secs(2));
+    p.timeline.tracks[0].segments = vec![gap(1)];
+    let base = proxy_hash(&without_post(&p), &seg, 320, 240);
+
+    let mut moved = p.clone();
+    moved.media[0].path = b.clone();
+    assert_ne!(
+        proxy_hash(&without_post(&moved), &seg, 320, 240),
+        base,
+        "child leaf asset path is part of the direct nested key"
+    );
+
+    let touch = |path: &Path| {
+        std::fs::File::options()
+            .write(true)
+            .open(path)
+            .expect("open fixture")
+            .set_modified(SystemTime::now() + Duration::from_secs(5))
+            .expect("touch fixture");
+    };
+    let mut before = base;
+    touch(&a);
+    let after_asset = proxy_hash(&without_post(&p), &seg, 320, 240);
+    assert_ne!(
+        after_asset, before,
+        "child leaf asset mtime is part of the direct nested key"
+    );
+    before = after_asset;
+    touch(&lut);
+    let after_lut = proxy_hash(&without_post(&p), &seg, 320, 240);
+    assert_ne!(
+        after_lut, before,
+        "child LUT file mtime is part of the direct nested key"
+    );
+    before = after_lut;
+    touch(&font);
+    let after_font = proxy_hash(&without_post(&p), &seg, 320, 240);
+    assert_ne!(
+        after_font, before,
+        "child text font mtime is part of the direct nested key"
+    );
+    before = after_font;
+    p.media[0].probe.streams.clear();
+    assert_ne!(
+        proxy_hash(&without_post(&p), &seg, 320, 240),
+        before,
+        "child leaf asset probe is part of the direct nested key"
+    );
+}

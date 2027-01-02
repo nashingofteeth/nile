@@ -117,11 +117,27 @@ pub fn needs_proxy(project: &Project, seg: &Segment) -> bool {
     }
 }
 
+/// The flattened active view plus the original-root-track → flattened-base
+/// mapping. Extras stay in `project.timeline` for composite planning, while
+/// root-addressed views (`nile edl --track N`) use `root_tracks`.
+pub(crate) struct FlattenedActive<'a> {
+    pub(crate) project: Cow<'a, Project>,
+    pub(crate) root_tracks: Vec<usize>,
+}
+
 /// The active sequence resolved through the pure flatten resolver, or the
 /// borrowed project untouched when it has no nested segments. Keeping the
 /// flat path borrowed is what keeps flat EDL/proxy/render behavior identical;
 /// callers fallible on nested input map the typed `FlattenError`.
 pub(crate) fn flatten_active(project: &Project) -> Result<Cow<'_, Project>, FlattenError> {
+    Ok(flatten_active_mapped(project)?.project)
+}
+
+/// [`flatten_active`] preserving the original root track index mapping (flat
+/// projects map each root track to itself).
+pub(crate) fn flatten_active_mapped(
+    project: &Project,
+) -> Result<FlattenedActive<'_>, FlattenError> {
     let nested = project.timeline.tracks.iter().any(|track| {
         track
             .segments
@@ -129,10 +145,16 @@ pub(crate) fn flatten_active(project: &Project) -> Result<Cow<'_, Project>, Flat
             .any(|segment| matches!(segment, Segment::Sequence(_)))
     });
     if !nested {
-        return Ok(Cow::Borrowed(project));
+        return Ok(FlattenedActive {
+            project: Cow::Borrowed(project),
+            root_tracks: (0..project.timeline.tracks.len()).collect(),
+        });
     }
     let flat = flatten_sequence(project, project.active_id(), None)?;
-    Ok(Cow::Owned(project.with_active_timeline(flat.timeline)))
+    Ok(FlattenedActive {
+        project: Cow::Owned(project.with_active_timeline(flat.timeline)),
+        root_tracks: flat.root_tracks,
+    })
 }
 
 /// A proxy carries the picture and the clip's plain audio; the sequence's

@@ -28,6 +28,10 @@
 //!   track replaces the nested slot with a gap and omits all extras (its own
 //!   clips stay on the muted track).
 //!
+//! [`FlattenedTimeline::root_tracks`] records each original root track's
+//! flattened base index, so root-addressed callers (such as `edl --track N`)
+//! keep addressing the original track despite inserted child extra tracks.
+//!
 //! Transition adjacency is kept safe deterministically: if inlining a child
 //! base would leave a transition with an invalid neighbour (for example a
 //! child clip directly after a Black-sided blend, or a full-fade owner beside
@@ -70,6 +74,11 @@ pub struct FlattenedTimeline {
     /// transition side that consumed a clip whole also records that retired
     /// clip id under its remapped owner id.
     pub origins: BTreeMap<u32, SegmentOrigin>,
+    /// Original root track index → flattened index of that track's inlined
+    /// base track. Extra child tracks are emitted after their parent root
+    /// base, so they shift later root indices but are not addressed by root
+    /// track number (`root_tracks.len()` is the original root track count).
+    pub root_tracks: Vec<usize>,
 }
 
 /// Why flattening a sequence failed.
@@ -229,10 +238,11 @@ pub fn flatten_sequence(
         next_id: 1,
     };
     let mut stack = vec![sequence];
-    let tracks = resolver.flatten_tracks(sequence, timeline, out_len, &mut stack)?;
+    let (tracks, root_tracks) = resolver.flatten_tracks(sequence, timeline, out_len, &mut stack)?;
     Ok(FlattenedTimeline {
         timeline: Timeline { tracks },
         origins: resolver.origins,
+        root_tracks,
     })
 }
 
@@ -268,9 +278,11 @@ impl Resolver<'_> {
         timeline: &Timeline,
         out_len: Seconds,
         stack: &mut Vec<u32>,
-    ) -> Result<Vec<Track>, FlattenError> {
+    ) -> Result<(Vec<Track>, Vec<usize>), FlattenError> {
         let mut output = Vec::new();
+        let mut root_tracks = Vec::with_capacity(timeline.tracks.len());
         for track in &timeline.tracks {
+            root_tracks.push(output.len());
             let (flat, extras) = self.flatten_track(sequence, track, out_len, stack)?;
             output.push(flat);
             output.extend(extras);
@@ -285,7 +297,7 @@ impl Resolver<'_> {
                 }
             })?;
         }
-        Ok(output)
+        Ok((output, root_tracks))
     }
 
     fn flatten_track(
@@ -440,9 +452,9 @@ impl Resolver<'_> {
         let filtered =
             self.filter_child_timeline(prepared.sequence, prepared.timeline, parent_kind, stack);
         let result = match filtered {
-            Ok(timeline) => {
-                self.flatten_tracks(prepared.sequence, &timeline, prepared.duration, stack)
-            }
+            Ok(timeline) => self
+                .flatten_tracks(prepared.sequence, &timeline, prepared.duration, stack)
+                .map(|(tracks, _)| tracks),
             Err(error) => Err(error),
         };
         stack.pop();

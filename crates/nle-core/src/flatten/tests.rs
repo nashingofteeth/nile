@@ -181,6 +181,50 @@ fn full_fade_owner(asset: u32) -> Segment {
 }
 
 #[test]
+fn root_tracks_map_original_track_numbers_to_flattened_base_tracks() {
+    let (mut p, asset) = base_project();
+    let child = new_child(&mut p, "Child");
+    set_sequence_tracks(
+        &mut p,
+        child,
+        vec![
+            video_track(vec![clip(1, asset, 0, 2)]),
+            audio_track(vec![clip(2, asset, 0, 2)]),
+        ],
+    );
+    set_root_tracks(
+        &mut p,
+        vec![
+            video_track(vec![nested(1, child, 0, 2)]),
+            audio_track(vec![clip(2, asset, 0, 2)]),
+        ],
+    );
+    let flat = flatten_sequence(&p, 1, None).expect("flatten");
+    assert_eq!(
+        flat.timeline.tracks.len(),
+        3,
+        "child audio extra follows base"
+    );
+    assert_eq!(
+        flat.root_tracks,
+        vec![0, 2],
+        "root video maps to child-video; root audio maps past the child-audio extra"
+    );
+
+    // A flat sequence maps every root track to itself.
+    let (mut flat_project, asset) = base_project();
+    set_root_tracks(
+        &mut flat_project,
+        vec![
+            video_track(vec![clip(1, asset, 0, 1)]),
+            audio_track(vec![clip(2, asset, 0, 1)]),
+        ],
+    );
+    let flat = flatten_sequence(&flat_project, 1, None).expect("flat");
+    assert_eq!(flat.root_tracks, vec![0, 1]);
+}
+
+#[test]
 fn flatten_full_and_windowed_inlines_nested_base_with_exact_origins() {
     let (mut p, asset) = base_project();
     let child = new_child(&mut p, "Child");

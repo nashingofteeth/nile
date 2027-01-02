@@ -107,3 +107,60 @@ fn nested_edl_serves_trimmed_raw_child_and_editing_child_invalidates_parent_prox
         "a fresh proxy is rendered instead of reusing the stale one"
     );
 }
+
+#[test]
+fn nested_edl_track_number_keeps_root_track_targets() {
+    let s = Sandbox::new();
+    s.base(); // red, green, blue assets with audio
+    let path = s.file(P);
+    let mut p = Project::load(&path).expect("load base");
+    let ids: Vec<u32> = p.timeline.tracks[0]
+        .segments
+        .iter()
+        .filter_map(|seg| match seg {
+            Segment::Clip(c) => Some(c.asset),
+            _ => None,
+        })
+        .collect();
+    let (red, green, blue) = (ids[0], ids[1], ids[2]);
+    let fps = p.fps;
+    let video = p.video.clone();
+    let child = p.add_sequence("Child", fps, video).expect("child sequence");
+    let clip = |id, asset, start: Seconds, end: Seconds| {
+        Segment::Clip(nle_core::Clip::new(id, asset, start, end))
+    };
+    use nle_core::timeline::TrackKind;
+    p.sequence_mut(child).unwrap().timeline.tracks = vec![
+        nle_core::Track::with_segments(TrackKind::Video, vec![clip(1, red, secs(0), secs(2))]),
+        nle_core::Track::with_segments(TrackKind::Audio, vec![clip(2, green, secs(0), secs(2))]),
+    ];
+    p.timeline.tracks = vec![
+        nle_core::Track::with_segments(
+            TrackKind::Video,
+            vec![Segment::Sequence(NestedSequence::new(
+                1,
+                child,
+                secs(0),
+                secs(2),
+            ))],
+        ),
+        nle_core::Track::with_segments(TrackKind::Audio, vec![clip(2, blue, secs(0), secs(2))]),
+    ];
+    p.save(&path).expect("save nested track project");
+
+    let video_url = s.ok(&["edl", "--track", "1"]);
+    assert!(
+        video_url.contains("red.mp4") && !video_url.contains("green.mp4"),
+        "track 1 is the child base video: {video_url}"
+    );
+    let audio_url = s.ok(&["edl", "--track", "2"]);
+    assert!(
+        audio_url.contains("blue.mp4") && !audio_url.contains("green.mp4"),
+        "track 2 addresses root audio, not the child audio extra: {audio_url}"
+    );
+    let err = s.err(&["edl", "--track", "3"]);
+    assert!(
+        err.contains("no track #3"),
+        "track 3 is refused against the 2-track root: {err}"
+    );
+}

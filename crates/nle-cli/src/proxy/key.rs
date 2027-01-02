@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use nle_core::Project;
 #[cfg(any(test, feature = "tui"))]
 use nle_core::Seconds;
+use nle_core::flatten_sequence;
 use nle_core::timeline::{Effect, NestedSequence, Segment, Timeline, Track};
 
 use super::RENDER_VERSION;
@@ -96,8 +97,60 @@ fn hash_nested_ref(
     if let Ok(json) = serde_json::to_string(&child.timeline) {
         json.hash(hasher);
     }
+    // Hash the child's flattened leaf media/filter/text inputs too: a bare
+    // `Segment::Sequence` proxy key otherwise misses asset path/mtime/probe and
+    // LUT/matte/font file mtimes inside the child.
+    match flatten_sequence(
+        project,
+        child.id,
+        Some((nested.sequence_in, nested.sequence_out)),
+    ) {
+        Ok(flat) => hash_flattened_media(project, &flat.timeline, hasher),
+        Err(_) => hash_flattened_media(project, &child.timeline, hasher),
+    }
     hash_timeline_refs(project, &child.timeline, hasher, stack);
     stack.pop();
+}
+
+/// Hash every leaf segment's assets (path + mtime + probe) and external
+/// effect/text files (LUTs, mattes, fonts) for a flattened timeline view.
+fn hash_flattened_media(project: &Project, timeline: &Timeline, hasher: &mut DefaultHasher) {
+    for track in &timeline.tracks {
+        for seg in &track.segments {
+            hash_lut_files(seg, hasher);
+            hash_text_font(seg, hasher);
+            for id in segment_assets(seg) {
+                hash_asset(project, id, hasher);
+            }
+        }
+    }
+}
+
+fn segment_assets(seg: &Segment) -> Vec<u32> {
+    match seg {
+        Segment::Clip(c) => vec![c.asset],
+        Segment::Transition(t) => t.a.asset().into_iter().chain(t.b.asset()).collect(),
+        Segment::Gap(_) | Segment::Text(_) | Segment::Adjustment(_) | Segment::Sequence(_) => {
+            Vec::new()
+        }
+    }
+}
+
+fn hash_asset(project: &Project, id: u32, hasher: &mut DefaultHasher) {
+    id.hash(hasher);
+    if let Some(a) = project.asset(id) {
+        a.path.hash(hasher);
+        if let Ok(m) = std::fs::metadata(&a.path)
+            && let Ok(t) = m.modified()
+        {
+            t.hash(hasher);
+        }
+        // The graph reads probe flags (audio present, still, size); a
+        // hand-edited pool entry must not reuse the old render.
+        if let Ok(probe) = serde_json::to_string(&a.probe) {
+            probe.hash(hasher);
+        }
+    }
 }
 
 /// The version is a parameter only so tests can prove bumping it moves the key.
@@ -130,34 +183,8 @@ pub(super) fn proxy_hash_for(
     // …and the sound source, which decides whether a video clip's audio is
     // rendered or replaced with silence.
     project.audio_source.hash(&mut hasher);
-    let mut assets: Vec<u32> = Vec::new();
-    match seg {
-        Segment::Clip(c) => assets.push(c.asset),
-        Segment::Transition(t) => {
-            if let Some(a) = t.a.asset() {
-                assets.push(a);
-            }
-            if let Some(b) = t.b.asset() {
-                assets.push(b);
-            }
-        }
-        Segment::Gap(_) | Segment::Text(_) | Segment::Adjustment(_) | Segment::Sequence(_) => {}
-    }
-    for id in assets {
-        id.hash(&mut hasher);
-        if let Some(a) = project.asset(id) {
-            a.path.hash(&mut hasher);
-            if let Ok(m) = std::fs::metadata(&a.path)
-                && let Ok(t) = m.modified()
-            {
-                t.hash(&mut hasher);
-            }
-            // The graph reads probe flags (audio present, still, size); a
-            // hand-edited pool entry must not reuse the old render.
-            if let Ok(probe) = serde_json::to_string(&a.probe) {
-                probe.hash(&mut hasher);
-            }
-        }
+    for id in segment_assets(seg) {
+        hash_asset(project, id, &mut hasher);
     }
     hash_nested_dependencies(project, &mut hasher);
     if let Segment::Sequence(nested) = seg {
@@ -272,31 +299,8 @@ pub(super) fn span_hash_for(
         for seg in &track.segments {
             hash_lut_files(seg, &mut hasher);
             hash_text_font(seg, &mut hasher);
-            let mut assets: Vec<u32> = Vec::new();
-            match seg {
-                Segment::Clip(c) => assets.push(c.asset),
-                Segment::Transition(t) => {
-                    assets.extend(t.a.asset());
-                    assets.extend(t.b.asset());
-                }
-                Segment::Gap(_)
-                | Segment::Text(_)
-                | Segment::Adjustment(_)
-                | Segment::Sequence(_) => {}
-            }
-            for id in assets {
-                id.hash(&mut hasher);
-                if let Some(a) = project.asset(id) {
-                    a.path.hash(&mut hasher);
-                    if let Ok(m) = std::fs::metadata(&a.path)
-                        && let Ok(t) = m.modified()
-                    {
-                        t.hash(&mut hasher);
-                    }
-                    if let Ok(probe) = serde_json::to_string(&a.probe) {
-                        probe.hash(&mut hasher);
-                    }
-                }
+            for id in segment_assets(seg) {
+                hash_asset(project, id, &mut hasher);
             }
         }
     }
