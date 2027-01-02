@@ -31,3 +31,4 @@ offsets are distinguishable. Review follow-up fixed s16le sample decoding
 (byte-wise diff bug) with `assert_same_video_compares_s16_samples` and asserts
 the two source fixtures differ. Focused `proxy::tests::nested` 6 passed;
 clippy/fmt/diff pass. Ticket range `d534c4ee..HEAD`; quick gate pending.
+- Quick gate (`scripts/check.sh --quick`): 5,303 passed, 0 failed, 0 ignored.
