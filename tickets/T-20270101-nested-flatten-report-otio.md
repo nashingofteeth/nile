@@ -8,9 +8,11 @@ blocked-by: T-20270101-nested-flatten-core
 # Nested rendering slice 4: report/CV mapping and OTIO output
 
 ## Context
-Reports currently skip nested segments and OTIO export emits a lossy gap/strict
-refusal. Rendering nested content needs output-frame mapping back to nested
-source clips/sequences and a deliberate OTIO mapping decision.
+Slice 2 made reports map nested spans through the flattened view with the real
+child leaf clip/blend/text ids, but they still lack `(root nested segment,
+child sequence, source clip)` provenance (leaf ids can collide across root and
+child) and OTIO export still emits a lossy gap/strict refusal. Nested rendering
+needs full output-frame provenance and a deliberate OTIO mapping decision.
 
 ## Acceptance
 - [ ] Render reports record nested source provenance through the flatten origin
