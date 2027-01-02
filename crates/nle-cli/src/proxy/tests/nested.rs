@@ -113,6 +113,62 @@ fn media_project(dir: &Path) -> (Project, u32, u32, std::path::PathBuf) {
     (p, a, b, dir.join("nile.json"))
 }
 
+/// Compare decoded video frames of two proxies. Hardware encoders (VideoToolbox
+/// on macOS) are not byte-deterministic across separate runs, so parity is
+/// checked on the frame count and PSNR instead of container bytes.
+fn assert_same_video(left: &Path, right: &Path, label: &str) {
+    use std::process::Command;
+    let frames = |path: &Path| -> u64 {
+        let out = Command::new("ffprobe")
+            .args([
+                "-v",
+                "error",
+                "-count_frames",
+                "-select_streams",
+                "v:0",
+                "-show_entries",
+                "stream=nb_read_frames",
+                "-of",
+                "default=nw=1:nk=1",
+            ])
+            .arg(path)
+            .output()
+            .expect("probe proxy frames");
+        assert!(out.status.success(), "ffprobe failed: {:?}", out.stderr);
+        String::from_utf8_lossy(&out.stdout)
+            .trim()
+            .parse()
+            .expect("frame count")
+    };
+    assert_eq!(frames(left), frames(right), "{label}: frame count differs");
+    let out = Command::new("ffmpeg")
+        .args(["-v", "info", "-i"])
+        .arg(left)
+        .arg("-i")
+        .arg(right)
+        .args(["-lavfi", "[0:v][1:v]psnr", "-f", "null", "-"])
+        .output()
+        .expect("run ffmpeg psnr");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        out.status.success(),
+        "{label}: ffmpeg psnr failed: {stderr}"
+    );
+    let average = stderr
+        .lines()
+        .rev()
+        .find_map(|line| line.split("average:").nth(1))
+        .and_then(|rest| rest.split_whitespace().next())
+        .unwrap_or_else(|| panic!("no PSNR average in: {stderr}"));
+    if average != "inf" {
+        let psnr: f64 = average.parse().expect("psnr value");
+        assert!(
+            psnr >= 45.0,
+            "{label}: dropped below parity (average {psnr:.2} dB)"
+        );
+    }
+}
+
 #[test]
 fn nested_proxy_render_matches_the_flat_equivalent() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -138,12 +194,10 @@ fn nested_proxy_render_matches_the_flat_equivalent() {
         .expect("nested composite proxy");
     let flat_path = composite_proxy_with(&flat, secs(0), secs(2), &mut |_| {}, &project_path)
         .expect("flat composite proxy");
-    let nested = std::fs::read(&nested_path).expect("nested bytes");
-    let flat = std::fs::read(&flat_path).expect("flat bytes");
-    assert!(!nested.is_empty());
-    assert_eq!(
-        nested, flat,
-        "flattened nested proxy renders byte-identically to the flat timeline"
+    assert_same_video(
+        &nested_path,
+        &flat_path,
+        "flattened nested proxy matches the flat timeline",
     );
     assert_ne!(
         nested_path, flat_path,
@@ -155,10 +209,10 @@ fn nested_proxy_render_matches_the_flat_equivalent() {
     let nested_seg = p.timeline.tracks[0].segments[0].clone();
     let direct_path =
         proxy_for_with(&p, &nested_seg, &mut |_| {}, &project_path).expect("direct nested proxy");
-    assert_eq!(
-        std::fs::read(&direct_path).expect("direct nested bytes"),
-        flat,
-        "the direct nested segment proxy matches the flat composite"
+    assert_same_video(
+        &direct_path,
+        &flat_path,
+        "the direct nested segment proxy matches the flat composite",
     );
 }
 
@@ -179,11 +233,10 @@ fn trimmed_and_recursive_nested_proxy_matches_the_flat_slice() {
         proxy_for_with(&p, &trimmed, &mut |_| {}, &project_path).expect("nested window proxy");
     let flat_path =
         proxy_for_with(&flat, &flat_seg, &mut |_| {}, &project_path).expect("flat slice proxy");
-    let flat_bytes = std::fs::read(&flat_path).expect("flat bytes");
-    assert_eq!(
-        std::fs::read(&nested_path).expect("nested bytes"),
-        flat_bytes,
-        "the trimmed nested window proxy matches its flat slice"
+    assert_same_video(
+        &nested_path,
+        &flat_path,
+        "the trimmed nested window proxy matches its flat slice",
     );
 
     // Recursive nesting (root -> mid -> leaf) also collapses to the leaf clip.
@@ -198,10 +251,10 @@ fn trimmed_and_recursive_nested_proxy_matches_the_flat_slice() {
     r.timeline.tracks[0].segments = vec![root_nested.clone()];
     let recursive_path = proxy_for_with(&r, &root_nested, &mut |_| {}, &project_path)
         .expect("recursive nested proxy");
-    assert_eq!(
-        std::fs::read(&recursive_path).expect("recursive bytes"),
-        flat_bytes,
-        "recursive nesting renders the same trimmed leaf frames"
+    assert_same_video(
+        &recursive_path,
+        &flat_path,
+        "recursive nesting renders the same trimmed leaf frames",
     );
 }
 
