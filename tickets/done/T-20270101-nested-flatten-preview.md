@@ -89,7 +89,7 @@ Review fixes (commit `9bc41606`; docs/standards/ticket follow-up commit):
   index → flattened base index); `preview::segments` uses it so `nile edl
   --track N` addresses root track N's base content and validates against the
   original root track count while child extras remain in composite planning.
-  Guards: `flatten::tests::root_tracks_map_original_track_numbers_to_flattened_base_tracks`,
+  Guards: `flatten::tests::review::root_tracks_map_original_track_numbers_to_flattened_base_tracks`,
   `preview::tests::nested::nested_segments_address_original_root_tracks`,
   `behaviour_nested_preview::nested_edl_track_number_keeps_root_track_targets`
   (root video nested child video+audio plus root audio: `--track 2` plays root
@@ -101,6 +101,9 @@ Review fixes (commit `9bc41606`; docs/standards/ticket follow-up commit):
   Guard: `proxy::tests::nested::nested_direct_proxy_key_hashes_child_leaf_assets_and_filters`.
 - F1.3 `Segment::Sequence` docs now describe flatten-based export/preview/proxy/
   still/stream/audio-master resolution with typed flatten refusals.
+- Line-budget follow-up kept `flatten/tests.rs` at its 800-code-line cap by
+  moving the new root-track map guard into `flatten/tests/review.rs` (standards
+  guard path updated).
 
 Verification after review fixes: focused core flatten, preview/proxy nested,
 CLI nested preview and headless/workspace suites passed; full
