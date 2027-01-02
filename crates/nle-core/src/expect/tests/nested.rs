@@ -393,3 +393,99 @@ fn no_sliver_merges_adjacent_sibling_windows_of_one_leaf_clip() {
         "continuous leaf picture is one 60-frame run: {outcome:?}"
     );
 }
+
+#[test]
+fn crop_stable_checks_repeated_sibling_windows_at_each_span_time() {
+    let make = |keys: Vec<CropKey>, windows: [(i64, i64); 2]| {
+        let mut project = base_project();
+        let child = add_sequence(
+            &mut project,
+            "Child",
+            vec![track(vec![Segment::Clip(Clip {
+                effects: vec![Effect::Crop {
+                    x: 10.0,
+                    y: 10.0,
+                    w: 80.0,
+                    h: 80.0,
+                    keys,
+                    origin: s(0),
+                }],
+                ..Clip::new(7, 2, s(0), s(2))
+            })])],
+        );
+        project.timeline.tracks = vec![
+            track(vec![
+                nested(1, child, windows[0].0, windows[0].1),
+                nested(2, child, windows[1].0, windows[1].1),
+            ]),
+            muted_anchor(2),
+        ];
+        project
+    };
+    let expect = expectation(
+        Expectation::CropStable {
+            max_move_pct_per_sec: 25.0,
+            hold_size: true,
+        },
+        99,
+        s(0),
+        s(2),
+    );
+
+    // Repeated safe [0,1) siblings render local 0..1 only; the dangerous
+    // 1..2 key ramp is never shown and must not be checked.
+    let repeated_safe = make(
+        vec![
+            key(0, 10.0, 10.0, 80.0, 80.0),
+            key(1, 10.0, 10.0, 80.0, 80.0),
+            key(2, 50.0, 10.0, 80.0, 80.0),
+        ],
+        [(0, 1), (0, 1)],
+    );
+    let report =
+        RenderReport::try_build(&repeated_safe, Path::new("out.mp4"), 60, None).expect("report");
+    assert_eq!(report.frame_map.len(), 2, "two repeated sibling windows");
+    let outcome = evaluate(&repeated_safe, &report, &expect);
+    assert_eq!(
+        outcome.result,
+        CheckResult::Pass,
+        "unrendered dangerous 1..2 ramp is ignored: {outcome:?}"
+    );
+
+    // Reverse-order siblings render safe 1..2 first, then dangerous 0..1;
+    // the second span's own mapping must expose the 40 %/s ramp.
+    let reverse = make(
+        vec![
+            key(0, 10.0, 10.0, 80.0, 80.0),
+            key(1, 50.0, 10.0, 80.0, 80.0),
+            key(2, 50.0, 10.0, 80.0, 80.0),
+        ],
+        [(1, 2), (0, 1)],
+    );
+    let report = RenderReport::try_build(&reverse, Path::new("out.mp4"), 60, None).expect("report");
+    let outcome = evaluate(&reverse, &report, &expect);
+    assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
+    assert!(
+        outcome.detail.unwrap().contains("40.00 %/s"),
+        "dangerous rendered 0..1 pass is checked at its own span time"
+    );
+
+    // Continuous ascending siblings keep one affine mapping and still check
+    // the dangerous second span's pass.
+    let ascending = make(
+        vec![
+            key(0, 10.0, 10.0, 80.0, 80.0),
+            key(1, 10.0, 10.0, 80.0, 80.0),
+            key(2, 50.0, 10.0, 80.0, 80.0),
+        ],
+        [(0, 1), (1, 2)],
+    );
+    let report =
+        RenderReport::try_build(&ascending, Path::new("out.mp4"), 60, None).expect("report");
+    let outcome = evaluate(&ascending, &report, &expect);
+    assert_eq!(outcome.result, CheckResult::Fail, "{outcome:?}");
+    assert!(
+        outcome.detail.unwrap().contains("40.00 %/s"),
+        "ascending sibling dangerous pass is checked"
+    );
+}

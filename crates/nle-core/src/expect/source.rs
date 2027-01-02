@@ -30,6 +30,11 @@ impl ResolvedClip<'_> {
     pub fn clip_local_at(&self, root_time: Seconds) -> Option<Seconds> {
         checked_add(&root_time, &self.delta)
     }
+
+    /// The affine mapping constant: `clip_local = root_time + delta`.
+    pub(super) fn delta(&self) -> Seconds {
+        self.delta
+    }
 }
 
 /// Walk `origin` from `root` and locate `clip_id` at `root_timeline`.
