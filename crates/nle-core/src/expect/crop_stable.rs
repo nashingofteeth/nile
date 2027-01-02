@@ -22,13 +22,13 @@ pub(super) fn check_crop_stable(
         if !run.overlaps_timeline(ctx.span) {
             continue;
         }
-        let RunId::Clip { clip: id, origin } = &run.id else {
+        let RunId::Clip { id, .. } = &run.id else {
             continue;
         };
         let resolved = match resolve_clip_at(
             ctx.project,
             ctx.sequence,
-            origin.as_ref(),
+            run.origin.as_ref(),
             *id,
             run.timeline_start,
         ) {

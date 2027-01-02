@@ -7,29 +7,24 @@ use super::{CheckOutcome, Ctx, failed, passed};
 
 /// A maximal run of adjacent spans with one identity — the unit `no_sliver`
 /// measures. An overlay cut can split a clip's spans without changing what is
-/// on screen, so runs merge on the clip id (or blend id, or black), not on the
-/// span. Nested provenance joins the identity so a root and child clip sharing
-/// an id do not merge into one run.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// on screen, so runs merge on the owning leaf sequence and clip id (or blend
+/// id, or black), not on the span or nested window chain. Two sibling nested
+/// windows of the same child clip merge as one continuous picture, while a
+/// root and child clip sharing an id stay distinct sequences.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum RunId {
-    Clip {
-        clip: u32,
-        origin: Option<crate::SegmentOrigin>,
-    },
-    Blend {
-        id: u32,
-        origin: Option<crate::SegmentOrigin>,
-    },
-    Text {
-        id: u32,
-        origin: Option<crate::SegmentOrigin>,
-    },
+    Clip { sequence: u32, id: u32 },
+    Blend { sequence: u32, id: u32 },
+    Text { sequence: u32, id: u32 },
     Black,
 }
 
 #[derive(Debug, Clone)]
 pub(super) struct Run {
     pub(super) id: RunId,
+    /// Provenance of the run's first span, for crop geometry lookup while the
+    /// identity above stays narrowed to the owning leaf for continuity.
+    pub(super) origin: Option<crate::SegmentOrigin>,
     /// The topmost clip's asset, for [`Expectation::NoSliver`]'s filter.
     asset: Option<u32>,
     start: i64,
@@ -48,16 +43,19 @@ pub(super) fn runs(report: &RenderReport) -> Vec<Run> {
     let mut runs: Vec<Run> = Vec::new();
     for span in &report.frame_map {
         let origin = span.origin.clone();
+        let sequence = origin
+            .as_ref()
+            .map_or(report.sequence, |origin| origin.sequence);
         let (id, asset) = match &span.source {
             FrameSource::Clip { clip, asset, .. } => (
                 RunId::Clip {
-                    clip: *clip,
-                    origin,
+                    sequence,
+                    id: *clip,
                 },
                 Some(*asset),
             ),
-            FrameSource::Blend { id, .. } => (RunId::Blend { id: *id, origin }, None),
-            FrameSource::Text { id } => (RunId::Text { id: *id, origin }, None),
+            FrameSource::Blend { id, .. } => (RunId::Blend { sequence, id: *id }, None),
+            FrameSource::Text { id } => (RunId::Text { sequence, id: *id }, None),
             FrameSource::Black => (RunId::Black, None),
         };
         if let Some(last) = runs.last_mut()
@@ -71,6 +69,7 @@ pub(super) fn runs(report: &RenderReport) -> Vec<Run> {
         }
         runs.push(Run {
             id,
+            origin,
             asset,
             start: span.start_frame,
             frames: span.frames,
@@ -83,9 +82,9 @@ pub(super) fn runs(report: &RenderReport) -> Vec<Run> {
 
 fn describe_run(run: &Run) -> String {
     match &run.id {
-        RunId::Clip { clip, .. } => match run.asset {
-            Some(asset) => format!("clip #{clip} (asset #{asset})"),
-            None => format!("clip #{clip}"),
+        RunId::Clip { id, .. } => match run.asset {
+            Some(asset) => format!("clip #{id} (asset #{asset})"),
+            None => format!("clip #{id}"),
         },
         RunId::Blend { id, .. } => format!("blend #{id}"),
         RunId::Text { id, .. } => format!("text #{id}"),

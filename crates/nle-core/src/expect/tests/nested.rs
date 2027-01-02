@@ -292,3 +292,104 @@ fn crop_stable_resolves_a_colliding_nested_clip_and_local_time() {
         "nested clip crop resolves at leaf-local time"
     );
 }
+
+#[test]
+fn work_in_frame_matches_flattened_trimmed_clip_keyframes() {
+    let mut project = base_project();
+    let keyed = Effect::Crop {
+        x: 0.0,
+        y: 0.0,
+        w: 80.0,
+        h: 80.0,
+        keys: vec![
+            key(0, 0.0, 0.0, 80.0, 80.0),
+            key(1, 10.0, 10.0, 80.0, 80.0),
+            key(3, 10.0, 10.0, 80.0, 80.0),
+        ],
+        origin: s(0),
+    };
+    let child = add_sequence(
+        &mut project,
+        "Child",
+        vec![track(vec![Segment::Clip(Clip {
+            effects: vec![keyed.clone()],
+            ..Clip::new(7, 2, s(0), s(4))
+        })])],
+    );
+    project.timeline.tracks = vec![track(vec![nested(5, child, 1, 3)]), muted_anchor(2)];
+
+    let flat = crate::flatten_sequence(&project, project.active_id(), None).expect("flatten");
+    let Segment::Clip(flat_clip) = &flat.timeline.tracks[0].segments[0] else {
+        panic!("flattened nested clip");
+    };
+    assert_eq!(
+        flat_clip.effects[0].origin(),
+        s(1),
+        "slice_range rebases the keyed origin onto the trimmed head"
+    );
+    let frame0 = flat_clip.effects[0].at(s(0));
+    assert_eq!(
+        frame0,
+        keyed.at(s(1)),
+        "flattened frame 0 samples the original key at t=1"
+    );
+    let good = Effect::Crop {
+        x: 10.0,
+        y: 10.0,
+        w: 80.0,
+        h: 80.0,
+        keys: Vec::new(),
+        origin: s(0),
+    };
+    assert_eq!(
+        frame0,
+        good.at(s(0)),
+        "frame 0 resolves the valid key window"
+    );
+
+    let report = RenderReport::try_build(&project, Path::new("out.mp4"), 60, None).expect("report");
+    let annotation = expectation(Expectation::WorkInFrame { margin_pct: 5.0 }, 99, s(0), s(2));
+    let outcome = evaluate(&project, &report, &annotation);
+    assert_eq!(
+        outcome.result,
+        CheckResult::Pass,
+        "CV verdict agrees with the flattened trimmed render: {outcome:?}"
+    );
+}
+
+#[test]
+fn no_sliver_merges_adjacent_sibling_windows_of_one_leaf_clip() {
+    let mut project = base_project();
+    let child = add_sequence(
+        &mut project,
+        "Child",
+        vec![track(vec![clip_range(7, 2, 0, 2)])],
+    );
+    project.timeline.tracks = vec![
+        track(vec![nested(1, child, 0, 1), nested(2, child, 1, 2)]),
+        muted_anchor(2),
+    ];
+    let report = RenderReport::try_build(&project, Path::new("out.mp4"), 60, None).expect("report");
+    assert_eq!(report.frame_map.len(), 2, "two sibling windows");
+    let runs = crate::expect::run::runs(&report);
+    assert_eq!(
+        runs.len(),
+        1,
+        "same owning leaf sequence/clip merges across sibling windows"
+    );
+    let annotation = expectation(
+        Expectation::NoSliver {
+            min_frames: 60,
+            asset: None,
+        },
+        99,
+        s(0),
+        s(2),
+    );
+    let outcome = evaluate(&project, &report, &annotation);
+    assert_eq!(
+        outcome.result,
+        CheckResult::Pass,
+        "continuous leaf picture is one 60-frame run: {outcome:?}"
+    );
+}
