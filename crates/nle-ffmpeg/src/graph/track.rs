@@ -102,13 +102,11 @@ enum Piece {
     },
 }
 
-fn classic_refusal(seg: &Segment) -> CompileError {
-    match seg {
-        Segment::Text(_) => CompileError::TextNeedsMultiTrack,
-        Segment::Adjustment(_) => CompileError::AdjustmentNeedsMultiTrack,
-        Segment::Sequence(nested) => CompileError::NestedSequence(nested.id),
-        _ => unreachable!("classic_refusal is only called for graph-only segments"),
-    }
+fn unflattened(project: &Project, id: u32) -> CompileError {
+    CompileError::Flatten(nle_core::FlattenError::Slice {
+        sequence: project.active_id(),
+        detail: format!("nested segment #{id} was not flattened"),
+    })
 }
 
 /// The classic single-video-track graph: per-segment chains, one concat.
@@ -148,9 +146,9 @@ pub(super) fn compile_single_video(
             Segment::Gap(g) => pieces.push(Piece::Gap {
                 dur: format_seconds(&g.duration),
             }),
-            Segment::Text(_) | Segment::Adjustment(_) | Segment::Sequence(_) => {
-                return Err(classic_refusal(seg));
-            }
+            Segment::Text(_) => return Err(CompileError::TextNeedsMultiTrack),
+            Segment::Adjustment(_) => return Err(CompileError::AdjustmentNeedsMultiTrack),
+            Segment::Sequence(nested) => return Err(unflattened(project, nested.id)),
         }
     }
 
@@ -447,7 +445,7 @@ pub(super) fn compile_multi_track(
                     ti,
                     idx,
                 )?,
-                Segment::Sequence(nested) => return Err(CompileError::NestedSequence(nested.id)),
+                Segment::Sequence(nested) => return Err(unflattened(project, nested.id)),
             }
             idx += 1;
         }

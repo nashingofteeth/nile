@@ -13,10 +13,11 @@
 //! [a0][a1]concat=n=2:v=0:a=1[aout]
 //! ```
 
+use std::borrow::Cow;
 use std::path::PathBuf;
 
 use nle_core::timeline::Segment;
-use nle_core::{Project, Seconds};
+use nle_core::{FlattenError, Project, Seconds, flatten_sequence};
 use thiserror::Error;
 
 use crate::trim::FfmpegError;
@@ -124,10 +125,33 @@ pub enum CompileError {
     /// to the composite.
     #[error("an adjustment layer must render through the multi-track graph")]
     AdjustmentNeedsMultiTrack,
-    /// Nested-sequence flattening is not implemented; render it by unnesting
-    /// instead of silently painting black.
-    #[error("nested sequence #{0} can't be rendered yet — unnest or remove it")]
-    NestedSequence(u32),
+    /// The active timeline's nested windows could not be flattened into a
+    /// renderable flat timeline; the resolver error names the sequence,
+    /// segment and setting at fault.
+    #[error(transparent)]
+    Flatten(#[from] FlattenError),
+}
+
+/// Whether the active timeline holds a nested-sequence segment.
+fn has_nested_segment(project: &Project) -> bool {
+    project.timeline.tracks.iter().any(|track| {
+        track
+            .segments
+            .iter()
+            .any(|segment| matches!(segment, Segment::Sequence(_)))
+    })
+}
+
+/// A project view for graph compilation: the active sequence's nested windows
+/// resolved through the pure flatten resolver, or the borrowed project
+/// untouched when it has no nested segments (keeping flat graphs byte-identical).
+pub(super) fn flattened_project(project: &Project) -> Result<Cow<'_, Project>, CompileError> {
+    if !has_nested_segment(project) {
+        return Ok(Cow::Borrowed(project));
+    }
+    let sequence = project.active_id();
+    let flat = flatten_sequence(project, sequence, None)?;
+    Ok(Cow::Owned(project.with_active_timeline(flat.timeline)))
 }
 
 /// Does any segment carry an alpha matte effect? A matte must composite over
@@ -251,6 +275,8 @@ pub fn compile_export_with_quality(
     gain_db: Option<f64>,
     preview: bool,
 ) -> Result<ExportPlan, CompileError> {
+    let flat = flattened_project(project)?;
+    let project = flat.as_ref();
     // A muted picture is black, not absent: an unmuted audio track can still
     // carry the programme (the monitor renders that composite). Only refuse
     // when there is no audio material either.
@@ -292,6 +318,8 @@ pub fn compile_audio_only(
     project: &Project,
     gain_db: Option<f64>,
 ) -> Result<ExportPlan, CompileError> {
+    let flat = flattened_project(project)?;
+    let project = flat.as_ref();
     // The audio master is the unmuted audio mix; a muted video track simply
     // contributes nothing. Only an all-muted project with no audio track has
     // nothing to render.

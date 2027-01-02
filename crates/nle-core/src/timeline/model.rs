@@ -349,8 +349,8 @@ pub enum Segment {
     /// A transparent effect layer over the lower-track composite (video
     /// tracks only).
     Adjustment(AdjustmentSegment),
-    /// A trim window into another sequence in the same project. Rendering and
-    /// export refuse it with a typed error until flattening lands.
+    /// A trim window into another sequence in the same project. Export
+    /// resolves it through `flatten_sequence`; preview/proxy refuse it typed.
     Sequence(NestedSequence),
 }
 

@@ -69,7 +69,8 @@ fn measurement_plan(project: &Project) -> Option<ExportPlan> {
         return None;
     }
     // Measure the plain mix plus the sequence fades, not the normalize stage.
-    let mut measure = project.clone();
+    // Flatten before clearing normalize so nested child settings still match.
+    let mut measure = super::flattened_project(project).ok()?.into_owned();
     measure.audio.normalize = false;
     let plan = compile_audio_only(&measure, None).ok()?;
     plan.inputs

@@ -784,33 +784,3 @@ fn annotations_are_notes_not_rendered_titles() {
     assert_eq!(graph, plain);
     assert!(!graph.contains("drawtext"), "{graph}");
 }
-
-#[test]
-fn nested_sequence_refuses_export_instead_of_painting_black() {
-    let mut p = project_with_two_clips();
-    let asset = p.media[0].id;
-    let video = p.video.clone();
-    let child = p.add_sequence("Child", p.fps, video).unwrap();
-    p.sequence_mut(child)
-        .unwrap()
-        .timeline
-        .video_track_mut()
-        .unwrap()
-        .segments = vec![Segment::Clip(Clip::new(
-        1,
-        asset,
-        Seconds::from_integer(0),
-        Seconds::from_integer(3),
-    ))];
-    p.timeline.video_track_mut().unwrap().segments =
-        vec![Segment::Sequence(nle_core::timeline::NestedSequence::new(
-            1,
-            child,
-            Seconds::from_integer(0),
-            Seconds::from_integer(2),
-        ))];
-    assert!(matches!(
-        compile_export(&p),
-        Err(CompileError::NestedSequence(1))
-    ));
-}

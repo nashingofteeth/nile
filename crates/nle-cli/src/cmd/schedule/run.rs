@@ -19,6 +19,15 @@ pub(crate) fn run(
         *skipped = Some("nothing to split");
         return Ok(None);
     }
+    if project.timeline.tracks.iter().any(|track| {
+        track
+            .segments
+            .iter()
+            .any(|s| matches!(s, Segment::Sequence(_)))
+    }) {
+        *skipped = Some("nested sequences render in one pass");
+        return Ok(None);
+    }
     // The serial graph rounds sub-frame segment spans to frames. Chunk trims
     // use exact wall-clock windows, so a sub-frame segment (or a source cut
     // between source frames) can make the two paths differ by a frame at a

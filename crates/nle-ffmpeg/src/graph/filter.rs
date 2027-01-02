@@ -211,6 +211,8 @@ pub fn audio_post_filter(project: &Project) -> Option<String> {
 /// [`audio_post_filter`] with an explicit static gain (the chunked export's
 /// final mux uses the gain measured for the whole programme).
 pub fn audio_post_filter_with_gain(project: &Project, gain_db: Option<f64>) -> Option<String> {
+    let flat = super::flattened_project(project).ok()?;
+    let project = flat.as_ref();
     let chain = audio_post_chain(
         &project.audio,
         project.timeline.end(),

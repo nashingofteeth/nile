@@ -21,6 +21,7 @@ mod compile;
 mod effects;
 mod effects_audio;
 mod export;
+mod nested;
 mod text;
 
 fn probe_report(duration: &str, w: u32, h: u32, rate: &str, audio: bool) -> RawProbe {

@@ -217,7 +217,9 @@ pub(super) fn still_command(
     at: Seconds,
     preview: bool,
 ) -> Result<StillCommand, ExportError> {
-    let mut p = project.clone();
+    // Flatten first so the child settings still match the root during the
+    // resolver's compatibility check; then clear the post on the flat view.
+    let mut p = super::flattened_project(project)?.into_owned();
     // A still is silent and discarded its audio branch: clear the whole post,
     // matching `still_hash`, rather than only normalize.
     p.audio = nle_core::AudioSettings::default();
