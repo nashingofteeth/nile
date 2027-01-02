@@ -62,13 +62,13 @@ fn nested(id: u32, target: u32, start: Seconds, end: Seconds) -> Segment {
 fn write_media(
     dir: &Path,
     name: &str,
-    color: &str,
+    _color: &str,
     seconds: &str,
     audio: bool,
 ) -> std::path::PathBuf {
     use std::process::Command;
     let path = dir.join(name);
-    let source = format!("color=c={color}:s=320x240:d={seconds}:r=30");
+    let source = format!("testsrc2=s=320x240:d={seconds}:r=30");
     let mut cmd = Command::new("ffmpeg");
     cmd.args(["-v", "error", "-y", "-f", "lavfi", "-i", &source]);
     if audio {
@@ -113,35 +113,60 @@ fn media_project(dir: &Path) -> (Project, u32, u32, std::path::PathBuf) {
     (p, a, b, dir.join("nile.json"))
 }
 
-/// Compare decoded video frames of two proxies. Hardware encoders (VideoToolbox
-/// on macOS) are not byte-deterministic across separate runs, so parity is
-/// checked on the frame count and PSNR instead of container bytes.
+/// Compare decoded video/audio and timing metadata of two proxies. Hardware
+/// encoders (VideoToolbox on macOS) are not byte-deterministic across separate
+/// runs, so parity is checked on frame count, PSNR, timing metadata and decoded
+/// PCM instead of container bytes.
 fn assert_same_video(left: &Path, right: &Path, label: &str) {
     use std::process::Command;
+    let run = |cmd: &mut Command| -> Vec<u8> {
+        let out = cmd.output().expect("run ffmpeg/ffprobe");
+        assert!(
+            out.status.success(),
+            "{} failed: {}",
+            label,
+            String::from_utf8_lossy(&out.stderr)
+        );
+        out.stdout
+    };
     let frames = |path: &Path| -> u64 {
-        let out = Command::new("ffprobe")
-            .args([
-                "-v",
-                "error",
-                "-count_frames",
-                "-select_streams",
-                "v:0",
-                "-show_entries",
-                "stream=nb_read_frames",
-                "-of",
-                "default=nw=1:nk=1",
-            ])
-            .arg(path)
-            .output()
-            .expect("probe proxy frames");
-        assert!(out.status.success(), "ffprobe failed: {:?}", out.stderr);
-        String::from_utf8_lossy(&out.stdout)
+        let mut cmd = Command::new("ffprobe");
+        cmd.args([
+            "-v",
+            "error",
+            "-count_frames",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "stream=nb_read_frames",
+            "-of",
+            "default=nw=1:nk=1",
+        ]);
+        String::from_utf8_lossy(&run(cmd.arg(path)))
             .trim()
             .parse()
             .expect("frame count")
     };
+    let timing = |path: &Path| -> String {
+        let mut cmd = Command::new("ffprobe");
+        cmd.args([
+            "-v",
+            "error",
+            "-show_entries",
+            "format=start_time,duration:stream=codec_type,avg_frame_rate",
+            "-of",
+            "default=nw=1",
+        ]);
+        String::from_utf8_lossy(&run(cmd.arg(path))).into_owned()
+    };
     assert_eq!(frames(left), frames(right), "{label}: frame count differs");
-    let out = Command::new("ffmpeg")
+    assert_eq!(
+        timing(left),
+        timing(right),
+        "{label}: timing/stream metadata differs"
+    );
+    // `-f null -` writes the PSNR summary to stderr.
+    let psnr_out = Command::new("ffmpeg")
         .args(["-v", "info", "-i"])
         .arg(left)
         .arg("-i")
@@ -149,9 +174,9 @@ fn assert_same_video(left: &Path, right: &Path, label: &str) {
         .args(["-lavfi", "[0:v][1:v]psnr", "-f", "null", "-"])
         .output()
         .expect("run ffmpeg psnr");
-    let stderr = String::from_utf8_lossy(&out.stderr);
+    let stderr = String::from_utf8_lossy(&psnr_out.stderr);
     assert!(
-        out.status.success(),
+        psnr_out.status.success(),
         "{label}: ffmpeg psnr failed: {stderr}"
     );
     let average = stderr
@@ -166,6 +191,51 @@ fn assert_same_video(left: &Path, right: &Path, label: &str) {
             psnr >= 45.0,
             "{label}: dropped below parity (average {psnr:.2} dB)"
         );
+    }
+    let pcm = |path: &Path| -> Vec<u8> {
+        let mut probe = Command::new("ffprobe");
+        probe.args([
+            "-v",
+            "error",
+            "-select_streams",
+            "a",
+            "-show_entries",
+            "stream=index",
+            "-of",
+            "csv=p=0",
+        ]);
+        let has_audio = !String::from_utf8_lossy(&run(probe.arg(path)))
+            .trim()
+            .is_empty();
+        if !has_audio {
+            return Vec::new();
+        }
+        let mut cmd = Command::new("ffmpeg");
+        cmd.args(["-v", "error", "-i"]).arg(path).args([
+            "-map", "0:a:0", "-ac", "1", "-ar", "16000", "-f", "s16le", "-",
+        ]);
+        run(&mut cmd)
+    };
+    let left_pcm = pcm(left);
+    let right_pcm = pcm(right);
+    assert_eq!(
+        left_pcm.is_empty(),
+        right_pcm.is_empty(),
+        "{label}: audio presence differs"
+    );
+    assert_eq!(
+        left_pcm.len(),
+        right_pcm.len(),
+        "{label}: audio length differs"
+    );
+    if !left_pcm.is_empty() {
+        let max_diff = left_pcm
+            .iter()
+            .zip(&right_pcm)
+            .map(|(&a, &b)| (i32::from(a) - i32::from(b)).unsigned_abs())
+            .max()
+            .unwrap_or(0);
+        assert!(max_diff <= 4, "{label}: audio samples differ by {max_diff}");
     }
 }
 

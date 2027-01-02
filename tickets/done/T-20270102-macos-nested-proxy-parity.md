@@ -24,6 +24,8 @@ ffmpeg psnr; use it for nested/direct/trimmed/recursive comparisons.
 ## Outcome
 
 Replaced raw proxy byte assertions with decoded frame-count + PSNR parity
-(>=45 dB) so hardware-encoded macOS proxies are compared on pixels rather than
-non-deterministic container bytes. Focused `proxy::tests::nested` 5 passed;
-fmt and diff checks pass. Ticket range `main..HEAD`; quick gate pending.
+(>=45 dB), timing/stream metadata equality (start_time/duration/avg_frame_rate),
+audio-present/length check with decoded PCM sample tolerance, and a moving
+testsrc2 fixture so trim offsets are distinguishable. Focused
+`proxy::tests::nested` 5 passed; clippy/fmt/diff pass. Ticket range
+`main..HEAD`; quick gate pending.
