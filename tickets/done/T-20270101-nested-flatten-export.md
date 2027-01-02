@@ -71,3 +71,19 @@ Review fixes (commit `5556bd6c`):
   before cache lookup and `ensure_audio_master` refuses nested timelines typed
   until slice 3 adds child-content hashing/cache invalidation; docs note the
   slice-3 boundary and `PITFALLS.sequences.047` cites the new guards.
+
+Second re-review fixes (commit `276b628b`):
+- F2.1 `EvidenceBundle::build` returns `Result<Self, IntentError>` with a
+  typed `IntentError::Flatten`; expectation evaluation uses
+  `RenderReport::try_build` and `intent.preview` refuses invalid nested plans
+  as invalid-params without poisoning the server worker.
+- F2.2 `RenderReport::try_build` remaps fresh flatten ids through
+  `FlattenedTimeline.origins` back to real clip/transition/text leaf segment
+  ids (adjustment remains transparent); flat reports stay unchanged and CLI
+  reports keep child clip ids 7/8/9.
+- F2.3 removed stale "reports skip it" wording from `docs/pitfalls/sequences.md`
+  and `docs/history.md`; standards guards cite the new report/intent tests.
+- Verification after F2: full workspace 4,186 passed / 0 failed / 0 ignored;
+  headless nile 1,091 passed / 0 failed / 0 ignored; clippy default+headless,
+  rustdoc, fmt, budgets, standards, boundaries, docs-paths, tickets, contract
+  tests (93 passed) and diff check all passed. Quick gate not run per instruction.
