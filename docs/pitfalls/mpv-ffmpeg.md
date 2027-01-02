@@ -12,7 +12,7 @@ mpv is spawned with `--no-config`, `--no-terminal` (stdio stays inherited, not c
 
 ## Preview proxy cache
 
-The monitor proxies whatever `edl://` cannot express (effects, non-1×, transitions, non-stretch fit, foreign sizes, audible mixes) via `export_quiet` (never writing stderr), cached under `.nile/project-<file>/cache/proxy`. Cache keys include asset path/mtime, segment/track JSON, `RENDER_VERSION`, effects/retime/crop windows, fit and audio settings; a replaced file invalidates. Proxies cap to a 1280-px long edge, prefer hardware with CPU fallback, and render windows around the playhead sequentially on the preview worker; playback extends windows on demand, far seeks cancel stale builds, stills fill paused gaps (the black filler is warmed off-thread), and scoped builds keep the short audio master. `nile still` uses the export graph, not the sliced cache. Images are clips with chosen length; preview seeks each input to its in-point. Guards: `crates/nle-cli/src/preview/tests/**`, `crates/nle-cli/src/proxy/tests/**`, `crates/nle-cli/tests/behaviour_preview.rs`.
+The monitor proxies whatever `edl://` cannot express (effects, non-1×, transitions, non-stretch fit, foreign sizes, audible mixes) via `export_quiet` (never writing stderr), cached under `.nile/project-<file>/cache/proxy`. Cache keys include asset path/mtime, segment/track JSON, `RENDER_VERSION`, effects/retime/crop windows, fit and audio settings plus recursive nested child content/trim windows; a replaced file or child edit invalidates, and nested plans flatten before slicing while raw child leaves keep EDL. Proxies cap to a 1280-px long edge, prefer hardware with CPU fallback, and render windows around the playhead sequentially on the preview worker; playback extends windows on demand, far seeks cancel stale builds, stills fill paused gaps (the black filler is warmed off-thread), and scoped builds keep the short audio master. `nile still` uses the export graph, not the sliced cache. Images are clips with chosen length; preview seeks each input to its in-point. Guards: `crates/nle-cli/src/preview/tests/**`, `crates/nle-cli/src/proxy/tests/**`, `crates/nle-cli/tests/behaviour_preview.rs`.
 
 ## Playback stream (loopback TCP)
 
@@ -24,7 +24,7 @@ mpv cannot read a named pipe, so Play of proxy-needed content streams MPEG-TS ov
 
 ## Preview audio seams
 
-mpv restarts its audio chain across `edl://` source switches (measured ~410 ms stalls at gap/proxy edges). The monitor renders one continuous mixed audio master to `cache/audio/<hash>.m4a` and adds it with `audio-add`/`select`, leaving EDL embedded audio unused; the key ignores clip ids and raw split seams (adjacent same-asset/speed spans merge), so splitting a clip reuses the master. Guards: `crates/nle-cli/src/preview/audio.rs` tests, `behaviour_preview.rs`.
+mpv restarts its audio chain across `edl://` source switches (measured ~410 ms stalls at gap/proxy edges). The monitor renders one continuous mixed audio master to `cache/audio/<hash>.m4a` and adds it with `audio-add`/`select`, leaving EDL embedded audio unused; the key ignores clip ids and raw split seams (adjacent same-asset/speed spans merge), so splitting a clip reuses the master; nested timelines flatten before mixing and hash recursive child dependencies. Guards: `crates/nle-cli/src/preview/audio.rs` tests, `crates/nle-cli/src/preview/tests/audio.rs`, `behaviour_preview.rs`.
 
 ## Sequence audio post
 
