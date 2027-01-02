@@ -35,7 +35,7 @@ in that job).
       child) and exits 0 after the expected refusal on bash 3.2 and bash 5.
 - [x] A local test reproduces the trap/second-kill path and proves exit 0
       (the real script now always exercises trap cleanup).
-- [ ] The macOS CI job passes on a rerun (validate after merge/push).
+- [x] The macOS CI job passes on a rerun (`check` run 53222553071 on `1a88c1a7`).
 
 ## Plan
 - Prefer moving the snippet into `scripts/tests/` or a small checked script so
@@ -54,4 +54,5 @@ CI does, verifies the live refusal, and confirms the EXIT-trap child is reaped.
 `scripts/tests/test_gate_workflow_contract.py` 18 tests pass; the script itself
 exits 0 after the expected refusal and cleans up. Ticket updated in commit
 range `412f3529..HEAD`; quick gate (`scripts/check.sh --quick`): 5,236
-passed, 0 failed, 0 ignored; full gate and macOS CI rerun pending after merge.
+passed, 0 failed, 0 ignored; merged into `main`; macOS `check` CI run
+53222553071 passed the shared `Live-session guard` step on bash 3.2.
