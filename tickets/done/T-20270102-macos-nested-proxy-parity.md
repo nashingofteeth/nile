@@ -30,5 +30,6 @@ testsrc2 fixture with green/red hue tint so trace order/omission and trim
 offsets are distinguishable. Review follow-up fixed s16le sample decoding
 (byte-wise diff bug) with `assert_same_video_compares_s16_samples` and asserts
 the two source fixtures differ. Focused `proxy::tests::nested` 6 passed;
-clippy/fmt/diff pass. Ticket range `d534c4ee..HEAD`; quick gate pending.
+clippy/fmt/diff pass. Commits `39ecbadc`, `709d42a1`, `96a90519`, `7e5a319c`
+(plus this ticket note); quick gate: 5,303 passed, 0 failed, 0 ignored.
 - Quick gate (`scripts/check.sh --quick`): 5,303 passed, 0 failed, 0 ignored.
