@@ -107,3 +107,26 @@ headless `cargo test --locked -p nile --no-default-features` 1,105 passed /
 `-D warnings`, fmt, line/complexity/doc budgets, standards (437; 411
 enforced, 26 rationale), boundaries, docs-paths, version-check, tickets,
 scripts contract tests (112 passed) and `git diff --check` passed. Quick gate (`scripts/check.sh --quick`): 5,321 passed, 0 failed, 0 ignored.
+
+Fourth review fix (commit `625381c6`):
+- F04.4: `crop_stable` no longer reuses a merged `no_sliver` run's first-span
+  provenance across sibling nested windows. It now groups overlapping
+  frame-map spans by owning leaf sequence, clip id and affine root→clip-local
+  delta, and checks each distinct mapping only over the clip-local window it
+  actually renders. Repeated/reversed sibling windows therefore check only
+  rendered passes, while continuous ascending siblings still share one group
+  and check boundary/ramp transitions. `Run` dropped its crop-only provenance.
+  Guard: `expect::tests::nested::crop_stable_checks_repeated_sibling_windows_at_each_span_time`
+  (repeated safe [0,1) pass even with dangerous 1..2 key, reverse-order
+  dangerous 0..1 fail, continuous ascending dangerous 1..2 fail); docs
+  (`render-report.md`) and standards guard updated.
+
+Verification after F04.4: focused core expect/report/flatten/timeline/OTIO and
+CLI nested/export-otio suites passed; full `cargo test --locked --workspace`
+4,217 passed / 0 failed / 0 ignored; headless
+`cargo test --locked -p nile --no-default-features` 1,105 passed / 0 failed /
+0 ignored; clippy default + headless `-D warnings`, rustdoc `-D warnings`,
+fmt, line/complexity/doc budgets, standards (437; 411 enforced, 26 rationale),
+boundaries, docs-paths, version-check, tickets, scripts contract tests (112
+passed) and `git diff --check` passed. Quick gate was not rerun per
+instructions (pending primary).
