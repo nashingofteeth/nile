@@ -31,30 +31,48 @@ pub fn prune_audio(
 /// keyed by the audio-relevant timeline content (ignoring clip ids and raw
 /// split boundaries), rendered once into the audio cache, and reused across
 /// preview reloads.
-pub(super) fn ensure_audio_master(project: &Project, project_path: &Path) -> Option<PathBuf> {
+pub(super) fn ensure_audio_master(
+    project: &Project,
+    project_path: &Path,
+) -> Result<Option<PathBuf>, PreviewError> {
+    // The audio-master cache key ignores child-sequence content, while export
+    // now flattens nested windows; direct callers must refuse typed until
+    // slice 3 hashes child dependencies and invalidates on child edits.
+    for track in &project.timeline.tracks {
+        for segment in &track.segments {
+            if let TimelineSegment::Sequence(nested) = segment {
+                return Err(PreviewError::NestedSequence(nested.id));
+            }
+        }
+    }
     if !project.media.iter().any(|a| a.probe.has_audio()) {
-        return None;
+        return Ok(None);
     }
     let dir = preview_audio_cache_dir(project_path);
     if std::fs::create_dir_all(&dir).is_err() {
-        return None;
+        return Ok(None);
     }
     let hash = audio_hash(project);
     let path = dir.join(format!("{hash:016x}.m4a"));
     if std::fs::metadata(&path).is_ok_and(|m| m.len() > 0) {
-        return Some(path);
+        return Ok(Some(path));
     }
-    let temp = tempfile::Builder::new()
+    let Some(temp) = tempfile::Builder::new()
         .prefix(&format!("{hash:016x}.tmp-"))
         .suffix(".m4a")
         .tempfile_in(&dir)
-        .ok()?;
+        .ok()
+    else {
+        return Ok(None);
+    };
     if let Err(e) = nle_ffmpeg::export_audio_quiet(project, temp.path()) {
         crate::log::line(&format!("preview audio master failed: {e}"));
-        return None;
+        return Ok(None);
     }
-    std::fs::rename(temp.path(), &path).ok()?;
-    Some(path)
+    if std::fs::rename(temp.path(), &path).is_err() {
+        return Ok(None);
+    }
+    Ok(Some(path))
 }
 
 /// Bump whenever the audio-post filter graph or any key input changes: the

@@ -124,6 +124,13 @@ pub fn proxy_for_with(
     progress: &mut dyn FnMut(f64),
     project_path: &Path,
 ) -> Result<PathBuf, ProxyError> {
+    // Flat slices of a nested child are slice-3 work: the proxy cache key
+    // covers only `seg`, so rendering through export flattening would serve
+    // stale pixels after a child edit. Refuse typed until slice 3 owns child
+    // dependencies and cache invalidation.
+    if let Segment::Sequence(nested) = seg {
+        return Err(ProxyError::NestedSequence(nested.id));
+    }
     let (w, h) = match &project.video {
         Some(v) => (v.width, v.height),
         None => return Err(ProxyError::NoSettings),

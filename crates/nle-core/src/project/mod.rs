@@ -501,6 +501,16 @@ impl Project {
     pub fn version(&self) -> u32 {
         self.version
     }
+
+    /// A copy of this project whose active sequence has `timeline` in place
+    /// of its stored one. The receiver is untouched, so renderers can flatten
+    /// nested references into a throwaway project view without mutating the
+    /// caller's model.
+    pub fn with_active_timeline(&self, timeline: Timeline) -> Self {
+        let mut copy = self.clone();
+        copy.timeline = timeline;
+        copy
+    }
 }
 
 impl Deref for Project {

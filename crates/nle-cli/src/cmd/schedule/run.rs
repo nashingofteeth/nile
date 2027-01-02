@@ -19,6 +19,18 @@ pub(crate) fn run(
         *skipped = Some("nothing to split");
         return Ok(None);
     }
+    // Nested windows are only expanded by the export graph compiler; the
+    // chunk planner and chunk cache key do not inspect child content yet, so
+    // keep nested exports single-pass until slice 3 owns cache invalidation.
+    if project.timeline.tracks.iter().any(|track| {
+        track
+            .segments
+            .iter()
+            .any(|s| matches!(s, Segment::Sequence(_)))
+    }) {
+        *skipped = Some("nested sequences render in one pass");
+        return Ok(None);
+    }
     // The serial graph rounds sub-frame segment spans to frames. Chunk trims
     // use exact wall-clock windows, so a sub-frame segment (or a source cut
     // between source frames) can make the two paths differ by a frame at a
@@ -92,16 +104,18 @@ pub(crate) fn run(
     // Measure the whole programme once and hand that one gain to the final
     // mux; the chunks stay a plain mix. A failed measurement falls back to
     // loudnorm (dynamic) rather than dropping the normalize.
-    let gain = spec
-        .gain_db
-        .or_else(|| nle_ffmpeg::measure_normalize_gain(project));
+    let gain = match spec.gain_db {
+        Some(gain) => Some(gain),
+        None => nle_ffmpeg::measure_normalize_gain(project)?,
+    };
+    let audio_post = nle_ffmpeg::audio_post_filter_with_gain(project, gain)?;
     concat(
         &paths,
         output,
         &project.timeline.end(),
         quiet,
         encoder,
-        nle_ffmpeg::audio_post_filter_with_gain(project, gain).as_deref(),
+        audio_post.as_deref(),
     )?;
     let shown = nle_ffmpeg::probe(output)?
         .format

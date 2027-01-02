@@ -129,7 +129,7 @@ impl Session {
                             || after_playhead != before_playhead,
                     },
                     &AnalysisStores::at(&self.path),
-                );
+                )?;
                 preview.evidence = Some(evidence);
                 Ok(preview)
             }

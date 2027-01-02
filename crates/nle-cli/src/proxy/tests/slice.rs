@@ -83,3 +83,39 @@ fn nested_segment_needs_proxy_and_slicing_refuses_typed() {
         Err(crate::proxy::ProxyError::NestedSequence(1))
     ));
 }
+#[test]
+fn proxy_for_with_refuses_nested_or_hashes_child_content() {
+    let secs = Seconds::from_integer;
+    let mut p = Project::new();
+    p.fps = Some(secs(30));
+    p.video = Some(nle_core::VideoSettings {
+        width: 320,
+        height: 240,
+    });
+    let (asset, _) = p
+        .add_asset("/media/red.mp4".into(), probe_size(320, 240))
+        .expect("asset");
+    let child = p.add_sequence("Child", p.fps, p.video.clone()).unwrap();
+    p.sequence_mut(child).unwrap().timeline.tracks[0].segments =
+        vec![Segment::Clip(Clip::new(1, asset, secs(0), secs(2)))];
+    let nested = Segment::Sequence(nle_core::timeline::NestedSequence::new(
+        4,
+        child,
+        secs(0),
+        secs(2),
+    ));
+    let dir = tempfile::tempdir().unwrap();
+    let project_path = dir.path().join("nile.json");
+    let err = proxy_for_with(&p, &nested, &mut |_| {}, &project_path)
+        .expect_err("nested proxy must refuse until slice 3");
+    assert!(
+        matches!(err, crate::proxy::ProxyError::NestedSequence(4)),
+        "{err:?}"
+    );
+    assert!(
+        crate::proxy::proxy_cache_dir(&project_path)
+            .read_dir()
+            .is_err(),
+        "a refused nested proxy writes no cache entry"
+    );
+}

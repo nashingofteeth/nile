@@ -302,7 +302,9 @@ pub struct EvidenceBundle {
 
 impl EvidenceBundle {
     /// Build a bundle from the pre/post project snapshots and the
-    /// expectation annotations the hypothetical apply added.
+    /// expectation annotations the hypothetical apply added. Returns the
+    /// typed flatten refusal when a projected report cannot expand nested
+    /// windows, instead of panicking the preview/server worker.
     pub fn build(
         before: &Project,
         after: &Project,
@@ -310,11 +312,11 @@ impl EvidenceBundle {
         intent: &Intent,
         playhead: PlayheadEvidence,
         analysis: &dyn AnalysisSource,
-    ) -> Self {
+    ) -> Result<Self, crate::IntentError> {
         let diff = EvidenceDiff::new(before, after, playhead);
-        let expectations = expectation_verdicts(after, new_expectations, analysis);
+        let expectations = expectation_verdicts(after, new_expectations, analysis)?;
         let refs = EvidenceRefs::build(before, after, &diff, &expectations);
-        Self {
+        Ok(Self {
             provenance: EvidenceProvenance {
                 intent: intent.id,
                 expert: intent.expert.clone(),
@@ -326,7 +328,7 @@ impl EvidenceBundle {
             diff,
             expectations,
             refs,
-        }
+        })
     }
 }
 
@@ -460,7 +462,7 @@ fn expectation_verdicts(
     after: &Project,
     new_expectations: &[Annotation],
     analysis: &dyn AnalysisSource,
-) -> Vec<ExpectationVerdict> {
+) -> Result<Vec<ExpectationVerdict>, crate::IntentError> {
     let mut reports: BTreeMap<u32, (Project, RenderReport)> = BTreeMap::new();
     let mut verdicts = Vec::with_capacity(new_expectations.len());
     for annotation in new_expectations {
@@ -473,14 +475,15 @@ fn expectation_verdicts(
                 continue;
             };
             let frame_count = planned_frames(&scoped);
-            let report = RenderReport::build(&scoped, Path::new("<preview>"), frame_count, None);
+            let report =
+                RenderReport::try_build(&scoped, Path::new("<preview>"), frame_count, None)?;
             entry.insert((scoped, report));
         }
         let (project, report) = &reports[&sequence];
         let outcome = evaluate_with(project, report, annotation, analysis);
         verdicts.push(ExpectationVerdict { sequence, outcome });
     }
-    verdicts
+    Ok(verdicts)
 }
 
 fn sequence_clone(project: &Project, sequence: u32) -> Option<Project> {

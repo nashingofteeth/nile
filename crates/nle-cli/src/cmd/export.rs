@@ -306,12 +306,25 @@ pub(crate) fn write_report(
     encoder: Encoder,
     windows: Option<Vec<nle_core::RenderWindow>>,
 ) -> String {
-    let mut report =
-        nle_core::RenderReport::build(project, output, frames, Some(encoder.label().to_string()));
+    let report_path = nle_core::RenderReport::sidecar_path(output);
+    let mut report = match nle_core::RenderReport::try_build(
+        project,
+        output,
+        frames,
+        Some(encoder.label().to_string()),
+    ) {
+        Ok(report) => report,
+        Err(e) => {
+            log::line(&format!(
+                "report {} not written: {e}",
+                report_path.display()
+            ));
+            return " · report failed".to_string();
+        }
+    };
     if let Some(windows) = windows {
         report.windows = windows;
     }
-    let report_path = nle_core::RenderReport::sidecar_path(output);
     match report.save(&report_path) {
         Ok(()) => format!(" · report {}", report_path.display()),
         Err(e) => {

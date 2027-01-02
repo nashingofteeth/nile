@@ -248,3 +248,30 @@ fn audio_hash_tracks_settings_and_ignores_clip_ids_and_splits() {
         "clip ids and an adjacent 1x split do not change the master"
     );
 }
+
+#[test]
+fn audio_master_refuses_nested_until_slice_3() {
+    let secs = Seconds::from_integer;
+    let mut p = Project::new();
+    p.fps = Some(secs(30));
+    p.video = Some(VideoSettings {
+        width: 320,
+        height: 240,
+    });
+    let child = p
+        .add_sequence("Child", p.fps, p.video.clone())
+        .expect("child sequence");
+    p.timeline.tracks[0].segments = vec![TimelineSegment::Sequence(
+        nle_core::timeline::NestedSequence::new(1, child, secs(0), secs(1)),
+    )];
+    let dir = tempfile::tempdir().unwrap();
+    let project_path = dir.path().join("nile.json");
+    assert!(matches!(
+        ensure_audio_master(&p, &project_path),
+        Err(PreviewError::NestedSequence(1))
+    ));
+    assert!(
+        !preview_audio_cache_dir(&project_path).exists(),
+        "a refused nested master creates no audio cache directory"
+    );
+}

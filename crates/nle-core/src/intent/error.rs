@@ -20,4 +20,7 @@ pub enum IntentError {
     /// The actor may not perform this transition.
     #[error("actor {0:?} may not {1}")]
     Refused(Actor, &'static str),
+    /// A projected report could not flatten the sequence's nested windows.
+    #[error(transparent)]
+    Flatten(#[from] crate::FlattenError),
 }

@@ -186,13 +186,19 @@ pub(crate) fn run_export_job(
     }
     publish_job_output(&temp, &copy_temp, &job.output, cancel)?;
     let frames = nle_ffmpeg::frame_count(&job.output).unwrap_or(total as i64);
-    let built = RenderReport::build(
+    let report_path = RenderReport::sidecar_path(&job.output);
+    let built = match RenderReport::try_build(
         &project,
         &job.output,
         frames,
         Some(used.label().to_string()),
-    );
-    let report_path = RenderReport::sidecar_path(&job.output);
+    ) {
+        Ok(report) => report,
+        Err(e) => {
+            log::line(&format!("job #{} report not written: {e}", job.id));
+            return Ok(None);
+        }
+    };
     match built.save(&report_path) {
         Ok(()) => Ok(Some(report_path)),
         Err(e) => {

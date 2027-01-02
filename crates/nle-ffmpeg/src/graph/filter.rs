@@ -6,7 +6,7 @@
 //! unless the sequence opts in and the programme has audio material.
 
 use nle_core::timeline::{Segment, TrackKind};
-use nle_core::{AudioSettings, Fit, Project, Seconds, format_seconds};
+use nle_core::{AudioSettings, Fit, FlattenError, Project, Seconds, format_seconds};
 
 /// The step that maps a clip layer onto the canvas.
 ///
@@ -202,15 +202,21 @@ pub(super) fn audio_post_chain(
 }
 
 /// The same chain as an `-af` argument for a caller that joins audio first
-/// (the chunk scheduler's final mux). `None` when the sequence opts out or
-/// there is no audio material to shape.
-pub fn audio_post_filter(project: &Project) -> Option<String> {
+/// (the chunk scheduler's final mux). `Ok(None)` when the sequence opts out or
+/// there is no audio material to shape; nested flatten refusals propagate
+/// typed instead of looking like an opted-out sequence.
+pub fn audio_post_filter(project: &Project) -> Result<Option<String>, FlattenError> {
     audio_post_filter_with_gain(project, None)
 }
 
 /// [`audio_post_filter`] with an explicit static gain (the chunked export's
 /// final mux uses the gain measured for the whole programme).
-pub fn audio_post_filter_with_gain(project: &Project, gain_db: Option<f64>) -> Option<String> {
+pub fn audio_post_filter_with_gain(
+    project: &Project,
+    gain_db: Option<f64>,
+) -> Result<Option<String>, FlattenError> {
+    let flat = super::flattened_project(project)?;
+    let project = flat.as_ref();
     let chain = audio_post_chain(
         &project.audio,
         project.timeline.end(),
@@ -221,7 +227,7 @@ pub fn audio_post_filter_with_gain(project: &Project, gain_db: Option<f64>) -> O
         gain_db,
     );
     let chain = chain.strip_prefix(',').unwrap_or(&chain);
-    (!chain.is_empty()).then(|| chain.to_string())
+    Ok((!chain.is_empty()).then(|| chain.to_string()))
 }
 
 pub(super) fn secs_f64(t: &Seconds) -> f64 {
