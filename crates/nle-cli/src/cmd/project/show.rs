@@ -337,8 +337,28 @@ fn nested_report(
     )
 }
 
-/// Clips, texts and adjustment layers across the active timeline:
-/// "N clip(s)" plus any text/adjustment counts that are present.
+/// Direct nested spans on `sequence`: count and summed timeline duration.
+/// Child material is not counted recursively, so summaries cannot double
+/// count a child played twice.
+pub(crate) fn nested_spans(sequence: &nle_core::Sequence) -> (usize, Seconds) {
+    let mut count = 0usize;
+    let mut total = Seconds::from_integer(0);
+    for segment in sequence
+        .timeline
+        .tracks
+        .iter()
+        .flat_map(|track| track.segments.iter())
+    {
+        if let Segment::Sequence(nested) = segment {
+            count += 1;
+            total += nested.duration();
+        }
+    }
+    (count, total)
+}
+
+/// Clips, texts, adjustment layers and nested spans across the active
+/// timeline: "N clip(s)" plus any present counts.
 fn material_label(project: &Project) -> String {
     let (mut clips, mut texts, mut adjustments) = (0usize, 0usize, 0usize);
     for segment in project
@@ -360,6 +380,10 @@ fn material_label(project: &Project) -> String {
     }
     if adjustments > 0 {
         label += &format!(" + {adjustments} adjustment");
+    }
+    let (nested, _) = nested_spans(project.active_sequence());
+    if nested > 0 {
+        label += &format!(" + {nested} nested");
     }
     label
 }

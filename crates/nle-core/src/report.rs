@@ -13,17 +13,20 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::project::{Fit, Project, VideoSettings};
-use crate::time::{
-    Seconds, checked_add, format_seconds, frame_to_seconds_nearest, rational_ser, secs_f64,
-};
+use crate::time::{Seconds, checked_add, frame_to_seconds_nearest, rational_ser, secs_f64};
 use crate::timeline::{Segment, TransitionSource, checked_source_time};
+
+mod nested;
+#[cfg(test)]
+mod nested_tests;
+mod summary;
 
 /// The report schema version, independent of `nile.json`/history versions.
 ///
 /// v3 records the render's `fit` and `canvas`, so a CV check maps the source
 /// through what was actually rendered instead of a project that may have been
-/// hand-edited since.
-pub const REPORT_VERSION: u32 = 3;
+/// hand-edited since. v4 adds optional nested provenance on frame spans.
+pub const REPORT_VERSION: u32 = 4;
 
 /// Why a render report could not be read or written.
 #[derive(Debug, Error)]
@@ -114,9 +117,7 @@ impl RenderReport {
         let duration = project.timeline.end();
         let mut frame_map = build_frame_map(project, fps);
         if let Some(origins) = &flat.origins {
-            for span in &mut frame_map {
-                remap_source_ids(&mut span.source, origins);
-            }
+            nested::attach_origins(&mut frame_map, origins);
         }
         Ok(Self {
             version: REPORT_VERSION,
@@ -212,6 +213,7 @@ impl RenderReport {
         // span.start_frame) / fps` would panic in `Ratio` at an extreme rate.
         let offset = frame_to_seconds_nearest(frame.checked_sub(span.start_frame)?, self.fps);
         let timeline = checked_add(&span.timeline_start, &offset)?;
+        let origin = span.origin.clone();
         Some(match &span.source {
             FrameSource::Clip {
                 clip,
@@ -224,25 +226,20 @@ impl RenderReport {
                 clip: *clip,
                 asset: *asset,
                 source: checked_source_time(*source_start, *speed, offset)?,
+                origin,
             },
-            FrameSource::Blend { id, .. } => FrameLocation::Blend { timeline, id: *id },
-            FrameSource::Text { id } => FrameLocation::Text { timeline, id: *id },
+            FrameSource::Blend { id, .. } => FrameLocation::Blend {
+                timeline,
+                id: *id,
+                origin,
+            },
+            FrameSource::Text { id } => FrameLocation::Text {
+                timeline,
+                id: *id,
+                origin,
+            },
             FrameSource::Black => FrameLocation::Black { timeline },
         })
-    }
-
-    /// One line for `nile report`.
-    pub fn summary(&self, path: &Path) -> String {
-        format!(
-            "✓ {} — {} frames @ {}/{} · {} s · {} span(s) · {}",
-            path.display(),
-            self.frame_count,
-            self.fps.numer(),
-            self.fps.denom(),
-            format_seconds(&self.duration),
-            self.frame_map.len(),
-            self.output
-        )
     }
 }
 
@@ -273,6 +270,10 @@ pub struct FrameSpan {
     pub timeline_end: Seconds,
     /// What the span's output frames show.
     pub source: FrameSource,
+    /// Root-to-leaf nesting provenance when the span came through a nested
+    /// sequence window. Absent on flat reports and root-level leaves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<crate::SegmentOrigin>,
 }
 
 /// What a run of output frames shows: a clip, a blend, a text card, or black.
@@ -341,6 +342,9 @@ pub enum FrameLocation {
         asset: u32,
         /// Source time inside the asset.
         source: Seconds,
+        /// Root-to-leaf nesting provenance when the clip came through a
+        /// nested window; absent for a root-level clip.
+        origin: Option<crate::SegmentOrigin>,
     },
     /// A blend frame.
     Blend {
@@ -348,6 +352,9 @@ pub enum FrameLocation {
         timeline: Seconds,
         /// Transition (segment) id.
         id: u32,
+        /// Root-to-leaf nesting provenance when the blend came through a
+        /// nested window; absent for a root-level blend.
+        origin: Option<crate::SegmentOrigin>,
     },
     /// An opaque text card.
     Text {
@@ -355,6 +362,9 @@ pub enum FrameLocation {
         timeline: Seconds,
         /// Text segment id.
         id: u32,
+        /// Root-to-leaf nesting provenance when the text came through a
+        /// nested window; absent for a root-level text card.
+        origin: Option<crate::SegmentOrigin>,
     },
     /// Black.
     Black {
@@ -392,18 +402,6 @@ fn flattened_report_project(project: &Project) -> Result<ReportView<'_>, crate::
     })
 }
 
-/// Replace fresh flatten ids in a frame source with the real leaf segment ids
-/// recorded by the resolver (clip, blend and text leaves all have id-bearing
-/// origins; transparent adjustment layers never become a source).
-fn remap_source_ids(source: &mut FrameSource, origins: &BTreeMap<u32, crate::SegmentOrigin>) {
-    let real = |id: u32| origins.get(&id).map_or(id, |origin| origin.segment);
-    match source {
-        FrameSource::Clip { clip, .. } => *clip = real(*clip),
-        FrameSource::Blend { id, .. } | FrameSource::Text { id } => *id = real(*id),
-        FrameSource::Black => {}
-    }
-}
-
 fn build_frame_map(project: &Project, fps: Seconds) -> Vec<FrameSpan> {
     // Every layer is padded to the timeline length, so the export can outlast
     // the last picture cut (a trailing audio bed, a longer muted track). Seed
@@ -437,6 +435,7 @@ fn build_frame_map(project: &Project, fps: Seconds) -> Vec<FrameSpan> {
             timeline_start: start,
             timeline_end: end,
             source,
+            origin: None,
         });
     }
     spans
@@ -604,6 +603,7 @@ mod tests {
                 clip: 2,
                 asset: 2,
                 source: Seconds::new(1, 2),
+                origin: None,
             })
         );
         assert_eq!(report.locate(90), None, "the last frame is exclusive");
@@ -681,7 +681,8 @@ mod tests {
             report.locate(15),
             Some(FrameLocation::Blend {
                 timeline: Seconds::new(1, 2),
-                id: 7
+                id: 7,
+                origin: None,
             })
         );
     }
@@ -707,6 +708,7 @@ mod tests {
                 timeline_start: Seconds::from_integer(0),
                 timeline_end: Seconds::from_integer(1),
                 source: FrameSource::Black,
+                origin: None,
             }],
         };
         assert_eq!(
@@ -738,6 +740,7 @@ mod tests {
             Some(FrameLocation::Text {
                 timeline: Seconds::from_integer(0),
                 id: 9,
+                origin: None,
             })
         );
     }
@@ -826,6 +829,7 @@ mod tests {
                 clip: 1,
                 asset: 1,
                 source: Seconds::new(3, 2),
+                origin: None,
             })
         );
         assert!(

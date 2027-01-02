@@ -44,6 +44,7 @@
 
 use std::collections::BTreeMap;
 
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::project::{Project, Sequence};
@@ -53,14 +54,46 @@ use crate::timeline::{
     TransitionSource,
 };
 
-/// The original sequence and segment a flattened leaf came from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// One nested window crossed from the root sequence to a leaf: the nested
+/// segment id in its parent sequence and the effective child window.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NestedStep {
+    /// Nested segment id in the parent sequence.
+    pub segment: u32,
+    /// Child sequence the nested segment references.
+    pub sequence: u32,
+    /// Effective window start inside the child sequence after outer trims.
+    #[serde(with = "crate::time::rational_ser")]
+    pub sequence_in: Seconds,
+    /// Effective window end inside the child sequence after outer trims.
+    #[serde(with = "crate::time::rational_ser")]
+    pub sequence_out: Seconds,
+}
+
+impl From<&NestedSequence> for NestedStep {
+    fn from(nested: &NestedSequence) -> Self {
+        Self {
+            segment: nested.id,
+            sequence: nested.sequence,
+            sequence_in: nested.sequence_in,
+            sequence_out: nested.sequence_out,
+        }
+    }
+}
+
+/// The original sequence and segment a flattened leaf came from, plus the
+/// full root-to-leaf nesting chain (empty for a root-level leaf).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SegmentOrigin {
     /// Sequence id that owned the original leaf (the real leaf, not a nested
     /// wrapper sequence).
     pub sequence: u32,
     /// Original segment id inside `sequence`.
     pub segment: u32,
+    /// Nested windows crossed from the flattened root to this leaf, in order.
+    /// Empty for a leaf on the root timeline, keeping flat origins compact.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub nested: Vec<NestedStep>,
 }
 
 /// A flat timeline plus the provenance of its id-bearing segments.
@@ -236,6 +269,7 @@ pub fn flatten_sequence(
         project,
         origins: BTreeMap::new(),
         next_id: 1,
+        chain: Vec::new(),
     };
     let mut stack = vec![sequence];
     let (tracks, root_tracks) = resolver.flatten_tracks(sequence, timeline, out_len, &mut stack)?;
@@ -250,6 +284,8 @@ struct Resolver<'a> {
     project: &'a Project,
     origins: BTreeMap<u32, SegmentOrigin>,
     next_id: u32,
+    /// Active root-to-current nesting chain while flattening a nested child.
+    chain: Vec<NestedStep>,
 }
 
 struct PreparedNested {
@@ -269,7 +305,14 @@ impl Resolver<'_> {
     }
 
     fn record_origin(&mut self, id: u32, sequence: u32, segment: u32) {
-        self.origins.insert(id, SegmentOrigin { sequence, segment });
+        self.origins.insert(
+            id,
+            SegmentOrigin {
+                sequence,
+                segment,
+                nested: self.chain.clone(),
+            },
+        );
     }
 
     fn flatten_tracks(
@@ -323,8 +366,10 @@ impl Resolver<'_> {
                         push_gap(&mut inline, window_dur, sequence)?;
                         window_dur
                     } else {
-                        let (child_tracks, window_dur) =
-                            self.resolve_child(sequence, track.kind, nested, stack)?;
+                        self.chain.push(NestedStep::from(nested));
+                        let child = self.resolve_child(sequence, track.kind, nested, stack);
+                        self.chain.pop();
+                        let (child_tracks, window_dur) = child?;
                         let (base, extra_tracks) = split_child_tracks(child_tracks, track.kind);
                         match base {
                             Some(base) if !base.muted => inline.extend(base.segments),

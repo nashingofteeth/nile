@@ -36,7 +36,7 @@ mod timemap;
 pub mod transcript_edit;
 
 pub use crate::{
-    flatten::{FlattenError, FlattenedTimeline, SegmentOrigin, flatten_sequence},
+    flatten::{FlattenError, FlattenedTimeline, NestedStep, SegmentOrigin, flatten_sequence},
     otio::OtioItem,
     otio_export::{
         LossyFeature, LossyKind, MediaOrigins, OtioExport, OtioExportError, OtioExportOptions,

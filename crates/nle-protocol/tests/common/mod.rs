@@ -657,6 +657,7 @@ pub fn summary(id: u32, name: &str) -> SequenceSummary {
         audio_source: nle_core::AudioSource::Mix,
         playhead: Seconds::new(3, 2),
         clips: 2,
+        nested: 0,
     }
 }
 

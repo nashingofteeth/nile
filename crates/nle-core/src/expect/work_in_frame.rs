@@ -9,10 +9,9 @@ use crate::time::Seconds;
 use crate::timeline::{Clip, Effect};
 
 use super::geometry::{
-    adjustment_chains_at, adjustments_have_geometry, geometry_chain_at, geometry_scale,
-    output_geometry_at,
+    adjustments_have_geometry, geometry_chain_at, geometry_scale, output_geometry_at,
 };
-use super::run::clip_on;
+use super::source::resolve_clip_at;
 use super::{CheckOutcome, Ctx, failed, passed};
 
 pub(super) fn check_work_in_frame(
@@ -20,10 +19,10 @@ pub(super) fn check_work_in_frame(
     mut out: CheckOutcome,
     margin: f64,
 ) -> CheckOutcome {
-    let Some(sequence) = ctx.project.sequence(ctx.sequence) else {
+    if ctx.project.sequence(ctx.sequence).is_none() {
         out.detail = Some(format!("sequence #{} not found", ctx.sequence));
         return out;
-    };
+    }
     // The report says what the render fitted; the project may have been
     // hand-edited since. Exhaustive on purpose: a future fit must decide
     // whether the source map still describes the picture left on the canvas.
@@ -42,21 +41,15 @@ pub(super) fn check_work_in_frame(
             out.detail = Some(format!("no frame map entry covers frame {frame}"));
             return out;
         };
-        let FrameLocation::Clip {
-            timeline,
-            clip: id,
-            source,
-            ..
-        } = location
-        else {
-            continue; // a blend/black run has no single clip geometry to judge
+        let clip_at = match frame_clip(ctx, &location) {
+            Ok(Some(found)) => found,
+            Ok(None) => continue, // a blend/black run has no single clip to judge
+            Err(detail) => {
+                out.detail = Some(detail);
+                return out;
+            }
         };
-        let Some((track_index, clip, _)) = clip_on(sequence, id) else {
-            out.detail = Some(format!("clip #{id} is not in sequence #{}", ctx.sequence));
-            return out;
-        };
-        let at = clip.timeline_offset_of(source);
-        let adjustments = adjustment_chains_at(sequence, track_index, timeline);
+        let (clip, id, at, adjustments) = clip_at;
         if adjustments_have_geometry(&adjustments) {
             match output_frame_box(ctx, id, clip, at, frame, fit, &adjustments) {
                 Ok(None) => continue,
@@ -148,6 +141,28 @@ pub(super) fn check_work_in_frame(
         }
     }
     passed(out)
+}
+
+type FrameClip<'a> = (&'a Clip, u32, Seconds, Vec<Vec<Effect>>);
+
+fn frame_clip<'a>(
+    ctx: &'a Ctx<'_>,
+    location: &FrameLocation,
+) -> Result<Option<FrameClip<'a>>, String> {
+    let FrameLocation::Clip {
+        timeline,
+        clip: id,
+        origin,
+        ..
+    } = location
+    else {
+        return Ok(None);
+    };
+    let resolved = resolve_clip_at(ctx.project, ctx.sequence, origin.as_ref(), *id, *timeline)?;
+    let at = resolved
+        .clip_local_at(*timeline)
+        .ok_or_else(|| format!("clip #{id}: clip-local time overflowed"))?;
+    Ok(Some((resolved.clip, *id, at, resolved.adjustments)))
 }
 
 fn canvas_tolerance(fit: Fit, canvas: Option<&VideoSettings>) -> (f64, f64) {

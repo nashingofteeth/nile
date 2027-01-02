@@ -194,9 +194,11 @@ impl Timeline {
     }
 
     /// Slice the whole timeline to `[start, end)`. Clips are trimmed at the
-    /// source level (speed included); gaps are shortened; a transition must
-    /// be wholly inside the range. Every track is padded to the range length
-    /// so an export of the slice has exactly `end - start` seconds.
+    /// source level (speed included) and keyed clip effects rebase their
+    /// authored origins when the clip head is cut, exactly like a trim-in;
+    /// gaps are shortened; a transition must be wholly inside the range.
+    /// Every track is padded to the range length so an export of the slice
+    /// has exactly `end - start` seconds.
     pub fn slice_range(&self, start: Seconds, end: Seconds) -> Result<Timeline, TimelineError> {
         let corrupt = |what: &str| TimelineError::Corrupt(what.to_string());
         if end <= start {
@@ -233,6 +235,8 @@ impl Timeline {
                             c.asset_out = checked_source_time(in0, c.speed, offset_out)
                                 .ok_or_else(|| corrupt("slice source time overflows"))?;
                             if c.asset_out > c.asset_in {
+                                c.rebase_crop_keys(offset_in)
+                                    .map_err(|e| corrupt(&e.to_string()))?;
                                 segments.push(Segment::Clip(c));
                             }
                         }

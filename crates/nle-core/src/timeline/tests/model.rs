@@ -331,3 +331,82 @@ fn clip_position_returns_none_when_offsets_overflow() {
         "checked prefix + source offset must refuse instead of overflowing"
     );
 }
+
+#[test]
+fn slice_range_rebases_keyed_clip_origins_like_a_trim_in() {
+    let mut t = Timeline::new();
+    let mut c = match clip(1, 4) {
+        Segment::Clip(c) => c,
+        _ => unreachable!(),
+    };
+    let key = |at: i64, x: f64, y: f64| {
+        CropKey::of(
+            Seconds::from_integer(at),
+            x,
+            y,
+            80.0,
+            80.0,
+            crate::timeline::Ease::Linear,
+        )
+    };
+    c.effects = vec![
+        Effect::Crop {
+            x: 0.0,
+            y: 0.0,
+            w: 80.0,
+            h: 80.0,
+            keys: vec![key(0, 0.0, 0.0), key(1, 10.0, 10.0), key(3, 10.0, 10.0)],
+            origin: Seconds::from_integer(0),
+        },
+        Effect::Scale {
+            w: 100.0,
+            h: 100.0,
+            keys: vec![ScaleKey::new(
+                Seconds::from_integer(1),
+                Ease::Linear,
+                ScaleParams { w: 90.0, h: 90.0 },
+            )],
+            origin: Seconds::from_integer(0),
+        },
+        Effect::crop(10.0, 10.0, 80.0, 80.0),
+    ];
+    let original_crop = c.effects[0].at(Seconds::from_integer(1));
+    t.tracks[0].segments = vec![Segment::Clip(c)];
+    let sliced = t
+        .slice_range(Seconds::from_integer(1), Seconds::from_integer(3))
+        .expect("slice");
+    let Segment::Clip(sliced_clip) = &sliced.tracks[0].segments[0] else {
+        panic!("slice keeps the clip");
+    };
+    assert_eq!(sliced_clip.asset_in, Seconds::from_integer(1));
+    assert_eq!(sliced_clip.asset_out, Seconds::from_integer(3));
+    assert_eq!(sliced_clip.effects[0].origin(), Seconds::from_integer(1));
+    assert_eq!(sliced_clip.effects[1].origin(), Seconds::from_integer(1));
+    assert_eq!(sliced_clip.effects[2].origin(), Seconds::from_integer(0));
+    assert_eq!(
+        sliced_clip.effects[0].at(Seconds::from_integer(0)),
+        original_crop,
+        "slice head samples the original authored key at t=1"
+    );
+    assert_eq!(
+        sliced_clip.effects[0].at(Seconds::from_integer(0)),
+        Effect::Crop {
+            x: 10.0,
+            y: 10.0,
+            w: 80.0,
+            h: 80.0,
+            keys: Vec::new(),
+            origin: Seconds::from_integer(0),
+        }
+        .at(Seconds::from_integer(0)),
+        "frame zero resolves the authored x=10 key"
+    );
+    // A tail cut leaves the authored line untouched.
+    let tail = t
+        .slice_range(Seconds::from_integer(0), Seconds::from_integer(2))
+        .expect("tail slice");
+    let Segment::Clip(tail_clip) = &tail.tracks[0].segments[0] else {
+        panic!("tail keeps the clip");
+    };
+    assert_eq!(tail_clip.effects[0].origin(), Seconds::from_integer(0));
+}

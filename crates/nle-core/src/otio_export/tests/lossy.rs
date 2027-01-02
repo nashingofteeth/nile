@@ -92,5 +92,10 @@ fn nested_segment_is_lossy_gap_and_strict_refuses() {
         &OtioExportOptions { strict: true },
     )
     .unwrap_err();
+    let message = err.to_string();
+    assert!(
+        message.contains("track #1: nested sequence #1 not exported (left as gap)"),
+        "strict refusal names the nested segment: {message}"
+    );
     assert!(matches!(err, OtioExportError::Lossy(_)), "{err:?}");
 }

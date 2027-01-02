@@ -56,4 +56,4 @@ pub(crate) use sequence::{
     annotation_anchor_label, cmd_annotation_ls, cmd_group, cmd_report, cmd_sequence,
 };
 #[allow(unused_imports)] // `show_report` is the TUI `:show`
-pub(crate) use show::{cmd_seek, cmd_show, show_report};
+pub(crate) use show::{cmd_seek, cmd_show, nested_spans, show_report};

@@ -245,3 +245,46 @@ fn cli_clip_ids_refuse_zero_and_the_reserved_ceiling() {
         assert!(catalog_action(&cli, &full).is_err(), "{argv:?} must refuse");
     }
 }
+
+#[test]
+fn show_report_counts_nested_spans_without_recursing_into_children() {
+    use nle_core::timeline::NestedSequence;
+    let mut p = Project::new();
+    p.fps = Some(Seconds::from_integer(30));
+    let (asset, _) = p
+        .add_asset("/media/red.mp4".into(), RawProbe::default())
+        .unwrap();
+    let video = p.video.clone();
+    let child = p.add_sequence("Child", p.fps, video).unwrap();
+    p.sequence_mut(child).unwrap().timeline.tracks[0].segments = vec![Segment::Clip(Clip::new(
+        1,
+        asset,
+        Seconds::from_integer(0),
+        Seconds::from_integer(2),
+    ))];
+    p.timeline.tracks[0].segments = vec![
+        Segment::Clip(Clip::new(
+            1,
+            asset,
+            Seconds::from_integer(0),
+            Seconds::from_integer(1),
+        )),
+        Segment::Sequence(NestedSequence::new(
+            5,
+            child,
+            Seconds::from_integer(1),
+            Seconds::from_integer(3),
+        )),
+    ];
+    let report = show_report(&p);
+    assert!(
+        report.contains("1 clip(s) + 1 nested · 3 s"),
+        "direct material plus nested span count: {report}"
+    );
+    assert!(
+        report.contains("nested sequence #5 1–3")
+            && report.contains(&format!("(seq #{child} 1–3)")),
+        "nested line names the segment window and child window: {report}"
+    );
+    assert_eq!(report.matches("nested sequence #").count(), 1);
+}

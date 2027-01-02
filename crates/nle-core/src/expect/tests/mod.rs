@@ -149,6 +149,7 @@ mod catalog;
 mod crop;
 mod frames;
 mod matte;
+mod nested;
 mod sliver;
 mod subject;
 mod validation;
@@ -269,6 +270,7 @@ fn report_at_fit(
             timeline_start: Seconds::from_integer(start) / fps,
             timeline_end: Seconds::from_integer(start + frames) / fps,
             source: source.clone(),
+            origin: None,
         });
         start += frames;
     }

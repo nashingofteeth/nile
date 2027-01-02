@@ -9,6 +9,8 @@ use crate::timeline::{
     TransitionKind, TransitionSource,
 };
 
+mod provenance;
+
 fn secs(n: i64) -> Seconds {
     Seconds::from_integer(n)
 }
@@ -213,14 +215,22 @@ fn flatten_full_and_windowed_inlines_nested_base_with_exact_origins() {
         full.origins[&root_leaf],
         SegmentOrigin {
             sequence: 1,
-            segment: 1
+            segment: 1,
+
+            nested: Vec::new(),
         }
     );
     assert_eq!(
         full.origins[&child_leaf],
         SegmentOrigin {
             sequence: child,
-            segment: 7
+            segment: 7,
+            nested: vec![NestedStep {
+                segment: 4,
+                sequence: child,
+                sequence_in: secs(1),
+                sequence_out: secs(3),
+            }],
         }
     );
     assert!(full.origins.len() == 2);
@@ -240,7 +250,13 @@ fn flatten_full_and_windowed_inlines_nested_base_with_exact_origins() {
         windowed.origins[&child_leaf],
         SegmentOrigin {
             sequence: child,
-            segment: 7
+            segment: 7,
+            nested: vec![NestedStep {
+                segment: 4,
+                sequence: child,
+                sequence_in: secs(1),
+                sequence_out: secs(2),
+            }],
         }
     );
 }
@@ -285,18 +301,26 @@ fn child_overlays_and_audio_align_after_parent_track_up_to_root_end() {
         Segment::Clip(c) => c.id,
         _ => unreachable!(),
     };
+    let step = NestedStep {
+        segment: 9,
+        sequence: child,
+        sequence_in: secs(0),
+        sequence_out: secs(2),
+    };
     assert_eq!(
         flat.origins[&overlay_id],
         SegmentOrigin {
             sequence: child,
-            segment: 2
+            segment: 2,
+            nested: vec![step.clone()],
         }
     );
     assert_eq!(
         flat.origins[&audio_id],
         SegmentOrigin {
             sequence: child,
-            segment: 3
+            segment: 3,
+            nested: vec![step],
         }
     );
 }
@@ -372,10 +396,11 @@ fn muted_child_and_parent_tracks_never_contribute() {
     ));
     assert_eq!(flat.origins.len(), 1);
     assert_eq!(
-        flat.origins.values().next().copied(),
+        flat.origins.values().next().cloned(),
         Some(SegmentOrigin {
             sequence: 1,
-            segment: 1
+            segment: 1,
+            nested: Vec::new(),
         })
     );
 }
@@ -453,47 +478,6 @@ fn audio_track_nesting_inlines_first_child_audio_and_ignores_child_video() {
 }
 
 #[test]
-fn recursive_nesting_uses_leaf_provenance_and_allows_repeated_siblings() {
-    let (mut p, asset) = base_project();
-    let middle = new_child(&mut p, "Middle");
-    let leaf = new_child(&mut p, "Leaf");
-    set_sequence_tracks(&mut p, leaf, vec![video_track(vec![clip(5, asset, 0, 2)])]);
-    set_sequence_tracks(
-        &mut p,
-        middle,
-        vec![video_track(vec![nested(9, leaf, 0, 2)])],
-    );
-    set_root_tracks(
-        &mut p,
-        vec![video_track(vec![
-            nested(2, middle, 0, 2),
-            nested(3, middle, 0, 2),
-        ])],
-    );
-
-    let flat = flatten_sequence(&p, 1, None).expect("flatten");
-    assert_flat(&flat);
-    let track = &flat.timeline.tracks[0];
-    assert_eq!(segment_durations(track), vec![secs(2), secs(2)]);
-    let first = match &track.segments[0] {
-        Segment::Clip(c) => c.id,
-        _ => unreachable!(),
-    };
-    let second = match &track.segments[1] {
-        Segment::Clip(c) => c.id,
-        _ => unreachable!(),
-    };
-    assert_ne!(first, second);
-    let expected = SegmentOrigin {
-        sequence: leaf,
-        segment: 5,
-    };
-    assert_eq!(flat.origins[&first], expected);
-    assert_eq!(flat.origins[&second], expected);
-    assert_eq!(flat.origins.len(), 2);
-}
-
-#[test]
 fn transition_cut_is_typed_and_aligned_transitions_keep_origins() {
     let (mut p, asset) = base_project();
     set_root_tracks(
@@ -527,7 +511,9 @@ fn transition_cut_is_typed_and_aligned_transitions_keep_origins() {
         full.origins[&transition_id],
         SegmentOrigin {
             sequence: 1,
-            segment: 2
+            segment: 2,
+
+            nested: Vec::new(),
         }
     );
 
@@ -697,14 +683,18 @@ fn transition_owner_ids_are_remapped_to_fresh_ids_with_origins() {
         flat.origins[&tr.id],
         SegmentOrigin {
             sequence: 1,
-            segment: 2
+            segment: 2,
+
+            nested: Vec::new(),
         }
     );
     assert_eq!(
         flat.origins[&owner],
         SegmentOrigin {
             sequence: 1,
-            segment: 5
+            segment: 5,
+
+            nested: Vec::new(),
         }
     );
 }
@@ -782,10 +772,16 @@ fn empty_child_extras_are_omitted_or_precisely_documented() {
     assert_eq!(segment_durations(&flat.timeline.tracks[0]), vec![secs(2)]);
     assert_eq!(flat.origins.len(), 1);
     assert_eq!(
-        flat.origins.values().next().copied(),
+        flat.origins.values().next().cloned(),
         Some(SegmentOrigin {
             sequence: child,
-            segment: 1
+            segment: 1,
+            nested: vec![NestedStep {
+                segment: 4,
+                sequence: child,
+                sequence_in: secs(0),
+                sequence_out: secs(2),
+            }],
         })
     );
 }

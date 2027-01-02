@@ -83,6 +83,14 @@ pub struct SequenceSummary {
     pub playhead: Seconds,
     /// Clips across every track, not gaps or transitions.
     pub clips: usize,
+    /// Direct nested-sequence segments across every track; child contents are
+    /// not counted recursively. Omitted for older peers when zero.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub nested: usize,
+}
+
+fn is_zero(value: &usize) -> bool {
+    *value == 0
 }
 
 impl SequenceSummary {
@@ -94,6 +102,13 @@ impl SequenceSummary {
             .iter()
             .flat_map(|track| track.segments.iter())
             .filter(|segment| matches!(segment, nle_core::timeline::Segment::Clip(_)))
+            .count();
+        let nested = sequence
+            .timeline
+            .tracks
+            .iter()
+            .flat_map(|track| track.segments.iter())
+            .filter(|segment| matches!(segment, nle_core::timeline::Segment::Sequence(_)))
             .count();
         Self {
             id: sequence.id,
@@ -108,6 +123,7 @@ impl SequenceSummary {
             audio_source: sequence.audio_source,
             playhead: sequence.playhead,
             clips,
+            nested,
         }
     }
 }
