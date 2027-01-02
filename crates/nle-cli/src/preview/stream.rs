@@ -105,8 +105,11 @@ fn stream_slice(
     end: Seconds,
     size: (u32, u32),
 ) -> Result<Project, PreviewError> {
-    let tracks = proxy::slice_tracks(project, start, end)?;
-    let mut slice = proxy::without_post(project);
+    // Flatten before clearing the audio post so child settings still match
+    // the parent, then slice the flat timeline.
+    let flat = proxy::flatten_active(project)?;
+    let tracks = proxy::slice_tracks(&flat, start, end)?;
+    let mut slice = proxy::without_post(&flat);
     slice.timeline.tracks = tracks;
     slice.video = Some(VideoSettings {
         width: size.0,
@@ -157,6 +160,8 @@ fn snap_stream_bounds(
 /// Start a video+audio MPEG-TS stream from `at`, at most [`STREAM_AHEAD`]
 /// seconds or the timeline end. The returned URL is ready for `Mpv::load`.
 pub(crate) fn start(project: &Project, at: Seconds) -> Result<StreamJob, PreviewError> {
+    let flat = proxy::flatten_active(project)?;
+    let project = flat.as_ref();
     let total = project.timeline.end();
     if at < Seconds::from_integer(0) || at >= total {
         return Err(PreviewError::Empty);

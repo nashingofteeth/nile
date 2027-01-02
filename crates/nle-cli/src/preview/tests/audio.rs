@@ -250,7 +250,105 @@ fn audio_hash_tracks_settings_and_ignores_clip_ids_and_splits() {
 }
 
 #[test]
-fn audio_master_refuses_nested_until_slice_3() {
+fn audio_master_mixes_nested_child_audio_and_tracks_child_edits() {
+    let secs = Seconds::from_integer;
+    let dir = tempfile::tempdir().unwrap();
+    let media = dir.path().join("nested-audio-source.mp4");
+    let status = Command::new("ffmpeg")
+        .args([
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=red:s=320x240:r=30:d=2",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=2",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-shortest",
+        ])
+        .arg(&media)
+        .status()
+        .unwrap();
+    assert!(status.success(), "generate nested audio media");
+    let probe = nle_ffmpeg::probe(&media).unwrap();
+    let mut p = Project::new();
+    p.fps = Some(secs(30));
+    p.video = Some(VideoSettings {
+        width: 320,
+        height: 240,
+    });
+    let (asset, _) = p.add_asset(media, probe).expect("asset");
+    let child = p
+        .add_sequence("Child", p.fps, p.video.clone())
+        .expect("child sequence");
+    let video = TimelineSegment::Clip(TimelineClip {
+        id: 1,
+        asset,
+        asset_in: secs(0),
+        asset_out: secs(1),
+        speed: secs(1),
+        effects: Vec::new(),
+        link: None,
+    });
+    let audio = TimelineSegment::Clip(TimelineClip {
+        id: 2,
+        asset,
+        asset_in: secs(0),
+        asset_out: secs(1),
+        speed: secs(1),
+        effects: Vec::new(),
+        link: None,
+    });
+    p.sequence_mut(child).unwrap().timeline.tracks = vec![
+        nle_core::timeline::Track::with_segments(nle_core::timeline::TrackKind::Video, vec![video]),
+        nle_core::timeline::Track::with_segments(nle_core::timeline::TrackKind::Audio, vec![audio]),
+    ];
+    p.timeline.tracks[0].segments = vec![TimelineSegment::Sequence(
+        nle_core::timeline::NestedSequence::new(1, child, secs(0), secs(1)),
+    )];
+    let project_path = dir.path().join("nile.json");
+    let hash = audio_hash(&p);
+    let first = ensure_audio_master(&p, &project_path)
+        .expect("nested audio master")
+        .expect("audio master path");
+    assert!(first.is_file(), "{}", first.display());
+    assert!(nle_ffmpeg::probe(&first).unwrap().has_audio());
+    assert_eq!(
+        first.file_name().and_then(|s| s.to_str()),
+        Some(format!("{hash:016x}.m4a")).as_deref(),
+        "the nested master's name is its child-aware key"
+    );
+
+    // Editing the child's audio clip source span must invalidate the master.
+    if let TimelineSegment::Clip(c) =
+        &mut p.sequence_mut(child).unwrap().timeline.tracks[1].segments[0]
+    {
+        c.asset_in = secs(1);
+        c.asset_out = secs(2);
+    }
+    let edited = audio_hash(&p);
+    assert_ne!(edited, hash, "editing nested child audio changes the key");
+    let second = ensure_audio_master(&p, &project_path)
+        .expect("edited nested audio master")
+        .expect("audio master path");
+    assert_ne!(second, first, "the old master is not reused");
+    assert!(second.is_file(), "{}", second.display());
+    assert!(nle_ffmpeg::probe(&second).unwrap().has_audio());
+}
+
+#[test]
+fn audio_master_nested_flatten_refusal_is_typed() {
     let secs = Seconds::from_integer;
     let mut p = Project::new();
     p.fps = Some(secs(30));
@@ -258,9 +356,23 @@ fn audio_master_refuses_nested_until_slice_3() {
         width: 320,
         height: 240,
     });
+    let video = p.video.clone();
     let child = p
-        .add_sequence("Child", p.fps, p.video.clone())
+        .add_sequence("Child", Some(secs(24)), video)
         .expect("child sequence");
+    p.sequence_mut(child).unwrap().timeline.tracks =
+        vec![nle_core::timeline::Track::with_segments(
+            nle_core::timeline::TrackKind::Video,
+            vec![TimelineSegment::Clip(TimelineClip {
+                id: 1,
+                asset: 1,
+                asset_in: secs(0),
+                asset_out: secs(1),
+                speed: secs(1),
+                effects: Vec::new(),
+                link: None,
+            })],
+        )];
     p.timeline.tracks[0].segments = vec![TimelineSegment::Sequence(
         nle_core::timeline::NestedSequence::new(1, child, secs(0), secs(1)),
     )];
@@ -268,7 +380,12 @@ fn audio_master_refuses_nested_until_slice_3() {
     let project_path = dir.path().join("nile.json");
     assert!(matches!(
         ensure_audio_master(&p, &project_path),
-        Err(PreviewError::NestedSequence(1))
+        Err(PreviewError::Flatten(
+            nle_core::FlattenError::SettingsMismatch {
+                sequence,
+                field: "fps",
+            }
+        )) if sequence == child
     ));
     assert!(
         !preview_audio_cache_dir(&project_path).exists(),

@@ -20,8 +20,8 @@ pub(crate) fn run(
         return Ok(None);
     }
     // Nested windows are only expanded by the export graph compiler; the
-    // chunk planner and chunk cache key do not inspect child content yet, so
-    // keep nested exports single-pass until slice 3 owns cache invalidation.
+    // chunk planner and chunk cache key do not model flattened nested spans,
+    // so keep nested exports single-pass.
     if project.timeline.tracks.iter().any(|track| {
         track
             .segments

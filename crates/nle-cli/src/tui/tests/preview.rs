@@ -757,3 +757,77 @@ fn a_new_preview_cancels_the_stale_build() {
         "the empty timeline starts no new job"
     );
 }
+
+// A transition inside a nested child is flattened for still safety too: a
+// paused still must not try to slice a crossfade.
+#[test]
+fn a_nested_child_transition_blocks_the_still() {
+    use super::super::jobs::still_target;
+    use nle_core::timeline::{
+        Clip as TimelineClip, NestedSequence, Segment, Track, TrackKind, Transition,
+        TransitionKind, TransitionSource,
+    };
+    let secs = Seconds::from_integer;
+    let mut p = asset_project();
+    let fps = p.fps;
+    let video = p.video.clone();
+    let asset = p.media[0].id;
+    let child = p.add_sequence("Child", fps, video).expect("child");
+    let clip = |id, start: Seconds, end: Seconds| {
+        Segment::Clip(TimelineClip {
+            id,
+            asset,
+            asset_in: start,
+            asset_out: end,
+            speed: secs(1),
+            effects: Vec::new(),
+            link: None,
+        })
+    };
+    p.sequence_mut(child).unwrap().timeline.tracks = vec![Track::with_segments(
+        TrackKind::Video,
+        vec![
+            clip(1, secs(0), secs(2)),
+            Segment::Transition(Transition {
+                id: 2,
+                dur: secs(1),
+                kind: TransitionKind::Dissolve,
+                a: TransitionSource::Clip {
+                    asset,
+                    src_in: secs(2),
+                    src_out: secs(3),
+                    effects: Vec::new(),
+                    owner: None,
+                },
+                b: TransitionSource::Clip {
+                    asset,
+                    src_in: secs(1),
+                    src_out: secs(2),
+                    effects: Vec::new(),
+                    owner: None,
+                },
+            }),
+            clip(3, secs(2), secs(4)),
+        ],
+    )];
+    p.timeline.tracks[0].segments = vec![Segment::Sequence(NestedSequence::new(
+        1,
+        child,
+        secs(0),
+        secs(5),
+    ))];
+
+    assert!(crate::preview::in_transition(&p, Seconds::new(5, 2)));
+    assert!(!crate::preview::in_transition(&p, secs(1)));
+
+    let mut app = App::new(p, temp_project_path("nested-transition-still"));
+    app.paused = true;
+    app.stream_enabled = true;
+    app.preview_needs_proxy = true;
+    app.playhead = 2.5;
+    assert_eq!(
+        still_target(&app),
+        None,
+        "a nested crossfade is owned by the window proxy, not a still"
+    );
+}

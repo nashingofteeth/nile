@@ -35,24 +35,18 @@ pub(super) fn ensure_audio_master(
     project: &Project,
     project_path: &Path,
 ) -> Result<Option<PathBuf>, PreviewError> {
-    // The audio-master cache key ignores child-sequence content, while export
-    // now flattens nested windows; direct callers must refuse typed until
-    // slice 3 hashes child dependencies and invalidates on child edits.
-    for track in &project.timeline.tracks {
-        for segment in &track.segments {
-            if let TimelineSegment::Sequence(nested) = segment {
-                return Err(PreviewError::NestedSequence(nested.id));
-            }
-        }
-    }
-    if !project.media.iter().any(|a| a.probe.has_audio()) {
+    // Flatten before hashing/rendering so child audio tracks mix into the
+    // continuous master and the key includes child dependencies. Invalid
+    // nested refs surface typed instead of a stale or silent master.
+    let flat = crate::proxy::flatten_active(project)?;
+    if !flat.media.iter().any(|a| a.probe.has_audio()) {
         return Ok(None);
     }
     let dir = preview_audio_cache_dir(project_path);
     if std::fs::create_dir_all(&dir).is_err() {
         return Ok(None);
     }
-    let hash = audio_hash(project);
+    let hash = audio_hash_view(project, &flat, AUDIO_PREVIEW_VERSION);
     let path = dir.join(format!("{hash:016x}.m4a"));
     if std::fs::metadata(&path).is_ok_and(|m| m.len() > 0) {
         return Ok(Some(path));
@@ -65,7 +59,7 @@ pub(super) fn ensure_audio_master(
     else {
         return Ok(None);
     };
-    if let Err(e) = nle_ffmpeg::export_audio_quiet(project, temp.path()) {
+    if let Err(e) = nle_ffmpeg::export_audio_quiet(&flat, temp.path()) {
         crate::log::line(&format!("preview audio master failed: {e}"));
         return Ok(None);
     }
@@ -132,28 +126,39 @@ fn audio_key_side(project: &Project, side: &TransitionSource) -> AudioKeySide {
     }
 }
 
+#[cfg(test)]
 pub(super) fn audio_hash(project: &Project) -> u64 {
     audio_hash_for(project, AUDIO_PREVIEW_VERSION)
 }
 
 /// The version is a parameter only so a test can prove that bumping it moves
 /// the key; production always passes `AUDIO_PREVIEW_VERSION`.
+#[cfg(test)]
 pub(super) fn audio_hash_for(project: &Project, version: u64) -> u64 {
+    let flat = crate::proxy::flatten_active(project).ok();
+    let view = flat.as_deref().unwrap_or(project);
+    audio_hash_view(project, view, version)
+}
+
+/// Hash the audio-master input from `view` (the flattened active timeline)
+/// plus the original project's recursive nested dependency digest. Flat
+/// projects pass the borrowed project so their key stays byte-identical.
+fn audio_hash_view(project: &Project, view: &Project, version: u64) -> u64 {
     let mut h = DefaultHasher::new();
     version.hash(&mut h);
-    project.fps.map(|f| pair(&f)).hash(&mut h);
-    project.audio.normalize.hash(&mut h);
-    pair(&project.audio.fade_in).hash(&mut h);
-    pair(&project.audio.fade_out).hash(&mut h);
-    project.audio_source.hash(&mut h);
-    for track in &project.timeline.tracks {
+    view.fps.map(|f| pair(&f)).hash(&mut h);
+    view.audio.normalize.hash(&mut h);
+    pair(&view.audio.fade_in).hash(&mut h);
+    pair(&view.audio.fade_out).hash(&mut h);
+    view.audio_source.hash(&mut h);
+    for track in &view.timeline.tracks {
         format!("{:?}", track.kind).hash(&mut h);
         track.muted.hash(&mut h);
         let mut segs: Vec<AudioKeySeg> = Vec::new();
         for seg in &track.segments {
             match seg {
                 TimelineSegment::Clip(c) => {
-                    let path = project
+                    let path = view
                         .asset(c.asset)
                         .map(|a| a.path.clone())
                         .unwrap_or_default();
@@ -215,8 +220,8 @@ pub(super) fn audio_hash_for(project: &Project, version: u64) -> u64 {
                     }
                 }
                 TimelineSegment::Sequence(nested) => {
-                    // Nested sequences are refused by preview rendering; keep
-                    // the audio cache key advancing by their timeline span.
+                    // Only reachable if flattening failed; keep the key
+                    // advancing by the unresolved span without panicking.
                     let dur = nested.duration();
                     if let Some(AudioKeySeg::Gap((n, d))) = segs.last_mut() {
                         let total = Seconds::new(*n, *d) + dur;
@@ -239,15 +244,15 @@ pub(super) fn audio_hash_for(project: &Project, version: u64) -> u64 {
                             | nle_core::TransitionKind::FadeBlack => (0, 0, 0),
                         },
                         dur: pair(&t.dur),
-                        a: audio_key_side(project, &t.a),
-                        b: audio_key_side(project, &t.b),
+                        a: audio_key_side(view, &t.a),
+                        b: audio_key_side(view, &t.b),
                     });
                 }
             }
         }
         segs.hash(&mut h);
     }
-    for asset in &project.media {
+    for asset in &view.media {
         asset.path.hash(&mut h);
         // The master graph reads probe flags (`has_audio`); a hand-edited
         // pool entry must not keep a stale master.
@@ -264,6 +269,7 @@ pub(super) fn audio_hash_for(project: &Project, version: u64) -> u64 {
             }
         }
     }
+    crate::proxy::hash_nested_dependencies(project, &mut h);
     h.finish()
 }
 

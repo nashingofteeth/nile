@@ -631,7 +631,10 @@ fn a_raw_unit_maps_its_offset_through_the_clip() {
     let window = Window {
         start: secs(0),
         end: secs(1),
-        kind: WindowKind::Segment(&p.timeline.video_track().unwrap().segments[0], secs(1)),
+        kind: WindowKind::Segment(
+            p.timeline.video_track().unwrap().segments[0].clone(),
+            secs(1),
+        ),
     };
     let ready = raw_unit(window)
         .ready_segment(&p)

@@ -12,6 +12,7 @@ mod black;
 mod composite;
 mod edl;
 mod extend;
+mod nested;
 mod windows;
 
 fn seg_clip(id: u32, ain: i64, aout: i64) -> TimelineSegment {
@@ -148,28 +149,4 @@ fn has_material_counts_clips_and_text_but_not_gaps() {
     );
     p.timeline.tracks[audio].muted = true;
     assert!(!has_material(&p), "muted audio only is not material");
-}
-
-#[test]
-fn nested_sequence_refuses_preview_and_composite_plans() {
-    let mut p = project_with_gap();
-    let video = p.video.clone();
-    let child = p.add_sequence("Child", p.fps, video).unwrap();
-    p.timeline.video_track_mut().unwrap().segments = vec![TimelineSegment::Sequence(
-        nle_core::timeline::NestedSequence::new(
-            1,
-            child,
-            Seconds::from_integer(0),
-            Seconds::from_integer(1),
-        ),
-    )];
-    let path = std::path::Path::new("/tmp/nile-nested-preview-test");
-    assert!(matches!(
-        segments(&p, 0, path),
-        Err(PreviewError::NestedSequence(1))
-    ));
-    assert!(matches!(
-        composite_windows(&p),
-        Err(PreviewError::NestedSequence(1))
-    ));
 }

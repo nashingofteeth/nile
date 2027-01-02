@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use nle_core::Project;
 #[cfg(any(test, feature = "tui"))]
 use nle_core::Seconds;
-use nle_core::timeline::{Effect, Segment, Track};
+use nle_core::timeline::{Effect, NestedSequence, Segment, Timeline, Track};
 
 use super::RENDER_VERSION;
 
@@ -15,6 +15,89 @@ use super::RENDER_VERSION;
 /// (path + mtime, so replacing a file invalidates).
 pub(super) fn proxy_hash(project: &Project, seg: &Segment, w: u32, h: u32) -> u64 {
     proxy_hash_for(project, seg, w, h, RENDER_VERSION)
+}
+
+/// Hash every nested child sequence the active timeline references, including
+/// each nested trim window and recursive child references. The digest is
+/// appended only when a nested segment exists, so flat cache keys stay
+/// byte-identical; editing any referenced child (even outside the proxied
+/// segment) moves the key and invalidates parent preview/proxy caches.
+pub(crate) fn hash_nested_dependencies(project: &Project, hasher: &mut DefaultHasher) {
+    let Some(active) = project.sequence(project.active_id()) else {
+        return;
+    };
+    if !has_nested(&active.timeline) {
+        return;
+    }
+    const TAG: u64 = 0x6e65_7374_6564_5f64;
+    TAG.hash(hasher);
+    let mut stack = vec![active.id];
+    hash_timeline_refs(project, &active.timeline, hasher, &mut stack);
+}
+
+fn has_nested(timeline: &Timeline) -> bool {
+    timeline.tracks.iter().any(|track| {
+        track
+            .segments
+            .iter()
+            .any(|segment| matches!(segment, Segment::Sequence(_)))
+    })
+}
+
+fn hash_timeline_refs(
+    project: &Project,
+    timeline: &Timeline,
+    hasher: &mut DefaultHasher,
+    stack: &mut Vec<u32>,
+) {
+    for track in &timeline.tracks {
+        for segment in &track.segments {
+            if let Segment::Sequence(nested) = segment {
+                hash_nested_ref(project, nested, hasher, stack);
+            }
+        }
+    }
+}
+
+fn hash_nested_ref(
+    project: &Project,
+    nested: &NestedSequence,
+    hasher: &mut DefaultHasher,
+    stack: &mut Vec<u32>,
+) {
+    nested.id.hash(hasher);
+    nested.sequence.hash(hasher);
+    nested.sequence_in.hash(hasher);
+    nested.sequence_out.hash(hasher);
+    let Some(child) = project.sequence(nested.sequence) else {
+        0u8.hash(hasher);
+        return;
+    };
+    if stack.contains(&child.id) {
+        1u8.hash(hasher);
+        return;
+    }
+    stack.push(child.id);
+    // Rendering-relevant child state; the audio post is excluded because
+    // proxies clear it (the audio master hashes the parent post separately)
+    // and flattening already refuses a child/parent post mismatch.
+    child.id.hash(hasher);
+    child.fps.map(|f| (*f.numer(), *f.denom())).hash(hasher);
+    child
+        .video
+        .as_ref()
+        .map(|v| (v.width, v.height))
+        .hash(hasher);
+    child.fit.hash(hasher);
+    child.audio_source.hash(hasher);
+    if let Ok(json) = serde_json::to_string(&child.export_preset) {
+        json.hash(hasher);
+    }
+    if let Ok(json) = serde_json::to_string(&child.timeline) {
+        json.hash(hasher);
+    }
+    hash_timeline_refs(project, &child.timeline, hasher, stack);
+    stack.pop();
 }
 
 /// The version is a parameter only so tests can prove bumping it moves the key.
@@ -75,6 +158,13 @@ pub(super) fn proxy_hash_for(
                 probe.hash(&mut hasher);
             }
         }
+    }
+    hash_nested_dependencies(project, &mut hasher);
+    if let Segment::Sequence(nested) = seg {
+        const TAG: u64 = 0x6e65_7374_6564_5f73;
+        TAG.hash(&mut hasher);
+        let mut stack = vec![project.active_id()];
+        hash_nested_ref(project, nested, &mut hasher, &mut stack);
     }
     hasher.finish()
 }
@@ -210,6 +300,7 @@ pub(super) fn span_hash_for(
             }
         }
     }
+    hash_nested_dependencies(project, &mut hasher);
     hasher.finish()
 }
 
@@ -223,7 +314,10 @@ pub(crate) fn still_hash(
     w: u32,
     h: u32,
 ) -> Result<u64, super::ProxyError> {
+    // Slice (and flatten nested windows) before clearing the post so child
+    // settings still match the parent; span_hash hashes the original view's
+    // nested dependency digest.
+    let tracks = super::slice_tracks(project, at, at + frame)?;
     let project = super::without_post(project);
-    let tracks = super::slice_tracks(&project, at, at + frame)?;
     Ok(span_hash(&project, &tracks, w, h))
 }
