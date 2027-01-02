@@ -124,13 +124,6 @@ pub fn proxy_for_with(
     progress: &mut dyn FnMut(f64),
     project_path: &Path,
 ) -> Result<PathBuf, ProxyError> {
-    // Flat slices of a nested child are slice-3 work: the proxy cache key
-    // covers only `seg`, so rendering through export flattening would serve
-    // stale pixels after a child edit. Refuse typed until slice 3 owns child
-    // dependencies and cache invalidation.
-    if let Segment::Sequence(nested) = seg {
-        return Err(ProxyError::NestedSequence(nested.id));
-    }
     let (w, h) = match &project.video {
         Some(v) => (v.width, v.height),
         None => return Err(ProxyError::NoSettings),
@@ -140,13 +133,17 @@ pub fn proxy_for_with(
     }
     let duration = secs_f64(&seg.duration());
     let (pw, ph) = proxy_canvas((w, h), secs_f64(&project.timeline.end()));
-    let mut p = super::without_post(project);
-    let hash = proxy_hash(&p, seg, pw, ph);
-    p.timeline.tracks = vec![Track {
+    // Hash the original view so its nested dependency digest invalidates on a
+    // child edit; the flattened single-segment view renders the proxy.
+    let hash = proxy_hash(&super::without_post(project), seg, pw, ph);
+    let mut single = project.clone();
+    single.timeline.tracks = vec![Track {
         kind: TrackKind::Video,
         muted: false,
         sync: true,
         segments: vec![seg.clone()],
     }];
+    let flat = super::flatten_active(&single)?;
+    let p = super::without_post(&flat);
     render_cached(&p, hash, duration, (pw, ph), progress, project_path)
 }

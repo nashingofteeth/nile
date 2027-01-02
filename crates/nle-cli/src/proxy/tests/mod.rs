@@ -11,6 +11,7 @@ use std::time::{Duration, SystemTime};
 mod adjustment;
 mod dip;
 mod hash;
+mod nested;
 mod probe;
 mod slice;
 
@@ -879,7 +880,7 @@ fn a_text_segment_always_needs_a_proxy_and_keeps_its_trimmed_span() {
     });
     assert!(needs_proxy(&p, &seg), "drawtext is not an edl:// entry");
     assert!(!needs_proxy(&p, &Segment::Gap(Gap { duration: secs(1) })));
-    let sliced = trim_segment(&seg, secs(1), secs(1)).unwrap();
+    let sliced = trim_segment(&p, &seg, secs(1), secs(1)).unwrap();
     match sliced {
         Segment::Text(t) => {
             assert_eq!(t.id, 9);

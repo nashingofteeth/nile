@@ -5,7 +5,8 @@ use std::path::PathBuf;
 use nle_core::Project;
 #[cfg(any(test, feature = "tui"))]
 use nle_core::Seconds;
-use nle_core::timeline::{Effect, Segment, Track};
+use nle_core::flatten_sequence;
+use nle_core::timeline::{Effect, NestedSequence, Segment, Timeline, Track};
 
 use super::RENDER_VERSION;
 
@@ -15,6 +16,141 @@ use super::RENDER_VERSION;
 /// (path + mtime, so replacing a file invalidates).
 pub(super) fn proxy_hash(project: &Project, seg: &Segment, w: u32, h: u32) -> u64 {
     proxy_hash_for(project, seg, w, h, RENDER_VERSION)
+}
+
+/// Hash every nested child sequence the active timeline references, including
+/// each nested trim window and recursive child references. The digest is
+/// appended only when a nested segment exists, so flat cache keys stay
+/// byte-identical; editing any referenced child (even outside the proxied
+/// segment) moves the key and invalidates parent preview/proxy caches.
+pub(crate) fn hash_nested_dependencies(project: &Project, hasher: &mut DefaultHasher) {
+    let Some(active) = project.sequence(project.active_id()) else {
+        return;
+    };
+    if !has_nested(&active.timeline) {
+        return;
+    }
+    const TAG: u64 = 0x6e65_7374_6564_5f64;
+    TAG.hash(hasher);
+    let mut stack = vec![active.id];
+    hash_timeline_refs(project, &active.timeline, hasher, &mut stack);
+}
+
+fn has_nested(timeline: &Timeline) -> bool {
+    timeline.tracks.iter().any(|track| {
+        track
+            .segments
+            .iter()
+            .any(|segment| matches!(segment, Segment::Sequence(_)))
+    })
+}
+
+fn hash_timeline_refs(
+    project: &Project,
+    timeline: &Timeline,
+    hasher: &mut DefaultHasher,
+    stack: &mut Vec<u32>,
+) {
+    for track in &timeline.tracks {
+        for segment in &track.segments {
+            if let Segment::Sequence(nested) = segment {
+                hash_nested_ref(project, nested, hasher, stack);
+            }
+        }
+    }
+}
+
+fn hash_nested_ref(
+    project: &Project,
+    nested: &NestedSequence,
+    hasher: &mut DefaultHasher,
+    stack: &mut Vec<u32>,
+) {
+    nested.id.hash(hasher);
+    nested.sequence.hash(hasher);
+    nested.sequence_in.hash(hasher);
+    nested.sequence_out.hash(hasher);
+    let Some(child) = project.sequence(nested.sequence) else {
+        0u8.hash(hasher);
+        return;
+    };
+    if stack.contains(&child.id) {
+        1u8.hash(hasher);
+        return;
+    }
+    stack.push(child.id);
+    // Rendering-relevant child state; the audio post is excluded because
+    // proxies clear it (the audio master hashes the parent post separately)
+    // and flattening already refuses a child/parent post mismatch.
+    child.id.hash(hasher);
+    child.fps.map(|f| (*f.numer(), *f.denom())).hash(hasher);
+    child
+        .video
+        .as_ref()
+        .map(|v| (v.width, v.height))
+        .hash(hasher);
+    child.fit.hash(hasher);
+    child.audio_source.hash(hasher);
+    if let Ok(json) = serde_json::to_string(&child.export_preset) {
+        json.hash(hasher);
+    }
+    if let Ok(json) = serde_json::to_string(&child.timeline) {
+        json.hash(hasher);
+    }
+    // Hash the child's flattened leaf media/filter/text inputs too: a bare
+    // `Segment::Sequence` proxy key otherwise misses asset path/mtime/probe and
+    // LUT/matte/font file mtimes inside the child.
+    match flatten_sequence(
+        project,
+        child.id,
+        Some((nested.sequence_in, nested.sequence_out)),
+    ) {
+        Ok(flat) => hash_flattened_media(project, &flat.timeline, hasher),
+        Err(_) => hash_flattened_media(project, &child.timeline, hasher),
+    }
+    hash_timeline_refs(project, &child.timeline, hasher, stack);
+    stack.pop();
+}
+
+/// Hash every leaf segment's assets (path + mtime + probe) and external
+/// effect/text files (LUTs, mattes, fonts) for a flattened timeline view.
+fn hash_flattened_media(project: &Project, timeline: &Timeline, hasher: &mut DefaultHasher) {
+    for track in &timeline.tracks {
+        for seg in &track.segments {
+            hash_lut_files(seg, hasher);
+            hash_text_font(seg, hasher);
+            for id in segment_assets(seg) {
+                hash_asset(project, id, hasher);
+            }
+        }
+    }
+}
+
+fn segment_assets(seg: &Segment) -> Vec<u32> {
+    match seg {
+        Segment::Clip(c) => vec![c.asset],
+        Segment::Transition(t) => t.a.asset().into_iter().chain(t.b.asset()).collect(),
+        Segment::Gap(_) | Segment::Text(_) | Segment::Adjustment(_) | Segment::Sequence(_) => {
+            Vec::new()
+        }
+    }
+}
+
+fn hash_asset(project: &Project, id: u32, hasher: &mut DefaultHasher) {
+    id.hash(hasher);
+    if let Some(a) = project.asset(id) {
+        a.path.hash(hasher);
+        if let Ok(m) = std::fs::metadata(&a.path)
+            && let Ok(t) = m.modified()
+        {
+            t.hash(hasher);
+        }
+        // The graph reads probe flags (audio present, still, size); a
+        // hand-edited pool entry must not reuse the old render.
+        if let Ok(probe) = serde_json::to_string(&a.probe) {
+            probe.hash(hasher);
+        }
+    }
 }
 
 /// The version is a parameter only so tests can prove bumping it moves the key.
@@ -47,34 +183,15 @@ pub(super) fn proxy_hash_for(
     // …and the sound source, which decides whether a video clip's audio is
     // rendered or replaced with silence.
     project.audio_source.hash(&mut hasher);
-    let mut assets: Vec<u32> = Vec::new();
-    match seg {
-        Segment::Clip(c) => assets.push(c.asset),
-        Segment::Transition(t) => {
-            if let Some(a) = t.a.asset() {
-                assets.push(a);
-            }
-            if let Some(b) = t.b.asset() {
-                assets.push(b);
-            }
-        }
-        Segment::Gap(_) | Segment::Text(_) | Segment::Adjustment(_) | Segment::Sequence(_) => {}
+    for id in segment_assets(seg) {
+        hash_asset(project, id, &mut hasher);
     }
-    for id in assets {
-        id.hash(&mut hasher);
-        if let Some(a) = project.asset(id) {
-            a.path.hash(&mut hasher);
-            if let Ok(m) = std::fs::metadata(&a.path)
-                && let Ok(t) = m.modified()
-            {
-                t.hash(&mut hasher);
-            }
-            // The graph reads probe flags (audio present, still, size); a
-            // hand-edited pool entry must not reuse the old render.
-            if let Ok(probe) = serde_json::to_string(&a.probe) {
-                probe.hash(&mut hasher);
-            }
-        }
+    hash_nested_dependencies(project, &mut hasher);
+    if let Segment::Sequence(nested) = seg {
+        const TAG: u64 = 0x6e65_7374_6564_5f73;
+        TAG.hash(&mut hasher);
+        let mut stack = vec![project.active_id()];
+        hash_nested_ref(project, nested, &mut hasher, &mut stack);
     }
     hasher.finish()
 }
@@ -182,34 +299,12 @@ pub(super) fn span_hash_for(
         for seg in &track.segments {
             hash_lut_files(seg, &mut hasher);
             hash_text_font(seg, &mut hasher);
-            let mut assets: Vec<u32> = Vec::new();
-            match seg {
-                Segment::Clip(c) => assets.push(c.asset),
-                Segment::Transition(t) => {
-                    assets.extend(t.a.asset());
-                    assets.extend(t.b.asset());
-                }
-                Segment::Gap(_)
-                | Segment::Text(_)
-                | Segment::Adjustment(_)
-                | Segment::Sequence(_) => {}
-            }
-            for id in assets {
-                id.hash(&mut hasher);
-                if let Some(a) = project.asset(id) {
-                    a.path.hash(&mut hasher);
-                    if let Ok(m) = std::fs::metadata(&a.path)
-                        && let Ok(t) = m.modified()
-                    {
-                        t.hash(&mut hasher);
-                    }
-                    if let Ok(probe) = serde_json::to_string(&a.probe) {
-                        probe.hash(&mut hasher);
-                    }
-                }
+            for id in segment_assets(seg) {
+                hash_asset(project, id, &mut hasher);
             }
         }
     }
+    hash_nested_dependencies(project, &mut hasher);
     hasher.finish()
 }
 
@@ -223,7 +318,10 @@ pub(crate) fn still_hash(
     w: u32,
     h: u32,
 ) -> Result<u64, super::ProxyError> {
+    // Slice (and flatten nested windows) before clearing the post so child
+    // settings still match the parent; span_hash hashes the original view's
+    // nested dependency digest.
+    let tracks = super::slice_tracks(project, at, at + frame)?;
     let project = super::without_post(project);
-    let tracks = super::slice_tracks(&project, at, at + frame)?;
     Ok(span_hash(&project, &tracks, w, h))
 }

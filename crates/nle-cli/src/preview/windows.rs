@@ -34,18 +34,18 @@ pub(super) fn proxy_window() -> Seconds {
 }
 
 /// One unit of the windowed plan, covering `[start, end)` of the timeline.
-pub(super) struct Unit<'a> {
+pub(super) struct Unit {
     pub(super) start: Seconds,
     pub(super) end: Seconds,
-    pub(super) kind: UnitKind<'a>,
+    pub(super) kind: UnitKind,
 }
 
-pub(super) enum UnitKind<'a> {
+pub(super) enum UnitKind {
     /// Every track is a gap: black.
     Gap,
     /// A raw source slice that `edl://` can play directly (no render).
     Raw {
-        seg: &'a TimelineSegment,
+        seg: TimelineSegment,
         /// Offset into `seg` (timeline time).
         offset: Seconds,
     },
@@ -64,7 +64,7 @@ pub(super) enum UnitKind<'a> {
     Span,
 }
 
-impl Unit<'_> {
+impl Unit {
     pub(super) fn length(&self) -> Seconds {
         self.end - self.start
     }
@@ -116,7 +116,7 @@ impl Unit<'_> {
 
 /// Build the windowed plan in **timeline order**. Every unit's range is
 /// disjoint and contiguous, so the units sum to the timeline exactly.
-pub(super) fn plan(project: &Project, window: Seconds) -> Result<Vec<Unit<'_>>, PreviewError> {
+pub(super) fn plan(project: &Project, window: Seconds) -> Result<Vec<Unit>, PreviewError> {
     plan_focus(project, window, None, window)
 }
 
@@ -128,11 +128,13 @@ pub(super) fn plan_focus(
     window: Seconds,
     focus: Option<Seconds>,
     focus_window: Seconds,
-) -> Result<Vec<Unit<'_>>, PreviewError> {
+) -> Result<Vec<Unit>, PreviewError> {
     assert!(
         window > Seconds::from_integer(0),
         "a proxy window must be positive"
     );
+    let flat = crate::proxy::flatten_active(project)?;
+    let project = flat.as_ref();
     let transitions = transition_spans(project);
     let steps = composite_steps(project)?;
     let mut units = Vec::new();
@@ -170,11 +172,16 @@ pub(super) fn plan_focus(
                                 // transition (a partial crossfade can't render,
                                 // and the fallback would replay the head).
                                 TimelineSegment::Transition(_) => UnitKind::Proxy {
-                                    seg: (*seg).clone(),
+                                    seg: seg.clone(),
                                     origin: offset,
                                 },
                                 _ => UnitKind::Proxy {
-                                    seg: crate::proxy::trim_segment(seg, offset, end - start)?,
+                                    seg: crate::proxy::trim_segment(
+                                        project,
+                                        seg,
+                                        offset,
+                                        end - start,
+                                    )?,
                                     origin: Seconds::from_integer(0),
                                 },
                             }
@@ -210,7 +217,7 @@ pub(super) fn plan_focus(
 /// `Mix` outside a composite span is a planning bug — `composite_steps` wraps
 /// every mix run in a `Step::Span` — so catch it in debug builds instead of
 /// silently painting black.
-pub(super) fn raw_unit<'a>(w: Window<'a>) -> Unit<'a> {
+pub(super) fn raw_unit(w: Window) -> Unit {
     Unit {
         start: w.start,
         end: w.end,
@@ -279,7 +286,7 @@ pub(super) fn split(
 /// The render order: the unit containing `focus` first, then nearest by
 /// distance from the focus (behind and ahead), ties in timeline order.
 /// Stability is the tie-breaker.
-pub(super) fn render_order(units: &[Unit<'_>], focus: Seconds) -> Vec<usize> {
+pub(super) fn render_order(units: &[Unit], focus: Seconds) -> Vec<usize> {
     let mut order: Vec<usize> = (0..units.len())
         .filter(|&i| units[i].needs_render())
         .collect();
@@ -290,7 +297,7 @@ pub(super) fn render_order(units: &[Unit<'_>], focus: Seconds) -> Vec<usize> {
 /// A half-open unit containing `focus` sorts before a unit that merely ends
 /// at the same boundary; the boolean keeps that containment rank explicit
 /// instead of letting the preceding unit tie at distance zero.
-fn distance(unit: &Unit<'_>, focus: Seconds) -> (u8, Seconds) {
+fn distance(unit: &Unit, focus: Seconds) -> (u8, Seconds) {
     if unit.start <= focus && focus < unit.end {
         (0, Seconds::from_integer(0))
     } else if focus < unit.start {
@@ -310,7 +317,7 @@ fn distance(unit: &Unit<'_>, focus: Seconds) -> (u8, Seconds) {
 pub(super) fn run(
     project: &Project,
     project_path: &Path,
-    units: &[Unit<'_>],
+    units: &[Unit],
     focus: Seconds,
     scope: Option<(Seconds, Seconds)>,
     with_audio: bool,
@@ -397,7 +404,7 @@ pub(super) fn run(
 fn render_unit(
     project: &Project,
     project_path: &Path,
-    unit: &Unit<'_>,
+    unit: &Unit,
     progress: &mut dyn FnMut(f64),
 ) -> Result<Segment, PreviewError> {
     let length = unit.length();
@@ -432,7 +439,7 @@ fn render_unit(
 /// after each window (a ready build) and at the end (the full build).
 pub(super) fn assemble(
     project: &Project,
-    units: &[Unit<'_>],
+    units: &[Unit],
     rendered: &[Option<Segment>],
 ) -> Result<Vec<Segment>, PreviewError> {
     debug_assert_eq!(units.len(), rendered.len());

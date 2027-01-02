@@ -9,17 +9,17 @@ use super::{PreviewError, Segment};
 
 /// One interval of the composite: `[start, end)` and what plays there.
 #[derive(Debug)]
-pub(super) struct Window<'a> {
+pub(super) struct Window {
     pub(super) start: Seconds,
     pub(super) end: Seconds,
-    pub(super) kind: WindowKind<'a>,
+    pub(super) kind: WindowKind,
 }
 
 #[derive(Debug)]
-pub(super) enum WindowKind<'a> {
+pub(super) enum WindowKind {
     /// One track's material: `edl://` plays the segment (or its proxy),
     /// offset into it.
-    Segment(&'a TimelineSegment, Seconds),
+    Segment(TimelineSegment, Seconds),
     /// More than one track contributes audio, **or** the top layer is masked
     /// (a crop) with picture below it — both need the rendered composite
     /// rather than one source's EDL entry.
@@ -31,15 +31,16 @@ pub(super) enum WindowKind<'a> {
 /// The composite plan: the union of every unmuted track's cut points, with the
 /// topmost segment picked per interval. A clip **or a transition** wins over
 /// the layers below it — a transition is rendered material (its proxy), not a
-/// hole; a gap falls through.
-pub(super) fn composite_windows(project: &Project) -> Result<Vec<Window<'_>>, PreviewError> {
-    for track in &project.timeline.tracks {
-        for segment in &track.segments {
-            if let TimelineSegment::Sequence(nested) = segment {
-                return Err(PreviewError::NestedSequence(nested.id));
-            }
-        }
-    }
+/// hole; a gap falls through. Nested sequences are resolved through the
+/// flatten resolver first, so their child base/overlay/audio tracks plan like
+/// a flat timeline; plain raw child leaves keep the EDL path.
+#[cfg(test)]
+pub(super) fn composite_windows(project: &Project) -> Result<Vec<Window>, PreviewError> {
+    let flat = crate::proxy::flatten_active(project)?;
+    composite_windows_on(&flat)
+}
+
+fn composite_windows_on(project: &Project) -> Result<Vec<Window>, PreviewError> {
     let total = project.timeline.end();
     if total <= Seconds::from_integer(0) {
         return Err(PreviewError::Empty);
@@ -84,7 +85,7 @@ pub(super) fn composite_windows(project: &Project) -> Result<Vec<Window<'_>>, Pr
             match &t.segments[si] {
                 TimelineSegment::Clip(_)
                 | TimelineSegment::Transition(_)
-                | TimelineSegment::Text(_) => Some((vi, &t.segments[si], t.start_of(si))),
+                | TimelineSegment::Text(_) => Some((vi, t.segments[si].clone(), t.start_of(si))),
                 TimelineSegment::Gap(_)
                 | TimelineSegment::Adjustment(_)
                 | TimelineSegment::Sequence(_) => None,
@@ -241,7 +242,7 @@ fn lower_track_has_video(video: &[&Track], picked: usize, at: Seconds) -> bool {
 /// Widening only moves a bound to a transition's edge, which is itself a cut
 /// point, so every span still starts and ends on a window boundary.
 pub(super) fn composite_spans(
-    windows: &[Window<'_>],
+    windows: &[Window],
     transitions: &[(Seconds, Seconds)],
 ) -> Vec<(Seconds, Seconds)> {
     let mut spans: Vec<(Seconds, Seconds)> = Vec::new();
@@ -280,8 +281,18 @@ pub(super) fn composite_spans(
     merged
 }
 
-/// Every transition's `[start, end)` on an unmuted video track.
+/// Every transition's `[start, end)` on an unmuted video track, with nested
+/// windows flattened so a child transition is atomic like a flat one.
 pub(super) fn transition_spans(project: &Project) -> Vec<(Seconds, Seconds)> {
+    match crate::proxy::flatten_active(project) {
+        Ok(flat) => transition_spans_on(&flat),
+        // Callers that can fail flatten and report the typed error separately;
+        // this infallible view is only used for still/stream safety checks.
+        Err(_) => Vec::new(),
+    }
+}
+
+fn transition_spans_on(project: &Project) -> Vec<(Seconds, Seconds)> {
     let mut out = Vec::new();
     for track in project.timeline.video_tracks().filter(|t| !t.muted) {
         let mut pos = Seconds::from_integer(0);
@@ -323,8 +334,8 @@ pub fn composite_segments(
 /// One proxy plan step. `Window` may or may not need a proxy; `Span` always
 /// renders a composite. Kept as a list so the caller can count the renders
 /// before starting (the status row needs "2/5").
-pub(super) enum Step<'a> {
-    Window(Window<'a>),
+pub(super) enum Step {
+    Window(Window),
     Span(Seconds, Seconds),
 }
 
@@ -357,9 +368,14 @@ pub fn composite_segments_with(
 
 /// Build the ordered plan without rendering anything: windows outside a mix
 /// span, and the spans themselves.
-pub(super) fn composite_steps(project: &Project) -> Result<Vec<Step<'_>>, PreviewError> {
-    let windows = composite_windows(project)?;
-    let spans = composite_spans(&windows, &transition_spans(project));
+pub(super) fn composite_steps(project: &Project) -> Result<Vec<Step>, PreviewError> {
+    let flat = crate::proxy::flatten_active(project)?;
+    composite_steps_on(&flat)
+}
+
+fn composite_steps_on(project: &Project) -> Result<Vec<Step>, PreviewError> {
+    let windows = composite_windows_on(project)?;
+    let spans = composite_spans(&windows, &transition_spans_on(project));
     let mut it = windows.into_iter().peekable();
     let mut steps = Vec::new();
     for (start, end) in spans {
@@ -382,14 +398,14 @@ pub(super) fn composite_steps(project: &Project) -> Result<Vec<Step<'_>>, Previe
 /// Does this plan step need an ffmpeg render? Used by the plan tests; the
 /// windowed render counts `windows::Unit`s instead.
 #[cfg(test)]
-pub(super) fn step_needs_proxy(project: &Project, step: &Step<'_>) -> bool {
+pub(super) fn step_needs_proxy(project: &Project, step: &Step) -> bool {
     match step {
         Step::Span(..) => true,
         Step::Window(w) => window_needs_proxy(project, w),
     }
 }
 
-pub(super) fn window_needs_proxy(project: &Project, window: &Window<'_>) -> bool {
+pub(super) fn window_needs_proxy(project: &Project, window: &Window) -> bool {
     match &window.kind {
         WindowKind::Segment(seg, _) => crate::proxy::needs_proxy(project, seg),
         WindowKind::Mix | WindowKind::Gap => false,

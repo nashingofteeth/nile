@@ -59,8 +59,8 @@ pub enum PreviewError {
     NoVideoTrack,
     #[error("asset #{0} is referenced but missing from the media pool")]
     MissingAsset(u32),
-    #[error("nested sequence #{0} can't be previewed yet — unnest or remove it")]
-    NestedSequence(u32),
+    #[error(transparent)]
+    Flatten(#[from] nle_core::FlattenError),
     #[error("timeline has gaps but no output size set — add a clip first")]
     NoSize,
     #[error("no frame rate set — add a clip first")]
@@ -183,15 +183,25 @@ pub enum Segment {
 
 /// Flatten track `ti` into ordered preview segments. A track shorter than
 /// the timeline is padded with a trailing gap, so the monitor spans the
-/// whole timeline instead of stopping at the track's own end.
+/// whole timeline instead of stopping at the track's own end. `ti` is the
+/// original root track index; nested child extras are not addressable by
+/// root track number.
 pub fn segments(
     project: &Project,
     ti: usize,
     project_path: &Path,
 ) -> Result<Vec<Segment>, PreviewError> {
+    // Flatten before picking the track so nested base/extra tracks are laid
+    // out like a flat timeline and child raw leaves can still use `edl://`.
+    // Root track numbers keep addressing the original root track's base
+    // track; child extra tracks stay in the flattened timeline for composite
+    // planning but never shift `--track N`.
+    let flat = crate::proxy::flatten_active_mapped(project)?;
+    let flat_ti = *flat.root_tracks.get(ti).ok_or(PreviewError::NoVideoTrack)?;
+    let project = flat.project.as_ref();
     let track = project
         .timeline
-        .track(ti)
+        .track(flat_ti)
         .ok_or(PreviewError::NoVideoTrack)?;
     let total = project.timeline.end();
     if track.segments.is_empty() {
@@ -206,9 +216,6 @@ pub fn segments(
 
     let mut segs = Vec::new();
     for seg in &track.segments {
-        if let TimelineSegment::Sequence(nested) = seg {
-            return Err(PreviewError::NestedSequence(nested.id));
-        }
         // Effects, a retime, a transition and an off-sequence size can't be
         // expressed by `edl://`: play the rendered proxy instead of the raw
         // source.
@@ -238,7 +245,11 @@ pub fn segments(
             TimelineSegment::Text(t) => segs.push(Segment::Gap { length: t.duration }),
             TimelineSegment::Adjustment(a) => segs.push(Segment::Gap { length: a.duration }),
             TimelineSegment::Sequence(nested) => {
-                return Err(PreviewError::NestedSequence(nested.id));
+                return Err(nle_core::FlattenError::Slice {
+                    sequence: project.active_id(),
+                    detail: format!("nested segment #{} was not flattened", nested.id),
+                }
+                .into());
             }
         }
     }

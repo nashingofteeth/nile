@@ -11,11 +11,13 @@
 //! entries older than a chosen age, explicitly. A pruned proxy simply
 //! re-renders on the next play.
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
 use nle_core::Project;
 use nle_core::Seconds;
 use nle_core::timeline::Segment;
+use nle_core::{FlattenError, flatten_sequence};
 use nle_ffmpeg::ExportError;
 use thiserror::Error;
 
@@ -27,6 +29,7 @@ mod render;
 pub use cache::{PruneReport, prune, prune_at, tmp_file};
 pub use graph::composite_proxy_with;
 pub(crate) use graph::{slice_tracks, trim_segment};
+pub(crate) use key::hash_nested_dependencies;
 #[cfg(feature = "tui")]
 pub(crate) use key::still_hash;
 #[cfg(any(test, feature = "tui"))]
@@ -63,8 +66,8 @@ pub(crate) const RENDER_VERSION: u64 = 17;
 pub enum ProxyError {
     #[error("no output size or frame rate set — add a clip first")]
     NoSettings,
-    #[error("nested sequence #{0} can't be proxied yet — unnest or remove it")]
-    NestedSequence(u32),
+    #[error(transparent)]
+    Flatten(#[from] FlattenError),
     #[error(transparent)]
     Edit(#[from] nle_core::edit::EditError),
     #[error(transparent)]
@@ -106,16 +109,58 @@ pub fn needs_proxy(project: &Project, seg: &Segment) -> bool {
         // An adjustment layer has no `edl://` picture; its effect stack
         // renders through the export graph.
         Segment::Adjustment(_) => true,
-        // A nested sequence has no `edl://` entry; force the proxy path so the
-        // render reports the typed NestedSequence refusal instead of black.
+        // An unresolved nested reference is never an `edl://` entry. Preview
+        // planning flattens first so raw child leaves still play directly;
+        // a bare nested segment takes the proxy/render path instead.
         Segment::Sequence(_) => true,
         Segment::Gap(_) => false,
     }
 }
 
+/// The flattened active view plus the original-root-track → flattened-base
+/// mapping. Extras stay in `project.timeline` for composite planning, while
+/// root-addressed views (`nile edl --track N`) use `root_tracks`.
+pub(crate) struct FlattenedActive<'a> {
+    pub(crate) project: Cow<'a, Project>,
+    pub(crate) root_tracks: Vec<usize>,
+}
+
+/// The active sequence resolved through the pure flatten resolver, or the
+/// borrowed project untouched when it has no nested segments. Keeping the
+/// flat path borrowed is what keeps flat EDL/proxy/render behavior identical;
+/// callers fallible on nested input map the typed `FlattenError`.
+pub(crate) fn flatten_active(project: &Project) -> Result<Cow<'_, Project>, FlattenError> {
+    Ok(flatten_active_mapped(project)?.project)
+}
+
+/// [`flatten_active`] preserving the original root track index mapping (flat
+/// projects map each root track to itself).
+pub(crate) fn flatten_active_mapped(
+    project: &Project,
+) -> Result<FlattenedActive<'_>, FlattenError> {
+    let nested = project.timeline.tracks.iter().any(|track| {
+        track
+            .segments
+            .iter()
+            .any(|segment| matches!(segment, Segment::Sequence(_)))
+    });
+    if !nested {
+        return Ok(FlattenedActive {
+            project: Cow::Borrowed(project),
+            root_tracks: (0..project.timeline.tracks.len()).collect(),
+        });
+    }
+    let flat = flatten_sequence(project, project.active_id(), None)?;
+    Ok(FlattenedActive {
+        project: Cow::Owned(project.with_active_timeline(flat.timeline)),
+        root_tracks: flat.root_tracks,
+    })
+}
+
 /// A proxy carries the picture and the clip's plain audio; the sequence's
 /// audio post (normalize/fades) belongs to the one continuous master. Baking
 /// it per window would fade/loudnorm every boundary of a long scoped build.
+/// Callers flatten first so child settings still match the parent's post.
 pub(crate) fn without_post(project: &Project) -> Project {
     let mut p = project.clone();
     p.audio = nle_core::AudioSettings::default();

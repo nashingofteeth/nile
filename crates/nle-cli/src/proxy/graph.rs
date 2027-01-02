@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 
+use nle_core::FlattenError;
 use nle_core::Project;
 use nle_core::Seconds;
 use nle_core::edit::EditError;
@@ -34,9 +35,13 @@ pub fn composite_proxy_with(
     }
     let duration = secs_f64(&(end - start));
     let (pw, ph) = super::render::proxy_canvas((w, h), secs_f64(&project.timeline.end()));
-    let mut p = super::without_post(project);
-    p.timeline.tracks = slice_tracks(project, start, end)?;
-    let hash = span_hash(&p, &p.timeline.tracks, pw, ph);
+    let flat = super::flatten_active(project)?;
+    let tracks = slice_tracks_on(&flat, start, end)?;
+    // Hash the original project view so its nested dependency digest covers
+    // referenced child edits; the sliced tracks carry flattened content.
+    let hash = span_hash(&super::without_post(project), &tracks, pw, ph);
+    let mut p = super::without_post(&flat);
+    p.timeline.tracks = tracks;
     render_cached(&p, hash, duration, (pw, ph), progress, project_path)
 }
 
@@ -46,6 +51,16 @@ pub fn composite_proxy_with(
 /// another track's clip, so edge segments are trimmed to fit. Transitions are
 /// never cut: `composite_spans` widens a span to contain any it straddles.
 pub(crate) fn slice_tracks(
+    project: &Project,
+    start: Seconds,
+    end: Seconds,
+) -> Result<Vec<Track>, ProxyError> {
+    let flat = super::flatten_active(project)?;
+    slice_tracks_on(&flat, start, end)
+}
+
+/// [`slice_tracks`] for an already-flattened project view.
+pub(super) fn slice_tracks_on(
     project: &Project,
     start: Seconds,
     end: Seconds,
@@ -71,7 +86,7 @@ pub(crate) fn slice_tracks(
                         }));
                         filled = at;
                     }
-                    let piece = trim_segment(seg, lo - pos, hi - lo)?;
+                    let piece = trim_segment(project, seg, lo - pos, hi - lo)?;
                     filled += piece.duration();
                     segments.push(piece);
                 }
@@ -110,6 +125,7 @@ pub(crate) fn slice_tracks(
 /// text and adjustments are sliced; a span is widened to contain a transition
 /// whole, because a partial crossfade isn't expressible.
 pub(crate) fn trim_segment(
+    project: &Project,
     seg: &Segment,
     offset: Seconds,
     len: Seconds,
@@ -140,7 +156,15 @@ pub(crate) fn trim_segment(
             Segment::Text(piece)
         }
         Segment::Adjustment(a) => Segment::Adjustment(a.trimmed(offset, len)?),
-        Segment::Sequence(nested) => return Err(ProxyError::NestedSequence(nested.id)),
+        Segment::Sequence(nested) => {
+            return Err(ProxyError::Flatten(FlattenError::Slice {
+                sequence: project.active_id(),
+                detail: format!(
+                    "nested segment #{} must be flattened before trimming",
+                    nested.id
+                ),
+            }));
+        }
         Segment::Transition(t) => {
             // `composite_spans` widens a span to contain any transition whole,
             // so it arrives uncut (`offset == 0`, `len == dur`); keep it as-is
