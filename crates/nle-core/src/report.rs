@@ -6,6 +6,7 @@
 //! expectation checks read this instead of probing the video.
 
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -108,9 +109,15 @@ impl RenderReport {
         encoder: Option<String>,
     ) -> Result<Self, crate::FlattenError> {
         let flat = flattened_report_project(project)?;
-        let project = flat.as_ref();
+        let project = flat.project.as_ref();
         let fps = project.fps.unwrap_or_else(|| Seconds::from_integer(30));
         let duration = project.timeline.end();
+        let mut frame_map = build_frame_map(project, fps);
+        if let Some(origins) = &flat.origins {
+            for span in &mut frame_map {
+                remap_source_ids(&mut span.source, origins);
+            }
+        }
         Ok(Self {
             version: REPORT_VERSION,
             sequence: project.active_id(),
@@ -126,7 +133,7 @@ impl RenderReport {
                 frames: frame_count.max(0),
                 encoder,
             }],
-            frame_map: build_frame_map(project, fps),
+            frame_map,
         })
     }
 
@@ -358,7 +365,14 @@ pub enum FrameLocation {
 
 /// A report view of the active sequence: flattened when it holds nested
 /// windows, borrowed untouched otherwise (flat reports stay byte-identical).
-fn flattened_report_project(project: &Project) -> Result<Cow<'_, Project>, crate::FlattenError> {
+struct ReportView<'a> {
+    project: Cow<'a, Project>,
+    /// Present only for the flattened view and rewrites fresh flat segment ids
+    /// back to the real leaf segment ids.
+    origins: Option<BTreeMap<u32, crate::SegmentOrigin>>,
+}
+
+fn flattened_report_project(project: &Project) -> Result<ReportView<'_>, crate::FlattenError> {
     let has_nested = project.timeline.tracks.iter().any(|track| {
         track
             .segments
@@ -366,10 +380,28 @@ fn flattened_report_project(project: &Project) -> Result<Cow<'_, Project>, crate
             .any(|segment| matches!(segment, Segment::Sequence(_)))
     });
     if !has_nested {
-        return Ok(Cow::Borrowed(project));
+        return Ok(ReportView {
+            project: Cow::Borrowed(project),
+            origins: None,
+        });
     }
     let flat = crate::flatten_sequence(project, project.active_id(), None)?;
-    Ok(Cow::Owned(project.with_active_timeline(flat.timeline)))
+    Ok(ReportView {
+        project: Cow::Owned(project.with_active_timeline(flat.timeline)),
+        origins: Some(flat.origins),
+    })
+}
+
+/// Replace fresh flatten ids in a frame source with the real leaf segment ids
+/// recorded by the resolver (clip, blend and text leaves all have id-bearing
+/// origins; transparent adjustment layers never become a source).
+fn remap_source_ids(source: &mut FrameSource, origins: &BTreeMap<u32, crate::SegmentOrigin>) {
+    let real = |id: u32| origins.get(&id).map_or(id, |origin| origin.segment);
+    match source {
+        FrameSource::Clip { clip, .. } => *clip = real(*clip),
+        FrameSource::Blend { id, .. } | FrameSource::Text { id } => *id = real(*id),
+        FrameSource::Black => {}
+    }
 }
 
 fn build_frame_map(project: &Project, fps: Seconds) -> Vec<FrameSpan> {
@@ -808,5 +840,115 @@ mod tests {
             "{:?}",
             report.frame_map
         );
+    }
+
+    #[test]
+    fn nested_report_remaps_clip_transition_text_and_adjustment_origins() {
+        let mut project = project(vec![track(vec![clip(1, 1, 0, 2)])]);
+        let video = project.video.clone();
+        let child = project
+            .add_sequence("Child", project.fps, video)
+            .expect("child sequence");
+        let transition = Segment::Transition(Transition {
+            id: 8,
+            dur: Seconds::from_integer(1),
+            kind: TransitionKind::Dissolve,
+            a: TransitionSource::Clip {
+                asset: 1,
+                src_in: Seconds::from_integer(2),
+                src_out: Seconds::from_integer(3),
+                effects: Vec::new(),
+                owner: None,
+            },
+            b: TransitionSource::Clip {
+                asset: 1,
+                src_in: Seconds::from_integer(0),
+                src_out: Seconds::from_integer(1),
+                effects: Vec::new(),
+                owner: None,
+            },
+        });
+        let base = track(vec![
+            clip(7, 1, 0, 2),
+            transition,
+            Segment::Clip(Clip::new(
+                9,
+                1,
+                Seconds::from_integer(1),
+                Seconds::from_integer(3),
+            )),
+        ]);
+        let adjustment = track(vec![Segment::Adjustment(AdjustmentSegment {
+            id: 10,
+            duration: Seconds::from_integer(5),
+            effects: Vec::new(),
+        })]);
+        let text = track(vec![
+            Segment::Text(crate::timeline::TextSegment {
+                id: 11,
+                duration: Seconds::from_integer(1),
+                text: "Card".into(),
+                style: crate::timeline::TextStyle {
+                    background: Some(crate::timeline::Rgb::WHITE),
+                    ..Default::default()
+                },
+            }),
+            gap(4),
+        ]);
+        project.sequence_mut(child).unwrap().timeline.tracks = vec![base, adjustment, text];
+        project.timeline.tracks = vec![track(vec![Segment::Sequence(
+            crate::timeline::NestedSequence::new(
+                1,
+                child,
+                Seconds::from_integer(0),
+                Seconds::from_integer(5),
+            ),
+        )])];
+
+        let flat = crate::flatten_sequence(&project, 1, None).expect("flatten");
+        for segment in [7u32, 8, 9, 10, 11] {
+            assert!(
+                flat.origins
+                    .values()
+                    .any(|origin| origin.sequence == child && origin.segment == segment),
+                "flatten origins keep child segment {segment}: {:?}",
+                flat.origins
+            );
+        }
+        let report =
+            RenderReport::try_build(&project, Path::new("out.mp4"), 150, None).expect("report");
+        assert_eq!(
+            report.frame_map[0].source,
+            FrameSource::Text { id: 11 },
+            "text origin remapped"
+        );
+        assert!(matches!(
+            report.frame_map[1].source,
+            FrameSource::Clip { clip: 7, .. }
+        ));
+        assert!(matches!(
+            report.frame_map[2].source,
+            FrameSource::Blend { id: 8, .. }
+        ));
+        assert!(matches!(
+            report.frame_map[3].source,
+            FrameSource::Clip { clip: 9, .. }
+        ));
+        assert!(matches!(
+            report.locate(15),
+            Some(FrameLocation::Text { id: 11, .. })
+        ));
+        assert!(matches!(
+            report.locate(45),
+            Some(FrameLocation::Clip { clip: 7, .. })
+        ));
+        assert!(matches!(
+            report.locate(75),
+            Some(FrameLocation::Blend { id: 8, .. })
+        ));
+        assert!(matches!(
+            report.locate(105),
+            Some(FrameLocation::Clip { clip: 9, .. })
+        ));
     }
 }

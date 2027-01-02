@@ -308,9 +308,10 @@ pub(super) fn intent_rpc(error: IntentError) -> RpcError {
     let message = error.to_string();
     match error {
         IntentError::Io(_) | IntentError::Json(..) => RpcError::internal(message),
-        IntentError::Invalid(_) | IntentError::NotFound(_) | IntentError::Refused(..) => {
-            RpcError::invalid_params(message)
-        }
+        IntentError::Invalid(_)
+        | IntentError::NotFound(_)
+        | IntentError::Refused(..)
+        | IntentError::Flatten(_) => RpcError::invalid_params(message),
     }
 }
 

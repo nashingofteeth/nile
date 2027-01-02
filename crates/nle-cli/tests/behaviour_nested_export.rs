@@ -193,6 +193,99 @@ fn a_nested_export_report_maps_frames_to_the_child_source() {
 }
 
 #[test]
+fn a_nested_export_report_keeps_real_child_clip_ids() {
+    let s = Sandbox::new();
+    s.base();
+    let path = s.file(P);
+    let mut project = Project::load(&path).expect("load base");
+    let fps = project.fps;
+    let video = project.video.clone();
+    let (red, green, blue) = base_assets(&project);
+    let child = project
+        .add_sequence("Child", fps, video)
+        .expect("child sequence");
+    project.sequence_mut(child).unwrap().timeline.tracks = vec![Track::with_segments(
+        TrackKind::Video,
+        vec![
+            clip(7, red, 0, 2),
+            clip(8, green, 0, 2),
+            clip(9, blue, 0, 2),
+        ],
+    )];
+    nest_root(&mut project, child, secs(0), secs(6));
+    project.save(&path).expect("save nested project");
+
+    s.ok(&["export", "-o", "child-ids.mp4"]);
+    s.ok(&[
+        "export",
+        "--sequence",
+        &child.to_string(),
+        "-o",
+        "flat-ids.mp4",
+    ]);
+    let nested = nle_core::RenderReport::load(&nle_core::RenderReport::sidecar_path(
+        &s.file("child-ids.mp4"),
+    ))
+    .expect("nested report");
+    let flat = nle_core::RenderReport::load(&nle_core::RenderReport::sidecar_path(
+        &s.file("flat-ids.mp4"),
+    ))
+    .expect("flat report");
+    assert_eq!(
+        nested.frame_map, flat.frame_map,
+        "nested report keeps child ids 7/8/9 and matches the flat child report"
+    );
+    assert!(
+        matches!(
+            nested.frame_map[0].source,
+            nle_core::report::FrameSource::Clip { clip: 7, asset, .. } if asset == red
+        ),
+        "{:?}",
+        nested.frame_map[0]
+    );
+    assert!(
+        matches!(
+            nested.locate(15),
+            Some(nle_core::FrameLocation::Clip {
+                clip: 7,
+                asset,
+                source,
+                ..
+            }) if asset == red && source == Seconds::new(1, 2)
+        ),
+        "{:?}",
+        nested.locate(15)
+    );
+    assert!(
+        matches!(
+            nested.locate(75),
+            Some(nle_core::FrameLocation::Clip { clip: 8, asset, .. }) if asset == green
+        ),
+        "{:?}",
+        nested.locate(75)
+    );
+    assert!(
+        matches!(
+            nested.locate(165),
+            Some(nle_core::FrameLocation::Clip { clip: 9, asset, .. }) if asset == blue
+        ),
+        "{:?}",
+        nested.locate(165)
+    );
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_nile"))
+        .current_dir(s.path())
+        .args(["report", "child-ids.mp4"])
+        .output()
+        .expect("run nile report");
+    assert!(out.status.success(), "{}", merged(&out));
+    let listing = merged(&out);
+    assert!(
+        listing.contains("frames"),
+        "nested report is usable: {listing}"
+    );
+}
+
+#[test]
 fn parallel_nested_export_skips_chunking_and_matches_single() {
     let s = Sandbox::new();
     s.base();

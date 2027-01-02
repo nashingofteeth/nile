@@ -843,3 +843,35 @@ fn a_no_plan_intent_switching_sequences_emits_sequence_changed() {
     assert_eq!(event["params"]["active"], target);
     assert!(serve.finish().success(), "serve exits cleanly");
 }
+
+#[test]
+fn intent_preview_with_unflattenable_nested_expectation_does_not_panic() {
+    let sandbox = Sandbox::new();
+    sandbox.base();
+    let mut project = nle_core::Project::load(&sandbox.file(P)).expect("load base");
+    let s = nle_core::Seconds::from_integer;
+    let video = project.video.clone();
+    let child = project
+        .add_sequence("Mismatch", Some(s(24)), video)
+        .expect("child");
+    project.sequence_mut(child).unwrap().timeline.tracks = project.timeline.tracks.clone();
+    let sequence = nle_core::timeline::NestedSequence::new(10, child, s(0), s(6));
+    let nested = nle_core::timeline::Segment::Sequence(sequence);
+    let track = project.timeline.video_track_mut().unwrap();
+    track.segments.push(nested);
+    project
+        .save(&sandbox.file(P))
+        .expect("save unflattenable project");
+    let mut serve = sandbox.serve();
+    let revision = hello_revision(&mut serve);
+    let id = propose(&mut serve, 2, revision);
+    let preview = call(&mut serve, 3, "intent.preview", Some(json!({"id": id})));
+    assert_eq!(preview["error"]["code"], -32602, "{preview}");
+    let message = preview["error"]["message"].as_str().unwrap();
+    assert!(
+        message.contains(&format!("nested sequence #{child}")) && message.contains("fps"),
+        "{message}"
+    );
+    let alive = call(&mut serve, 4, "hello", None);
+    assert_eq!(alive["result"]["revision"], revision);
+}

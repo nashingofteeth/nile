@@ -143,7 +143,8 @@ fn bundle_reports_the_clip_diff_verdicts_refs_and_provenance() {
         &intent(),
         playhead(),
         &EmptyAnalysis,
-    );
+    )
+    .expect("bundle");
 
     let provenance = &bundle.provenance;
     assert_eq!(provenance.intent, 4);
@@ -272,7 +273,8 @@ fn stills_audio_and_report_refs_are_bounded() {
             .segments = segments;
     }
 
-    let bundle = EvidenceBundle::build(&before, &after, &[], &intent(), playhead(), &EmptyAnalysis);
+    let bundle = EvidenceBundle::build(&before, &after, &[], &intent(), playhead(), &EmptyAnalysis)
+        .expect("bundle");
     assert_eq!(bundle.refs.stills.len(), MAX_EVIDENCE_STILLS);
     assert!(bundle.refs.stills.iter().all(|still| still.sequence == 1));
     assert_eq!(
@@ -298,7 +300,8 @@ fn track_sync_change_is_reported() {
     let mut after = before.clone();
     after.timeline.tracks[1].sync = false;
 
-    let bundle = EvidenceBundle::build(&before, &after, &[], &intent(), playhead(), &EmptyAnalysis);
+    let bundle = EvidenceBundle::build(&before, &after, &[], &intent(), playhead(), &EmptyAnalysis)
+        .expect("bundle");
     let tracks = &bundle.diff.sequences[0].tracks;
     assert_eq!(tracks.len(), 1, "{:?}", bundle.diff);
     let track = &tracks[0];
@@ -339,7 +342,8 @@ fn still_fallback_uses_predicted_after_playhead() {
         &intent(),
         landed.clone(),
         &EmptyAnalysis,
-    );
+    )
+    .expect("bundle");
     assert_eq!(bundle.diff.playhead, landed);
     assert!(bundle.diff.sequences[0].tracks[0].added_clips.is_empty());
     assert!(bundle.diff.sequences[0].tracks[0].changed_clips.is_empty());
