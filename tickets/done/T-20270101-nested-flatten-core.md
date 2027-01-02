@@ -36,7 +36,7 @@ remapping and settings compatibility are testable on their own.
 - [x] Focused/core tests cover recursion, windows, trim boundaries, overlays,
       audio tracks, ids/origins, muted tracks, cycles/settings/transition-cut
       refusals; clippy/fmt/doc/line/complexity/doc-budget/standards/tickets/diff
-      pass; quick gate 5,250 passed, 0 failed, 0 ignored.
+      pass; quick gate 5,251 passed, 0 failed, 0 ignored.
 
 ## Plan
 Add `nle-core/src/flatten.rs` (or a project submodule), reuse
