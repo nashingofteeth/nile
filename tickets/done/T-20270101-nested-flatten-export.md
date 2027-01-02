@@ -55,7 +55,7 @@ nested export/CLI/proxy/preview tests); full `cargo test --locked` workspace
 0 ignored; clippy default + headless `-D warnings`, rustdoc `-D warnings`,
 fmt, line/doc/complexity budgets, standards, boundaries, docs-paths, tickets,
 contract tests and `git diff --check` all passed. Quick gate
-(`scripts/check.sh --quick`): 5,272 passed, 0 failed, 0 ignored
+(`scripts/check.sh --quick`): 5,277 passed, 0 failed, 0 ignored
 (not run by this slice per instruction).
 
 Review fixes (commit `5556bd6c`):
