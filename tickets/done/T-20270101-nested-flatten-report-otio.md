@@ -24,8 +24,8 @@ needs full output-frame provenance and a deliberate OTIO mapping decision.
 - [x] Decide and implement OTIO nested output: map nested segments to
       OTIO `Stack`/`Track` (with round-trip tests) or keep typed lossy refusal
       with explicit documented policy and tests.
-- [x] Docs/standards guards updated; focused/full suites pass (quick gate left
-      to primary per instructions).
+- [x] Docs/standards guards updated; focused/full suites pass; quick gate
+      5,321 passed.
 
 ## Plan
 Use flatten origins in render report metadata; extend report/proxy source
@@ -75,8 +75,7 @@ headless `cargo test --locked -p nile --no-default-features` 1,105 passed /
 0 failed / 0 ignored; clippy default + headless `-D warnings`, rustdoc
 `-D warnings`, fmt, line/complexity/doc budgets, standards, boundaries,
 docs-paths, version-check, tickets, scripts contract tests (112 passed) and
-`git diff --check` passed. Quick gate was not run per instructions (pending
-primary).
+`git diff --check` passed. Quick gate (`scripts/check.sh --quick`): 5,321 passed, 0 failed, 0 ignored.
 
 Review fixes (commit `9d7cf018`):
 - F01.1: `Timeline::slice_range` rebases keyed clip effect origins on a
@@ -107,5 +106,4 @@ headless `cargo test --locked -p nile --no-default-features` 1,105 passed /
 0 failed / 0 ignored; clippy default + headless `-D warnings`, rustdoc
 `-D warnings`, fmt, line/complexity/doc budgets, standards (437; 411
 enforced, 26 rationale), boundaries, docs-paths, version-check, tickets,
-scripts contract tests (112 passed) and `git diff --check` passed. Quick gate
-was not run per instructions (pending primary).
+scripts contract tests (112 passed) and `git diff --check` passed. Quick gate (`scripts/check.sh --quick`): 5,321 passed, 0 failed, 0 ignored.
