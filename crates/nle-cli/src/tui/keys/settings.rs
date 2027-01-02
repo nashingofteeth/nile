@@ -65,6 +65,9 @@ fn apply_selected(app: &mut App, player: &dyn Mpv) {
         SettingField::Fps | SettingField::Canvas | SettingField::Project => {
             app.set_message("read-only — fps and canvas are set when the sequence is created");
         }
+        SettingField::Nested => {
+            app.set_message("read-only — nested spans are edited on the timeline");
+        }
     }
 }
 

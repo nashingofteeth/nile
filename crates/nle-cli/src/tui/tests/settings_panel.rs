@@ -159,3 +159,34 @@ fn g_and_escape_navigate_and_close() {
     );
     assert!(matches!(app.mode, Mode::Normal));
 }
+
+#[test]
+fn nested_spans_show_consistently_in_settings_show_and_sequence_details() {
+    use nle_core::timeline::NestedSequence;
+    let mut project = asset_project();
+    let fps = project.fps;
+    let video = project.video.clone();
+    let child = project.add_sequence("Child", fps, video).unwrap();
+    project.timeline.tracks[0].segments = vec![nle_core::timeline::Segment::Sequence(
+        NestedSequence::new(5, child, Seconds::from_integer(0), Seconds::from_integer(2)),
+    )];
+    let mut app = App::new(project, temp_project_path("nested-settings"));
+    app.loaded = true;
+    app.mode = Mode::Settings(SettingsState { sel: 0 });
+    let text = grid(&app, 80, 20);
+    assert!(
+        text.contains("nested") && text.contains("1 span(s) · 2 s"),
+        "settings panel reflects the nested span: {text}"
+    );
+    let shown = crate::cmd::project::show_report(&app.project);
+    assert!(shown.contains("0 clip(s) + 1 nested"), "{shown}");
+    assert!(
+        shown.contains("nested sequence #5 0–2") && shown.contains(&format!("seq #{child}")),
+        "{shown}"
+    );
+    let details = super::super::sequences::sequence_details(app.project.active_sequence());
+    assert!(
+        details.contains("0 clip(s) + 1 nested"),
+        "sequence panel details match show/report semantics: {details}"
+    );
+}

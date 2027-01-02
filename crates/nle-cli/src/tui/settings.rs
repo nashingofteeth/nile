@@ -19,9 +19,10 @@ pub(crate) enum SettingField {
     Fps,
     Canvas,
     Project,
+    Nested,
 }
 
-pub(crate) const SETTING_FIELDS: [SettingField; 9] = [
+pub(crate) const SETTING_FIELDS: [SettingField; 10] = [
     SettingField::Fit,
     SettingField::ExportPreset,
     SettingField::AudioSource,
@@ -31,6 +32,7 @@ pub(crate) const SETTING_FIELDS: [SettingField; 9] = [
     SettingField::Fps,
     SettingField::Canvas,
     SettingField::Project,
+    SettingField::Nested,
 ];
 
 impl SettingField {
@@ -45,6 +47,7 @@ impl SettingField {
             Self::Fps => "fps",
             Self::Canvas => "canvas",
             Self::Project => "project",
+            Self::Nested => "nested",
         }
     }
 
@@ -77,12 +80,23 @@ impl SettingField {
                 app.project.sequences.len(),
                 app.project.media.len()
             ),
+            Self::Nested => {
+                let (count, total) = crate::cmd::project::nested_spans(sequence);
+                if count == 0 {
+                    "none".into()
+                } else {
+                    format!("{count} span(s) · {} s", format_seconds(&total))
+                }
+            }
         }
     }
 
     /// Editable rows: cycles on Enter/Space, or prefill the fade command.
     pub(crate) fn editable(self) -> bool {
-        !matches!(self, Self::Fps | Self::Canvas | Self::Project)
+        !matches!(
+            self,
+            Self::Fps | Self::Canvas | Self::Project | Self::Nested
+        )
     }
 }
 

@@ -724,3 +724,47 @@ fn import_otio_percent_url_prefers_decoded_file_over_pooled_raw_name() {
         "the clip references the decoded file"
     );
 }
+
+#[test]
+fn export_otio_keeps_nested_segments_as_typed_lossy_gaps_and_strict_refuses() {
+    let s = Sandbox::new();
+    s.base();
+    let path = s.file(P);
+    let mut project = Project::load(&path).expect("load base");
+    let fps = project.fps;
+    let video = project.video.clone();
+    let child = project
+        .add_sequence("Child", fps, video)
+        .expect("child sequence");
+    project.sequence_mut(child).unwrap().timeline.tracks = project.timeline.tracks.clone();
+    project.timeline.video_track_mut().unwrap().segments =
+        vec![nle_core::timeline::Segment::Sequence(
+            nle_core::timeline::NestedSequence::new(
+                1,
+                child,
+                Seconds::from_integer(0),
+                Seconds::from_integer(2),
+            ),
+        )];
+    project.save(&path).expect("save nested project");
+
+    let refused = s.err(&["export-otio", "strict.otio", "--strict"]);
+    assert!(
+        refused.contains("lossy: track #1: nested sequence #1 not exported (left as gap)"),
+        "{refused}"
+    );
+    assert!(refused.contains("OTIO export refused"), "{refused}");
+    assert!(!s.file("strict.otio").exists(), "strict wrote nothing");
+
+    let out = s.run(&["export-otio", "lossy.otio"]);
+    assert!(out.status.success(), "non-strict export succeeds");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("warning: track #1: nested sequence #1 not exported (left as gap)"),
+        "{stderr}"
+    );
+    let doc: Value = serde_json::from_str(&s.read("lossy.otio")).expect("OTIO JSON");
+    let gap = &doc["tracks"]["children"][0]["children"][0];
+    assert_eq!(gap["OTIO_SCHEMA"], "Gap.1");
+    assert_eq!(gap["source_range"]["duration"]["value"], 60);
+}

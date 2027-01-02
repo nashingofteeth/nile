@@ -731,3 +731,43 @@ fn analysis_run_names_its_input_and_omits_absent_options() {
     };
     assert!(hash.hash.starts_with("a1-"), "{hash:?}");
 }
+
+#[test]
+fn a_sequence_summary_counts_direct_nested_spans_additively() {
+    use nle_core::timeline::{Clip, NestedSequence, Segment, Track, TrackKind};
+    let mut project = nle_core::Project::new();
+    project.fps = Some(nle_core::Seconds::from_integer(30));
+    let child = project
+        .add_sequence("Child", project.fps, None)
+        .expect("child");
+    let (asset, _) = project
+        .add_asset("/media/a.mp4".into(), nle_core::media::RawProbe::default())
+        .expect("asset");
+    project.sequence_mut(child).unwrap().timeline.tracks = vec![Track::with_segments(
+        TrackKind::Video,
+        vec![Segment::Clip(Clip::new(
+            1,
+            asset,
+            nle_core::Seconds::from_integer(0),
+            nle_core::Seconds::from_integer(2),
+        ))],
+    )];
+    project.timeline.tracks = vec![Track::with_segments(
+        TrackKind::Video,
+        vec![Segment::Sequence(NestedSequence::new(
+            1,
+            child,
+            nle_core::Seconds::from_integer(0),
+            nle_core::Seconds::from_integer(2),
+        ))],
+    )];
+    let summary = SequenceSummary::of(project.active_sequence());
+    assert_eq!(summary.clips, 0);
+    assert_eq!(summary.nested, 1);
+    let value = serde_json::to_value(&summary).expect("summary");
+    assert_eq!(value["nested"], 1);
+    let mut old = value;
+    old.as_object_mut().unwrap().remove("nested");
+    let parsed: SequenceSummary = serde_json::from_value(old).expect("old summary");
+    assert_eq!(parsed.nested, 0);
+}

@@ -5,6 +5,22 @@ use nle_store::prelude::*;
 
 use crate::session::{WriteGuard, save_project_and_history_with_guard as save_pair};
 
+fn sequence_clip_label(sequence: &nle_core::Sequence) -> String {
+    let clips = sequence
+        .timeline
+        .tracks
+        .iter()
+        .flat_map(|track| track.segments.iter())
+        .filter(|segment| matches!(segment, Segment::Clip(_)))
+        .count();
+    let (nested, _) = super::nested_spans(sequence);
+    if nested > 0 {
+        format!("{clips} clip(s) + {nested} nested")
+    } else {
+        format!("{clips} clip(s)")
+    }
+}
+
 pub(crate) fn cmd_sequence(project_path: &Path, action: &SequenceCmd) -> Result<()> {
     let mut guard = WriteGuard::capture(project_path);
     match action {
@@ -30,13 +46,7 @@ pub(crate) fn cmd_sequence(project_path: &Path, action: &SequenceCmd) -> Result<
                     .as_ref()
                     .map(|v| format!("{}×{}", v.width, v.height))
                     .unwrap_or_else(|| "no size".into());
-                let clips: usize = sequence
-                    .timeline
-                    .tracks
-                    .iter()
-                    .flat_map(|track| track.segments.iter())
-                    .filter(|seg| matches!(seg, Segment::Clip(_)))
-                    .count();
+                let clips = sequence_clip_label(sequence);
                 let audio = if sequence.audio.is_active() {
                     format!(" · audio {}", sequence.audio.summary())
                 } else {
@@ -64,7 +74,7 @@ pub(crate) fn cmd_sequence(project_path: &Path, action: &SequenceCmd) -> Result<
                     String::new()
                 };
                 say!(
-                    "{mark} #{:<2} {:<20} {fps:<12} {video:<11} {clips} clip(s) · preset {}{audio}{origin}{edits}{fit}{sound}",
+                    "{mark} #{:<2} {:<20} {fps:<12} {video:<11} {clips} · preset {}{audio}{origin}{edits}{fit}{sound}",
                     sequence.id,
                     sequence.name,
                     sequence.export_preset.label()

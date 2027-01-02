@@ -165,9 +165,22 @@ fn a_nested_export_report_maps_frames_to_the_child_source() {
     ))
     .expect("flat report");
     assert_eq!(
-        nested.frame_map, flat.frame_map,
-        "nested report frame map matches the equivalent flat child map"
+        nested.frame_map.len(),
+        flat.frame_map.len(),
+        "nested report has the equivalent flat child spans"
     );
+    for (nested_span, flat_span) in nested.frame_map.iter().zip(&flat.frame_map) {
+        assert_eq!(nested_span.source, flat_span.source);
+        assert_eq!(nested_span.start_frame, flat_span.start_frame);
+        assert_eq!(nested_span.timeline_start, flat_span.timeline_start);
+        assert_eq!(nested_span.timeline_end, flat_span.timeline_end);
+        assert!(flat_span.origin.is_none(), "flat report stays compact");
+        let origin = nested_span.origin.as_ref().expect("nested provenance");
+        assert_eq!(origin.sequence, child);
+        assert_eq!(origin.nested.len(), 1);
+        assert_eq!(origin.nested[0].segment, 1);
+        assert_eq!(origin.nested[0].sequence, child);
+    }
     assert!(!nested.frame_map.is_empty(), "nested map has spans");
     assert!(
         nested
@@ -231,10 +244,18 @@ fn a_nested_export_report_keeps_real_child_clip_ids() {
         &s.file("flat-ids.mp4"),
     ))
     .expect("flat report");
-    assert_eq!(
-        nested.frame_map, flat.frame_map,
-        "nested report keeps child ids 7/8/9 and matches the flat child report"
-    );
+    assert_eq!(nested.frame_map.len(), flat.frame_map.len());
+    for (nested_span, flat_span) in nested.frame_map.iter().zip(&flat.frame_map) {
+        assert_eq!(nested_span.source, flat_span.source);
+        assert_eq!(nested_span.timeline_start, flat_span.timeline_start);
+        assert_eq!(nested_span.timeline_end, flat_span.timeline_end);
+        let origin = nested_span.origin.as_ref().expect("nested provenance");
+        assert_eq!(origin.sequence, child);
+        assert_eq!(
+            origin.nested[0].segment, 1,
+            "root nested segment identity is recorded"
+        );
+    }
     assert!(
         matches!(
             nested.frame_map[0].source,
@@ -282,6 +303,25 @@ fn a_nested_export_report_keeps_real_child_clip_ids() {
     assert!(
         listing.contains("frames"),
         "nested report is usable: {listing}"
+    );
+    assert!(
+        listing.contains("(3 nested)"),
+        "report summary names nested spans: {listing}"
+    );
+
+    let shown = s.ok(&["show"]);
+    assert!(
+        shown.contains("0 clip(s) + 1 nested"),
+        "show header counts the nested span: {shown}"
+    );
+    assert!(
+        shown.contains("nested sequence #1") && shown.contains(&format!("seq #{child}")),
+        "show line names the nested segment and child sequence: {shown}"
+    );
+    let sequences = s.ok(&["sequence", "ls"]);
+    assert!(
+        sequences.contains("0 clip(s) + 1 nested"),
+        "sequence list uses the same nested count: {sequences}"
     );
 }
 

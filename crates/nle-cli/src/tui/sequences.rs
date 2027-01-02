@@ -117,7 +117,7 @@ pub(crate) fn sequence_line(sequence: &Sequence, active: u32) -> String {
 
 /// Two compact lines: origin/rate/canvas/sound, then material/duration/edits
 /// and the sequence's stored playhead.
-fn sequence_details(sequence: &Sequence) -> String {
+pub(crate) fn sequence_details(sequence: &Sequence) -> String {
     let origin = match &sequence.origin {
         SequenceOrigin::Root => "root".to_string(),
         SequenceOrigin::Derived { from, .. } => format!("derived from #{from}"),
@@ -151,6 +151,10 @@ fn sequence_details(sequence: &Sequence) -> String {
     }
     if adjustments > 0 {
         material += &format!(" + {adjustments} adjustment");
+    }
+    let (nested, _) = crate::cmd::project::nested_spans(sequence);
+    if nested > 0 {
+        material += &format!(" + {nested} nested");
     }
     let duration = fmt_timecode(secs(&sequence.timeline.end()), sequence.fps.as_ref());
     let playhead = fmt_timecode(secs(&sequence.playhead), sequence.fps.as_ref());

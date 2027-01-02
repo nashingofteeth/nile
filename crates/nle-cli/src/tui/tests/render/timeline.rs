@@ -781,3 +781,47 @@ fn wide_text_labels_keep_cut_dividers_on_marker_col() {
         grid(&buf)
     );
 }
+
+// A nested segment draws its blue band with the segment id `nile show` and
+// report provenance use, so TUI and textual summaries cannot drift.
+#[test]
+fn a_nested_segment_band_names_the_same_segment_as_show() {
+    use nle_core::timeline::{NestedSequence, Segment};
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+    let mut project = asset_project();
+    let fps = project.fps;
+    let video = project.video.clone();
+    let child = project.add_sequence("Child", fps, video).unwrap();
+    project.timeline.tracks[0].segments = vec![Segment::Sequence(NestedSequence::new(
+        5,
+        child,
+        Seconds::from_integer(0),
+        Seconds::from_integer(2),
+    ))];
+    let app = App::new(project, temp_project_path("nested-band"));
+    let mut term = Terminal::new(TestBackend::new(60, 6)).unwrap();
+    term.draw(|f| {
+        render_timeline(
+            f,
+            Rect {
+                x: 0,
+                y: 0,
+                width: 60,
+                height: 6,
+            },
+            &app,
+        )
+    })
+    .unwrap();
+    let text = grid(term.backend().buffer());
+    assert!(
+        text.contains("nested #5"),
+        "blue band names the nested segment:\n{text}"
+    );
+    let shown = crate::cmd::project::show_report(&app.project);
+    assert!(
+        shown.contains("nested sequence #5") && shown.contains(&format!("(seq #{child} 0–2)")),
+        "show names the same nested segment/window:\n{shown}"
+    );
+}
