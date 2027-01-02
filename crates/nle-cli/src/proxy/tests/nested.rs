@@ -119,13 +119,11 @@ fn media_project(dir: &Path) -> (Project, u32, u32, std::path::PathBuf) {
 fn pcm_max_diff(left: &[u8], right: &[u8]) -> u16 {
     assert_eq!(left.len(), right.len(), "PCM length differs");
     assert_eq!(left.len() % 2, 0, "s16le stream has an odd byte count");
-    left.chunks_exact(2)
-        .zip(right.chunks_exact(2))
-        .map(|(a, b)| {
-            let a = i16::from_le_bytes([a[0], a[1]]);
-            let b = i16::from_le_bytes([b[0], b[1]]);
-            a.abs_diff(b)
-        })
+    let (left, _) = left.as_chunks::<2>();
+    let (right, _) = right.as_chunks::<2>();
+    left.iter()
+        .zip(right)
+        .map(|(a, b)| i16::from_le_bytes(*a).abs_diff(i16::from_le_bytes(*b)))
         .max()
         .unwrap_or(0)
 }
