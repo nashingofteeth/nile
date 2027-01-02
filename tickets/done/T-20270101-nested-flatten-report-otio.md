@@ -128,5 +128,5 @@ CLI nested/export-otio suites passed; full `cargo test --locked --workspace`
 0 ignored; clippy default + headless `-D warnings`, rustdoc `-D warnings`,
 fmt, line/complexity/doc budgets, standards (437; 411 enforced, 26 rationale),
 boundaries, docs-paths, version-check, tickets, scripts contract tests (112
-passed) and `git diff --check` passed. Quick gate was not rerun per
-instructions (pending primary).
+passed) and `git diff --check` passed. Quick gate (`scripts/check.sh --quick`):
+5,322 passed, 0 failed, 0 ignored.
