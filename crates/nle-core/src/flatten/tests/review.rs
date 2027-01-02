@@ -135,3 +135,49 @@ fn windowed_leaves_keep_speed_text_and_adjustment_semantics() {
         }
     );
 }
+
+#[test]
+fn aligned_window_including_transition_keeps_typed_or_valid_policy() {
+    let (mut p, asset) = base_project();
+    set_root_tracks(
+        &mut p,
+        vec![video_track(vec![
+            clip(1, asset, 0, 2),
+            transition(2, asset),
+            clip(3, asset, 2, 4),
+        ])],
+    );
+    p.invariants()
+        .expect("complete transition fixture is valid");
+
+    let err = flatten_sequence(&p, 1, Some((secs(0), secs(3)))).unwrap_err();
+    let detail = match err {
+        FlattenError::TransitionAdjacency {
+            sequence: 1,
+            detail,
+        } => detail,
+        other => panic!("expected typed transition refusal, got {other:?}"),
+    };
+    assert!(
+        detail.starts_with("track 0: transition side b has no matching clip"),
+        "{detail}"
+    );
+    assert!(!detail.contains(": :"), "single colon expected: {detail}");
+
+    let err = flatten_sequence(&p, 1, Some((secs(2), secs(5)))).unwrap_err();
+    assert!(
+        matches!(
+            err,
+            FlattenError::TransitionAdjacency {
+                sequence: 1,
+                ref detail,
+            } if detail.starts_with("track 0: transition side a has no matching clip")
+        ),
+        "{err:?}"
+    );
+
+    let flat = flatten_sequence(&p, 1, Some((secs(0), secs(5))))
+        .expect("complete transition with both neighbours flattens");
+    assert_flat(&flat);
+    flat_project_invariants(&p, &flat).expect("flattened complete transition passes invariants");
+}

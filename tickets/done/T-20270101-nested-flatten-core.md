@@ -47,14 +47,13 @@ transitions explicitly. Existing renderers stay refusing until slice 2.
 ## Outcome
 Implemented `crates/nle-core/src/flatten.rs` (`flatten_sequence`, `FlattenedTimeline`,
 `SegmentOrigin`, typed `FlattenError`) exported from the crate root and covered
-by `crates/nle-core/src/flatten/tests.rs` and `flatten/tests/review.rs` (14 tests: full/trimmed windows, base
+by `crates/nle-core/src/flatten/tests.rs` and `flatten/tests/review.rs` (15 tests: full/trimmed windows, base
 inline, overlay/audio alignment, muted parent/child, audio-track nesting,
 recursive/repeated siblings, transitions cut/owner remap, missing/self/cycle,
 invalid windows, overflow windows, settings mismatches, leaf
 speed/text/adjustment slicing, transition-adjacency invariants and empty-extra
 omission). Docs and `PITFALLS.sequences.046` describe the resolver;
-render/export/preview/proxy remain typed refusals pending slice 2. Quick gate
-was not run per the slice instruction.
+render/export/preview/proxy remain typed refusals pending slice 2.
 
 Review follow-ups: flatten refuses unsafe transition neighbour adjacency typed
 (`FlattenError::TransitionAdjacency`) instead of emitting an
@@ -62,3 +61,9 @@ invariant-violating timeline; all-gap extra child tracks are omitted; nested
 window bounds/overflow are validated first (including muted tracks) and
 reported as `InvalidWindow` naming sequence/segment; the ticket has one clear
 Outcome section. Guards cover all three cases.
+
+Second re-review: transition-adjacency refusals also cover boundary-aligned
+windows that keep a transition without its matching clip neighbours, with the
+typed policy guarded by `aligned_window_including_transition_keeps_typed_or_valid_policy`;
+flattened transition details use a single colon; the stale Outcome quick-gate
+sentence was removed.

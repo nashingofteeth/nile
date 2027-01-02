@@ -33,7 +33,10 @@
 //! child clip directly after a Black-sided blend, or a full-fade owner beside
 //! a clip that breaks transition invariants), flattening refuses with
 //! [`FlattenError::TransitionAdjacency`] instead of returning a timeline that
-//! fails `Project::invariants`.
+//! fails `Project::invariants`. This also covers an aligned window that keeps
+//! a transition but excludes one of its matching neighbour clips (for example
+//! `[0, 3)` over `clip [0,2) + transition [2,3) + clip [3,5)`): flatten refuses
+//! typed rather than returning a transition without its neighbours.
 
 use std::collections::BTreeMap;
 
@@ -274,9 +277,11 @@ impl Resolver<'_> {
         }
         for (ti, track) in output.iter().enumerate() {
             crate::project::check_track_transitions(&track.segments).map_err(|error| {
+                let message = error.to_string();
+                let message = message.strip_prefix(": ").unwrap_or(&message);
                 FlattenError::TransitionAdjacency {
                     sequence,
-                    detail: format!("track {ti}: {error}"),
+                    detail: format!("track {ti}: {message}"),
                 }
             })?;
         }
