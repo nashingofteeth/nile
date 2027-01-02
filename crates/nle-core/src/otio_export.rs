@@ -65,7 +65,10 @@ pub enum LossyKind {
     /// An adjustment layer, exported as a same-length lossy gap placeholder.
     Adjustment,
     /// A nested-sequence segment, exported as a same-length lossy gap
-    /// placeholder (OTIO nested tracks are not mapped on import either).
+    /// placeholder. OTIO/Resolve has no sequence-reference-with-trim-window
+    /// item and nested Stack/Track compositions are not mapped on import, so
+    /// the trim window and child identity are deliberately lossy (strict
+    /// refuses instead of silently flattening).
     NestedSequence,
     /// A transition that cannot map faithfully (FadeBlack, Dip, a black side, an
     /// edge/transition-only blend, or mismatched/non-contiguous neighbours),

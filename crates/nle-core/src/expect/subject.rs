@@ -8,10 +8,9 @@ use crate::report::FrameLocation;
 use crate::time::format_seconds;
 
 use super::geometry::{
-    adjustment_chains_at, adjustments_have_geometry, geometry_chain_at, geometry_scale,
-    output_geometry_at,
+    adjustments_have_geometry, geometry_chain_at, geometry_scale, output_geometry_at,
 };
-use super::run::clip_on;
+use super::source::{ResolvedClip, resolve_clip_at};
 use super::{CheckOutcome, Ctx, failed, passed};
 
 /// Geometry resolved either in source pixels (no active adjustment geometry)
@@ -66,10 +65,10 @@ pub(super) fn check_subject_in_frame(
     mut out: CheckOutcome,
     check: &SubjectCheck<'_>,
 ) -> CheckOutcome {
-    let Some(sequence) = ctx.project.sequence(ctx.sequence) else {
+    if ctx.project.sequence(ctx.sequence).is_none() {
         out.detail = Some(format!("sequence #{} not found", ctx.sequence));
         return out;
-    };
+    }
     let (stored, offline) = match load_subject_product(ctx, check, &mut out) {
         Ok(prepared) => prepared,
         Err(()) => return out,
@@ -81,7 +80,7 @@ pub(super) fn check_subject_in_frame(
     let subject_id = check.subject_id;
     let mut checked = 0_i64;
     for frame in ctx.f0..ctx.f1 {
-        match check_subject_frame(ctx, sequence, grid, frames, check, frame) {
+        match check_subject_frame(ctx, grid, frames, check, frame) {
             Ok(()) => checked += 1,
             Err((true, detail)) => return failed(out, detail),
             Err((false, detail)) => {
@@ -312,15 +311,13 @@ fn load_subject_product(
 #[allow(clippy::too_many_arguments)]
 fn frame_geometry(
     ctx: &Ctx<'_>,
-    sequence: &crate::project::Sequence,
-    clip: &crate::timeline::Clip,
-    track_index: usize,
+    resolved: &ResolvedClip<'_>,
     at: crate::time::Seconds,
-    timeline: crate::time::Seconds,
     frame: i64,
 ) -> Result<Option<FrameGeometry>, (bool, String)> {
-    let adjustments = adjustment_chains_at(sequence, track_index, timeline);
-    if adjustments_have_geometry(&adjustments) {
+    let clip = resolved.clip;
+    let adjustments = &resolved.adjustments;
+    if adjustments_have_geometry(adjustments) {
         let Some(canvas) = ctx.report.canvas.as_ref() else {
             return Err((
                 false,
@@ -349,7 +346,7 @@ fn frame_geometry(
             source_size,
             ctx.report.fit,
             (canvas.width, canvas.height),
-            &adjustments,
+            adjustments,
         );
         if geometry.is_empty() {
             return Err((
@@ -499,7 +496,6 @@ fn project_box(
 #[allow(clippy::too_many_arguments)]
 fn check_subject_frame(
     ctx: &Ctx<'_>,
-    sequence: &crate::project::Sequence,
     grid: &crate::analysis::SampleGrid,
     frames: &[crate::analysis::FrameBoxes],
     check: &SubjectCheck<'_>,
@@ -514,14 +510,18 @@ fn check_subject_frame(
     let Some(location) = ctx.report.locate(frame) else {
         return Err((false, format!("no frame map entry covers frame {frame}")));
     };
+    let origin;
     let (clip_id, visible_asset, source, timeline) = match location {
         FrameLocation::Clip {
             clip,
             asset,
             source,
             timeline,
-            ..
-        } => (clip, asset, source, timeline),
+            origin: nested_origin,
+        } => {
+            origin = nested_origin;
+            (clip, asset, source, timeline)
+        }
         FrameLocation::Blend { .. } => {
             return Err((
                 false,
@@ -541,14 +541,22 @@ fn check_subject_frame(
             format!("frame {frame} shows asset #{visible_asset}, not #{asset}"),
         ));
     }
-    let Some((track_index, clip, _)) = clip_on(sequence, clip_id) else {
+    let resolved = resolve_clip_at(
+        ctx.project,
+        ctx.sequence,
+        origin.as_ref(),
+        clip_id,
+        timeline,
+    )
+    .map_err(|detail| (false, detail))?;
+    let clip = resolved.clip;
+    let Some(at) = resolved.clip_local_at(timeline) else {
         return Err((
             false,
-            format!("clip #{clip_id} is not in sequence #{}", ctx.sequence),
+            format!("clip #{clip_id}: clip-local time overflowed"),
         ));
     };
-    let at = clip.timeline_offset_of(source);
-    let static_geometry = frame_geometry(ctx, sequence, clip, track_index, at, timeline, frame)?;
+    let static_geometry = frame_geometry(ctx, &resolved, at, frame)?;
     let Some(index) = grid.index_at(source) else {
         return Err((
             false,

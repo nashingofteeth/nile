@@ -4,7 +4,8 @@
 use crate::time::{checked_sub, format_seconds, secs_f64};
 use crate::timeline::{Effect, checked_crop_passes_at, crop_passes};
 
-use super::run::{RunId, clip_start, run_window, runs};
+use super::run::{RunId, run_window, runs};
+use super::source::resolve_clip_at;
 use super::{CheckOutcome, Ctx, failed, passed};
 
 pub(super) fn check_crop_stable(
@@ -13,21 +14,40 @@ pub(super) fn check_crop_stable(
     max_move: f64,
     hold_size: bool,
 ) -> CheckOutcome {
-    let Some(sequence) = ctx.project.sequence(ctx.sequence) else {
+    if ctx.project.sequence(ctx.sequence).is_none() {
         out.detail = Some(format!("sequence #{} not found", ctx.sequence));
         return out;
-    };
+    }
     for run in runs(ctx.report) {
         if !run.overlaps_timeline(ctx.span) {
             continue;
         }
-        let RunId::Clip(id) = run.id else {
+        let RunId::Clip { clip: id, origin } = &run.id else {
             continue;
         };
-        let Some((clip, start)) = clip_start(sequence, id) else {
-            out.detail = Some(format!("clip #{id} is not in sequence #{}", ctx.sequence));
+        let resolved = match resolve_clip_at(
+            ctx.project,
+            ctx.sequence,
+            origin.as_ref(),
+            *id,
+            run.timeline_start,
+        ) {
+            Ok(resolved) => resolved,
+            Err(detail) => {
+                out.detail = Some(detail);
+                return out;
+            }
+        };
+        let clip = resolved.clip;
+        let Some(local_start) = resolved.clip_local_at(run.timeline_start) else {
+            out.detail = Some(format!("clip #{id}: clip-local time overflowed"));
             return out;
         };
+        let Some(offset) = checked_sub(&run.timeline_start, &local_start) else {
+            out.detail = Some(format!("clip #{id}: clip-local time overflowed"));
+            return out;
+        };
+        let start = offset;
         let mut crops = clip
             .effects
             .iter()

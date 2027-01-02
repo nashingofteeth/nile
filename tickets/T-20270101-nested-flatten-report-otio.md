@@ -1,7 +1,7 @@
 kind: ticket
-status: proposed
+status: active
 area: sequences
-branch:
+branch: feat/nested-flatten-report-otio
 parent: T-20270101-nested-flatten-core
 blocked-by: T-20270101-nested-flatten-core
 

@@ -117,21 +117,27 @@ fn windowed_leaves_keep_speed_text_and_adjustment_semantics() {
         flat.origins[&clip_id],
         SegmentOrigin {
             sequence: 1,
-            segment: 1
+            segment: 1,
+
+            nested: Vec::new(),
         }
     );
     assert_eq!(
         flat.origins[&text_id],
         SegmentOrigin {
             sequence: 1,
-            segment: 2
+            segment: 2,
+
+            nested: Vec::new(),
         }
     );
     assert_eq!(
         flat.origins[&adjustment_id],
         SegmentOrigin {
             sequence: 1,
-            segment: 3
+            segment: 3,
+
+            nested: Vec::new(),
         }
     );
 }

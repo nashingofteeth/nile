@@ -876,6 +876,7 @@ fn crop_stable_refuses_a_dense_plan_at_the_fps_ceiling() {
             timeline_start: s(0),
             timeline_end: s(5),
             source: shot(1, 1),
+            origin: None,
         }],
     };
     let expect = Expectation::CropStable {

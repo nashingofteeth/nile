@@ -31,6 +31,7 @@ mod evaluate;
 mod geometry;
 mod report;
 mod run;
+mod source;
 mod subject;
 mod types;
 mod words;

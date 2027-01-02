@@ -1,21 +1,29 @@
 //! Maximal runs of one picture identity, and the checks that measure them.
 
-use crate::project::Sequence;
 use crate::report::{FrameSource, RenderReport};
 use crate::time::Seconds;
-use crate::timeline::{Clip, Segment};
 
 use super::{CheckOutcome, Ctx, failed, passed};
 
 /// A maximal run of adjacent spans with one identity — the unit `no_sliver`
 /// measures. An overlay cut can split a clip's spans without changing what is
 /// on screen, so runs merge on the clip id (or blend id, or black), not on the
-/// span.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// span. Nested provenance joins the identity so a root and child clip sharing
+/// an id do not merge into one run.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum RunId {
-    Clip(u32),
-    Blend(u32),
-    Text(u32),
+    Clip {
+        clip: u32,
+        origin: Option<crate::SegmentOrigin>,
+    },
+    Blend {
+        id: u32,
+        origin: Option<crate::SegmentOrigin>,
+    },
+    Text {
+        id: u32,
+        origin: Option<crate::SegmentOrigin>,
+    },
     Black,
 }
 
@@ -26,7 +34,7 @@ pub(super) struct Run {
     asset: Option<u32>,
     start: i64,
     frames: i64,
-    timeline_start: Seconds,
+    pub(super) timeline_start: Seconds,
     timeline_end: Seconds,
 }
 
@@ -39,10 +47,17 @@ impl Run {
 pub(super) fn runs(report: &RenderReport) -> Vec<Run> {
     let mut runs: Vec<Run> = Vec::new();
     for span in &report.frame_map {
+        let origin = span.origin.clone();
         let (id, asset) = match &span.source {
-            FrameSource::Clip { clip, asset, .. } => (RunId::Clip(*clip), Some(*asset)),
-            FrameSource::Blend { id, .. } => (RunId::Blend(*id), None),
-            FrameSource::Text { id } => (RunId::Text(*id), None),
+            FrameSource::Clip { clip, asset, .. } => (
+                RunId::Clip {
+                    clip: *clip,
+                    origin,
+                },
+                Some(*asset),
+            ),
+            FrameSource::Blend { id, .. } => (RunId::Blend { id: *id, origin }, None),
+            FrameSource::Text { id } => (RunId::Text { id: *id, origin }, None),
             FrameSource::Black => (RunId::Black, None),
         };
         if let Some(last) = runs.last_mut()
@@ -67,13 +82,13 @@ pub(super) fn runs(report: &RenderReport) -> Vec<Run> {
 }
 
 fn describe_run(run: &Run) -> String {
-    match run.id {
-        RunId::Clip(id) => match run.asset {
-            Some(asset) => format!("clip #{id} (asset #{asset})"),
-            None => format!("clip #{id}"),
+    match &run.id {
+        RunId::Clip { clip, .. } => match run.asset {
+            Some(asset) => format!("clip #{clip} (asset #{asset})"),
+            None => format!("clip #{clip}"),
         },
-        RunId::Blend(id) => format!("blend #{id}"),
-        RunId::Text(id) => format!("text #{id}"),
+        RunId::Blend { id, .. } => format!("blend #{id}"),
+        RunId::Text { id, .. } => format!("text #{id}"),
         RunId::Black => "black".to_string(),
     }
 }
@@ -108,27 +123,6 @@ pub(super) fn check_no_sliver(
         }
     }
     passed(out)
-}
-
-/// The clip with `id` in `sequence`, its track index and timeline start, for
-/// the checks that need the project's effects and adjustment tracks.
-pub(super) fn clip_on(sequence: &Sequence, id: u32) -> Option<(usize, &Clip, Seconds)> {
-    for (track_index, track) in sequence.timeline.tracks.iter().enumerate() {
-        for (index, segment) in track.segments.iter().enumerate() {
-            if let Segment::Clip(clip) = segment
-                && clip.id == id
-            {
-                return Some((track_index, clip, track.start_of(index)));
-            }
-        }
-    }
-    None
-}
-
-/// The clip with `id` in `sequence` and its timeline start, for the checks
-/// that need the project's effects.
-pub(super) fn clip_start(sequence: &Sequence, id: u32) -> Option<(&Clip, Seconds)> {
-    clip_on(sequence, id).map(|(_, clip, start)| (clip, start))
 }
 
 /// The part of `run` that overlaps the anchor, in clip-relative seconds. A
