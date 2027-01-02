@@ -62,13 +62,14 @@ fn nested(id: u32, target: u32, start: Seconds, end: Seconds) -> Segment {
 fn write_media(
     dir: &Path,
     name: &str,
-    _color: &str,
+    color: &str,
     seconds: &str,
     audio: bool,
 ) -> std::path::PathBuf {
     use std::process::Command;
     let path = dir.join(name);
     let source = format!("testsrc2=s=320x240:d={seconds}:r=30");
+    let hue = if color == "green" { 120 } else { 0 };
     let mut cmd = Command::new("ffmpeg");
     cmd.args(["-v", "error", "-y", "-f", "lavfi", "-i", &source]);
     if audio {
@@ -79,6 +80,7 @@ fn write_media(
             &format!("sine=frequency=440:duration={seconds}"),
         ]);
     }
+    cmd.args(["-vf", &format!("hue=h={hue}")]);
     cmd.args([
         "-c:v",
         "libx264",
@@ -111,6 +113,21 @@ fn media_project(dir: &Path) -> (Project, u32, u32, std::path::PathBuf) {
     let (a, _) = p.add_asset(red, red_probe).expect("red asset");
     let (b, _) = p.add_asset(green, green_probe).expect("green asset");
     (p, a, b, dir.join("nile.json"))
+}
+
+/// Maximum absolute difference between two decoded s16le PCM streams.
+fn pcm_max_diff(left: &[u8], right: &[u8]) -> u16 {
+    assert_eq!(left.len(), right.len(), "PCM length differs");
+    assert_eq!(left.len() % 2, 0, "s16le stream has an odd byte count");
+    left.chunks_exact(2)
+        .zip(right.chunks_exact(2))
+        .map(|(a, b)| {
+            let a = i16::from_le_bytes([a[0], a[1]]);
+            let b = i16::from_le_bytes([b[0], b[1]]);
+            a.abs_diff(b)
+        })
+        .max()
+        .unwrap_or(0)
 }
 
 /// Compare decoded video/audio and timing metadata of two proxies. Hardware
@@ -229,12 +246,7 @@ fn assert_same_video(left: &Path, right: &Path, label: &str) {
         "{label}: audio length differs"
     );
     if !left_pcm.is_empty() {
-        let max_diff = left_pcm
-            .iter()
-            .zip(&right_pcm)
-            .map(|(&a, &b)| (i32::from(a) - i32::from(b)).unsigned_abs())
-            .max()
-            .unwrap_or(0);
+        let max_diff = pcm_max_diff(&left_pcm, &right_pcm);
         assert!(max_diff <= 4, "{label}: audio samples differ by {max_diff}");
     }
 }
@@ -259,6 +271,13 @@ fn nested_proxy_render_matches_the_flat_equivalent() {
     let child = make_child(&mut p, "Child", tracks.clone());
     p.timeline.tracks[0].segments = vec![nested(1, child, secs(0), secs(2))];
     let flat = p.with_active_timeline(nle_core::Timeline { tracks });
+    let red_source = p.asset(red).expect("red asset").path.clone();
+    let green_source = p.asset(green).expect("green asset").path.clone();
+    assert_ne!(
+        std::fs::read(&red_source).expect("red bytes"),
+        std::fs::read(&green_source).expect("green bytes"),
+        "fixture assets must be visually distinct so overlay order/omission is caught"
+    );
 
     let nested_path = composite_proxy_with(&p, secs(0), secs(2), &mut |_| {}, &project_path)
         .expect("nested composite proxy");
@@ -595,4 +614,21 @@ fn nested_direct_proxy_key_hashes_child_leaf_assets_and_filters() {
         before,
         "child leaf asset probe is part of the direct nested key"
     );
+}
+
+#[test]
+fn assert_same_video_compares_s16_samples() {
+    let sample = |v: i16| v.to_le_bytes();
+    let max_diff = |left: &[i16], right: &[i16]| {
+        let left: Vec<u8> = left.iter().flat_map(|v| sample(*v)).collect();
+        let right: Vec<u8> = right.iter().flat_map(|v| sample(*v)).collect();
+        pcm_max_diff(&left, &right)
+    };
+    assert_eq!(
+        max_diff(&[-1, 0], &[0, 0]),
+        1,
+        "sign crossing is one sample"
+    );
+    assert_eq!(max_diff(&[255, 0], &[1019, 0]), 764, "byte carry is not 4");
+    assert_eq!(max_diff(&[0], &[0]), 0);
 }

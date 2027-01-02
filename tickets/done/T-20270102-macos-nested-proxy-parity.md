@@ -26,6 +26,8 @@ ffmpeg psnr; use it for nested/direct/trimmed/recursive comparisons.
 Replaced raw proxy byte assertions with decoded frame-count + PSNR parity
 (>=45 dB), timing/stream metadata equality (start_time/duration/avg_frame_rate),
 audio-present/length check with decoded PCM sample tolerance, and a moving
-testsrc2 fixture so trim offsets are distinguishable. Focused
-`proxy::tests::nested` 5 passed; clippy/fmt/diff pass. Ticket range
-`main..HEAD`; quick gate pending.
+testsrc2 fixture with green/red hue tint so trace order/omission and trim
+offsets are distinguishable. Review follow-up fixed s16le sample decoding
+(byte-wise diff bug) with `assert_same_video_compares_s16_samples` and asserts
+the two source fixtures differ. Focused `proxy::tests::nested` 6 passed;
+clippy/fmt/diff pass. Ticket range `d534c4ee..HEAD`; quick gate pending.
