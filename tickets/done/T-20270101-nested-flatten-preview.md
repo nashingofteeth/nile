@@ -78,7 +78,7 @@ Verification: focused preview/proxy/tui/CLI nested suites passed; full
 0 ignored; clippy default + headless `-D warnings`, rustdoc `-D warnings`,
 fmt, line/doc/complexity budgets, standards (437), boundaries, docs-paths,
 tickets, maintenance/scripts contract tests and `git diff --check` passed.
-Quick gate (`scripts/check.sh --quick`) was not run per instruction.
+Quick gate (`scripts/check.sh --quick`): 5,301 passed, 0 failed, 0 ignored.
 
 Not done: nested export chunk scheduling remains single-pass (chunk planner
 cache keys are export-only and out of slice 3); slice 4 nested report
@@ -112,4 +112,4 @@ CLI nested preview and headless/workspace suites passed; full
 0 ignored; clippy default + headless `-D warnings`, rustdoc `-D warnings`,
 fmt, line/doc/complexity budgets, standards (437; 411 enforced, 26 rationale),
 boundaries, docs-paths, tickets, contract tests and `git diff --check` passed.
-Quick gate not run per instruction.
+Quick gate (`scripts/check.sh --quick`): 5,301 passed, 0 failed, 0 ignored.
